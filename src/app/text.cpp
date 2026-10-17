@@ -73,15 +73,30 @@ Text::~Text() {
     TTF_Quit();
 }
 
-TTF_Font* Text::open_font(Font font, float dpi) {
+void Text::set_scale(float x, float y) {
+    if (x == scale_x_ && y == scale_y_) return;
+    // Надписи разложены и измерены шрифтами прежнего масштаба: всё — прочь.
+    for (const auto& [key, cached] : cache_)
+        TTF_DestroyText(cached.text);
+    cache_.clear();
+    widths_.clear();
+    for (const auto& [key, f] : draw_fonts_)
+        TTF_CloseFont(f);
+    draw_fonts_.clear();
+    scale_x_ = x;
+    scale_y_ = y;
+}
+
+TTF_Font* Text::open_font(Font font, float dpi_x, float dpi_y) {
     const std::string path =
         dir_ +
         std::string(
             kFiles.at(static_cast<std::size_t>(family_)).at(font.weight == Weight::Bold ? 1U : 0U));
     TTF_Font* f = TTF_OpenFont(path.c_str(), static_cast<float>(font.size));
     if (f == nullptr) return nullptr;
-    const auto d = static_cast<int>(std::lround(dpi));
-    if (!TTF_SetFontSizeDPI(f, static_cast<float>(font.size), d, d)) {
+    const auto dx = static_cast<int>(std::lround(dpi_x));
+    const auto dy = static_cast<int>(std::lround(dpi_y));
+    if (!TTF_SetFontSizeDPI(f, static_cast<float>(font.size), dx, dy)) {
         TTF_CloseFont(f);
         return nullptr;
     }
@@ -91,16 +106,16 @@ TTF_Font* Text::open_font(Font font, float dpi) {
 TTF_Font* Text::font(Font font) {
     const Key k = key(font);
     if (const auto it = fonts_.find(k); it != fonts_.end()) return it->second;
-    TTF_Font* f = open_font(font, kDpi);
+    TTF_Font* f = open_font(font, kDpi, kDpi);
     if (f != nullptr) fonts_.emplace(k, f);
     return f;
 }
 
 TTF_Font* Text::draw_font(Font font) {
-    if (scale_ == 1.0F) return this->font(font);
+    if (unscaled()) return this->font(font);
     const Key k = key(font);
     if (const auto it = draw_fonts_.find(k); it != draw_fonts_.end()) return it->second;
-    TTF_Font* f = open_font(font, kDpi * scale_);
+    TTF_Font* f = open_font(font, kDpi * scale_x_, kDpi * scale_y_);
     if (f != nullptr) draw_fonts_.emplace(k, f);
     return f;
 }
@@ -126,25 +141,27 @@ void Text::draw(float x, float y, std::string_view s, Font font, core::Rgba colo
     }
     it->second.frame = frame_;
     TTF_SetTextColor(it->second.text, color.r, color.g, color.b, color.a);
-    if (scale_ == 1.0F) {
+    if (unscaled()) {
         TTF_DrawRendererText(it->second.text, std::round(x), std::round(y));
         return;
     }
-    // Знаки — в пикселях экрана: масштаб рендера на время надписи — 1, а
-    // место и обрезка — в тех же пикселях.
+    // Знаки — в пикселях экрана: масштаб рендера на время надписи обратен
+    // масштабу логического 800×600 — вместе 1 (docs/ARCHITECTURE.md, §10), а
+    // место и обрезка — в тех же пикселях. Поля сдвигает сам рендер.
     SDL_Rect clip{};
     const bool clipped =
         SDL_RenderClipEnabled(renderer_) && SDL_GetRenderClipRect(renderer_, &clip);
-    SDL_SetRenderScale(renderer_, 1.0F, 1.0F);
+    SDL_SetRenderScale(renderer_, 1.0F / scale_x_, 1.0F / scale_y_);
     if (clipped) {
-        const auto px = [&](int v) {
-            return static_cast<int>(std::lround(static_cast<float>(v) * scale_));
+        const auto px = [](int v, float scale) {
+            return static_cast<int>(std::lround(static_cast<float>(v) * scale));
         };
-        const SDL_Rect screen{px(clip.x), px(clip.y), px(clip.w), px(clip.h)};
+        const SDL_Rect screen{px(clip.x, scale_x_), px(clip.y, scale_y_), px(clip.w, scale_x_),
+                              px(clip.h, scale_y_)};
         SDL_SetRenderClipRect(renderer_, &screen);
     }
-    TTF_DrawRendererText(it->second.text, std::round(x * scale_), std::round(y * scale_));
-    SDL_SetRenderScale(renderer_, scale_, scale_);
+    TTF_DrawRendererText(it->second.text, std::round(x * scale_x_), std::round(y * scale_y_));
+    SDL_SetRenderScale(renderer_, 1.0F, 1.0F);
     if (clipped) SDL_SetRenderClipRect(renderer_, &clip);
 }
 
@@ -175,10 +192,14 @@ int Text::measure(std::string_view s, Font font) {
         it->second.frame = frame_;
         return it->second.width;
     }
-    TTF_Font* f = this->font(font);
+    // При масштабе — шрифтом, которым строка рисуется: знаки крупного
+    // шрифта округлены до пикселей по-своему, и строка бывает шире логической
+    // в масштабе (при 1,28 — на 5 пикселей); в логические — с запасом вверх.
+    TTF_Font* f = draw_font(font);
     int w = 0;
     int h = 0;
     if (f == nullptr || !TTF_GetStringSize(f, s.data(), s.size(), &w, &h)) w = 0;
+    if (!unscaled()) w = static_cast<int>(std::ceil(static_cast<float>(w) / scale_x_));
     widths_.emplace(std::move(k), Measured{.width = w, .frame = frame_});
     return w;
 }

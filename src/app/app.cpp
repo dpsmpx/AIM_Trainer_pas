@@ -19,6 +19,7 @@
 #include "app/screens.h"
 #include "app/text.h"
 #include "app/version.h"
+#include "app/view.h"
 #include "core/click_time.h"
 #include "core/flow.h"
 #include "core/frame_budget.h"
@@ -50,6 +51,10 @@ constexpr const char* kWindowTitle = "DP AIM Trainer";
 constexpr Nanoseconds kRawWaitNs = 2'000'000;
 // Частота монитора неизвестна — кадр как у монитора 60 Гц (D-41).
 constexpr float kFallbackRefreshHz = 60.0F;
+// Окно не меньше половины 800×600 по каждой стороне: мельче надписи не
+// прочесть (D-50).
+constexpr int kMinWindowWidth = core::kWindowWidth / 2;
+constexpr int kMinWindowHeight = core::kWindowHeight / 2;
 
 std::optional<MouseButton> to_button(Uint8 sdl_button) {
     switch (sdl_button) {
@@ -195,6 +200,10 @@ private:
     void poll_events();
     /// Нажатие кнопки мыши: точка — в логических 800×600, время — D-24.
     void on_mouse_down(SDL_Event& event);
+    /// F11: полный экран рабочего стола и обратно (D-50).
+    void toggle_fullscreen();
+    /// Окно сменило размер в пикселях: раскладка и текст — по нему (D-50).
+    void on_resized();
     /// Сырые нажатия из потока — в сопоставление.
     void take_raw();
     /// Время щелчка: сырое нажатие той же кнопки рядом с меткой SDL; не
@@ -327,12 +336,29 @@ void App::on_mouse_down(SDL_Event& event) {
         .button = *button, .position = {event.button.x, event.button.y}, .time = click.time});
 }
 
+void App::toggle_fullscreen() {
+    const bool full = (SDL_GetWindowFlags(window_) & SDL_WINDOW_FULLSCREEN) != 0;
+    if (!SDL_SetWindowFullscreen(window_, !full))
+        SDL_Log("полный экран не %s: %s", full ? "снят" : "включён", SDL_GetError());
+}
+
+void App::on_resized() {
+    fit_view(renderer_, text_);
+    int w = 0;
+    int h = 0;
+    SDL_GetRenderOutputSize(renderer_, &w, &h);
+    const SDL_FPoint scale = view_scale(renderer_);
+    SDL_Log("окно %d×%d пикселей, масштаб %.2f%s", w, h, static_cast<double>(scale.y),
+            (SDL_GetWindowFlags(window_) & SDL_WINDOW_FULLSCREEN) != 0 ? ", полный экран" : "");
+}
+
 void App::poll_events() {
     inputs_.clear();
     SDL_Event event;
     while (SDL_PollEvent(&event)) {
         switch (event.type) {
             case SDL_EVENT_QUIT: running_ = false; break;
+            case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED: on_resized(); break;
             case SDL_EVENT_WINDOW_DISPLAY_CHANGED:
             case SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED:
                 // Другой монитор или режим — другая частота (D-41).
@@ -350,6 +376,11 @@ void App::poll_events() {
                 const bool arrows = event.key.scancode == SDL_SCANCODE_UP ||
                                     event.key.scancode == SDL_SCANCODE_DOWN;
                 if (event.key.repeat && !arrows) break;
+                // F11 — окну, а не экранам: работает везде, и в замере.
+                if (event.key.scancode == SDL_SCANCODE_F11) {
+                    toggle_fullscreen();
+                    break;
+                }
                 if (const auto key = to_key(event.key.scancode))
                     inputs_.emplace_back(core::KeyInput{.key = *key, .time = event.key.timestamp});
                 break;
@@ -466,13 +497,13 @@ int run(const Options& options) {
         return static_cast<int>(std::lround(static_cast<float>(v) * scale));
     };
     if (!SDL_CreateWindowAndRenderer(kWindowTitle, scaled(core::kWindowWidth),
-                                     scaled(core::kWindowHeight), 0, &sdl.window, &sdl.renderer)) {
+                                     scaled(core::kWindowHeight), SDL_WINDOW_RESIZABLE, &sdl.window,
+                                     &sdl.renderer)) {
         SDL_Log("SDL_CreateWindowAndRenderer: %s", SDL_GetError());
         return 1;
     }
+    SDL_SetWindowMinimumSize(sdl.window, kMinWindowWidth, kMinWindowHeight);
     SDL_SetRenderDrawBlendMode(sdl.renderer, SDL_BLENDMODE_BLEND);
-    // Рисуется логическое 800×600; масштаб — у рендера, у текста — свой.
-    SDL_SetRenderScale(sdl.renderer, scale, scale);
     std::string font_problem;
     // Знаки шрифта — текстуры рендера: текст закрывается раньше окна.
     std::unique_ptr<Text> text = Text::open(sdl.renderer, font_problem);
@@ -483,7 +514,8 @@ int run(const Options& options) {
                                  sdl.window);
         return 1;
     }
-    text->set_scale(scale);
+    // Рисуется логическое 800×600; масштаб — у рендера, у текста — свой.
+    fit_view(sdl.renderer, *text);
     App app(options, sdl.window, sdl.renderer, *text, scale);
     return app.loop();
 }

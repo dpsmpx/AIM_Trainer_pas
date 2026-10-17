@@ -56,7 +56,7 @@ gtest_discover_tests(aim_platform_tests DISCOVERY_MODE PRE_TEST
 
 # Слой программы: файлы игрока и все экраны — обход на окне без экрана,
 # обоими шрифтами (AUD-49); шрифт — рядом с тестами, как у программы.
-add_executable(aim_app_tests app/player_files_test.cpp app/screens_test.cpp)
+add_executable(aim_app_tests app/player_files_test.cpp app/screens_test.cpp app/view_test.cpp)
 target_link_libraries(aim_app_tests PRIVATE aim_app GTest::gtest_main)
 aim_own_code(aim_app_tests)
 aim_fonts_next_to(aim_app_tests)

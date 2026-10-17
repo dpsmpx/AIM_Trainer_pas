@@ -20,11 +20,13 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
 #include "app/player_files.h"
 #include "app/text.h"
+#include "app/view.h"
 #include "core/flow.h"
 #include "core/help.h"
 #include "core/layout.h"
@@ -49,17 +51,19 @@ Vec2 center(const core::Rect& r) {
 }
 
 // Окно без экрана и программный рендер — как app_offscreen_frames
-// (tests/CMakeLists.txt); звук — драйвер dummy.
+// (tests/CMakeLists.txt); звук — драйвер dummy. Окно шириной width — 800×600
+// в масштабе width / 800 (D-50).
 class Sdl {
 public:
-    Sdl() {
+    explicit Sdl(int width) {
         SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "offscreen");
         SDL_SetHint(SDL_HINT_RENDER_DRIVER, "software");
         SDL_SetHint(SDL_HINT_FRAMEBUFFER_ACCELERATION, "0");
         SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "dummy");
         ok_ = SDL_Init(SDL_INIT_VIDEO) &&
-              SDL_CreateWindowAndRenderer("screens_test", core::kWindowWidth, core::kWindowHeight,
-                                          0, &window_, &renderer_);
+              SDL_CreateWindowAndRenderer("screens_test", width,
+                                          width * core::kWindowHeight / core::kWindowWidth, 0,
+                                          &window_, &renderer_);
         if (ok_) SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
     }
     ~Sdl() {
@@ -83,14 +87,14 @@ private:
 // Программа без главного цикла: кадры — по команде теста, время — своё.
 class Tour {
 public:
-    Tour(Sdl& sdl, Text& text, const std::string& dir, int font)
+    Tour(Sdl& sdl, Text& text, const std::string& dir, const std::string& run)
         : files_(platform::Storage(dir)),
           profile_(load(files_)),
           menu_(profile_, files_.profile_number(), !profile_.tutorial_seen),
           flow_(profile_, rng_, menu_, core::engine_random, [] { return kWhen; }),
           screens_(sdl.window(), sdl.renderer(), text, profile_, files_, rng_, menu_, sound_),
           renderer_(sdl.renderer()),
-          font_(font) {
+          run_(run) {
         if (const char* out = std::getenv("AIM_SNAPSHOT_DIR")) snapshots_ = out;
         screens_.check_text(true);
         screens_.start(now_);
@@ -131,8 +135,8 @@ public:
         ASSERT_NE(s, nullptr) << SDL_GetError();
         EXPECT_FALSE(single_color(s)) << name << ": кадр одним цветом";
         if (!snapshots_.empty()) {
-            const std::string path = std::format("{}/{}_{:02}_{}.bmp", snapshots_,
-                                                 font_ == 1 ? "mono" : "condensed", ++shots_, name);
+            const std::string path =
+                std::format("{}/{}_{:02}_{}.bmp", snapshots_, run_, ++shots_, name);
             EXPECT_TRUE(SDL_SaveBMP(s, path.c_str())) << SDL_GetError();
         }
         SDL_DestroySurface(s);
@@ -203,7 +207,7 @@ private:
     platform::Sound sound_;
     Screens screens_;
     SDL_Renderer* renderer_;
-    int font_;
+    std::string run_;
     Nanoseconds now_ = core::ms(1'000);
     Vec2 mouse_{700, 560};
     std::vector<core::Input> inputs_;
@@ -211,20 +215,34 @@ private:
     int shots_ = 0;
 };
 
-class ScreensTest : public ::testing::TestWithParam<int> {};
+// Шрифт (0 — Condensed, 1 — Mono) и ширина окна: 800 — без масштаба, 1000 и
+// 1200 — масштаб Windows 125 % и 150 % (D-42, D-50).
+using Run = std::tuple<int, int>;
+
+std::string run_name(const Run& run) {
+    const auto [font, width] = run;
+    std::string name = font == 1 ? "mono" : "condensed";
+    if (width != core::kWindowWidth) name += std::format("_{}", width);
+    return name;
+}
+
+class ScreensTest : public ::testing::TestWithParam<Run> {};
 
 TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
-    Sdl sdl;
+    const auto [font, width] = GetParam();
+    Sdl sdl(width);
     ASSERT_TRUE(sdl.ok()) << SDL_GetError();
     std::string problem;
     std::unique_ptr<Text> text = Text::open(sdl.renderer(), problem);
     ASSERT_NE(text, nullptr) << problem;
-    const std::string dir = std::format("screens_test_{}/", GetParam());
+    fit_view(sdl.renderer(), *text);
+    const std::string run = run_name(GetParam());
+    const std::string dir = std::format("screens_test_{}/", run);
     std::filesystem::remove_all(dir);
     ASSERT_TRUE(SDL_CreateDirectory(dir.c_str()));
     {
-        Tour tour(sdl, *text, dir, GetParam());
-        tour.profile().settings.font = GetParam();
+        Tour tour(sdl, *text, dir, run);
+        tour.profile().settings.font = font;
 
         // Туториал первого запуска: четыре шага щелчком.
         for (int step = 1; step <= core::kTutorialSteps; ++step) {
@@ -324,11 +342,17 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
     std::filesystem::remove_all(dir);
 }
 
-std::string font_name(const ::testing::TestParamInfo<int>& font) {
-    return font.param == 1 ? "Mono" : "Condensed";
+std::string test_name(const ::testing::TestParamInfo<Run>& info) {
+    std::string name = run_name(info.param);
+    std::erase(name, '_');
+    name[0] = static_cast<char>(name[0] - 'a' + 'A');
+    return name;
 }
 
-INSTANTIATE_TEST_SUITE_P(BothFonts, ScreensTest, ::testing::Values(0, 1), font_name);
+INSTANTIATE_TEST_SUITE_P(BothFonts, ScreensTest,
+                         ::testing::Combine(::testing::Values(0, 1),
+                                            ::testing::Values(core::kWindowWidth, 1000, 1200)),
+                         test_name);
 
 }  // namespace
 }  // namespace aim::app

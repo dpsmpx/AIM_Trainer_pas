@@ -45,10 +45,11 @@ public:
     /// Шрифт для рендера renderer. Нет файла или SDL3_ttf не завёлся —
     /// пусто и problem: какого файла нет и где он ожидался.
     static std::unique_ptr<Text> open(SDL_Renderer* renderer, std::string& problem);
-    /// Масштаб монитора (D-42): раскладка — в логических пикселях, а знаки
-    /// растеризуются в пикселях экрана — текст чёткий. Задаётся при запуске,
-    /// до первой надписи.
-    void set_scale(float scale) { scale_ = scale; }
+    /// Масштаб логических 800×600 в окне (D-42, D-50): раскладка — в
+    /// логических пикселях, а знаки растеризуются в пикселях экрана — текст
+    /// чёткий. Новый масштаб (окно сменило размер) — знаки и надписи
+    /// растеризуются заново.
+    void set_scale(float x, float y);
     /// Шрифт всех надписей (настройка «Шрифт», D-43).
     void set_family(Family family) { family_ = family; }
     [[nodiscard]] Family family() const { return family_; }
@@ -60,7 +61,9 @@ public:
     void out(float x, float y, std::string_view s, Font font, core::Rgba color);
     /// Ширина строки, px — TextWidth: ширина и ещё 1.
     int width(std::string_view s, Font font);
-    /// Ширина строки, px, — как MeasureString: по раскладке строки SDL3_ttf.
+    /// Ширина строки, логических px, — как MeasureString: по раскладке строки
+    /// SDL3_ttf тем шрифтом, которым она рисуется; при масштабе — с округлением
+    /// вверх, и нарисованная строка в неё помещается.
     int measure(std::string_view s, Font font);
     /// Высота строки шрифта, px.
     int height(Font font);
@@ -76,7 +79,8 @@ private:
     TTF_Font* font(Font font);
     /// Шрифт для рисования — в пикселях экрана (масштаб).
     TTF_Font* draw_font(Font font);
-    TTF_Font* open_font(Font font, float dpi);
+    TTF_Font* open_font(Font font, float dpi_x, float dpi_y);
+    [[nodiscard]] bool unscaled() const { return scale_x_ == 1.0F && scale_y_ == 1.0F; }
     using Key = std::tuple<Family, int, Weight>;
     [[nodiscard]] Key key(Font font) const { return {family_, font.size, font.weight}; }
     /// Ключ кэшей надписи: шрифт и строка.
@@ -92,7 +96,8 @@ private:
     SDL_Renderer* renderer_;
     TTF_TextEngine* engine_;
     std::string dir_;
-    float scale_ = 1.0F;
+    float scale_x_ = 1.0F;
+    float scale_y_ = 1.0F;
     Family family_ = Family::Condensed;
     std::map<Key, TTF_Font*> fonts_;
     std::map<Key, TTF_Font*> draw_fonts_;

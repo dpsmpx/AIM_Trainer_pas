@@ -144,7 +144,8 @@ add_library(aim_app STATIC
     src/app/player_files.cpp
     src/app/screens.cpp
     src/app/text.cpp
-    src/app/toast.cpp)
+    src/app/toast.cpp
+    src/app/view.cpp)
 target_link_libraries(aim_app PUBLIC aim_platform SDL3_ttf::SDL3_ttf)
 target_include_directories(aim_app PUBLIC "${CMAKE_BINARY_DIR}/generated")
 aim_own_code(aim_app)
