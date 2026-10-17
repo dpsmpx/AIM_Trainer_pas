@@ -66,6 +66,11 @@ private:
     void run_finished(const core::RunFinished& run);
     /// Запрос меню: файлы, папка, тема, реплей.
     void menu_request(const core::MenuRequest& r, core::Flow& flow, core::Nanoseconds now);
+    /// Редактор темы (D-51) — темой из настроек: встроенная запишется новой
+    /// темой игрока «Своя N», тема игрока — своим файлом.
+    void edit_theme();
+    /// Тема из редактора — в файл темы игрока; она — тема профиля.
+    void save_theme(const core::SaveTheme& t);
     /// Ответ диалога выбора папки сохранений (D-33): перейти на неё.
     void take_folder_choice();
     /// Звук, если он включён в настройках.

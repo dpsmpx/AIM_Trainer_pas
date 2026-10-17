@@ -12,6 +12,7 @@
 
 #include "core/help.h"
 #include "core/layout.h"
+#include "core/theme_editor.h"
 
 namespace aim::core {
 namespace {
@@ -284,7 +285,7 @@ TEST_F(MenuTest, SettingsStepToggleResetAndClose) {
     menu_.click(click_at(center(settings_toggle(kSettingsSoundRow))));
     EXPECT_FALSE(profile_.settings.sound);
     // Тему по кругу листает программа: темы игрока знает она (D-44).
-    menu_.click(click_at(center(settings_toggle(kSettingsThemeRow))));
+    menu_.click(click_at(center(settings_theme_cycle())));
     EXPECT_EQ(count<NextTheme>(menu_.take_requests()), 1);
     EXPECT_EQ(profile_.settings.theme, "dark");
     menu_.click(click_at(center(settings_toggle(kSettingsFontRow))));
@@ -314,6 +315,135 @@ TEST_F(MenuTest, SettingsStepToggleResetAndClose) {
     EXPECT_EQ(menu_.panel(), Panel::Settings);
     menu_.click(click_at({5, 5}));
     EXPECT_EQ(menu_.panel(), Panel::None);
+}
+
+// Редактор темы (D-51): открыть просит программа, правки — в меню.
+class ThemeEditorMenuTest : public MenuTest {
+protected:
+    ThemeEditorMenuTest() {
+        menu_.click(click_at(center(mini_button(MiniButton::Settings))));
+        menu_.click(click_at(center(settings_theme_edit())));
+        EXPECT_EQ(count<EditTheme>(menu_.take_requests()), 1);
+        EXPECT_EQ(menu_.panel(), Panel::Settings) << "редактор открывает программа";
+        menu_.open_theme_editor(kThemes.front().theme, "dark", "Своя 1", true);
+        EXPECT_EQ(menu_.panel(), Panel::ThemeEditor);
+    }
+    const ThemeEditor& editor() { return menu_.theme_editor(); }
+    void wheel_at(Vec2 p, float y) {
+        menu_.drag(p, false);  // курсор кадра
+        menu_.wheel({.y = y, .time = kLater});
+    }
+};
+
+TEST_F(ThemeEditorMenuTest, ThemeRowCyclesLeftEditsRight) {
+    const Rect row = settings_toggle(kSettingsThemeRow);
+    EXPECT_EQ(settings_theme_cycle().x1, row.x1);
+    EXPECT_EQ(settings_theme_edit().x2, row.x2);
+    EXPECT_LT(settings_theme_cycle().x2, settings_theme_edit().x1);
+}
+
+TEST_F(ThemeEditorMenuTest, RowsSelectSlidersSetDragFollows) {
+    menu_.click(click_at(center(theme_editor_row(2))));
+    EXPECT_EQ(editor().selected(), 2);
+    menu_.click(click_at(center(theme_editor_row(1))));  // акцент: не белый
+    const Rect red = theme_editor_slider(0);
+    menu_.click(click_at({static_cast<double>(red.x1), center(red).y}));
+    EXPECT_EQ(editor().channel(0), 0);
+    menu_.click(click_at({static_cast<double>(red.x2), center(red).y}));
+    EXPECT_EQ(editor().channel(0), 255);
+    // Зелёный: щелчок посередине, затем курсор — вправо за край, ЛКМ зажата.
+    const Rect green = theme_editor_slider(1);
+    menu_.click(click_at(center(green)));
+    EXPECT_NEAR(editor().channel(1), 128, 1);
+    menu_.drag({static_cast<double>(green.x2 + 50), 0}, true);
+    EXPECT_EQ(editor().channel(1), 255) << "за краем — край";
+    menu_.drag({static_cast<double>(green.x1), 0}, false);
+    menu_.drag({static_cast<double>(green.x1), 0}, true);
+    EXPECT_EQ(editor().channel(1), 255) << "ЛКМ отпущена — ползунок стоит";
+    EXPECT_TRUE(editor().changed());
+    EXPECT_EQ(menu_.panel(), Panel::ThemeEditor);
+}
+
+TEST_F(ThemeEditorMenuTest, WheelOverSliderStepsOverListScrolls) {
+    menu_.click(click_at(center(theme_editor_slider(3))));
+    const int alpha = editor().channel(3);
+    wheel_at(center(theme_editor_label(3)), 1.0F);
+    EXPECT_EQ(editor().channel(3), alpha + 1);
+    wheel_at(center(theme_editor_slider(3)), -2.0F);
+    EXPECT_EQ(editor().channel(3), alpha - 1);
+    wheel_at(center(theme_editor_list()), -1.0F);
+    EXPECT_EQ(editor().scroll(), 3) << "щелчок колёсика — три строки";
+    wheel_at({5, 5}, -1.0F);
+    EXPECT_EQ(editor().scroll(), 3) << "мимо списка и ползунков — ничего";
+}
+
+TEST_F(ThemeEditorMenuTest, KeysMoveSelectionEscapeDiscards) {
+    menu_.key({.key = Key::Down, .time = kLater});
+    menu_.key({.key = Key::PageDown, .time = kLater});
+    EXPECT_EQ(editor().selected(), 1 + kEditorRows);
+    menu_.key({.key = Key::Up, .time = kLater});
+    EXPECT_EQ(editor().selected(), kEditorRows);
+    menu_.click(click_at(center(theme_editor_slider(0))));
+    menu_.click(click_at({5, 5}));
+    EXPECT_EQ(menu_.panel(), Panel::ThemeEditor) << "щелчок мимо панели правки не теряет";
+    menu_.key({.key = Key::Escape, .time = kLater});
+    EXPECT_EQ(menu_.panel(), Panel::Settings);
+    EXPECT_EQ(count<SaveTheme>(menu_.take_requests()), 0);
+}
+
+TEST_F(ThemeEditorMenuTest, SaveAsksToWriteEditedTheme) {
+    menu_.click(click_at(center(theme_editor_row(1))));
+    menu_.click(click_at(
+        {static_cast<double>(theme_editor_slider(0).x1), center(theme_editor_slider(0)).y}));
+    menu_.click(click_at(center(theme_editor_save())));
+    EXPECT_EQ(menu_.panel(), Panel::Settings);
+    const std::vector<MenuRequest> r = menu_.take_requests();
+    ASSERT_EQ(r.size(), 1U);
+    const auto* save = std::get_if<SaveTheme>(&r.front());
+    ASSERT_NE(save, nullptr);
+    EXPECT_EQ(save->name, "Своя 1");
+    EXPECT_EQ(save->base, "dark");
+    EXPECT_EQ(save->theme.accent.r, 0);
+    EXPECT_EQ(save->theme.background, kThemes.front().theme.background);
+}
+
+TEST_F(ThemeEditorMenuTest, UnchangedPlayerThemeIsNotRewrittenCancelCloses) {
+    menu_.open_theme_editor(kThemes.front().theme, "dark", "моя", false);
+    menu_.click(click_at(center(theme_editor_save())));
+    EXPECT_EQ(menu_.panel(), Panel::Settings);
+    EXPECT_EQ(count<SaveTheme>(menu_.take_requests()), 0) << "писать нечего";
+    // Новая из встроенной без правок — копия: пишется.
+    menu_.open_theme_editor(kThemes.front().theme, "dark", "Своя 1", true);
+    menu_.click(click_at(center(theme_editor_save())));
+    EXPECT_EQ(count<SaveTheme>(menu_.take_requests()), 1);
+    menu_.open_theme_editor(kThemes.front().theme, "dark", "Своя 1", true);
+    menu_.click(click_at(center(theme_editor_cancel())));
+    EXPECT_EQ(menu_.panel(), Panel::Settings);
+    EXPECT_EQ(count<SaveTheme>(menu_.take_requests()), 0);
+}
+
+TEST_F(ThemeEditorMenuTest, LayoutFitsPanelWithoutOverlaps) {
+    const Rect p = theme_editor_panel();
+    const auto inside = [&](const Rect& r) {
+        return r.x1 >= p.x1 && r.x2 <= p.x2 && r.y1 >= p.y1 && r.y2 <= p.y2;
+    };
+    EXPECT_TRUE(inside(theme_editor_list()));
+    EXPECT_LE(theme_editor_row(kEditorRows - 1).y2, theme_editor_list().y2);
+    EXPECT_LT(theme_editor_row(0).x2, theme_editor_track().x1);
+    EXPECT_LT(theme_editor_list().x2, theme_editor_sample().x1);
+    for (int c = 0; c < kColorChannels; ++c) {
+        EXPECT_TRUE(inside(theme_editor_slider(c))) << c;
+        EXPECT_LT(theme_editor_label(c).y2, theme_editor_slider(c).y1 + 1) << c;
+        if (c > 0) {
+            EXPECT_LT(theme_editor_slider(c - 1).y2, theme_editor_label(c).y1) << c;
+        }
+    }
+    EXPECT_LT(theme_editor_sample().y2, theme_editor_label(0).y1);
+    EXPECT_LT(theme_editor_slider(kColorChannels - 1).y2, theme_editor_reset().y1);
+    EXPECT_LT(theme_editor_list().y2, theme_editor_save().y1);
+    EXPECT_TRUE(inside(theme_editor_save()));
+    EXPECT_TRUE(inside(theme_editor_cancel()));
+    EXPECT_LT(theme_editor_save().x2, theme_editor_cancel().x1);
 }
 
 TEST_F(MenuTest, DataFolderRowsAndExportAreRequests) {

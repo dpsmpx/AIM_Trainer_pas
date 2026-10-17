@@ -81,4 +81,22 @@ std::string fit_left(std::string_view prefix, std::string_view text, int width,
     return line(cut);
 }
 
+std::string fit_right(std::string_view text, int width, const Measure& measure) {
+    std::string head(text);
+    const auto line = [&](bool cut) { return head + (cut ? "…" : ""); };
+    bool cut = false;
+    while (!head.empty() && measure(line(cut)) > width) {
+        // Последний знак UTF-8: продолжения 10xxxxxx — с ним же.
+        std::size_t start = head.size() - 1;
+        while (start > 0 && (static_cast<unsigned char>(head[start]) & 0xC0U) == 0x80U)
+            --start;
+        head.erase(start);
+        // Пробел перед «…» — тоже прочь.
+        while (!head.empty() && head.back() == ' ')
+            head.pop_back();
+        cut = true;
+    }
+    return line(cut);
+}
+
 }  // namespace aim::core

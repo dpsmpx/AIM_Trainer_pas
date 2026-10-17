@@ -43,6 +43,28 @@ void panel_footer(Canvas& c, const core::Theme& th, const Rect& panel, std::stri
     c.text_centered(panel.x1, panel.y2 - 28, panel.x2, panel.y2 - 6, text, kText, th.text_dim);
 }
 
+// Строка не шире width шрифтом kText: конец — «…».
+std::string fit_text(Canvas& c, std::string_view s, int width) {
+    return core::fit_right(s, width,
+                           [&](std::string_view line) { return c.text_width(line, kText); });
+}
+
+// Образец цвета на шахматке цветов текста и фона: непрозрачность видна.
+void color_sample(Canvas& c, const core::Theme& th, const Rect& r, core::Rgba color) {
+    constexpr int kCell = 6;
+    c.fill_rect(r.x1, r.y1, r.x2, r.y2, th.text);
+    for (int y = r.y1; y < r.y2; y += kCell) {
+        for (int x = r.x1 + ((y - r.y1) / kCell % 2) * kCell; x < r.x2; x += 2 * kCell)
+            c.fill_rect(x, y, std::min(x + kCell, r.x2), std::min(y + kCell, r.y2), th.background);
+    }
+    c.fill_rect(r.x1, r.y1, r.x2, r.y2, color);
+    c.stroke_round_rect(r, 2, 2, {.color = th.panel_border});
+}
+
+// Каналы цвета в редакторе темы — по порядку core::ThemeEditor::channel.
+constexpr std::array<std::string_view, core::kColorChannels> kChannels{"Красный", "Зелёный",
+                                                                       "Синий", "Непрозрачность"};
+
 // Кнопки «−» и «+» ряда со ступенями.
 void steppers(Canvas& c, const core::Theme& th, const Rect& minus, const Rect& plus) {
     for (const Rect& r : {minus, plus})
@@ -129,7 +151,17 @@ void render_settings(Canvas& c, const core::Theme& th, const core::Settings& s,
                : std::format("Окончание: {} с", core::MeasureOptions{}.duration_s));
     stepper(core::kSettingsAverageRow, std::format("Среднее за N замеров: {}", s.average_runs));
     toggle(core::kSettingsSoundRow, std::format("Звук: {}", on_off(s.sound)));
-    toggle(core::kSettingsThemeRow, "Тема: " + core::theme_title(s.theme));
+    // «Тема» — по кругу, «Изменить» — редактор (D-51); длинное имя темы
+    // игрока — с «…».
+    const Rect cycle = core::settings_theme_cycle();
+    c.fill_round_rect(cycle, 8, 8, th.row);
+    c.pair_centered(cycle,
+                    "Тема: " + fit_text(c, core::theme_title(s.theme),
+                                        cycle.x2 - cycle.x1 - 16 - c.text_width("Тема: ", kText)),
+                    kText, th.label, th.text);
+    const Rect edit = core::settings_theme_edit();
+    c.fill_round_rect(edit, 8, 8, th.control);
+    c.text_centered(edit, "Изменить", kText, th.text);
     toggle(core::kSettingsFontRow,
            std::string("Шрифт: ") + (s.font == 1 ? "DejaVu Sans Mono" : "DejaVu Sans Condensed"));
     toggle(core::kSettingsMenuEffectsRow, std::format("Эффекты меню: {}", on_off(s.menu_effects)));
@@ -147,6 +179,83 @@ void render_settings(Canvas& c, const core::Theme& th, const core::Settings& s,
                     "Размер, жизнь цели, жизни и окончание — для всех наборов. Клик вне "
                     "панели — закрыть.",
                     kText, th.text_dim);
+}
+
+void render_theme_editor(Canvas& c, const core::Theme& th, const core::ThemeEditor& e) {
+    const Rect p = core::theme_editor_panel();
+    panel_back(c, th, p);
+    panel_title(c, th, p, 4, "Редактор темы");
+    const std::string where =
+        e.new_file() && core::builtin_theme(e.base()) != nullptr
+            ? std::format("«{}» — встроенная: запишется темой «{}»", core::theme_title(e.base()),
+                          e.name())
+            : std::format("Тема «{}» — файл themes/{}.ini", e.name(), e.name());
+    c.text_centered(p.x1 + 16, p.y1 + 34, p.x2 - 16, p.y1 + 54,
+                    fit_text(c, where, p.x2 - p.x1 - 40), kText, th.text_dim);
+
+    // Список ролей: образец и что красит.
+    for (int i = 0; i < core::kEditorRows; ++i) {
+        const int role = e.scroll() + i;
+        const core::ThemeKey& k = core::kThemeKeys.at(static_cast<std::size_t>(role));
+        const Rect r = core::theme_editor_row(i);
+        if (role == e.selected()) {
+            c.fill_round_rect(r, 6, 6, th.row);
+            c.stroke_round_rect(r, 6, 6, {.color = th.accent});
+        }
+        color_sample(c, th, {r.x1 + 4, r.y1 + 3, r.x1 + 22, r.y1 + 21},
+                     core::theme_color(e.theme(), k));
+        const int x = r.x1 + 30;
+        c.text_left(x, r.y1 + 1, r.x2 - 4, r.y2, fit_text(c, k.meaning, r.x2 - 4 - x), kText,
+                    th.text);
+    }
+    const Rect track = core::theme_editor_track();
+    c.fill_round_rect(track, 4, 4, th.row);
+    const int track_h = track.y2 - track.y1;
+    const int thumb_h =
+        round_int(static_cast<double>(track_h) * core::kEditorRows / core::kThemeRoles);
+    const int thumb_y = track.y1 + round_int(static_cast<double>(track_h - thumb_h) * e.scroll() /
+                                             core::kEditorMaxScroll);
+    c.fill_round_rect(track.x1, thumb_y, track.x2, thumb_y + thumb_h, 4, 4, th.accent);
+
+    // Выбранная роль: ключ файла, что красит, образец, цвет и каналы.
+    const core::ThemeKey& k = e.key();
+    const Rect sample = core::theme_editor_sample();
+    const int rx1 = sample.x1;
+    const int rx2 = p.x2 - 16;
+    c.text_left(rx1, p.y1 + 56, rx2, p.y1 + 78, k.key, kTextBold, th.accent);
+    c.text_left(rx1, p.y1 + 80, rx2, p.y1 + 126, k.meaning, kText, th.text);
+    color_sample(c, th, sample, e.color());
+    const core::Rgba col = e.color();
+    c.text_left(sample.x2 + 16, sample.y1 + 30, rx2, sample.y2,
+                std::format("#{:02X}{:02X}{:02X}{:02X}", col.r, col.g, col.b, col.a), kText,
+                th.text);
+    for (int ch = 0; ch < core::kColorChannels; ++ch) {
+        // Подпись — от левого края ползунка: рамка — по ширине строки.
+        const Rect label = core::theme_editor_label(ch);
+        const std::string text =
+            std::format("{}: {}", kChannels.at(static_cast<std::size_t>(ch)), e.channel(ch));
+        c.pair_centered(label.x1, label.y1, label.x1 + c.text_width(text, kText), label.y2, text,
+                        kText, th.label, th.text);
+        const Rect s = core::theme_editor_slider(ch);
+        const int mid = (s.y1 + s.y2) / 2;
+        c.fill_round_rect(s.x1, mid - 4, s.x2, mid + 4, 4, 4, th.row);
+        const int x = s.x1 + round_int(static_cast<double>(s.x2 - s.x1) * e.channel(ch) / 255);
+        if (x > s.x1 + 4) c.fill_round_rect(s.x1, mid - 4, x, mid + 4, 4, 4, th.accent);
+        c.fill_circle(x, mid, 8, th.text);
+    }
+    const Rect reset = core::theme_editor_reset();
+    c.fill_round_rect(reset, 8, 8, th.control);
+    c.text_centered(reset, "Как в основе", kText, th.text);
+
+    c.text_centered(p.x1 + 16, p.y1 + 476, p.x2 - 16, p.y1 + 500,
+                    "↑ ↓ — роль · колёсико над ползунком — ±1 · Esc — закрыть без записи", kText,
+                    th.text_dim);
+    const Rect save = core::theme_editor_save();
+    c.fill_round_rect(save, 8, 8, e.changed() || e.new_file() ? th.good : faded(th.good, 0.4));
+    c.text_centered(save, "Сохранить", kText, th.text);
+    const Rect cancel = core::theme_editor_cancel();
+    c.fill_round_rect(cancel, 8, 8, th.control);
+    c.text_centered(cancel, "Отмена", kText, th.text);
 }
 
 // Опция, которая к замеру не относится, — бледная и с прочерком.

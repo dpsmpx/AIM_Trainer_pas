@@ -179,6 +179,7 @@ public:
 
     core::Profile& profile() { return profile_; }
     core::Flow& flow() { return flow_; }
+    const core::Menu& menu() const { return menu_; }
     Screens& screens() { return screens_; }
 
 private:
@@ -335,6 +336,23 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         tour.shot("settings_effects_off");
         tour.key(core::Key::Escape);
         tour.shot("menu_effects_off");
+        // Редактор темы (D-51): встроенная «Тёмная» запишется темой «Своя 1».
+        tour.click(center(core::mini_button(core::MiniButton::Settings)));
+        tour.click(center(core::settings_theme_edit()));
+        ASSERT_EQ(tour.menu().panel(), core::Panel::ThemeEditor);
+        tour.shot("theme_editor");
+        tour.click(center(core::theme_editor_row(1)));
+        tour.click(center(core::theme_editor_slider(0)));
+        tour.key(core::Key::PageDown);
+        tour.key(core::Key::PageDown);
+        tour.shot("theme_editor_end");
+        tour.click(center(core::theme_editor_save()));
+        tour.frame();  // уведомление «Тема … записана»
+        tour.wait(core::ms(400));
+        tour.shot("theme_saved");
+        EXPECT_EQ(tour.profile().settings.theme, "Своя 1");
+        EXPECT_TRUE(platform::Storage(dir + "themes/").exists("Своя 1.ini"));
+        tour.key(core::Key::Escape);
 
         tour.screens().shutdown();
         EXPECT_EQ(tour.screens().clipped_texts(), 0U) << "надписи не поместились — журнал теста";

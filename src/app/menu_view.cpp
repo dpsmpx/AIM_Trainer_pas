@@ -348,6 +348,7 @@ void MenuView::render(Canvas& c, Toasts& toasts, const core::Theme& theme, const
             break;
         case core::Panel::Profiles: render_profiles(c, theme, menu.profile_number()); break;
         case core::Panel::Constructor: render_constructor(c, theme, profile); break;
+        case core::Panel::ThemeEditor: render_theme_editor(c, theme, menu.theme_editor()); break;
         case core::Panel::None: break;
     }
     if (menu.tutorial_shown()) render_tutorial(c, theme, menu.tutorial_step());

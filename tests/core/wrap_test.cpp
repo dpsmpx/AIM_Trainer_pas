@@ -60,5 +60,15 @@ TEST(FitLeft, KeepsShortTextAndCutsFromTheLeft) {
     EXPECT_EQ(fit_left("Папка: ", "длинный", 50, kMono), "Папка: …") << "хвоста не осталось";
 }
 
+TEST(FitRight, KeepsShortTextAndCutsTheEndByUtf8Chars) {
+    EXPECT_EQ(fit_right("фон окна", 200, kMono), "фон окна");
+    const std::string cut = fit_right("акцент: разделы справки, полоса", 150, kMono);
+    EXPECT_EQ(cut, "акцент: раздел…");
+    EXPECT_LE(kMono(cut), 150);
+    // Пробел перед «…» отброшен: «акцент:…», а не «акцент: …».
+    EXPECT_EQ(fit_right("акцент: разделы", 90, kMono), "акцент:…");
+    EXPECT_EQ(fit_right("длинный", 5, kMono), "…") << "ничего не осталось";
+}
+
 }  // namespace
 }  // namespace aim::core

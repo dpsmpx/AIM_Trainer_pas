@@ -118,6 +118,24 @@ std::optional<std::string> PlayerFiles::read_theme(std::string_view name) const 
     return folder.read(std::string(name) + ".ini");
 }
 
+bool PlayerFiles::save_theme(std::string_view name, std::string_view text, std::string& error) {
+    if (!storage_) {
+        error = "нет папки игрока";
+        return false;
+    }
+    const std::optional<platform::Storage> folder =
+        platform::Storage::open(storage_->path(core::kThemeFolder), error);
+    if (!folder) return false;
+    const std::string file = std::string(name) + ".ini";
+    if (const std::optional<std::string> old = folder->read(file);
+        old && *old != text && !folder->write(file + ".bak", *old, error)) {
+        return false;
+    }
+    if (!folder->write(file, text, error)) return false;
+    scan_themes();
+    return true;
+}
+
 void PlayerFiles::scan_replays() {
     replays_.clear();
     if (!storage_ || !storage_->exists(core::kReplayFolder)) return;

@@ -24,4 +24,8 @@ std::vector<std::string> wrap_lines(std::string_view s, int max_width, const Mea
 std::string fit_left(std::string_view prefix, std::string_view text, int width,
                      const Measure& measure);
 
+/// text не шире width: конец отрезается по знакам UTF-8 и заменяется «…» —
+/// пояснение роли в строке списка: «акцент: разделы справки, полоса…».
+std::string fit_right(std::string_view text, int width, const Measure& measure);
+
 }  // namespace aim::core

@@ -97,6 +97,10 @@ Rect settings_plus(int row);
 /// Строка-кнопка во всю ширину панели.
 Rect settings_toggle(int row);
 Rect settings_reset();
+/// Строка «Тема»: слева — следующая тема по кругу, справа — «Изменить»
+/// (редактор темы, D-51).
+Rect settings_theme_cycle();
+Rect settings_theme_edit();
 
 // ---- Справка ----
 inline constexpr int kHelpW = 620;
@@ -119,6 +123,29 @@ Rect constructor_row(int row);
 Rect constructor_minus(int row);
 Rect constructor_plus(int row);
 Rect constructor_start();
+
+// ---- Редактор темы (D-51): список ролей слева, цвет роли справа ----
+inline constexpr int kEditorW = 760;
+inline constexpr int kEditorH = 560;
+inline constexpr int kEditorRowH = 26;  ///< шаг строк списка ролей
+inline constexpr int kEditorRows = 16;  ///< строк списка на панели сразу
+Rect theme_editor_panel();
+/// Список ролей целиком: колёсико над ним листает список.
+Rect theme_editor_list();
+/// Строка списка: visible — видимая строка, 0…kEditorRows − 1.
+Rect theme_editor_row(int visible);
+/// Полоса прокрутки списка.
+Rect theme_editor_track();
+/// Образец цвета выбранной роли.
+Rect theme_editor_sample();
+/// Ползунок канала channel (0 — красный, 1 — зелёный, 2 — синий,
+/// 3 — непрозрачность): подпись сверху, полоса — его место щелчка.
+Rect theme_editor_label(int channel);
+Rect theme_editor_slider(int channel);
+/// «Как в основе»: цвет роли из встроенной темы.
+Rect theme_editor_reset();
+Rect theme_editor_save();
+Rect theme_editor_cancel();
 
 // ---- Рекорды наборов ----
 inline constexpr int kRecordsW = 760;

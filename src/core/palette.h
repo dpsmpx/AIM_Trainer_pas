@@ -64,6 +64,8 @@ struct Theme {
 
     /// Цель цвета color: 0 — для ЛКМ, 1 — для ПКМ.
     [[nodiscard]] Rgba target(int color) const { return color == 1 ? target_right : target_left; }
+
+    friend bool operator==(const Theme&, const Theme&) = default;
 };
 
 namespace detail {

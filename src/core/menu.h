@@ -4,19 +4,21 @@
 // кнопке набора или плашке (D-37), «Свой набор» — конструктор со всеми
 // опциями замера, кнопки внизу и панели поверх меню, туториал первого
 // запуска, переключатель эффектов — щелчок по пустому месту и строка
-// настроек (D-47). Геометрия — core/layout.h.
+// настроек (D-47), редактор темы (D-51). Геометрия — core/layout.h.
 //
 // Файлы меню не трогает: что записать и что прочитать, программа берёт из
 // take_requests.
 
 #include <cstdint>
 #include <optional>
+#include <string>
 #include <variant>
 #include <vector>
 
 #include "core/flow.h"
 #include "core/layout.h"
 #include "core/profile.h"
+#include "core/theme_editor.h"
 
 namespace aim::core {
 
@@ -29,6 +31,7 @@ enum class Panel : std::uint8_t {
     History,
     Profiles,
     Constructor,  ///< «Свой набор» (D-37)
+    ThemeEditor,  ///< редактор темы (D-51)
 };
 
 /// Записать профиль: изменились настройки, тема, туториал, набор.
@@ -51,8 +54,18 @@ struct NextTheme {};
 struct PlayReplay {
     MeasureOptions options;
 };
+/// «Изменить» у темы в настройках: открыть редактор темой из настроек —
+/// какая она и куда запишется, знает программа (D-51).
+struct EditTheme {};
+/// «Сохранить» в редакторе: тема theme с основой base — в файл темы игрока
+/// name, и она — тема профиля.
+struct SaveTheme {
+    std::string name;
+    Theme theme;
+    std::string base;
+};
 using MenuRequest = std::variant<SaveProfile, SwitchProfile, ExportHistory, OpenDataFolder,
-                                 ChooseDataFolder, PlayReplay, NextTheme>;
+                                 ChooseDataFolder, PlayReplay, NextTheme, EditTheme, SaveTheme>;
 
 /// Шагов туториала первого запуска.
 inline constexpr int kTutorialSteps = 4;
@@ -68,8 +81,8 @@ public:
     /// Курсор над меню: кнопка набора под ним — выбранный набор, если
     /// панелей и туториала нет.
     void hover(Vec2 cursor, Nanoseconds now);
-    /// Ползунок справки тянется, пока зажата ЛКМ, нажатая на полосе
-    /// прокрутки; left_held — состояние ЛКМ в кадре.
+    /// Ползунок справки и ползунок цвета в редакторе темы тянутся, пока
+    /// зажата ЛКМ, нажатая на них; left_held — состояние ЛКМ в кадре.
     void drag(Vec2 cursor, bool left_held);
 
     std::optional<MeasureOptions> click(const ClickInput& click) override;
@@ -78,6 +91,10 @@ public:
 
     /// Профиль сменился (программа открыла другой файл).
     void set_profile_number(int number) { profile_number_ = number; }
+    /// Редактор темы — на месте настроек (ответ на EditTheme): правится
+    /// theme с основой base, запишется темой name; new_file — файла ещё нет.
+    void open_theme_editor(const Theme& theme, std::string base, std::string name, bool new_file);
+    [[nodiscard]] const ThemeEditor& theme_editor() const { return editor_; }
 
     /// Пункт под курсором или выбранный последним: набор (kPresets) или
     /// kCustomItem.
@@ -98,6 +115,13 @@ private:
     void click_settings(Vec2 p);
     void click_help(Vec2 p);
     void click_records(Vec2 p);
+    void click_theme_editor(Vec2 p);
+    /// Канал channel цвета — по месту x на его ползунке.
+    void set_channel_at(int channel, double x);
+    /// Колёсико в редакторе темы: над списком — листать, над ползунком —
+    /// канал на notches.
+    void wheel_theme_editor(int notches);
+    void key_theme_editor(Key key);
     /// Щелчок в конструкторе; «Начать» — опции «Своего набора».
     std::optional<MeasureOptions> click_constructor(Vec2 p);
     void scroll_help(int lines);
@@ -114,6 +138,9 @@ private:
     int selected_ = 0;
     int help_scroll_ = 0;
     bool dragging_help_ = false;  // ЛКМ нажата на полосе и ещё не отпущена
+    ThemeEditor editor_;
+    int dragging_channel_ = -1;  // ползунок цвета под зажатой ЛКМ; нет — −1
+    Vec2 cursor_;  // курсор прошлого кадра — для колёсика
     Nanoseconds entered_at_ = 0;
     std::vector<MenuRequest> requests_;
 };

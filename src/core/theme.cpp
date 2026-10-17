@@ -54,17 +54,15 @@ const std::array<ThemeKey, 37> kThemeKeys{{
 // У каждой роли темы — свой ключ: новая роль без ключа не соберётся.
 static_assert(std::tuple_size_v<decltype(kThemeKeys)> == sizeof(Theme) / sizeof(Rgba));
 
-namespace {
-
-Rgba& color_of(Theme& t, const ThemeKey& k) {
-    return k.field != nullptr ? t.*k.field : t.presets.at(static_cast<std::size_t>(k.preset));
+Rgba& theme_color(Theme& theme, const ThemeKey& key) {
+    return key.field != nullptr ? theme.*key.field
+                                : theme.presets.at(static_cast<std::size_t>(key.preset));
 }
 
-Rgba color_of(const Theme& t, const ThemeKey& k) {
-    return k.field != nullptr ? t.*k.field : t.presets.at(static_cast<std::size_t>(k.preset));
+Rgba theme_color(const Theme& theme, const ThemeKey& key) {
+    return key.field != nullptr ? theme.*key.field
+                                : theme.presets.at(static_cast<std::size_t>(key.preset));
 }
-
-}  // namespace
 
 const BuiltinTheme* builtin_theme(std::string_view id) {
     for (const BuiltinTheme& b : kThemes)
@@ -98,10 +96,12 @@ ParsedTheme read_theme(std::string_view text) {
     for (const std::string_view raw : lines) {
         const std::string_view line = trim(raw);
         if (!line.starts_with("base=")) continue;
-        if (const BuiltinTheme* b = builtin_theme(trim(line.substr(5))))
+        if (const BuiltinTheme* b = builtin_theme(trim(line.substr(5)))) {
             parsed.theme = b->theme;
-        else
+            parsed.base = b->id;
+        } else {
             ++parsed.bad_lines;
+        }
     }
     for (const std::string_view raw : lines) {
         const std::string_view line = trim(raw);
@@ -118,7 +118,7 @@ ParsedTheme read_theme(std::string_view text) {
             ++parsed.bad_lines;
             continue;
         }
-        color_of(parsed.theme, *k) = *color;
+        theme_color(parsed.theme, *k) = *color;
     }
     return parsed;
 }
@@ -126,13 +126,19 @@ ParsedTheme read_theme(std::string_view text) {
 std::string write_theme(const Theme& theme, std::string_view newline) {
     std::string out;
     for (const ThemeKey& k : kThemeKeys) {
-        const Rgba c = color_of(theme, k);
+        const Rgba c = theme_color(theme, k);
         out += std::format("; {}{}", k.meaning, newline);
         out += c.a == 255 ? std::format("{}=#{:02X}{:02X}{:02X}{}", k.key, c.r, c.g, c.b, newline)
                           : std::format("{}=#{:02X}{:02X}{:02X}{:02X}{}", k.key, c.r, c.g, c.b, c.a,
                                         newline);
     }
     return out;
+}
+
+std::string write_theme_file(const Theme& theme, std::string_view base, std::string_view newline) {
+    return std::format("; Тема DP AIM Trainer — записана редактором тем{}base={}{}", newline, base,
+                       newline) +
+           write_theme(theme, newline);
 }
 
 std::optional<std::string> theme_name_of_file(std::string_view file) {
@@ -154,6 +160,13 @@ std::string next_theme(std::string_view current, const std::vector<std::string>&
     const auto it = std::find(all.begin(), all.end(), current);
     if (it == all.end() || std::next(it) == all.end()) return all.front();
     return *std::next(it);
+}
+
+std::string free_theme_name(const std::vector<std::string>& names) {
+    for (int n = 1;; ++n) {
+        std::string name = std::format("Своя {}", n);
+        if (std::find(names.begin(), names.end(), name) == names.end()) return name;
+    }
 }
 
 }  // namespace aim::core

@@ -77,7 +77,9 @@ void Menu::click_settings(Vec2 p) {
     } else if (settings_toggle(kSettingsSoundRow).contains(p)) {
         s.sound = !s.sound;
         requests_.emplace_back(SaveProfile{});
-    } else if (settings_toggle(kSettingsThemeRow).contains(p)) {
+    } else if (settings_theme_edit().contains(p)) {
+        requests_.emplace_back(EditTheme{});
+    } else if (settings_theme_cycle().contains(p)) {
         requests_.emplace_back(NextTheme{});
     } else if (settings_toggle(kSettingsFontRow).contains(p)) {
         s.font = (s.font + 1) % kFontCount;
@@ -137,6 +139,7 @@ std::optional<MeasureOptions> Menu::click(const ClickInput& click) {
             return std::nullopt;
         case Panel::Settings: click_settings(p); return std::nullopt;
         case Panel::Constructor: return click_constructor(p);
+        case Panel::ThemeEditor: click_theme_editor(p); return std::nullopt;
         case Panel::None: break;
     }
     constexpr std::array<std::pair<MiniButton, Panel>, 6> kOpens{{
@@ -245,22 +248,114 @@ void Menu::click_help(Vec2 p) {
     }
 }
 
+void Menu::open_theme_editor(const Theme& theme, std::string base, std::string name,
+                             bool new_file) {
+    editor_.open(theme, std::move(base), std::move(name), new_file);
+    dragging_channel_ = -1;
+    panel_ = Panel::ThemeEditor;
+}
+
+void Menu::set_channel_at(int channel, double x) {
+    const Rect s = theme_editor_slider(channel);
+    const double share = (x - s.x1) / (s.x2 - s.x1);
+    editor_.set_channel(channel, static_cast<int>(std::lround(share * 255)));
+}
+
+void Menu::click_theme_editor(Vec2 p) {
+    for (int c = 0; c < kColorChannels; ++c) {
+        if (theme_editor_slider(c).contains(p)) {
+            // Место щелчка — значение; дальше ползунок — за курсором, пока
+            // ЛКМ зажата.
+            set_channel_at(c, p.x);
+            dragging_channel_ = c;
+            return;
+        }
+    }
+    for (int i = 0; i < kEditorRows; ++i) {
+        if (theme_editor_row(i).contains(p)) {
+            editor_.select(editor_.scroll() + i);
+            return;
+        }
+    }
+    if (theme_editor_track().contains(p)) {
+        const Rect t = theme_editor_track();
+        const double share = (p.y - t.y1) / (t.y2 - t.y1);
+        editor_.scroll_by(static_cast<int>(std::lround(share * kEditorMaxScroll)) -
+                          editor_.scroll());
+    } else if (theme_editor_reset().contains(p)) {
+        editor_.reset_role();
+    } else if (theme_editor_save().contains(p)) {
+        // Не менялось — и писать нечего; новая тема из встроенной — копия.
+        if (editor_.changed() || editor_.new_file())
+            requests_.emplace_back(SaveTheme{
+                .name = editor_.name(), .theme = editor_.theme(), .base = editor_.base()});
+        panel_ = Panel::Settings;
+    } else if (theme_editor_cancel().contains(p)) {
+        panel_ = Panel::Settings;
+    }
+    // Мимо панели — ничего: правки не теряются от случайного щелчка.
+}
+
 void Menu::drag(Vec2 cursor, bool left_held) {
-    if (!left_held || panel_ != Panel::Help) {
+    cursor_ = cursor;
+    if (!left_held) {
         dragging_help_ = false;
+        dragging_channel_ = -1;
         return;
     }
-    if (dragging_help_) scroll_help_to(cursor.y);
+    if (panel_ == Panel::Help && dragging_help_) scroll_help_to(cursor.y);
+    if (panel_ == Panel::ThemeEditor && dragging_channel_ >= 0)
+        set_channel_at(dragging_channel_, cursor.x);
+}
+
+void Menu::wheel_theme_editor(int notches) {
+    if (theme_editor_list().contains(cursor_)) {
+        editor_.scroll_by(-3 * notches);
+        return;
+    }
+    for (int c = 0; c < kColorChannels; ++c) {
+        const Rect label = theme_editor_label(c);
+        const Rect slider = theme_editor_slider(c);
+        if (label.contains(cursor_) || slider.contains(cursor_)) {
+            editor_.set_channel(c, editor_.channel(c) + notches);
+            return;
+        }
+    }
 }
 
 void Menu::wheel(const WheelInput& wheel) {
-    if (panel_ != Panel::Help || tutorial_) return;
-    // Щелчок колёсика — три строки; от себя — вверх.
+    if (tutorial_) return;
+    // От себя — вверх и больше.
+    const auto notches = static_cast<int>(std::lround(wheel.y));
+    if (panel_ == Panel::ThemeEditor) {
+        wheel_theme_editor(notches);
+        return;
+    }
+    if (panel_ != Panel::Help) return;
+    // Щелчок колёсика — три строки.
     constexpr int kLinesPerNotch = 3;
     scroll_help(-static_cast<int>(std::lround(wheel.y * kLinesPerNotch)));
 }
 
+void Menu::key_theme_editor(Key key) {
+    switch (key) {
+        case Key::Up: editor_.select(editor_.selected() - 1); return;
+        case Key::Down: editor_.select(editor_.selected() + 1); return;
+        case Key::PageUp: editor_.select(editor_.selected() - kEditorRows); return;
+        case Key::PageDown: editor_.select(editor_.selected() + kEditorRows); return;
+        // Esc — к настройкам без записи.
+        case Key::Escape: panel_ = Panel::Settings; return;
+        case Key::Space:
+        case Key::R:
+        case Key::M: return;
+    }
+}
+
 void Menu::key(const KeyInput& key) {
+    if (panel_ == Panel::ThemeEditor && !tutorial_) {
+        key_theme_editor(key.key);
+        return;
+    }
     if (panel_ == Panel::Help && !tutorial_) {
         switch (key.key) {
             case Key::Up: scroll_help(-1); return;

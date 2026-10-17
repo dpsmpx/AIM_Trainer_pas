@@ -68,6 +68,10 @@ public:
     [[nodiscard]] const std::vector<std::string>& themes() const { return themes_; }
     /// Текст темы игрока name; нет файла — пусто.
     [[nodiscard]] std::optional<std::string> read_theme(std::string_view name) const;
+    /// Записать тему игрока name текстом text (редактор темы, D-51): прежний
+    /// файл с другим текстом — копией ИМЯ.ini.bak, пояснения игрока не
+    /// пропадают. false — error для уведомления.
+    bool save_theme(std::string_view name, std::string_view text, std::string& error);
 
     /// «Экспорт в CSV»: копия истории — export_profileN_ГГГГММДД.csv в папке
     /// сохранений (D-33). Истории нет — false и error «нет данных».

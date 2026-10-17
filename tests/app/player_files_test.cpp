@@ -294,6 +294,24 @@ TEST_F(PlayerFilesTest, PlayerThemesAreListedReadAndMoved) {
     EXPECT_FALSE(platform::Storage(other + "themes/").exists("заметки.txt"));
 }
 
+TEST_F(PlayerFilesTest, EditorThemeIsWrittenOldTextKeptAsBackup) {
+    PlayerFiles f = files();
+    f.load(messages_);
+    // Папки тем ещё нет — создаётся; тема — в списке сразу (D-51).
+    ASSERT_TRUE(f.save_theme("Своя 1", "background=#000000\n", error_)) << error_;
+    EXPECT_EQ(f.themes(), (std::vector<std::string>{"Своя 1"}));
+    EXPECT_EQ(f.read_theme("Своя 1"), "background=#000000\n");
+    const platform::Storage themes(dir_ + "themes/");
+    EXPECT_FALSE(themes.exists("Своя 1.ini.bak")) << "прежнего файла не было";
+    // Тот же текст — копии не нужно; другой — прежний текст в .bak.
+    ASSERT_TRUE(f.save_theme("Своя 1", "background=#000000\n", error_)) << error_;
+    EXPECT_FALSE(themes.exists("Своя 1.ini.bak"));
+    ASSERT_TRUE(f.save_theme("Своя 1", "background=#FFFFFF\n", error_)) << error_;
+    EXPECT_EQ(themes.read("Своя 1.ini.bak"), "background=#000000\n");
+    EXPECT_EQ(f.read_theme("Своя 1"), "background=#FFFFFF\n");
+    EXPECT_EQ(f.themes(), (std::vector<std::string>{"Своя 1"})) << ".bak — не тема";
+}
+
 TEST_F(PlayerFilesTest, SecondChangeInAMinuteGetsItsOwnBackup) {
     const std::string other = dir_ + "other/";
     PlayerFiles f = files();
@@ -359,6 +377,9 @@ TEST_F(PlayerFilesTest, NoFolderSaysSoAndKeepsProfileInMemory) {
     ASSERT_EQ(messages_.size(), 1U);
     EXPECT_NE(messages_[0].find("no home"), std::string::npos);
     EXPECT_FALSE(f.save(p, error_));
+    EXPECT_FALSE(error_.empty());
+    error_.clear();
+    EXPECT_FALSE(f.save_theme("Своя 1", "background=#000000\n", error_));
     EXPECT_FALSE(error_.empty());
 }
 

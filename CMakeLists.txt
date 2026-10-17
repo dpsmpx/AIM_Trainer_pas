@@ -115,6 +115,7 @@ add_library(aim_core STATIC
     src/core/target.cpp
     src/core/text.cpp
     src/core/theme.cpp
+    src/core/theme_editor.cpp
     src/core/tone.cpp
     src/core/wrap.cpp)
 target_include_directories(aim_core PUBLIC src)

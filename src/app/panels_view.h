@@ -1,9 +1,10 @@
 #pragma once
 
 // Панели поверх меню и туториал первого запуска на холсте app/canvas.h:
-// справка, настройки, «Свой набор» (D-37), рекорды наборов (D-38, D-39),
-// достижения, история, профили. Что открыто — core/menu.h, геометрия —
-// core/layout.h; меню под панелями — app/menu_view.h.
+// справка, настройки, «Свой набор» (D-37), редактор темы (D-51), рекорды
+// наборов (D-38, D-39), достижения, история, профили. Что открыто —
+// core/menu.h, геометрия — core/layout.h; меню под панелями —
+// app/menu_view.h.
 
 #include <string>
 #include <string_view>
@@ -12,6 +13,7 @@
 #include "app/player_files.h"
 #include "core/palette.h"
 #include "core/profile.h"
+#include "core/theme_editor.h"
 
 namespace aim::app {
 
@@ -22,6 +24,9 @@ void render_settings(Canvas& c, const core::Theme& th, const core::Settings& s,
                      std::string_view folder);
 /// «Свой набор»: заготовки, строки опций, «Начать замер» (D-37).
 void render_constructor(Canvas& c, const core::Theme& th, const core::Profile& profile);
+/// Редактор темы (D-51): роли с образцами, цвет выбранной — ползунками;
+/// th — тема из редактора: правки видны сразу.
+void render_theme_editor(Canvas& c, const core::Theme& th, const core::ThemeEditor& e);
 /// Рекорды наборов: лучший замер и среднее за N; «▶» — у набора с реплеем.
 void render_records(Canvas& c, const core::Theme& th, const core::Profile& profile,
                     const PlayerFiles& files);

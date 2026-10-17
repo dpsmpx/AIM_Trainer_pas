@@ -38,6 +38,8 @@ void Screens::start(core::Nanoseconds now) {
 }
 
 const core::Theme& Screens::theme() {
+    // Редактор открыт — его цвета на всех экранах сразу (D-51).
+    if (menu_.panel() == core::Panel::ThemeEditor) return menu_.theme_editor().theme();
     const std::string& name = profile_.settings.theme;
     std::string key = files_.folder() + '\n' + name;
     if (key == theme_for_) return theme_;
@@ -58,6 +60,33 @@ const core::Theme& Screens::theme() {
     if (parsed.bad_lines > 0)
         message(std::format("Тема «{}»: неверных строк — {}", name, parsed.bad_lines));
     return theme_;
+}
+
+void Screens::edit_theme() {
+    const std::string name = profile_.settings.theme;
+    const core::Theme current = theme();
+    // Встроенная тема не меняется: правка запишется новой темой игрока.
+    if (const core::BuiltinTheme* b = core::builtin_theme(name)) {
+        menu_.open_theme_editor(current, std::string(b->id), core::free_theme_name(files_.themes()),
+                                true);
+        return;
+    }
+    const std::optional<std::string> text = files_.read_theme(name);
+    menu_.open_theme_editor(current, text ? core::read_theme(*text).base : std::string("dark"),
+                            name, !text);
+}
+
+void Screens::save_theme(const core::SaveTheme& t) {
+    std::string error;
+    if (!files_.save_theme(t.name, core::write_theme_file(t.theme, t.base, platform::kNewline),
+                           error)) {
+        message("Тема не записана: " + error);
+        return;
+    }
+    profile_.settings.theme = t.name;
+    theme_for_.clear();  // тот же файл с новыми цветами — перечитать
+    message(std::format("Тема «{}» записана", t.name));
+    save();
 }
 
 void Screens::save() {
@@ -189,6 +218,8 @@ void Screens::menu_request(const core::MenuRequest& r, core::Flow& flow, core::N
                     core::next_theme(profile_.settings.theme, files_.themes());
                 save();
             },
+            [&](const core::EditTheme&) { edit_theme(); },
+            [&](const core::SaveTheme& t) { save_theme(t); },
             [&](const core::PlayReplay& p) {
                 std::string error;
                 std::optional<core::Replay> replay = files_.load_replay(p.options, error);

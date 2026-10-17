@@ -66,6 +66,16 @@ Rect settings_reset() {
     return {x, y, x + 180, y + 32};
 }
 
+Rect settings_theme_edit() {
+    const Rect t = settings_toggle(kSettingsThemeRow);
+    return {t.x2 - 120, t.y1, t.x2, t.y2};
+}
+
+Rect settings_theme_cycle() {
+    const Rect t = settings_toggle(kSettingsThemeRow);
+    return {t.x1, t.y1, settings_theme_edit().x1 - 8, t.y2};
+}
+
 Rect help_panel() {
     const int x = (kW - kHelpW) / 2;
     const int y = (kH - kHelpH) / 2;
@@ -115,6 +125,69 @@ Rect constructor_start() {
     const int x = (p.x1 + p.x2) / 2 - 90;
     const int y = p.y1 + 124 + kOptionRows * kConstructorRowH + 6;
     return {x, y, x + 180, y + 34};
+}
+
+Rect theme_editor_panel() {
+    const int x = (kW - kEditorW) / 2;
+    const int y = (kH - kEditorH) / 2;
+    return {x, y, x + kEditorW, y + kEditorH};
+}
+
+Rect theme_editor_list() {
+    const Rect p = theme_editor_panel();
+    return {p.x1 + 16, p.y1 + 56, p.x1 + 380, p.y1 + 56 + kEditorRows * kEditorRowH};
+}
+
+Rect theme_editor_row(int visible) {
+    const Rect l = theme_editor_list();
+    const int y = l.y1 + visible * kEditorRowH;
+    return {l.x1, y, l.x2 - 14, y + kEditorRowH - 2};
+}
+
+Rect theme_editor_track() {
+    const Rect l = theme_editor_list();
+    return {l.x2 - 8, l.y1, l.x2, l.y2};
+}
+
+namespace {
+
+// Правая часть редактора: цвет выбранной роли.
+constexpr int kEditorRight = 400;  // от левого края панели
+
+}  // namespace
+
+Rect theme_editor_sample() {
+    const Rect p = theme_editor_panel();
+    return {p.x1 + kEditorRight, p.y1 + 132, p.x1 + kEditorRight + 120, p.y1 + 212};
+}
+
+Rect theme_editor_label(int channel) {
+    const Rect p = theme_editor_panel();
+    const int y = p.y1 + 226 + channel * 50;
+    return {p.x1 + kEditorRight, y, p.x2 - 16, y + 22};
+}
+
+Rect theme_editor_slider(int channel) {
+    const Rect l = theme_editor_label(channel);
+    return {l.x1, l.y2 + 2, l.x2, l.y2 + 22};
+}
+
+Rect theme_editor_reset() {
+    const Rect p = theme_editor_panel();
+    const int x = p.x1 + kEditorRight;
+    return {x, p.y1 + 432, x + 200, p.y1 + 462};
+}
+
+Rect theme_editor_save() {
+    const Rect p = theme_editor_panel();
+    const int cx = (p.x1 + p.x2) / 2;
+    return {cx - 200, p.y2 - 50, cx - 12, p.y2 - 18};
+}
+
+Rect theme_editor_cancel() {
+    const Rect p = theme_editor_panel();
+    const int cx = (p.x1 + p.x2) / 2;
+    return {cx + 12, p.y2 - 50, cx + 200, p.y2 - 18};
 }
 
 Rect records_panel() {
