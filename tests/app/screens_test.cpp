@@ -87,14 +87,14 @@ private:
 // Программа без главного цикла: кадры — по команде теста, время — своё.
 class Tour {
 public:
-    Tour(Sdl& sdl, Text& text, const std::string& dir, const std::string& run)
+    Tour(Sdl& sdl, Text& text, const std::string& dir, std::string run)
         : files_(platform::Storage(dir)),
           profile_(load(files_)),
           menu_(profile_, files_.profile_number(), !profile_.tutorial_seen),
           flow_(profile_, rng_, menu_, core::engine_random, [] { return kWhen; }),
           screens_(sdl.window(), sdl.renderer(), text, profile_, files_, rng_, menu_, sound_),
           renderer_(sdl.renderer()),
-          run_(run) {
+          run_(std::move(run)) {
         if (const char* out = std::getenv("AIM_SNAPSHOT_DIR")) snapshots_ = out;
         screens_.check_text(true);
         screens_.start(now_);
@@ -179,7 +179,7 @@ public:
 
     core::Profile& profile() { return profile_; }
     core::Flow& flow() { return flow_; }
-    const core::Menu& menu() const { return menu_; }
+    [[nodiscard]] const core::Menu& menu() const { return menu_; }
     Screens& screens() { return screens_; }
 
 private:
