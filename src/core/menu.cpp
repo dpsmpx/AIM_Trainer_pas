@@ -298,14 +298,11 @@ void Menu::click_theme_editor(Vec2 p) {
 
 void Menu::drag(Vec2 cursor, bool left_held) {
     cursor_ = cursor;
-    if (!left_held) {
-        dragging_help_ = false;
-        dragging_channel_ = -1;
-        return;
-    }
-    if (panel_ == Panel::Help && dragging_help_) scroll_help_to(cursor.y);
-    if (panel_ == Panel::ThemeEditor && dragging_channel_ >= 0)
-        set_channel_at(dragging_channel_, cursor.x);
+    // ЛКМ отпущена или панель закрыта — тянуть нечего.
+    if (!left_held || panel_ != Panel::Help) dragging_help_ = false;
+    if (!left_held || panel_ != Panel::ThemeEditor) dragging_channel_ = -1;
+    if (dragging_help_) scroll_help_to(cursor.y);
+    if (dragging_channel_ >= 0) set_channel_at(dragging_channel_, cursor.x);
 }
 
 void Menu::wheel_theme_editor(int notches) {
