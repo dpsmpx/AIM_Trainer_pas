@@ -26,6 +26,7 @@
 #include "app/player_files.h"
 #include "app/text.h"
 #include "core/flow.h"
+#include "core/help.h"
 #include "core/layout.h"
 #include "core/menu.h"
 #include "core/profile.h"
@@ -246,9 +247,12 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
             tour.click(center(core::mini_button(button)));
             tour.shot("panel_" + name);
             if (button == core::MiniButton::Help) {
-                for (int i = 0; i < 3; ++i)
+                // Каждая страница: все строки справки — на снимках.
+                for (int page = 1; (page - 1) * core::kHelpVisibleLines < core::kHelpMaxScroll;
+                     ++page) {
                     tour.key(core::Key::PageDown);
-                tour.shot("panel_help_end");
+                    tour.shot(std::format("panel_help_{}", page));
+                }
             }
             tour.key(core::Key::Escape);
         }
