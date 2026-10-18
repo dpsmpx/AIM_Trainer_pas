@@ -40,7 +40,10 @@ TEST(ProfileFile, WriteThenReadKeepsEverything) {
                 .lives = 3,
                 .duration_s = 120,
                 .targets = 4,
-                .speedup = true};
+                .speedup = true,
+                .arena = Arena::Yard,
+                .range = Range::Far,
+                .walking = false};
     const std::string text = write_profile(p, "\r\n");
     EXPECT_TRUE(text.starts_with(kProfileVersionLine));
     const LoadedProfile loaded = read_profile(text);
@@ -94,6 +97,29 @@ TEST(ProfileFile, CustomItemAndItsBadValues) {
     EXPECT_EQ(loaded.profile.custom.target_size, 40) << "вне границ — по умолчанию";
     EXPECT_EQ(loaded.profile.custom.lives, 7);
     EXPECT_EQ(loaded.reset_fields.size(), 2U) << "custom.stimulus и custom";
+}
+
+TEST(ProfileFile, PeekOptionsAndRangeItem) {
+    // Опции 3D «Своего набора» и пункт «Дальность» — словами (D-61); в
+    // прежнем профиле их нет — по умолчанию; не то слово — по умолчанию.
+    Profile p;
+    p.preset = 6;
+    const std::string text = write_profile(p, "\n");
+    EXPECT_NE(text.find("preset=range"), std::string::npos);
+    EXPECT_NE(text.find("custom.arena=doorway"), std::string::npos);
+    EXPECT_NE(text.find("custom.range=any"), std::string::npos);
+    EXPECT_NE(text.find("custom.walking=1"), std::string::npos);
+    EXPECT_EQ(read_profile(text).profile.preset, 6);
+    const std::string base = std::string(kProfileVersionLine) + "\n";
+    const LoadedProfile old = read_profile(base + "preset=peek\n");
+    EXPECT_EQ(old.profile.custom.arena, Arena::Doorway);
+    EXPECT_TRUE(old.profile.custom.walking);
+    const LoadedProfile bad =
+        read_profile(base + "custom.arena=room\ncustom.range=close\ncustom.walking=2\n");
+    EXPECT_EQ(bad.profile.custom.arena, Arena::Doorway);
+    EXPECT_EQ(bad.profile.custom.range, Range::Any);
+    EXPECT_TRUE(bad.profile.custom.walking);
+    EXPECT_FALSE(bad.reset_fields.empty());
 }
 
 TEST(ProfileFile, ForeignFileIsCorrupt) {
