@@ -52,6 +52,8 @@ struct NextTheme {};
 /// Другой язык интерфейса (D-54): он один на все профили — его пишет
 /// программа.
 struct NextLanguage {};
+/// Выход из программы: Esc в меню и Enter на плашке «Выйти?» (D-62).
+struct Quit {};
 /// Реплей лучшего замера набора — щелчок по строке «Рекордов наборов»
 /// (D-39); есть ли он — знает программа.
 struct PlayReplay {
@@ -69,7 +71,7 @@ struct SaveTheme {
 };
 using MenuRequest =
     std::variant<SaveProfile, SwitchProfile, ExportHistory, OpenDataFolder, ChooseDataFolder,
-                 PlayReplay, NextTheme, EditTheme, SaveTheme, NextLanguage>;
+                 PlayReplay, NextTheme, EditTheme, SaveTheme, NextLanguage, Quit>;
 
 /// Шагов туториала первого запуска.
 inline constexpr int kTutorialSteps = 4;
@@ -105,6 +107,9 @@ public:
     [[nodiscard]] int selected_preset() const { return selected_; }
     [[nodiscard]] Panel panel() const { return panel_; }
     [[nodiscard]] bool tutorial_shown() const { return tutorial_; }
+    /// Плашка «Выйти из программы?» (D-62): Esc в меню без панелей и
+    /// туториала; Enter — выход, Esc или щелчок — обратно в меню.
+    [[nodiscard]] bool quit_asked() const { return quit_asked_; }
     [[nodiscard]] int tutorial_step() const { return tutorial_step_; }
     /// Справка: первая видимая строка (0…kHelpMaxScroll).
     [[nodiscard]] int help_scroll() const { return help_scroll_; }
@@ -138,6 +143,7 @@ private:
     int profile_number_;
     bool tutorial_;
     int tutorial_step_ = 0;
+    bool quit_asked_ = false;
     Panel panel_ = Panel::None;
     int selected_ = 0;
     int help_scroll_ = 0;

@@ -147,7 +147,8 @@ bool Flow::handle_game(const Input& event) {
         case Key::Up:
         case Key::Down:
         case Key::PageUp:
-        case Key::PageDown: return true;
+        case Key::PageDown:
+        case Key::Enter: return true;
     }
     return true;
 }

@@ -82,6 +82,8 @@ std::optional<core::Key> to_key(SDL_Scancode scancode) {
         case SDL_SCANCODE_DOWN: return core::Key::Down;
         case SDL_SCANCODE_PAGEUP: return core::Key::PageUp;
         case SDL_SCANCODE_PAGEDOWN: return core::Key::PageDown;
+        case SDL_SCANCODE_RETURN:
+        case SDL_SCANCODE_KP_ENTER: return core::Key::Enter;
         default: return std::nullopt;
     }
 }
@@ -634,7 +636,9 @@ void App::frame() {
     // Кадр нарисован на момент now и показан сейчас: отсюда реакция (D-12).
     flow_.frame_presented(now, SDL_GetTicksNS());
     fps_.frame(now);
-    if (last) running_ = false;
+    // Выход из меню, подтверждённый Enter (D-62), — как по крестику окна:
+    // окно и профиль пишутся при закрытии.
+    if (last || screens_.quit_requested()) running_ = false;
 }
 
 void App::track_budget(Nanoseconds frame_begin) {

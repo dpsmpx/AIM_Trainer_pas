@@ -38,6 +38,9 @@ void render_history(Canvas& c, const core::Theme& th, const core::Profile& profi
 void render_profiles(Canvas& c, const core::Theme& th, int current);
 /// Туториал первого запуска: шаг step (0…kTutorialSteps − 1).
 void render_tutorial(Canvas& c, const core::Theme& th, int step);
+/// Плашка «Выйти из программы?» в центре окна (D-62): Enter — выход, Esc —
+/// обратно в меню.
+void render_quit(Canvas& c, const core::Theme& th);
 
 /// Путь, обрезанный слева до ширины width шрифтом kText: «…\Roaming\AimTrainer\».
 std::string fit_path(Canvas& c, std::string_view prefix, std::string_view path, int width);

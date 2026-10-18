@@ -413,6 +413,7 @@ void MenuView::render(Canvas& c, Toasts& toasts, const core::Theme& theme, const
         case core::Panel::None: break;
     }
     if (menu.tutorial_shown()) render_tutorial(c, theme, menu.tutorial_step());
+    if (menu.quit_asked()) render_quit(c, theme);
     // Уведомления — поверх панелей: ответ на действие в панели виден (AUD-33).
     toasts.render(c, theme, now);
 }

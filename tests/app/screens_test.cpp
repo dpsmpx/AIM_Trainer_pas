@@ -374,7 +374,13 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         tour.wait(core::ms(1'500));
         tour.shot("replay");
         tour.key(core::Key::Escape);
+        if (tour.menu().panel() != core::Panel::None) tour.key(core::Key::Escape);
+        // Esc в меню — плашка «Выйти из программы?», Esc — обратно (D-62).
         tour.key(core::Key::Escape);
+        ASSERT_TRUE(tour.menu().quit_asked());
+        tour.shot("quit");
+        tour.key(core::Key::Escape);
+        ASSERT_FALSE(tour.menu().quit_asked());
         // История с замерами и уведомление поверх панели.
         tour.click(center(core::mini_button(core::MiniButton::History)));
         tour.shot("history");

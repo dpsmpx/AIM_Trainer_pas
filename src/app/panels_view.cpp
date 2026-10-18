@@ -426,6 +426,15 @@ void render_profiles(Canvas& c, const core::Theme& th, int current) {
     panel_footer(c, th, p, "Клик по профилю — переключить");
 }
 
+void render_quit(Canvas& c, const core::Theme& th) {
+    constexpr int kHalfW = 180;
+    constexpr int kHalfH = 52;
+    const Rect plate{kW / 2 - kHalfW, kH / 2 - kHalfH, kW / 2 + kHalfW, kH / 2 + kHalfH};
+    panel_back(c, th, plate);
+    panel_title(c, th, plate, 18, "Выйти из программы?");
+    panel_footer(c, th, plate, "Enter — выйти · Esc — остаться");
+}
+
 void render_tutorial(Canvas& c, const core::Theme& th, int step) {
     c.fill_round_rect(0, 0, kW, kH, 1, 1, th.dim);
     const Rect p = core::tutorial_panel();

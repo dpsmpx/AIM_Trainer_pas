@@ -234,6 +234,8 @@ void Screens::menu_request(const core::MenuRequest& r, core::Flow& flow, core::N
                     message(core::trf("Язык не записан: {}", error));
             },
             [&](const core::SaveTheme& t) { save_theme(t); },
+            // Выход (D-62): программа закрывается, как по крестику окна.
+            [&](const core::Quit&) { quit_requested_ = true; },
             [&](const core::PlayReplay& p) {
                 std::string error;
                 std::optional<core::Replay> replay = files_.load_replay(p.options, error);

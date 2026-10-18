@@ -66,8 +66,49 @@ TEST(MenuTutorial, EscapeSkipsAndMarksSeen) {
     Menu menu(profile, 1, true);
     menu.key({.key = Key::Escape, .time = kLater});
     EXPECT_FALSE(menu.tutorial_shown());
+    EXPECT_FALSE(menu.quit_asked()) << "Esc туториала — не выход";
     EXPECT_TRUE(profile.tutorial_seen);
     EXPECT_EQ(menu.take_requests().size(), 1U);
+}
+
+TEST_F(MenuTest, EscapeAsksToQuitEnterQuitsEscapeStays) {
+    // D-62: Esc в меню — плашка «Выйти?»; Enter — выход, Esc — обратно.
+    menu_.key({.key = Key::Escape, .time = kLater});
+    ASSERT_TRUE(menu_.quit_asked());
+    for (const Key k : {Key::Space, Key::M, Key::R, Key::Up})
+        menu_.key({.key = k, .time = kLater});
+    EXPECT_TRUE(menu_.quit_asked()) << "прочие клавиши — ничего";
+    EXPECT_TRUE(menu_.take_requests().empty());
+    menu_.key({.key = Key::Escape, .time = kLater});
+    EXPECT_FALSE(menu_.quit_asked()) << "Esc, Esc — обратно в меню";
+    EXPECT_EQ(count<Quit>(menu_.take_requests()), 0);
+    menu_.key({.key = Key::Escape, .time = kLater});
+    menu_.key({.key = Key::Enter, .time = kLater});
+    EXPECT_FALSE(menu_.quit_asked());
+    EXPECT_EQ(count<Quit>(menu_.take_requests()), 1) << "Esc, Enter — выход";
+    // Enter без плашки — ничего.
+    menu_.key({.key = Key::Enter, .time = kLater});
+    EXPECT_TRUE(menu_.take_requests().empty());
+}
+
+TEST_F(MenuTest, QuitPlateClosesOnClickAndOnlyFromBareMenu) {
+    // Щелчок при плашке только закрывает её: эффекты меню не переключаются,
+    // набор не запускается.
+    const bool effects = profile_.settings.menu_effects;
+    menu_.key({.key = Key::Escape, .time = kLater});
+    EXPECT_EQ(menu_.click(click_at(center(preset_button(0, kLater)))), std::nullopt);
+    EXPECT_FALSE(menu_.quit_asked());
+    EXPECT_EQ(profile_.settings.menu_effects, effects);
+    // С открытой панелью Esc закрывает панель, а не спрашивает о выходе.
+    menu_.click(click_at(center(mini_button(MiniButton::Help))));
+    ASSERT_EQ(menu_.panel(), Panel::Help);
+    menu_.key({.key = Key::Escape, .time = kLater});
+    EXPECT_EQ(menu_.panel(), Panel::None);
+    EXPECT_FALSE(menu_.quit_asked());
+    // Возврат в меню из замера — без плашки.
+    menu_.key({.key = Key::Escape, .time = kLater});
+    menu_.enter(kLater);
+    EXPECT_FALSE(menu_.quit_asked());
 }
 
 TEST_F(MenuTest, PresetButtonStartsItsPresetAndRemembersIt) {

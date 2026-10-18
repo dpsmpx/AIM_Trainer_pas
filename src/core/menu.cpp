@@ -21,10 +21,11 @@ Menu::Menu(Profile& profile, int profile_number, bool show_tutorial)
 
 void Menu::enter(Nanoseconds now) {
     entered_at_ = now;
+    quit_asked_ = false;
 }
 
 void Menu::hover(Vec2 cursor, Nanoseconds now) {
-    if (tutorial_ || panel_ != Panel::None) return;
+    if (tutorial_ || panel_ != Panel::None || quit_asked_) return;
     for (int i = 0; i < kMenuItems; ++i) {
         if (preset_button(i, since_entered(now)).contains(cursor)) {
             selected_ = i;
@@ -111,6 +112,11 @@ void Menu::click_settings(Vec2 p) {
 std::optional<MeasureOptions> Menu::click(const ClickInput& click) {
     // Меню читает только ЛКМ, как образец.
     if (click.button != MouseButton::Left) return std::nullopt;
+    // Плашка «Выйти?» (D-62): щелчок — обратно в меню, дальше не идёт.
+    if (quit_asked_) {
+        quit_asked_ = false;
+        return std::nullopt;
+    }
     const Vec2 p = click.position;
     // Туториал — прежде всего: щелчок листает, на последнем шаге закрывает.
     if (tutorial_) {
@@ -348,7 +354,8 @@ void Menu::key_theme_editor(Key key) {
         case Key::Escape: panel_ = Panel::Settings; return;
         case Key::Space:
         case Key::R:
-        case Key::M: return;
+        case Key::M:
+        case Key::Enter: return;
     }
 }
 
@@ -366,10 +373,23 @@ void Menu::key(const KeyInput& key) {
             case Key::Escape:
             case Key::Space:
             case Key::R:
-            case Key::M: break;
+            case Key::M:
+            case Key::Enter: break;
         }
     }
+    // Плашка «Выйти?» (D-62): Enter — выход, Esc — обратно в меню, прочие
+    // клавиши — ничего.
+    if (quit_asked_) {
+        if (key.key == Key::Enter) requests_.emplace_back(Quit{});
+        if (key.key == Key::Enter || key.key == Key::Escape) quit_asked_ = false;
+        return;
+    }
     if (key.key != Key::Escape) return;
+    // Esc в меню без панелей и туториала — спросить о выходе (D-62).
+    if (panel_ == Panel::None && !tutorial_) {
+        quit_asked_ = true;
+        return;
+    }
     panel_ = Panel::None;
     // Туториал по Esc пропускается и помечается просмотренным.
     if (tutorial_) close_tutorial();

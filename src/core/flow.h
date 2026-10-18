@@ -46,7 +46,7 @@ namespace aim::core {
 enum class Screen : std::uint8_t { Menu, Countdown, Game, GameOver, Replay };
 
 /// Клавиши, которые читают экраны; остальные программа не передаёт.
-enum class Key : std::uint8_t { Escape, Space, R, M, Up, Down, PageUp, PageDown };
+enum class Key : std::uint8_t { Escape, Space, R, M, Up, Down, PageUp, PageDown, Enter };
 
 struct ClickInput {
     MouseButton button = MouseButton::Left;

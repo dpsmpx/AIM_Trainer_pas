@@ -36,6 +36,8 @@ public:
     void start(core::Nanoseconds now);
     /// Уведомление вверху окна.
     void message(std::string text) { toasts_.push(std::move(text)); }
+    /// Игрок подтвердил выход в меню (D-62): программа закрывается.
+    [[nodiscard]] bool quit_requested() const { return quit_requested_; }
 
     /// До ввода кадра: в меню набор под курсором — выбранный, ползунок
     /// справки — за курсором, пока ЛКМ зажата (left_held).
@@ -93,8 +95,9 @@ private:
     CursorTrail trail_;
     Toasts toasts_;
     platform::FolderPicker folder_picker_;
-    bool in_run_ = false;        ///< идёт замер: профиль не пишется
-    bool save_pending_ = false;  ///< профиль ждёт конца замера
+    bool quit_requested_ = false;  ///< подтверждён выход (D-62)
+    bool in_run_ = false;          ///< идёт замер: профиль не пишется
+    bool save_pending_ = false;    ///< профиль ждёт конца замера
     core::Theme theme_ = core::kThemes.front().theme;
     std::string theme_for_;  ///< папка и имя темы, по которым прочитана theme_
 };
