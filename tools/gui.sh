@@ -5,7 +5,9 @@
 #   tools/gui.sh ref  build              собрать оригинал (archive/pascal) под Mono в build/ref
 #   tools/gui.sh port build              собрать C++-версию, пресет linux-gcc
 #   tools/gui.sh TARGET start            запустить в своём Xvfb (ключи port —
-#                                        в AIM_PORT_ARGS, например --text-check)
+#                                        в AIM_PORT_ARGS, например --text-check;
+#                                        язык системы — AIM_PORT_LANG, по
+#                                        умолчанию ru_RU.UTF-8, D-54)
 #   tools/gui.sh TARGET stop             закрыть программу и её Xvfb
 #   tools/gui.sh TARGET clean            удалить файлы игрока
 #   tools/gui.sh TARGET dir              папка файлов игрока
@@ -45,7 +47,7 @@ PLAYER_FILES=('profile*.ini' 'profile*_sessions.csv' 'profile*_runs.csv'
 
 die() { echo "gui.sh: $*" >&2; exit 1; }
 
-usage() { sed -n '2,19p' "$0"; exit 2; }
+usage() { sed -n '2,21p' "$0"; exit 2; }
 
 # --- цели -------------------------------------------------------------------
 
@@ -78,9 +80,13 @@ launch() {
             # Программный кадровый буфер: Xvfb всё равно рисует без GPU.
             # Звуковой карты в сессии нет: звук — в драйвер dummy, без шума
             # ALSA в журнале.
+            # Язык системы для первого запуска (D-54) — SDL на Linux берёт его
+            # из LANG и LANGUAGE; в сессии их нет, и программа была бы
+            # по-английски. AIM_PORT_LANG=en_US.UTF-8 — английский.
             # AIM_PORT_ARGS — ключи программы, например --text-check (D-43).
             # shellcheck disable=SC2086 # ключи — словами
             AIM_TRAINER_DATA_DIR="$PORT_DATA" SDL_FRAMEBUFFER_ACCELERATION=0 \
+                LANG="${AIM_PORT_LANG:-ru_RU.UTF-8}" LANGUAGE='' \
                 SDL_AUDIO_DRIVER="${SDL_AUDIO_DRIVER:-dummy}" exec "$PORT_BIN" ${AIM_PORT_ARGS:-} ;;
     esac
 }

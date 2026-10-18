@@ -8,7 +8,7 @@
 | что решено и почему | [`direction/DECISIONS.md`](direction/DECISIONS.md) |
 | какие этапы и в каком состоянии | [`ROADMAP/ROADMAP.md`](../ROADMAP/ROADMAP.md) |
 | что не закончено, вопросы автору | [`TODO.md`](../TODO.md) |
-| как устроена программа: слои, логика замера, ввод, главный цикл, экраны, темы, файлы | [`ARCHITECTURE.md`](ARCHITECTURE.md) |
+| как устроена программа: слои, логика замера, ввод, главный цикл, окно и поле замера, экраны, язык, темы, файлы | [`ARCHITECTURE.md`](ARCHITECTURE.md) |
 | как устроена Pascal-версия (архив) и среда PascalABC.NET | [`archive/pascal/ARCHITECTURE.md`](../archive/pascal/ARCHITECTURE.md) |
 | как проверить правку руками: сценарии C++-версии, прогоны в сессии | [`MANUAL_CHECKS.md`](MANUAL_CHECKS.md) |
 | как собрать C++-версию у автора и в сессии, пресеты, тесты, эталон | [`BUILD.md`](BUILD.md) |
@@ -21,5 +21,6 @@
 | аудит 16 октября 2026 — C++-версия: интерфейс, производительность, смысл тренажёра, код | [`audits/CPP_AUDIT.md`](audits/CPP_AUDIT.md) |
 | описание для игрока | [`README.md`](../README.md) — витрина, не источник истины (D-06) |
 
-Проверка документов: `python3 tools/check_docs.py`; C++-версии —
-`tools/check_cpp.sh` (D-25).
+Проверка документов: `python3 tools/check_docs.py`; перевода интерфейса —
+`python3 tools/check_lang.py` (D-54); C++-версии — `tools/check_cpp.sh`
+(D-25), в неё входят обе.

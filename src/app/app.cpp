@@ -461,9 +461,12 @@ void App::poll_events() {
                 SDL_Log("монитор %.1f Гц", static_cast<double>(hz_));
                 break;
             case SDL_EVENT_MOUSE_WHEEL: {
-                float y = event.wheel.y;
+                // Целые щелчки, накопленные SDL (§10): сенсорная панель шлёт
+                // доли щелчка, округлённые по одной они пропадали бы.
+                auto y = static_cast<float>(event.wheel.integer_y);
                 if (event.wheel.direction == SDL_MOUSEWHEEL_FLIPPED) y = -y;
-                inputs_.emplace_back(core::WheelInput{.y = y, .time = event.wheel.timestamp});
+                if (y != 0.0F)
+                    inputs_.emplace_back(core::WheelInput{.y = y, .time = event.wheel.timestamp});
                 break;
             }
             case SDL_EVENT_KEY_DOWN: {
