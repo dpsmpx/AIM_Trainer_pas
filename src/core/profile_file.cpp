@@ -189,21 +189,68 @@ std::string app_state_file_name() {
     return "aim_trainer.ini";
 }
 
+namespace {
+
+// Окно в aim_trainer.ini (D-53): координаты рабочего стола и размер.
+constexpr int kWindowCoordLimit = 100'000;
+constexpr int kWindowSizeLimit = 100'000;
+
+}  // namespace
+
 std::string write_app_state(const AppState& state, std::string_view newline) {
     std::string out = std::format("[App]{}LastProfile={}{}", newline, state.last_profile, newline);
     if (!state.data_dir.empty()) out += std::format("DataDir={}{}", state.data_dir, newline);
+    if (const std::optional<WindowState>& w = state.window) {
+        out +=
+            std::format("WindowX={}{}WindowY={}{}WindowWidth={}{}WindowHeight={}{}", w->window.x,
+                        newline, w->window.y, newline, w->window.w, newline, w->window.h, newline);
+        out += std::format("WindowMaximized={}{}WindowFullscreen={}{}", w->maximized ? 1 : 0,
+                           newline, w->fullscreen ? 1 : 0, newline);
+    }
     return out;
 }
 
 AppState read_app_state(std::string_view text) {
     AppState state;
+    // Окно: числа — по ключам, затем проверка, что их хватает.
+    std::optional<int> x;
+    std::optional<int> y;
+    std::optional<int> w;
+    std::optional<int> h;
+    WindowState window;
+    const auto coord = [](std::string_view v) -> std::optional<int> {
+        const std::optional<int> n = parse_int(v);
+        if (!n || *n < -kWindowCoordLimit || *n > kWindowCoordLimit) return std::nullopt;
+        return n;
+    };
+    const auto size = [](std::string_view v) -> std::optional<int> {
+        const std::optional<int> n = parse_int(v);
+        if (!n || *n < 1 || *n > kWindowSizeLimit) return std::nullopt;
+        return n;
+    };
     for (const std::string_view raw : split_lines(text)) {
         if (raw.starts_with("LastProfile=")) {
             const std::optional<int> n = parse_int(raw.substr(12));
             if (n && *n >= 1 && *n <= kProfileCount) state.last_profile = *n;
         } else if (raw.starts_with("DataDir=")) {
             state.data_dir = std::string(raw.substr(8));
+        } else if (raw.starts_with("WindowX=")) {
+            x = coord(raw.substr(8));
+        } else if (raw.starts_with("WindowY=")) {
+            y = coord(raw.substr(8));
+        } else if (raw.starts_with("WindowWidth=")) {
+            w = size(raw.substr(12));
+        } else if (raw.starts_with("WindowHeight=")) {
+            h = size(raw.substr(13));
+        } else if (raw.starts_with("WindowMaximized=")) {
+            window.maximized = raw.substr(16) == "1";
+        } else if (raw.starts_with("WindowFullscreen=")) {
+            window.fullscreen = raw.substr(17) == "1";
         }
+    }
+    if (x && y && w && h) {
+        window.window = {.x = *x, .y = *y, .w = *w, .h = *h};
+        state.window = window;
     }
     return state;
 }

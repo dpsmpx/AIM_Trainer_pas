@@ -10,12 +10,14 @@
 // ключи пропускаются; значение вне смысла или границ — поле по умолчанию, и
 // это видно игроку.
 
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "core/profile.h"
 #include "core/runs.h"
+#include "core/window_state.h"
 
 namespace aim::core {
 
@@ -47,15 +49,20 @@ LoadedProfile read_profile(std::string_view text);
 std::string runs_file_header(std::string_view newline);
 
 /// Состояние программы — aim_trainer.ini в папке по умолчанию: последний
-/// открытый профиль (AUD-21) и выбранная папка сохранений (D-33).
+/// открытый профиль (AUD-21), выбранная папка сохранений (D-33) и окно
+/// при закрытии (D-53).
 struct AppState {
     int last_profile = 1;
-    std::string data_dir;  ///< пусто — папка по умолчанию
+    std::string data_dir;               ///< пусто — папка по умолчанию
+    std::optional<WindowState> window;  ///< нет — окно как при первом запуске
+
+    friend bool operator==(const AppState&, const AppState&) = default;
 };
 
 std::string app_state_file_name();
 std::string write_app_state(const AppState& state, std::string_view newline);
-/// Нет файла, ключа или номер вне 1…4 — профиль 1; нет DataDir — пусто.
+/// Нет файла, ключа или номер вне 1…4 — профиль 1; нет DataDir — пусто;
+/// окно — только если есть все четыре числа и размер в границах.
 AppState read_app_state(std::string_view text);
 
 /// Файл игрока — то, что копируется в новую папку сохранений (D-33, D-35):

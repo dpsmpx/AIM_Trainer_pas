@@ -28,6 +28,7 @@
 #include "core/random.h"
 #include "core/screen.h"
 #include "core/time.h"
+#include "core/window_state.h"
 #include "platform/raw_mouse.h"
 #include "platform/single_instance.h"
 #include "platform/sound.h"
@@ -204,6 +205,13 @@ private:
     void toggle_fullscreen();
     /// Окно сменило размер в пикселях: раскладка и текст — по нему (D-50).
     void on_resized();
+    /// Окно — как при прошлом закрытии (D-53), затем показать его.
+    void restore_window();
+    /// Окно сдвинули или сменили размер: обычное окно (не развёрнутое и не
+    /// во весь экран) — запомнить.
+    void track_window();
+    /// Закрытие: окно — в aim_trainer.ini (D-53).
+    void save_window();
     /// Сырые нажатия из потока — в сопоставление.
     void take_raw();
     /// Время щелчка: сырое нажатие той же кнопки рядом с меткой SDL; не
@@ -244,6 +252,7 @@ private:
     Nanoseconds next_frame_ = 0;
     core::FrameBudget budget_;  // работа кадров замера (D-41)
     bool measuring_ = false;
+    core::Area windowed_;  // обычное окно: его место и размер пишутся при закрытии
 };
 
 App::App(const Options& options, SDL_Window* window, SDL_Renderer* renderer, Text& text,
@@ -271,6 +280,7 @@ App::App(const Options& options, SDL_Window* window, SDL_Renderer* renderer, Tex
             window, std::format("{} — C++: сырой ввод мыши {}", kWindowTitle, raw_state).c_str());
     if (files_.available()) SDL_Log("папка сохранений: %s", files_.folder().c_str());
     if (!sound_.active()) SDL_Log("звука нет: %s", sound_.problem().c_str());
+    restore_window();
     screens_.start(SDL_GetTicksNS());
     screens_.check_text(options.text_check);
     for (std::string& m : messages_)
@@ -288,6 +298,7 @@ int App::loop() {
         pace();
     }
     screens_.shutdown();
+    save_window();
     if (options_.text_check && screens_.clipped_texts() > 0) {
         SDL_Log("не поместилось надписей: %zu", screens_.clipped_texts());
         if (status_ == 0) status_ = 3;
@@ -352,6 +363,54 @@ void App::on_resized() {
             (SDL_GetWindowFlags(window_) & SDL_WINDOW_FULLSCREEN) != 0 ? ", полный экран" : "");
 }
 
+void App::track_window() {
+    // Флаги — нынешние, на момент разбора: размер во весь экран или
+    // развёрнутого окна обычным не считается.
+    const SDL_WindowFlags flags = SDL_GetWindowFlags(window_);
+    if ((flags & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_MAXIMIZED | SDL_WINDOW_MINIMIZED)) != 0)
+        return;
+    SDL_GetWindowPosition(window_, &windowed_.x, &windowed_.y);
+    SDL_GetWindowSize(window_, &windowed_.w, &windowed_.h);
+}
+
+void App::restore_window() {
+    track_window();  // окно как создано — на случай, если записанного нет
+    if (const std::optional<core::WindowState>& saved = files_.window()) {
+        std::vector<core::Area> displays;
+        int count = 0;
+        if (SDL_DisplayID* ids = SDL_GetDisplays(&count)) {
+            for (int i = 0; i < count; ++i) {
+                SDL_Rect r{};
+                if (SDL_GetDisplayUsableBounds(ids[i], &r))
+                    displays.push_back({.x = r.x, .y = r.y, .w = r.w, .h = r.h});
+            }
+            SDL_free(ids);
+        }
+        if (const std::optional<core::Area> at =
+                core::place_window(saved->window, displays, kMinWindowWidth, kMinWindowHeight)) {
+            SDL_SetWindowSize(window_, at->w, at->h);
+            SDL_SetWindowPosition(window_, at->x, at->y);
+            windowed_ = *at;
+            if (saved->maximized) SDL_MaximizeWindow(window_);
+            // Полный экран — на мониторе, где окно.
+            if (saved->fullscreen) SDL_SetWindowFullscreen(window_, true);
+        } else {
+            SDL_Log("записанное окно вне мониторов — окно как при первом запуске");
+        }
+    }
+    SDL_ShowWindow(window_);
+    fit_view(renderer_, text_);
+}
+
+void App::save_window() {
+    const SDL_WindowFlags flags = SDL_GetWindowFlags(window_);
+    const core::WindowState state{.window = windowed_,
+                                  .maximized = (flags & SDL_WINDOW_MAXIMIZED) != 0,
+                                  .fullscreen = (flags & SDL_WINDOW_FULLSCREEN) != 0};
+    std::string error;
+    if (!files_.save_window(state, error)) SDL_Log("окно не записано: %s", error.c_str());
+}
+
 void App::poll_events() {
     inputs_.clear();
     SDL_Event event;
@@ -359,6 +418,8 @@ void App::poll_events() {
         switch (event.type) {
             case SDL_EVENT_QUIT: running_ = false; break;
             case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED: on_resized(); break;
+            case SDL_EVENT_WINDOW_MOVED:
+            case SDL_EVENT_WINDOW_RESIZED: track_window(); break;
             case SDL_EVENT_WINDOW_DISPLAY_CHANGED:
             case SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED:
                 // Другой монитор или режим — другая частота (D-41).
@@ -496,9 +557,10 @@ int run(const Options& options) {
     const auto scaled = [&](int v) {
         return static_cast<int>(std::lround(static_cast<float>(v) * scale));
     };
-    if (!SDL_CreateWindowAndRenderer(kWindowTitle, scaled(core::kWindowWidth),
-                                     scaled(core::kWindowHeight), SDL_WINDOW_RESIZABLE, &sdl.window,
-                                     &sdl.renderer)) {
+    // Скрытым: место и размер — как при прошлом закрытии (App::restore_window).
+    if (!SDL_CreateWindowAndRenderer(
+            kWindowTitle, scaled(core::kWindowWidth), scaled(core::kWindowHeight),
+            SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIDDEN, &sdl.window, &sdl.renderer)) {
         SDL_Log("SDL_CreateWindowAndRenderer: %s", SDL_GetError());
         return 1;
     }

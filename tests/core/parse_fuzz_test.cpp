@@ -118,8 +118,13 @@ TEST(ParseFuzz, Profile) {
 }
 
 TEST(ParseFuzz, AppState) {
-    const std::string text =
-        write_app_state(AppState{.last_profile = 3, .data_dir = "D:/Игры/"}, "\n");
+    const std::string text = write_app_state(
+        AppState{.last_profile = 3,
+                 .data_dir = "D:/Игры/",
+                 .window = WindowState{.window = {.x = -10, .y = 20, .w = 1280, .h = 720},
+                                       .maximized = true,
+                                       .fullscreen = false}},
+        "\n");
     Mutator mutate(2);
     for (int i = 0; i < kRounds; ++i) {
         const AppState state = read_app_state(mutate(text));

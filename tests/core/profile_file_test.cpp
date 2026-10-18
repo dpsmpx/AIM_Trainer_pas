@@ -138,7 +138,8 @@ TEST(ProfileFile, NamesAndAppState) {
     EXPECT_EQ(runs_file_name(3), "profile3_runs.csv");
     EXPECT_EQ(corrupt_backup_file_name(1), "profile1_corrupt_backup.txt");
     EXPECT_EQ(
-        read_app_state(write_app_state({.last_profile = 3, .data_dir = {}}, "\r\n")).last_profile,
+        read_app_state(write_app_state({.last_profile = 3, .data_dir = {}, .window = {}}, "\r\n"))
+            .last_profile,
         3);
     EXPECT_EQ(read_app_state("LastProfile=9\n").last_profile, 1);
     EXPECT_EQ(read_app_state("").last_profile, 1);
@@ -146,12 +147,37 @@ TEST(ProfileFile, NamesAndAppState) {
 
 TEST(ProfileFile, AppStateKeepsChosenFolder) {
     // Путь с пробелами, кириллицей и «=» — как есть (D-33).
-    const AppState state{.last_profile = 2, .data_dir = "D:\\Мои игры\\a=b\\"};
+    const AppState state{.last_profile = 2, .data_dir = "D:\\Мои игры\\a=b\\", .window = {}};
     const AppState read = read_app_state(write_app_state(state, "\r\n"));
     EXPECT_EQ(read.last_profile, 2);
     EXPECT_EQ(read.data_dir, state.data_dir);
-    EXPECT_EQ(write_app_state({.last_profile = 1, .data_dir = {}}, "\n"), "[App]\nLastProfile=1\n")
+    EXPECT_EQ(write_app_state({.last_profile = 1, .data_dir = {}, .window = {}}, "\n"),
+              "[App]\nLastProfile=1\n")
         << "без выбранной папки — без строки DataDir";
+}
+
+TEST(ProfileFile, AppStateKeepsWindow) {
+    // Окно при закрытии (D-53): место может быть левее и выше главного монитора.
+    const AppState state{.last_profile = 2,
+                         .data_dir = {},
+                         .window = WindowState{.window = {.x = -1500, .y = 40, .w = 1280, .h = 720},
+                                               .maximized = false,
+                                               .fullscreen = true}};
+    EXPECT_EQ(read_app_state(write_app_state(state, "\r\n")), state);
+    // Без одного из чисел, с нулевым или огромным размером — окна нет.
+    EXPECT_FALSE(read_app_state("WindowX=1\nWindowY=2\nWindowWidth=800\n").window);
+    EXPECT_FALSE(read_app_state("WindowX=1\nWindowY=2\nWindowWidth=0\nWindowHeight=600\n").window);
+    EXPECT_FALSE(
+        read_app_state("WindowX=1\nWindowY=2\nWindowWidth=800\nWindowHeight=9999999\n").window);
+    EXPECT_FALSE(
+        read_app_state("WindowX=abc\nWindowY=2\nWindowWidth=800\nWindowHeight=600\n").window);
+    const AppState plain =
+        read_app_state("LastProfile=3\nWindowX=5\nWindowY=6\nWindowWidth=900\nWindowHeight=700\n");
+    ASSERT_TRUE(plain.window);
+    EXPECT_EQ(plain.window->window, (Area{.x = 5, .y = 6, .w = 900, .h = 700}));
+    EXPECT_FALSE(plain.window->maximized);
+    EXPECT_FALSE(plain.window->fullscreen);
+    EXPECT_EQ(plain.last_profile, 3);
 }
 
 TEST(ProfileFile, PlayerFilesForFolderChange) {

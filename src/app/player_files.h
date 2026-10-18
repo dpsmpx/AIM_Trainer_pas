@@ -85,6 +85,14 @@ public:
     std::optional<core::Profile> change_folder(const std::string& dir, const core::LocalTime& when,
                                                std::vector<std::string>& messages);
 
+    /// Окно при прошлом закрытии (D-53); не записано — пусто.
+    [[nodiscard]] const std::optional<core::WindowState>& window() const {
+        return remembered_.window;
+    }
+    /// Записать окно в aim_trainer.ini (при закрытии программы); не
+    /// изменилось — не писать. false — error для журнала.
+    bool save_window(const core::WindowState& window, std::string& error);
+
     [[nodiscard]] int profile_number() const { return number_; }
     [[nodiscard]] bool available() const { return storage_.has_value(); }
     /// Папка сохранений, с разделителем на конце; нет — пусто.
@@ -93,6 +101,9 @@ public:
 private:
     /// Записать aim_trainer.ini, если номер профиля или папка изменились.
     bool remember(std::string& error);
+    /// Записать state в aim_trainer.ini, если он отличается от записанного
+    /// или файла нет.
+    bool write_state(const core::AppState& state, std::string& error);
     /// Перечитать, какие реплеи и темы есть в папке сохранений.
     void scan_replays();
     void scan_themes();

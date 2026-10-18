@@ -38,6 +38,7 @@ add_executable(aim_core_tests
     core/theme_editor_test.cpp
     core/theme_test.cpp
     core/tone_test.cpp
+    core/window_state_test.cpp
     core/wrap_test.cpp)
 target_link_libraries(aim_core_tests PRIVATE aim_core GTest::gtest_main)
 aim_own_code(aim_core_tests)

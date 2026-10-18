@@ -294,6 +294,26 @@ TEST_F(PlayerFilesTest, PlayerThemesAreListedReadAndMoved) {
     EXPECT_FALSE(platform::Storage(other + "themes/").exists("заметки.txt"));
 }
 
+TEST_F(PlayerFilesTest, WindowIsSavedWithoutLosingProfileAndFolder) {
+    PlayerFiles f = files();
+    f.load(messages_);
+    EXPECT_FALSE(f.window()) << "первый запуск — окна нет";
+    std::vector<std::string> m;
+    f.open(3, m);
+    const core::WindowState w{
+        .window = {.x = 10, .y = 20, .w = 1280, .h = 720}, .maximized = true, .fullscreen = false};
+    ASSERT_TRUE(f.save_window(w, error_)) << error_;
+    const core::AppState state = core::read_app_state(disk_.read("aim_trainer.ini").value_or(""));
+    EXPECT_EQ(state.last_profile, 3);
+    EXPECT_EQ(state.window, w);
+    // Смена профиля окно не стирает; следующий запуск его знает (D-53).
+    f.open(2, m);
+    PlayerFiles again = files();
+    again.load(messages_);
+    EXPECT_EQ(again.profile_number(), 2);
+    EXPECT_EQ(again.window(), w);
+}
+
 TEST_F(PlayerFilesTest, EditorThemeIsWrittenOldTextKeptAsBackup) {
     PlayerFiles f = files();
     f.load(messages_);
@@ -359,11 +379,11 @@ TEST_F(PlayerFilesTest, BackToDefaultFolderForgetsTheChoice) {
 }
 
 TEST_F(PlayerFilesTest, UnavailableChosenFolderFallsBackToDefault) {
-    ASSERT_TRUE(
-        disk_.write("aim_trainer.ini",
-                    core::write_app_state({.last_profile = 1, .data_dir = dir_ + "file_not_dir"},
-                                          platform::kNewline),
-                    error_));
+    ASSERT_TRUE(disk_.write(
+        "aim_trainer.ini",
+        core::write_app_state({.last_profile = 1, .data_dir = dir_ + "file_not_dir", .window = {}},
+                              platform::kNewline),
+        error_));
     ASSERT_TRUE(disk_.write("file_not_dir", "x", error_));
     PlayerFiles f = files();
     f.load(messages_);

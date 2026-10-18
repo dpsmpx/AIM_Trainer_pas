@@ -193,20 +193,31 @@ bool PlayerFiles::save(const core::Profile& profile, std::string& error) {
            remember(error);
 }
 
-bool PlayerFiles::remember(std::string& error) {
+bool PlayerFiles::write_state(const core::AppState& state, std::string& error) {
     if (!home_) {
         error = "нет папки игрока";
         return false;
     }
-    const core::AppState state{.last_profile = number_, .data_dir = data_dir_};
-    if (state.last_profile == remembered_.last_profile && state.data_dir == remembered_.data_dir &&
-        home_->exists(core::app_state_file_name()))
-        return true;
+    if (state == remembered_ && home_->exists(core::app_state_file_name())) return true;
     if (!home_->write(core::app_state_file_name(), core::write_app_state(state, platform::kNewline),
                       error))
         return false;
     remembered_ = state;
     return true;
+}
+
+bool PlayerFiles::remember(std::string& error) {
+    // Окно — как записано: его пишет закрытие программы (D-53).
+    core::AppState state = remembered_;
+    state.last_profile = number_;
+    state.data_dir = data_dir_;
+    return write_state(state, error);
+}
+
+bool PlayerFiles::save_window(const core::WindowState& window, std::string& error) {
+    core::AppState state = remembered_;
+    state.window = window;
+    return write_state(state, error);
 }
 
 std::string PlayerFiles::history_file_name() const {
