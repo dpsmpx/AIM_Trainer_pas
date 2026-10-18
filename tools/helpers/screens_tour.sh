@@ -43,9 +43,10 @@ if [ "$FONT" = mono ]; then
     sleep 0.3
 fi
 
-# Пункты меню: наборы и «Свой набор» — наведение.
-for i in 0 1 2 3 4 5; do
-    gui move 585 $(( 53 + i * 31 ))
+# Пункты меню: наборы и «Свой набор» — наведение; середина кнопки —
+# 45 + i·25 (core/layout.h, preset_button).
+for i in 0 1 2 3 4 5 6 7; do
+    gui move 585 $(( 45 + i * 25 ))
     sleep 0.4
     shot "02_menu_item_$i"
 done
@@ -66,27 +67,44 @@ for name in help settings records achievements history profiles; do
     i=$(( i + 1 ))
 done
 
-# Конструктор: как есть и со сменой цвета окна.
-gui click 585 208
+# Конструктор: как есть, со сменой цвета окна и с 3D (строка «Стимул» —
+# первая, середина — y 157; «Сцена» у 3D — вторая, y 187).
+gui click 585 220
 sleep 0.4
 shot 04_constructor
-gui click 400 154
+gui click 400 157
 sleep 0.3
 shot 04_constructor_screen
-gui click 400 154
+gui click 400 157
+sleep 0.3
+shot 04_constructor_peek
+gui click 400 187
+sleep 0.3
+shot 04_constructor_yard
+gui click 400 187
+gui click 400 157
 gui key Escape
 sleep 0.3
 
 # Наборы: отсчёт, замер, итог.
-policies=(none lmb dual hover lmb)
-for i in 0 1 2 3 4; do
-    gui click 585 $(( 53 + i * 31 ))
+policies=(none lmb dual hover lmb none none)
+for i in 0 1 2 3 4 5 6; do
+    gui click 585 $(( 45 + i * 25 ))
     sleep 1.2
     shot "05_preset_${i}_countdown"
     sleep 2.2
     if [ "$i" = 0 ]; then
         # Замер на цвет: щелчки наугад — реакции и фальстарты.
         for _ in 1 2 3 4 5 6; do
+            sleep 0.9
+            gui click 400 300
+        done
+    elif [ "$i" -ge 5 ]; then
+        # 3D: шаг вперёд (D-60) и выстрелы наугад.
+        DISPLAY=:96 xdotool keydown w
+        sleep 0.8
+        DISPLAY=:96 xdotool keyup w
+        for _ in 1 2 3; do
             sleep 0.9
             gui click 400 300
         done
@@ -108,7 +126,8 @@ for i in 0 1 2 3 4; do
         shot "05_preset_${i}_over_back"
     fi
     gui key space
-    sleep 0.4
+    # Кнопки наборов въезжают по очереди: нижние — к 0,9 с.
+    sleep 1.0
 done
 
 # Реплей рекорда — первая строка «Рекордов наборов».
