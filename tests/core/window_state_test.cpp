@@ -8,6 +8,8 @@
 #include <array>
 #include <optional>
 
+#include "core/screen.h"
+
 namespace aim::core {
 namespace {
 
@@ -46,6 +48,17 @@ TEST(PlaceWindow, TooBigShrinksToDisplayAndMovesInside) {
 TEST(PlaceWindow, TooSmallGrowsToMinimum) {
     EXPECT_EQ(place_window({.x = 100, .y = 80, .w = 200, .h = 100}, kDisplays, 400, 300),
               (Area{.x = 100, .y = 80, .w = 400, .h = 300}));
+}
+
+TEST(FieldOf, LogicalPixelsNotBelow800x600) {
+    // Поле замера по окну (D-52): пиксели окна / масштаб монитора.
+    EXPECT_EQ(field_of(1920, 1080, 1.0), (Field{1920, 1080}));
+    EXPECT_EQ(field_of(1920, 1080, 1.5), (Field{1280, 720}));
+    EXPECT_EQ(field_of(1200, 900, 1.5), (Field{800, 600}));
+    EXPECT_EQ(field_of(640, 400, 1.0), (Field{800, 600})) << "меньше — 800×600 в масштабе";
+    EXPECT_EQ(field_of(1000, 500, 1.0), (Field{1000, 600}));
+    EXPECT_EQ(field_of(1920, 1080, 0.0), (Field{1920, 1080})) << "масштаба нет — 1";
+    EXPECT_EQ(field_of(100'000, 100'000, 1.0), (Field{kMaxFieldSide, kMaxFieldSide}));
 }
 
 }  // namespace

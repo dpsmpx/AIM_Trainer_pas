@@ -8,6 +8,7 @@
 #include <string>
 
 #include "app/canvas.h"
+#include "core/screen.h"
 #include "core/time.h"
 
 namespace aim::app {
@@ -15,8 +16,10 @@ namespace aim::app {
 class Toasts {
 public:
     void push(std::string text);
-    /// Нарисовать текущее уведомление; кончилось — взять следующее.
-    void render(Canvas& canvas, const core::Theme& theme, core::Nanoseconds now);
+    /// Нарисовать текущее уведомление посередине раскладки шириной width
+    /// (поле замера шире 800, D-52); кончилось — взять следующее.
+    void render(Canvas& canvas, const core::Theme& theme, core::Nanoseconds now,
+                int width = core::kWindowWidth);
 
 private:
     std::deque<std::string> queue_;

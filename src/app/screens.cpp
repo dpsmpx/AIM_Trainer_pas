@@ -9,6 +9,7 @@
 #include <variant>
 
 #include "app/game_view.h"
+#include "app/view.h"
 #include "core/overload.h"
 #include "core/palette.h"
 #include "core/rounding.h"
@@ -20,6 +21,7 @@ namespace aim::app {
 Screens::Screens(SDL_Window* window, SDL_Renderer* renderer, Text& text, core::Profile& profile,
                  PlayerFiles& files, core::Random& rng, core::Menu& menu, platform::Sound& sound)
     : window_(window),
+      text_(text),
       canvas_(renderer, text),
       profile_(profile),
       files_(files),
@@ -147,8 +149,8 @@ void Screens::screen_changed(const core::ScreenChanged& s, core::Nanoseconds now
     }
 }
 
-void Screens::game_event(const core::GameEvent& g, bool screen_stimulus, const core::Theme& th,
-                         core::Nanoseconds now) {
+void Screens::game_event(const core::GameEvent& g, bool screen_stimulus, core::Field field,
+                         const core::Theme& th, core::Nanoseconds now) {
     const int x = core::round_half_even(g.position.x);
     const int y = core::round_half_even(g.position.y);
     const core::Rgba color = th.target(g.color);
@@ -157,7 +159,7 @@ void Screens::game_event(const core::GameEvent& g, bool screen_stimulus, const c
             play(core::kHitBeep);
             if (screen_stimulus) {
                 // Замер на цвет: реакция — надписью посреди окна.
-                effects_.label(core::kWindowWidth / 2, core::kWindowHeight / 2,
+                effects_.label(field.w / 2, field.h / 2,
                                std::format("{:.0f} мс", core::to_ms(g.reaction)), th.text, now);
                 break;
             }
@@ -165,8 +167,7 @@ void Screens::game_event(const core::GameEvent& g, bool screen_stimulus, const c
             break;
         case core::GameEventKind::FalseStart:
             play(core::kMissBeep);
-            effects_.label(core::kWindowWidth / 2, core::kWindowHeight / 2, "Фальстарт", th.warn,
-                           now);
+            effects_.label(field.w / 2, field.h / 2, "Фальстарт", th.warn, now);
             break;
         case core::GameEventKind::Tracked:
             effects_.hit(x, y, color, th.text, g.points, rng_, now);
@@ -238,11 +239,12 @@ void Screens::after_update(core::Flow& flow, core::Vec2 mouse, core::Nanoseconds
     // Без интерфейса замера — без надписей эффектов; реплей — как был (D-45).
     effects_.show_text(profile_.settings.hud || flow.screen() != core::Screen::Game);
     const bool screen_stimulus = flow.options().stimulus == core::Stimulus::Screen;
+    const core::Field field = flow.field().value_or(core::Field{});
     for (const core::FlowEvent& e : flow.take_events()) {
         std::visit(
             core::Overload{
                 [&](const core::ScreenChanged& s) { screen_changed(s, now); },
-                [&](const core::GameEvent& g) { game_event(g, screen_stimulus, th, now); },
+                [&](const core::GameEvent& g) { game_event(g, screen_stimulus, field, th, now); },
                 [&](const core::AchievementUnlocked& a) {
                     message(
                         "Достижение: " +
@@ -276,6 +278,10 @@ void Screens::after_update(core::Flow& flow, core::Vec2 mouse, core::Nanoseconds
 void Screens::render(const core::Flow& flow, core::Vec2 mouse, int fps, core::Nanoseconds now) {
     const core::Theme& th = theme();
     canvas_.set_family(profile_.settings.font == 1 ? Family::Mono : Family::Condensed);
+    // Раскладка экрана (D-52): отсчёт, замер и реплей — поле замера, меню и
+    // итог — 800×600; окно могло смениться — по нему.
+    const core::Field field = flow.field().value_or(core::Field{});
+    fit_view(canvas_.renderer(), text_, field);
     switch (flow.screen()) {
         case core::Screen::Menu:
             menu_view_.render(canvas_, toasts_, th, menu_, profile_, files_, mouse, now);
@@ -285,7 +291,7 @@ void Screens::render(const core::Flow& flow, core::Vec2 mouse, int fps, core::Na
             if (const core::Game* g = flow.game()) {
                 const bool hud = profile_.settings.hud;
                 render_game(canvas_, th, *g, effects_, trail_, fps, now, hud);
-                if (hud) toasts_.render(canvas_, th, now);
+                if (hud) toasts_.render(canvas_, th, now, field.w);
             }
             break;
         case core::Screen::GameOver:
@@ -297,7 +303,7 @@ void Screens::render(const core::Flow& flow, core::Vec2 mouse, int fps, core::Na
         case core::Screen::Replay:
             if (const core::ReplayPlayer* r = flow.replay()) {
                 render_replay(canvas_, th, *r, flow.replay_back(), effects_, trail_, fps, now);
-                toasts_.render(canvas_, th, now);
+                toasts_.render(canvas_, th, now, field.w);
             }
             break;
     }

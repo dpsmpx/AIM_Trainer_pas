@@ -25,6 +25,8 @@ void Flow::start_countdown(Nanoseconds now) {
     game_.reset();
     recorder_.reset();
     countdown_started_ = now;
+    // Поле — на весь замер: окно сменит размер — поле прежнее (D-52).
+    run_field_ = field_;
     go(Screen::Countdown);
 }
 
@@ -210,7 +212,7 @@ void Flow::update(Nanoseconds now, Vec2 cursor) {
                 seed_ = (static_cast<std::uint64_t>(seeds_.between(0, INT_MAX)) << 31U) ^
                         static_cast<std::uint64_t>(seeds_.between(0, INT_MAX));
                 run_random_ = make_random_(seed_);
-                game_.emplace(options_, *run_random_, countdown_started_ + kCountdown);
+                game_.emplace(options_, *run_random_, countdown_started_ + kCountdown, run_field_);
                 // Запись реплеев выключена — вход не пишется (D-45).
                 if (profile_.settings.replays)
                     recorder_.emplace(options_, seed_, countdown_started_ + kCountdown);
@@ -255,6 +257,19 @@ const Game* Flow::game() const {
     if (screen_ == Screen::Replay) return player_ ? &player_->game() : nullptr;
     if ((screen_ == Screen::Game || screen_ == Screen::GameOver) && game_) return &*game_;
     return nullptr;
+}
+
+std::optional<Field> Flow::field() const {
+    switch (screen_) {
+        case Screen::Countdown: return run_field_;
+        case Screen::Game: return game_ ? game_->field() : run_field_;
+        case Screen::Replay:
+            if (player_) return player_->game().field();
+            return std::nullopt;
+        case Screen::Menu:
+        case Screen::GameOver: return std::nullopt;
+    }
+    return std::nullopt;
 }
 
 const ReplayPlayer* Flow::replay() const {

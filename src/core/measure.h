@@ -11,6 +11,7 @@
 #include <string_view>
 #include <vector>
 
+#include "core/screen.h"
 #include "core/time.h"
 
 namespace aim::core {
@@ -150,7 +151,9 @@ struct TargetRules {
     bool hover = false;  ///< засчитывается наводкой, щелчки не читаются
     bool bombs = false;
     int top_reserve = 0;  ///< место сверху под подсказку кнопок, px
+    Field field;          ///< поле замера: цели в его границах (D-52)
 };
+/// Правила цели по опциям; поле — 800×600, своё ставит замер.
 TargetRules target_rules(const MeasureOptions& options);
 
 // Опции в файлах — слова, а не числа: файл читается глазами.

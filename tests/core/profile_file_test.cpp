@@ -174,9 +174,10 @@ TEST(ProfileFile, AppStateKeepsWindow) {
     const AppState plain =
         read_app_state("LastProfile=3\nWindowX=5\nWindowY=6\nWindowWidth=900\nWindowHeight=700\n");
     ASSERT_TRUE(plain.window);
-    EXPECT_EQ(plain.window->window, (Area{.x = 5, .y = 6, .w = 900, .h = 700}));
-    EXPECT_FALSE(plain.window->maximized);
-    EXPECT_FALSE(plain.window->fullscreen);
+    const WindowState w = plain.window.value_or(WindowState{});
+    EXPECT_EQ(w.window, (Area{.x = 5, .y = 6, .w = 900, .h = 700}));
+    EXPECT_FALSE(w.maximized);
+    EXPECT_FALSE(w.fullscreen);
     EXPECT_EQ(plain.last_profile, 3);
 }
 

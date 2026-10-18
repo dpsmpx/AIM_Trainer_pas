@@ -10,7 +10,9 @@ namespace aim::core {
 
 namespace {
 
-constexpr std::size_t kRunFields = 27;
+// Полей в строке: версия 1 — без поля замера, версия 2 — с ним (D-52).
+constexpr std::size_t kRunFieldsV1 = 27;
+constexpr std::size_t kRunFields = 29;
 
 std::optional<bool> parse_flag(std::string_view word, std::string_view yes, std::string_view no) {
     if (word == yes) return true;
@@ -75,18 +77,28 @@ std::string run_line(const RunRecord& run) {
     const LocalTime& w = run.when;
     return std::format(
         "{:04}-{:02}-{:02},{:02}:{:02}:{:02},{},{},{},{},{},{},{},{},{},{},{},{},"
-        "{},{},{},{},{},{},{},{:.2f},{:.2f},{:.2f},{:.2f},{},{}",
+        "{},{},{},{},{},{},{},{:.2f},{:.2f},{:.2f},{:.2f},{},{},{},{}",
         w.year, w.month, w.day, w.hour, w.minute, w.second, s.seed, stimulus_word(o.stimulus),
         action_word(o.action), o.color_buttons ? "color" : "left", o.moving ? 1 : 0,
         o.grows ? "grow" : "full", o.bombs ? 1 : 0, o.target_size, o.lifetime_ms,
         ending_word(o.ending), o.lives, o.duration_s, s.score, s.hits, s.shots, s.misses, s.expired,
         s.tracked, s.max_combo, s.accuracy, s.precision, s.avg_reaction_ms, s.median_reaction_ms,
-        s.duration_ms, end_word(s.end));
+        s.duration_ms, end_word(s.end), s.field.w, s.field.h);
 }
 
 std::optional<RunRecord> parse_run_line(std::string_view line) {
     const std::vector<std::string_view> f = split(line, ',');
-    if (f.size() != kRunFields) return std::nullopt;
+    if (f.size() != kRunFields && f.size() != kRunFieldsV1) return std::nullopt;
+    Field field;
+    if (f.size() == kRunFields) {
+        const auto w = parse_int(f[27]);
+        const auto h = parse_int(f[28]);
+        // Поле не меньше 800×600 (D-52): иное — испорченная строка.
+        if (!w || !h || *w < kWindowWidth || *h < kWindowHeight || *w > kMaxFieldSide ||
+            *h > kMaxFieldSide)
+            return std::nullopt;
+        field = {*w, *h};
+    }
     RunRecord run;
     const auto when = parse_when(f[0], f[1]);
     const auto seed = parse_u64(f[2]);
@@ -156,6 +168,7 @@ std::optional<RunRecord> parse_run_line(std::string_view line) {
     s.median_reaction_ms = *med;
     s.duration_ms = *run_ms;
     s.end = *end;
+    s.field = field;
     return run;
 }
 
@@ -163,7 +176,8 @@ std::vector<RunRecord> read_runs(std::string_view csv, std::size_t* skipped) {
     std::vector<RunRecord> runs;
     std::size_t bad = 0;
     for (const std::string_view line : split_lines(csv)) {
-        if (line.empty() || line.starts_with('#') || line == kRunsHeader) continue;
+        if (line.empty() || line.starts_with('#') || line == kRunsHeader || line == kRunsHeaderV1)
+            continue;
         if (auto run = parse_run_line(line)) {
             runs.push_back(std::move(*run));
         } else {
@@ -172,6 +186,23 @@ std::vector<RunRecord> read_runs(std::string_view csv, std::size_t* skipped) {
     }
     if (skipped != nullptr) *skipped = bad;
     return runs;
+}
+
+std::optional<std::string> upgrade_runs_header(std::string_view csv, std::string_view newline) {
+    // Первые две строки — версия и заголовок; остальное — как есть.
+    std::string_view rest = csv;
+    std::string_view first;
+    std::string_view second;
+    const auto take = [&](std::string_view& line) {
+        const std::size_t end = rest.find('\n');
+        line = rest.substr(0, end);
+        if (line.ends_with('\r')) line.remove_suffix(1);
+        rest = end == std::string_view::npos ? std::string_view{} : rest.substr(end + 1);
+    };
+    take(first);
+    take(second);
+    if (first != kRunsVersionLineV1 || second != kRunsHeaderV1) return std::nullopt;
+    return std::format("{}{}{}{}{}", kRunsVersionLine, newline, kRunsHeader, newline, rest);
 }
 
 std::string export_file_name(int profile, const LocalTime& when) {

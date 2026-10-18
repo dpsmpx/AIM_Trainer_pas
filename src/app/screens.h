@@ -60,8 +60,8 @@ private:
     /// Смена экрана: меню заново, эффекты замера с нуля, звук конца.
     void screen_changed(const core::ScreenChanged& s, core::Nanoseconds now);
     /// Событие замера: эффекты и звук.
-    void game_event(const core::GameEvent& g, bool screen_stimulus, const core::Theme& th,
-                    core::Nanoseconds now);
+    void game_event(const core::GameEvent& g, bool screen_stimulus, core::Field field,
+                    const core::Theme& th, core::Nanoseconds now);
     /// Замер записан в профиль: строка истории, реплей рекорда, профиль.
     void run_finished(const core::RunFinished& run);
     /// Запрос меню: файлы, папка, тема, реплей.
@@ -80,6 +80,7 @@ private:
     const core::Theme& theme();
 
     SDL_Window* window_;
+    Text& text_;
     Canvas canvas_;
     core::Profile& profile_;
     PlayerFiles& files_;

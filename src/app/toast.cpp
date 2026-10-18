@@ -20,7 +20,7 @@ void Toasts::push(std::string text) {
     queue_.push_back(std::move(text));
 }
 
-void Toasts::render(Canvas& c, const core::Theme& theme, core::Nanoseconds now) {
+void Toasts::render(Canvas& c, const core::Theme& theme, core::Nanoseconds now, int width) {
     if (active_ && now - start_ > kShown) active_ = false;
     if (!active_) {
         if (queue_.empty()) return;
@@ -40,17 +40,18 @@ void Toasts::render(Canvas& c, const core::Theme& theme, core::Nanoseconds now) 
     }
     alpha = std::clamp(alpha, 0, 255);
 
-    constexpr int kW = core::kWindowWidth;
     constexpr int kPad = 20;
-    // Не шире окна (D-43): длинное — переносом, плашка — по строкам.
-    const int tw = std::clamp(c.text_width(text_, kText) + 2 * kPad, 240, kW - 40);
+    // Не шире окна 800 (D-43): длинное — переносом, плашка — по строкам.
+    const int tw = std::clamp(c.text_width(text_, kText) + 2 * kPad, 240, core::kWindowWidth - 40);
     const int th =
         std::max(40, c.text_lines(text_, kText, tw - 2 * kPad) * c.line_height(kText) + 16);
     const double share = alpha / 255.0;
-    c.fill_round_rect((kW - tw) / 2, 20, (kW + tw) / 2, 20 + th, 10, 10, faded(theme.toast, share));
-    c.stroke_round_rect((kW - tw) / 2, 20, (kW + tw) / 2, 20 + th, 10, 10,
+    const int x1 = (width - tw) / 2;
+    const int x2 = (width + tw) / 2;
+    c.fill_round_rect(x1, 20, x2, 20 + th, 10, 10, faded(theme.toast, share));
+    c.stroke_round_rect(x1, 20, x2, 20 + th, 10, 10,
                         {.color = faded(theme.gold, share), .width = 2});
-    c.text_centered((kW - tw) / 2 + kPad, 20, (kW + tw) / 2 - kPad, 20 + th, text_, kText,
+    c.text_centered(x1 + kPad, 20, x2 - kPad, 20 + th, text_, kText,
                     faded(theme.toast_text, share));
 }
 

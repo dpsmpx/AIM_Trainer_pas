@@ -34,8 +34,15 @@ struct RunRecord {
 };
 
 /// Первая строка файла — версия формата; вторая — заголовок столбцов.
-inline constexpr std::string_view kRunsVersionLine = "# DP AIM Trainer runs v1";
+/// Версия 2 — с полем замера в конце строки (D-52); строки версии 1 — без
+/// него, поле 800×600.
+inline constexpr std::string_view kRunsVersionLine = "# DP AIM Trainer runs v2";
 inline constexpr std::string_view kRunsHeader =
+    "date,time,seed,stimulus,action,buttons,moving,appear,bombs,size,lifetime_ms,ending,lives,"
+    "duration_s,score,hits,shots,misses,expired,tracked,max_combo,accuracy,precision,"
+    "avg_reaction_ms,median_reaction_ms,run_ms,end,field_w,field_h";
+inline constexpr std::string_view kRunsVersionLineV1 = "# DP AIM Trainer runs v1";
+inline constexpr std::string_view kRunsHeaderV1 =
     "date,time,seed,stimulus,action,buttons,moving,appear,bombs,size,lifetime_ms,ending,lives,"
     "duration_s,score,hits,shots,misses,expired,tracked,max_combo,accuracy,precision,"
     "avg_reaction_ms,median_reaction_ms,run_ms,end";
@@ -48,6 +55,10 @@ std::optional<RunRecord> parse_run_line(std::string_view line);
 /// Все замеры файла по порядку; испорченные строки пропускаются, их число —
 /// в skipped.
 std::vector<RunRecord> read_runs(std::string_view csv, std::size_t* skipped = nullptr);
+/// Файл версии 1: тот же текст с первыми двумя строками версии 2 — новые
+/// строки дописываются под верный заголовок, прежние остаются как были.
+/// Другой файл — пусто.
+std::optional<std::string> upgrade_runs_header(std::string_view csv, std::string_view newline);
 
 /// Имя файла экспорта: export_profileN_ГГГГММДД.csv.
 std::string export_file_name(int profile, const LocalTime& when);

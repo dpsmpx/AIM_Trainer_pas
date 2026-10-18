@@ -216,9 +216,11 @@ private:
     int shots_ = 0;
 };
 
-// Шрифт (0 — Condensed, 1 — Mono) и ширина окна: 800 — без масштаба, 1000 и
-// 1200 — масштаб Windows 125 % и 150 % (D-42, D-50).
+// Шрифт (0 — Condensed, 1 — Mono) и ширина окна: 800 — без масштаба, 1000 —
+// масштаб Windows 125 % (меню и поле 800×600 в масштабе), 1200 — меню при
+// масштабе 150 % и поле замера во всё окно, 1200×900 (D-42, D-50, D-52).
 using Run = std::tuple<int, int>;
+constexpr int kBigWindow = 1200;
 
 std::string run_name(const Run& run) {
     const auto [font, width] = run;
@@ -244,6 +246,7 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
     {
         Tour tour(sdl, *text, dir, run);
         tour.profile().settings.font = font;
+        if (width == kBigWindow) tour.flow().set_field(core::field_of(width, width * 3 / 4, 1.0));
 
         // Туториал первого запуска: четыре шага щелчком.
         for (int step = 1; step <= core::kTutorialSteps; ++step) {
@@ -369,7 +372,8 @@ std::string test_name(const ::testing::TestParamInfo<Run>& info) {
 
 INSTANTIATE_TEST_SUITE_P(BothFonts, ScreensTest,
                          ::testing::Combine(::testing::Values(0, 1),
-                                            ::testing::Values(core::kWindowWidth, 1000, 1200)),
+                                            ::testing::Values(core::kWindowWidth, 1000,
+                                                              kBigWindow)),
                          test_name);
 
 }  // namespace

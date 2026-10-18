@@ -109,13 +109,16 @@ void render_countdown(Canvas& c, const core::Theme& theme, const core::Flow& flo
                       core::Nanoseconds now) {
     c.clear(theme.background);
     const core::MeasureOptions& o = flow.options();
-    c.text_centered(0, kH / 2 - 154, kW, kH / 2 - 120, core::combo_name(o), kTitle, theme.text);
-    c.text_centered(40, kH / 2 - 118, kW - 40, kH / 2 - 96, core::describe_short(o), kText,
+    // Посередине поля замера (D-52).
+    const core::Field f = flow.field().value_or(core::Field{});
+    const int w = f.w;
+    const int cy = f.h / 2;
+    c.text_centered(0, cy - 154, w, cy - 120, core::combo_name(o), kTitle, theme.text);
+    c.text_centered(40, cy - 118, w - 40, cy - 96, core::describe_short(o), kText, theme.text);
+    c.text_centered(0, cy - 100, w, cy + 100, std::to_string(flow.countdown_value(now)), kCountdown,
                     theme.text);
-    c.text_centered(0, kH / 2 - 100, kW, kH / 2 + 100, std::to_string(flow.countdown_value(now)),
-                    kCountdown, theme.text);
     c.text_centered(
-        0, kH / 2 + 114, kW, kH / 2 + 148,
+        0, cy + 114, w, cy + 148,
         o.stimulus == core::Stimulus::Screen ? "Жми, как только окно сменит цвет" : "Приготовься!",
         kTitle, theme.text);
 }
@@ -153,14 +156,15 @@ std::array<HudCell, 5> hud_cells(const core::Game& game, int fps, core::Nanoseco
              std::move(ending)}};
 }
 
-// Панель замера внизу: ячейки по ширине текста, посередине окна.
-void render_hud(Canvas& c, const core::Theme& theme, const std::array<HudCell, 5>& cells) {
+// Панель замера внизу поля f: ячейки по ширине текста, посередине.
+void render_hud(Canvas& c, const core::Theme& theme, core::Field f,
+                const std::array<HudCell, 5>& cells) {
     constexpr int kPad = 10;   // от края ячейки до текста
     constexpr int kGap = 8;    // между подписью и значением
     constexpr int kSpace = 8;  // между ячейками
     const int line_h = c.line_height(kText);
     const int h = line_h + 12;
-    const int y = kH - 16 - h;
+    const int y = f.h - 16 - h;
     std::array<int, 5> widths{};
     int total = kSpace * (static_cast<int>(cells.size()) - 1);
     for (std::size_t i = 0; i < cells.size(); ++i) {
@@ -170,7 +174,7 @@ void render_hud(Canvas& c, const core::Theme& theme, const std::array<HudCell, 5
         widths.at(i) = c.text_width(cell.label, kText) + kGap + field + 2 * kPad;
         total += widths.at(i);
     }
-    int x = (kW - total) / 2;
+    int x = (f.w - total) / 2;
     for (std::size_t i = 0; i < cells.size(); ++i) {
         const HudCell& cell = cells.at(i);
         const int w = widths.at(i);
@@ -195,7 +199,8 @@ void render_game(Canvas& c, const core::Theme& theme, const core::Game& game, Ef
     if (!hud) return;  // интерфейс замера выключен (D-45)
 
     const core::MeasureOptions& o = game.options();
-    render_hud(c, theme, hud_cells(game, fps, now));
+    const core::Field f = game.field();
+    render_hud(c, theme, f, hud_cells(game, fps, now));
 
     if (!screen && o.action == core::Action::Click && o.color_buttons) {
         // Подсказка «какой цвет какой кнопкой» — с теми же метками стороны
@@ -210,14 +215,15 @@ void render_game(Canvas& c, const core::Theme& theme, const core::Game& game, Ef
         c.text_centered(116, 15, 180, 37, "ПКМ", kText, theme.text);
     }
     if (game.combo() >= 2) {
-        c.fill_round_rect(kW - 130, 10, kW - 10, 40, 8, 8, theme.overlay);
-        c.text_centered(kW - 130, 10, kW - 10, 40, std::format("Серия x{}", game.combo()), kText,
+        c.fill_round_rect(f.w - 130, 10, f.w - 10, 40, 8, 8, theme.overlay);
+        c.text_centered(f.w - 130, 10, f.w - 10, 40, std::format("Серия x{}", game.combo()), kText,
                         game.combo() >= 10 ? theme.gold : theme.text);
     }
 }
 
-// Итог слева — параметры замера (D-38).
-void render_params(Canvas& c, const core::Theme& theme, const core::MeasureOptions& o) {
+// Итог слева — параметры замера (D-38) и поле (D-52).
+void render_params(Canvas& c, const core::Theme& theme, const core::MeasureOptions& o,
+                   core::Field field) {
     constexpr int kP1 = core::kResultParamsX1;
     constexpr int kP2 = core::kResultParamsX2;
     int y = 150;
@@ -227,6 +233,8 @@ void render_params(Canvas& c, const core::Theme& theme, const core::MeasureOptio
         c.pair_centered(kP1, y, kP2, y + 20, line, kText, theme.label, theme.text);
         y += 22;
     }
+    c.pair_centered(kP1, y, kP2, y + 20, std::format("Поле: {}×{}", field.w, field.h), kText,
+                    theme.label, theme.text);
 }
 
 // Итог справа — меры, по одной на строку, рекорд и среднее за N набора.
@@ -327,7 +335,7 @@ void render_game_over(Canvas& c, const core::Theme& theme, const core::Game& gam
     c.text_centered(0, 60, kW, 114, title, kHeadline, theme.text);
     c.text_centered(0, 112, kW, 132, core::combo_name(o), kText, theme.text_dim);
 
-    render_params(c, theme, o);
+    render_params(c, theme, o, game.field());
     render_measures(c, theme, game, flow.last_run(), profile);
     if (!game.screen_stimulus()) render_heatmap(c, theme, game);
     render_result_buttons(c, theme, flow, mouse, now);
@@ -351,17 +359,18 @@ void render_replay(Canvas& c, const core::Theme& theme, const core::ReplayPlayer
     const core::RunRecord& run = replay.replay().run;
     const core::LocalTime& w = run.when;
     const bool finished = replay.done() && game.over();
-    constexpr int kX1 = 200;
-    constexpr int kX2 = kW - 140;
-    c.fill_round_rect(kX1, 6, kX2, 56, 8, 8, theme.overlay);
-    c.text_centered(kX1, 8, kX2, 30,
+    // Плашка — посередине поля реплея, ширина — как у окна 800 (D-52).
+    const int x1 = (game.field().w - kW) / 2 + 200;
+    const int x2 = (game.field().w + kW) / 2 - 140;
+    c.fill_round_rect(x1, 6, x2, 56, 8, 8, theme.overlay);
+    c.text_centered(x1, 8, x2, 30,
                     std::format("РЕПЛЕЙ · {} · {:02}.{:02}.{:04} {:02}:{:02}",
                                 core::combo_name(run.summary.options), w.day, w.month, w.year,
                                 w.hour, w.minute),
                     kText, theme.good);
     const std::string_view exit =
         back == core::Screen::GameOver ? "Esc, Space или M — к итогу" : "Esc, Space или M — в меню";
-    c.text_centered(kX1, 31, kX2, 53,
+    c.text_centered(x1, 31, x2, 53,
                     finished ? std::format("Реплей окончен · {}", exit) : std::string(exit), kText,
                     theme.text_dim);
 }

@@ -114,6 +114,29 @@ TEST(Flow, RightClickInMenuAndClicksInCountdownDoNotReachGame) {
     EXPECT_EQ(f.flow.game()->shots(), 0) << "сценарий 6";
 }
 
+TEST(Flow, FieldIsTakenAtCountdownAndKeptForTheRun) {
+    // Поле замера — окна при начале отсчёта (D-52): окно сменило размер в
+    // отсчёте и в замере — поле прежнее; меню и итог — 800×600 (пусто).
+    Fixture f;
+    EXPECT_EQ(f.flow.field(), std::nullopt) << "меню";
+    f.flow.set_field({.w = 1600, .h = 900});
+    f.send({click_at(500, 50, kT0)}, kT0);
+    EXPECT_EQ(f.flow.field(), (Field{1600, 900}));
+    f.flow.set_field({.w = 1000, .h = 700});
+    f.flow.update(kT0 + kCountdown, {});
+    ASSERT_EQ(f.flow.screen(), Screen::Game);
+    EXPECT_EQ(f.flow.game()->field(), (Field{1600, 900}));
+    EXPECT_EQ(f.flow.field(), (Field{1600, 900}));
+    f.send({key(Key::Escape, kT0 + kCountdown + ms(100))}, kT0 + kCountdown + ms(100));
+    ASSERT_EQ(f.flow.screen(), Screen::GameOver);
+    EXPECT_EQ(f.flow.field(), std::nullopt) << "итог";
+    ASSERT_TRUE(f.flow.last_run());
+    EXPECT_EQ(f.flow.last_run().value_or(RunFinished{}).record.summary.field, (Field{1600, 900}));
+    // R — новый отсчёт с полем окна сейчас.
+    f.send({key(Key::R, kT0 + kCountdown + ms(200))}, kT0 + kCountdown + ms(200));
+    EXPECT_EQ(f.flow.field(), (Field{1000, 700}));
+}
+
 TEST(Flow, CountdownMGoesToMenu) {
     Fixture f;
     f.send({click_at(500, 50, kT0)}, kT0);

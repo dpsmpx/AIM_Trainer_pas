@@ -43,13 +43,46 @@ TEST(Runs, LineRoundTrip) {
     const std::string line = run_line(r);
     EXPECT_EQ(line,
               "2026-10-16,09:05:07,1234567890123,target,click,color,0,grow,1,36,1200,lives,9,60,"
-              "345,30,33,3,4,0,12,90.91,71.25,412.50,398.75,54321,lives");
+              "345,30,33,3,4,0,12,90.91,71.25,412.50,398.75,54321,lives,800,600");
     const auto parsed = parse_run_line(line);
     ASSERT_TRUE(parsed.has_value());
     const RunRecord back = parsed.value_or(RunRecord{});
     EXPECT_EQ(back.when, r.when);
     EXPECT_EQ(back.summary.options, r.summary.options);
     EXPECT_EQ(run_line(back), line);
+}
+
+TEST(Runs, FieldIsWrittenAndOldLinesAre800x600) {
+    // Поле замера — в конце строки (D-52); строка версии 1 — без него.
+    RunRecord r = sample();
+    r.summary.field = {.w = 1920, .h = 1017};
+    const std::string line = run_line(r);
+    EXPECT_TRUE(line.ends_with(",lives,1920,1017")) << line;
+    EXPECT_EQ(parse_run_line(line).value_or(RunRecord{}).summary.field, (Field{1920, 1017}));
+    const std::string v1 = line.substr(0, line.size() - std::string_view(",1920,1017").size());
+    const auto old = parse_run_line(v1);
+    ASSERT_TRUE(old.has_value());
+    EXPECT_EQ(old.value_or(RunRecord{}).summary.field, Field{});
+    // Поле меньше 800×600, больше предела или не число — испорченная строка.
+    for (const std::string_view bad : {",799,600", ",800,599", ",99999,600", ",800,x", ",,600"})
+        EXPECT_FALSE(parse_run_line(v1 + std::string(bad))) << bad;
+}
+
+TEST(Runs, OldHeaderIsUpgradedLinesKept) {
+    const std::string old_line =
+        "2026-10-16,09:05:07,1,target,click,left,0,grow,0,40,1000,lives,"
+        "15,60,10,1,1,0,0,0,1,100.00,50.00,300.00,300.00,1000,lives";
+    const std::string v1 = std::string(kRunsVersionLineV1) + "\r\n" + std::string(kRunsHeaderV1) +
+                           "\r\n" + old_line + "\r\n";
+    const std::optional<std::string> up = upgrade_runs_header(v1, "\r\n");
+    ASSERT_TRUE(up.has_value());
+    EXPECT_EQ(up.value_or(""), std::string(kRunsVersionLine) + "\r\n" + std::string(kRunsHeader) +
+                                   "\r\n" + old_line + "\r\n");
+    std::size_t skipped = 0;
+    EXPECT_EQ(read_runs(up.value_or(""), &skipped).size(), 1U);
+    EXPECT_EQ(skipped, 0U);
+    EXPECT_FALSE(upgrade_runs_header(runs_file_header("\n"), "\n")) << "уже версия 2";
+    EXPECT_FALSE(upgrade_runs_header("", "\n"));
 }
 
 TEST(Runs, ScreenRunKeepsOnlyItsOptions) {

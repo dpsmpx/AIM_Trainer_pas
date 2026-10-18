@@ -6,7 +6,6 @@
 
 #include "core/rounding.h"
 #include "core/rules.h"
-#include "core/screen.h"
 
 namespace aim::core {
 
@@ -28,8 +27,8 @@ Target Target::spawn(const TargetRules& rules, int max_radius, Vec2 prev, bool a
     const int r = target.peak_radius_;
     const double min_dist_sq = 4.0 * r * r;
     for (int attempt = 1;; ++attempt) {
-        const int x = rng.between(r, kWindowWidth - r);
-        const int y = rng.between(r + rules.top_reserve, kWindowHeight - r - kHudReserve);
+        const int x = rng.between(r, rules.field.w - r);
+        const int y = rng.between(r + rules.top_reserve, rules.field.h - r - kHudReserve);
         target.center_ = {static_cast<double>(x), static_cast<double>(y)};
         const double dx = target.center_.x - prev.x;
         const double dy = target.center_.y - prev.y;
@@ -89,12 +88,13 @@ void Target::move(Nanoseconds dt) {
     const double s = seconds(dt);
     center_.x += velocity_.x * s;
     center_.y += velocity_.y * s;
-    // Граница — по своему радиусу и выше HUD: цель целиком в окне (AUD-18).
+    // Граница — по своему радиусу и выше HUD: цель целиком на поле (AUD-18,
+    // D-52).
     const auto r = static_cast<double>(peak_radius_);
     const double left = r;
-    const double right = kWindowWidth - r;
+    const double right = rules_.field.w - r;
     const double top = r;
-    const double bottom = kWindowHeight - r - kHudReserve;
+    const double bottom = rules_.field.h - r - kHudReserve;
     if (center_.x < left) velocity_.x = std::abs(velocity_.x);
     if (center_.x > right) velocity_.x = -std::abs(velocity_.x);
     if (center_.y < top) velocity_.y = std::abs(velocity_.y);

@@ -58,12 +58,13 @@ enum class EndReason : std::uint8_t {
     ToMenu,  ///< M — в меню
 };
 
-/// Промахи по клеткам окна для итога замера: [столбец][строка].
+/// Промахи по клеткам поля для итога замера: [столбец][строка].
 using MissHeatmap = std::array<std::array<int, kHeatmapRows>, kHeatmapCols>;
 
 /// Итог замера — для рекордов, истории и достижений (D-38).
 struct GameSummary {
     MeasureOptions options;
+    Field field;             ///< поле замера (D-52): в набор не входит
     std::uint64_t seed = 0;  ///< начало генератора замера (D-39)
     int score = 0;
     int hits = 0;
@@ -86,9 +87,9 @@ double median(std::vector<double> values);
 
 class Game {
 public:
-    /// Замер с опциями options с момента start; первая цель — сразу и не
-    /// бомба, у замера на цвет — первая пауза.
-    Game(const MeasureOptions& options, Random& rng, Nanoseconds start);
+    /// Замер с опциями options на поле field с момента start; первая цель —
+    /// сразу и не бомба, у замера на цвет — первая пауза.
+    Game(const MeasureOptions& options, Random& rng, Nanoseconds start, Field field = {});
 
     /// Щелчок кнопкой в точку окна в момент t. По цели — ЛКМ и ПКМ, у
     /// замера на цвет — ещё и СКМ; наведение и законченный замер щелчков не
@@ -108,6 +109,8 @@ public:
     [[nodiscard]] bool over() const { return end_ != EndReason::None; }
     [[nodiscard]] EndReason end_reason() const { return end_; }
     [[nodiscard]] const MeasureOptions& options() const { return options_; }
+    /// Поле замера в логических пикселях (D-52).
+    [[nodiscard]] Field field() const { return rules_.field; }
     [[nodiscard]] bool screen_stimulus() const { return options_.stimulus == Stimulus::Screen; }
     [[nodiscard]] const Target& target() const { return target_; }
     /// Замер на цвет: окно в момент t — уже другого цвета.

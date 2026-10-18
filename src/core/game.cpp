@@ -35,13 +35,14 @@ double median(std::vector<double> values) {
     return (lower + upper) / 2.0;
 }
 
-Game::Game(const MeasureOptions& options, Random& rng, Nanoseconds start)
+Game::Game(const MeasureOptions& options, Random& rng, Nanoseconds start, Field field)
     : options_(normalized(options)),
       rules_(target_rules(options_)),
       max_lives_(options_.lives),
       rng_(rng),
       start_(start),
       last_update_(start) {
+    rules_.field = field;
     if (options_.ending == Ending::Time)
         ends_at_ = start + ms(static_cast<std::uint64_t>(options_.duration_s) * 1000);
     if (screen_stimulus()) {
@@ -78,8 +79,8 @@ void Game::end(EndReason why, Nanoseconds at) {
 }
 
 void Game::record_miss(Vec2 point) {
-    const int col = heatmap_cell(point.x, kHeatmapCols, kWindowWidth);
-    const int row = heatmap_cell(point.y, kHeatmapRows, kWindowHeight);
+    const int col = heatmap_cell(point.x, kHeatmapCols, rules_.field.w);
+    const int row = heatmap_cell(point.y, kHeatmapRows, rules_.field.h);
     ++heatmap_[static_cast<std::size_t>(col)][static_cast<std::size_t>(row)];
 }
 
@@ -266,6 +267,7 @@ std::vector<GameEvent> Game::take_events() {
 GameSummary Game::summary() const {
     GameSummary s;
     s.options = options_;
+    s.field = rules_.field;
     s.score = score_;
     s.hits = hits_;
     s.shots = shots_;

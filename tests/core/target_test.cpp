@@ -275,6 +275,32 @@ TEST(TargetMove, BouncesByOwnRadiusAboveHud) {
     }
 }
 
+TEST(TargetField, SpawnAndBounceUseTheField) {
+    // Поле во весь экран (D-52): цели — по всему полю, отскок — от его краёв.
+    constexpr Field kBig{.w = 1600, .h = 900};
+    TargetRules rules = preset_rules(kClassic, 1000);
+    rules.field = kBig;
+    ScriptedRandom rng;
+    rng.units({0.5}).ints({kBig.w - 40, kBig.h - 40 - kHudReserve});
+    const Target far = Target::spawn(rules, 40, {0, 0}, false, kT0, rng);
+    EXPECT_DOUBLE_EQ(far.center().x, kBig.w - 40);
+    EXPECT_DOUBLE_EQ(far.center().y, kBig.h - 40 - kHudReserve);
+
+    TargetRules moving = preset_rules(kTracking, 1000);
+    moving.field = kBig;
+    rng.units({0.5, 0.0}).ints({1500, 450, 119});  // вправо
+    Target t = Target::spawn(moving, 40, {0, 0}, false, kT0, rng);
+    t.move(ms(1000));
+    EXPECT_DOUBLE_EQ(t.center().x, kBig.w - 40) << "край поля, а не окна 800";
+    EXPECT_LT(t.velocity().x, 0);
+    for (int i = 0; i < 5000; ++i) {
+        t.move(ms(7));
+        ASSERT_GE(t.center().x, 40);
+        ASSERT_LE(t.center().x, kBig.w - 40);
+        ASSERT_LE(t.center().y, kBig.h - 40 - kHudReserve);
+    }
+}
+
 TEST(TargetHover, CompletesAfterHoldAndDecaysTwiceAsFast) {
     ScriptedRandom rng;
     Target t = tracking_at(400, 300, 0.0, 60, rng);

@@ -354,12 +354,14 @@ void App::toggle_fullscreen() {
 }
 
 void App::on_resized() {
-    fit_view(renderer_, text_);
+    // Раскладку экрана ставит отрисовка (Screens::render); здесь — поле
+    // окна для следующего замера (D-52).
+    const core::Field field = window_field(window_, renderer_);
+    flow_.set_field(field);
     int w = 0;
     int h = 0;
     SDL_GetRenderOutputSize(renderer_, &w, &h);
-    const SDL_FPoint scale = view_scale(renderer_);
-    SDL_Log("окно %d×%d пикселей, масштаб %.2f%s", w, h, static_cast<double>(scale.y),
+    SDL_Log("окно %d×%d пикселей, поле замера %d×%d%s", w, h, field.w, field.h,
             (SDL_GetWindowFlags(window_) & SDL_WINDOW_FULLSCREEN) != 0 ? ", полный экран" : "");
 }
 
@@ -399,7 +401,7 @@ void App::restore_window() {
         }
     }
     SDL_ShowWindow(window_);
-    fit_view(renderer_, text_);
+    flow_.set_field(window_field(window_, renderer_));
 }
 
 void App::save_window() {

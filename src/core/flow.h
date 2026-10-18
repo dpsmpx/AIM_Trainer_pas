@@ -121,6 +121,11 @@ public:
     void frame_presented(Nanoseconds frame_time, Nanoseconds presented_at);
     /// Из меню — реплей с момента now (D-39); не в меню — ничего.
     void start_replay(std::shared_ptr<const Replay> replay, Nanoseconds now);
+    /// Поле окна сейчас (D-52): замер берёт его при начале отсчёта.
+    void set_field(Field field) { field_ = field; }
+    /// Поле экрана: у отсчёта и замера — поле замера, у реплея — записанное;
+    /// меню и итог — 800×600 (D-50), пусто.
+    [[nodiscard]] std::optional<Field> field() const;
 
     /// На итоге — кнопка «Реплей»: замер — новый рекорд набора, и его вход
     /// записан (D-46).
@@ -172,6 +177,8 @@ private:
     Screen screen_ = Screen::Menu;
     MeasureOptions options_;
     Nanoseconds countdown_started_ = 0;
+    Field field_;      // поле окна сейчас
+    Field run_field_;  // поле замера: окна при начале отсчёта
     Nanoseconds result_shown_ = 0;
     Screen replay_back_ = Screen::Menu;  // куда выходит реплей
     std::uint64_t seed_ = 0;

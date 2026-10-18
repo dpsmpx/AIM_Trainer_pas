@@ -380,6 +380,8 @@ void render_history(Canvas& c, const core::Theme& th, const core::Profile& profi
                     ? std::format("{:.0f} мс, фальстартов {}", g.median_reaction_ms, g.misses)
                     : std::format("{} очков, {}%, {:.0f} мс", g.score, one_decimal(g.accuracy),
                                   g.avg_reaction_ms);
+        // Поле замера — если не 800×600 (D-52).
+        if (g.field != core::Field{}) text += std::format(" · поле {}×{}", g.field.w, g.field.h);
         c.text_centered(p.x1 + 16, y, p.x2 - 16, y + 22, text, kText, th.text);
         y += 22;
     }

@@ -8,6 +8,8 @@
 #include <memory>
 #include <optional>
 #include <random>
+#include <string>
+#include <string_view>
 #include <variant>
 #include <vector>
 
@@ -45,7 +47,7 @@ struct Played {
 // Игрок-бот: курсор тянется к цели, щелчок — когда цель показана, иногда
 // мимо и раньше времени; у замера на цвет — после показа сигнала, иногда
 // фальстарт. Замер идёт frames кадров, потом Esc, если ещё не кончился.
-Played play(int preset, Ending ending, int frames, std::uint32_t bot_seed) {
+Played play(int preset, Ending ending, int frames, std::uint32_t bot_seed, Field field = {}) {
     Profile profile;
     profile.settings.preset.ending = ending;
     profile.settings.preset.lives = 5;
@@ -53,6 +55,7 @@ Played play(int preset, Ending ending, int frames, std::uint32_t bot_seed) {
     seeds.ints({123456, 654321});
     PresetMenu menu(profile, preset);
     Flow flow(profile, seeds, menu);
+    flow.set_field(field);
     std::mt19937 bot(bot_seed);
     std::uniform_int_distribution<int> chance(0, 99);
     std::uniform_real_distribution<double> jitter(-30.0, 30.0);
@@ -139,6 +142,45 @@ TEST_P(ReplayOfPreset, SameInputSameRun) {
 }
 
 INSTANTIATE_TEST_SUITE_P(AllPresets, ReplayOfPreset, ::testing::Range(0, kPresetCount));
+
+TEST(ReplayField, BigFieldIsRecordedAndReplayedOnIt) {
+    // Поле окна во весь экран (D-52): реплей — на своём поле, и после файла.
+    const Field big{.w = 1600, .h = 900};
+    for (const int preset : {1, 3}) {  // «Классика» и «Слежение»
+        const Played p = play(preset, Ending::Lives, 1500, 11U, big);
+        ASSERT_NE(p.replay, nullptr);
+        EXPECT_EQ(p.summary.field, big);
+        EXPECT_EQ(p.replay->run.summary.field, big);
+        const std::optional<Replay> read = read_replay(write_replay(*p.replay));
+        ASSERT_TRUE(read.has_value());
+        EXPECT_EQ(read.value_or(Replay{}).run.summary.field, big);
+        const GameSummary again =
+            replay_summary(std::make_shared<const Replay>(read.value_or(Replay{})), kT0);
+        expect_same(again, p.summary);
+        EXPECT_EQ(again.field, big);
+    }
+}
+
+TEST(ReplayField, VersionOneFileIsOn800x600) {
+    const Played p = play(1, Ending::Lives, 300, 5U);
+    ASSERT_NE(p.replay, nullptr);
+    std::string text = write_replay(*p.replay);
+    // Файл версии 1: своя первая строка, заголовок и строка замера без поля.
+    const std::string v2_head =
+        std::string(kReplayVersionLine) + "\n" + std::string(kRunsHeader) + "\n";
+    ASSERT_TRUE(text.starts_with(v2_head));
+    text.replace(0, v2_head.size(),
+                 std::string(kReplayVersionLineV1) + "\n" + std::string(kRunsHeaderV1) + "\n");
+    const std::size_t field_at = text.find(",800,600\n");
+    ASSERT_NE(field_at, std::string::npos);
+    text.erase(field_at, std::string_view(",800,600").size());
+    const std::optional<Replay> read = read_replay(text);
+    ASSERT_TRUE(read.has_value());
+    EXPECT_EQ(read.value_or(Replay{}).run.summary.field, Field{});
+    // Версия 1 с заголовком версии 2 — не тот формат.
+    text.replace(0, std::string(kReplayVersionLineV1).size(), kReplayVersionLine);
+    EXPECT_FALSE(read_replay(text));
+}
 
 TEST(ReplayFile, RoundTrip) {
     Replay r;

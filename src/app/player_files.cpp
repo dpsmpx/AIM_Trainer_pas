@@ -88,6 +88,13 @@ core::Profile PlayerFiles::open(int number, std::vector<std::string>& messages) 
         }
     }
     if (const std::optional<std::string> runs = storage_->read(history_file_name())) {
+        // История версии 1 — заголовок версии 2: новые строки — с полем
+        // замера (D-52), прежние — как были.
+        if (const std::optional<std::string> up =
+                core::upgrade_runs_header(*runs, platform::kNewline);
+            up && !storage_->write(history_file_name(), *up, error)) {
+            messages.push_back("Заголовок истории не обновлён: " + error);
+        }
         std::size_t skipped = 0;
         profile.runs = core::read_runs(*runs, &skipped);
         if (skipped > 0)
