@@ -118,10 +118,13 @@ public:
     /// 3D-выглядывание (D-58): «точка» щелчка и курсор кадра — взгляд
     /// (x — рыскание, y — тангаж, градусы).
     [[nodiscard]] bool peek_stimulus() const { return options_.stimulus == Stimulus::Peek; }
-    /// 3D: противник — его выход и когда показан кадр, где он виден впервые.
+    /// 3D: противник — его выход и когда показан кадр, где он виден впервые;
+    /// waiting — честного выхода с места игрока не нашлось, противник ждёт
+    /// (Peek::idle) и пробует снова после новой паузы.
     struct Enemy3D {
         Peek peek;
         std::optional<Nanoseconds> shown;
+        bool waiting = false;
     };
     /// 3D: противники (до трёх, D-61); взгляд и место игрока прошлого кадра.
     [[nodiscard]] const std::vector<Enemy3D>& enemies() const { return enemies_; }

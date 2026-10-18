@@ -103,7 +103,9 @@ void Game::next_peek(std::size_t slot, Nanoseconds from) {
     const Nanoseconds start = from + ms(static_cast<std::uint64_t>(delay_ms));
     // Выход — честный с места игрока: в начале за укрытием, вышел — на
     // виду; несколько противников (D-61) не выходят в одно время в одно
-    // место. Иначе — заново, до kPeekTries раз; не вышло — последний.
+    // место. Иначе — заново, до kPeekTries раз; не вышло (игрок зашёл за
+    // укрытие) — противник ждёт до start и пробует снова после новой паузы:
+    // на виду из ниоткуда он не появляется.
     const auto fits = [&](const Peek& p) {
         if (!p.fair_from(spot_)) return false;
         for (std::size_t i = 0; i < enemies_.size(); ++i)
@@ -111,14 +113,15 @@ void Game::next_peek(std::size_t slot, Nanoseconds from) {
         return true;
     };
     constexpr int kPeekTries = 16;
-    Peek peek;
-    for (int i = 0; i < kPeekTries; ++i) {
-        peek = Peek::start(options_.arena, options_.range, start, rules_now().lifetime,
-                           rules_.moves, rng_);
-        if (fits(peek)) break;
+    std::optional<Peek> found;
+    for (int i = 0; i < kPeekTries && !found; ++i) {
+        const Peek peek = Peek::start(options_.arena, options_.range, start, rules_now().lifetime,
+                                      rules_.moves, rng_, spot_);
+        if (fits(peek)) found = peek;
     }
     Enemy3D& enemy = enemies_.at(slot);
-    enemy.peek = peek;
+    enemy.peek = found.value_or(Peek::idle(options_.arena, start));
+    enemy.waiting = !found;
     enemy.shown.reset();
 }
 
@@ -188,17 +191,16 @@ void Game::click_peek(MouseButton button, View view, Nanoseconds t) {
     }
     // Попадание — в ближнего на луче из тех, кого видно.
     std::optional<std::size_t> slot;
-    double nearest = 0.0;
+    PeekShot best;
     for (std::size_t i = 0; i < enemies_.size(); ++i) {
         if (!shown(enemies_[i])) continue;
-        const std::optional<double> d = enemies_[i].peek.hit_distance(t, view, spot_);
-        if (d && (!slot || *d < nearest)) {
+        const std::optional<PeekShot> s = enemies_[i].peek.shot(t, view, spot_);
+        if (s && (!slot || s->distance < best.distance)) {
             slot = i;
-            nearest = *d;
+            best = *s;
         }
     }
-    const PeekHit where = slot ? enemies_.at(*slot).peek.hit(t, view, spot_) : PeekHit::None;
-    if (where == PeekHit::None) {
+    if (!slot) {
         combo_ = 0;
         ++misses_;
         events_.push_back(
@@ -207,7 +209,7 @@ void Game::click_peek(MouseButton button, View view, Nanoseconds t) {
         return;
     }
     // В голову — точность 100 % и вдвое больше очков, в тело — 50 %.
-    const bool head = where == PeekHit::Head;
+    const bool head = best.where == PeekHit::Head;
     const std::size_t taken = slot.value_or(0);
     hit(t - enemies_.at(taken).shown.value_or(t));
     const int points = round_half_even(kBasePoints * (head ? 2.0 : 1.0) * combo_multiplier(combo_));
@@ -324,6 +326,11 @@ void Game::update(Nanoseconds now, Vec2 cursor, std::uint8_t walk) {
         if (options_.walking) spot_ = walked(spot_, walk, view_.yaw, dt, scene_of(options_.arena));
         for (std::size_t i = 0; i < enemies_.size() && !over(); ++i) {
             if (!enemies_[i].peek.gone(now)) continue;
+            if (enemies_[i].waiting) {
+                // Ждал честного выхода — пробует снова, без штрафа.
+                next_peek(i, now);
+                continue;
+            }
             // Противник ушёл, не взятый: как истёкшая цель (D-14).
             combo_ = 0;
             ++expired_;

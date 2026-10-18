@@ -92,6 +92,8 @@ Vec3 to_view(Vec3 p, View v, Spot at = {});
 std::optional<Vec2> project_view(Vec3 c, Field f);
 /// Точка мира p на экране поля f при взгляде v игрока в at.
 std::optional<Vec2> project(Vec3 p, View v, Field f, Spot at = {});
+/// Ближайшая к p точка коробки b.
+Vec3 nearest_on(const Box& b, Vec3 p);
 /// Луч из origin по dir: расстояние до коробки b (dir — единичный); мимо —
 /// пусто. Начало внутри коробки — 0.
 std::optional<double> ray_box(Vec3 origin, Vec3 dir, const Box& b);
@@ -128,7 +130,7 @@ struct Crate {
 inline constexpr double kCrateHalfWidth = 1.0;
 inline constexpr double kCrateHalfDepth = 0.5;
 inline constexpr double kCrateHeight = 2.0;
-/// Ящики площадки по дальности: близко, средне, далеко — по четыре.
+/// Ящики площадки — от ближних к дальним, по четыре на дальность.
 /// Раскладка — чтобы из начала замера у каждого ящика хоть одна сторона
 /// выхода была на виду (Peek::fair_from).
 inline constexpr std::array<Crate, 12> kCrates{{
@@ -145,7 +147,14 @@ inline constexpr std::array<Crate, 12> kCrates{{
     {0.0, 43.0},
     {-3.0, 48.0},
 }};
-/// Ящики дальности r: первый и за последним в kCrates.
+/// Дальности площадки (D-61): от начала замера до противника, м — близко
+/// от kNearFrom до kMidFrom, средне — до kFarFrom, далеко — до kFarTo.
+inline constexpr double kNearFrom = 5.0;
+inline constexpr double kMidFrom = 15.0;
+inline constexpr double kFarFrom = 30.0;
+inline constexpr double kFarTo = 50.0;
+/// Ящики дальности r — по глубине противника за ними (enemy_depth): первый
+/// и за последним в kCrates.
 struct CrateSpan {
     int first = 0;
     int end = 0;
@@ -183,6 +192,11 @@ inline constexpr double kStrafeSpeed = 2.5;
 inline constexpr Nanoseconds kPeekMinDelay = ms(1000);
 inline constexpr Nanoseconds kPeekMaxDelay = ms(3000);
 
+/// Глубина противника за ящиком c, м: прямо за ним, с зазором.
+constexpr double enemy_depth(const Crate& c) {
+    return c.z + kCrateHalfDepth + kBodyHalfDepth + 0.15;
+}
+
 struct Enemy {
     Box body;
     Box head;
@@ -194,18 +208,28 @@ Vec3 head_center(const Enemy& e);
 
 /// Попадание лучом взгляда.
 enum class PeekHit : std::uint8_t { None, Body, Head };
+/// Выстрел, задевший противника: куда и как далеко от глаз, м.
+struct PeekShot {
+    PeekHit where = PeekHit::None;
+    double distance = 0.0;
+};
 
 /// Один выход противника: откуда, куда, когда.
 class Peek {
 public:
     /// Выход в сцене arena (на площадке — в дальности range), который
     /// начнётся в start: exposure — сколько стоит на виду; moving — ходит на
-    /// виду туда и обратно. Порядок обращений к rng — проход: between(0, 1)
-    /// — сторона; unit — глубина; unit — насколько выйдет. Площадка:
-    /// between(0, 1) — сторона; between — ящик дальности; unit — насколько
-    /// выйдет.
+    /// виду туда и обратно. Укрытие и выход — с места игрока from: прячется
+    /// в тени укрытия, выходит из неё целиком (игрок за укрытием или вровень
+    /// с ним — от начала замера); в краевую стену не заходит. Порядок
+    /// обращений к rng — проход: between(0, 1) — сторона; unit — глубина;
+    /// unit — насколько выйдет. Площадка: between(0, 1) — сторона; between —
+    /// ящик дальности; unit — насколько выйдет.
     static Peek start(Arena arena, Range range, Nanoseconds start, Nanoseconds exposure,
-                      bool moving, Random& rng);
+                      bool moving, Random& rng, Spot from = {});
+    /// Выхода нет до until: противник ждёт (Game: честного выхода с места
+    /// игрока не нашлось).
+    static Peek idle(Arena arena, Nanoseconds until);
 
     /// Противник есть: вышел и ещё не ушёл (D-60).
     [[nodiscard]] bool present(Nanoseconds t) const { return t >= start_ && t < gone_at_; }
@@ -219,12 +243,15 @@ public:
     /// Виден ли противник в момент t игроку в at со взглядом v на поле f:
     /// он есть и хоть одна его точка не закрыта сценой и попадает на экран.
     [[nodiscard]] bool visible(Nanoseconds t, View v, Field f, Spot at = {}) const;
-    /// Луч взгляда v игрока в at в момент t: голова, тело или мимо (сцена
-    /// ближе — мимо); противника нет — мимо.
-    [[nodiscard]] PeekHit hit(Nanoseconds t, View v, Spot at = {}) const;
-    /// Расстояние луча взгляда до противника, если попал; для выбора
-    /// ближнего из нескольких.
-    [[nodiscard]] std::optional<double> hit_distance(Nanoseconds t, View v, Spot at = {}) const;
+    /// Луч взгляда v игрока в at в момент t: голова или тело и расстояние
+    /// до них; сцена ближе, противника нет или глаза игрока внутри него —
+    /// пусто.
+    [[nodiscard]] std::optional<PeekShot> shot(Nanoseconds t, View v, Spot at = {}) const;
+    /// Куда попал луч взгляда (shot); мимо — None.
+    [[nodiscard]] PeekHit hit(Nanoseconds t, View v, Spot at = {}) const {
+        const std::optional<PeekShot> s = shot(t, v, at);
+        return s ? s->where : PeekHit::None;
+    }
     [[nodiscard]] int side() const { return side_; }
     /// Из at противник в момент t виден хоть одной точкой при каком-нибудь
     /// взгляде: его не закрывает сцена.

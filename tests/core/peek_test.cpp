@@ -155,11 +155,14 @@ TEST(PeekEnemy, YardHasFairPeeksFromStartInEveryRange) {
                     EXPECT_EQ(p.side(), side);
                     for (Nanoseconds t = kT0; t < kT0 + ms(3000); t += ms(50)) {
                         const Enemy e = p.enemy_at(t);
-                        for (const Box& b : yard.obstacles) {
-                            const bool apart = e.body.max.x <= b.min.x || e.body.min.x >= b.max.x ||
-                                               e.body.max.z <= b.min.z || e.body.min.z >= b.max.z;
-                            EXPECT_TRUE(apart) << "ящик " << c << " задевает";
-                        }
+                        const auto apart = [&](const Box& b) {
+                            return e.body.max.x <= b.min.x || e.body.min.x >= b.max.x ||
+                                   e.body.max.z <= b.min.z || e.body.min.z >= b.max.z;
+                        };
+                        for (const Box& b : yard.obstacles)
+                            EXPECT_TRUE(apart(b)) << "ящик " << c << " задевает";
+                        for (const Box& b : yard.bounds)
+                            EXPECT_TRUE(apart(b)) << "ящик " << c << ": в краевой стене";
                     }
                     if (!p.fair_from({})) continue;
                     ++fair;
@@ -185,6 +188,52 @@ TEST(PeekEnemy, DoorwayPeeksAreFairFromStart) {
                         Peek::start(Arena::Doorway, Range::Any, kT0, ms(1000), moving, rng);
                     EXPECT_TRUE(p.fair_from({})) << side << " " << depth << " " << out;
                 }
+}
+
+TEST(PeekEnemy, FairFromAsideInFrontOfTheCover) {
+    // Укрытие и выход — с места игрока: сбоку перед стеной прохода любой
+    // выход честен, как из начала замера.
+    for (const Spot at : {Spot{-4.0, 1.0}, Spot{3.0, 3.0}, Spot{0.5, -3.0}})
+        for (const int side : {0, 1})
+            for (const double depth : {0.0, 1.0})
+                for (const double out : {0.0, 1.0}) {
+                    ScriptedRandom rng;
+                    rng.ints({side}).units({depth, out});
+                    const Peek p =
+                        Peek::start(Arena::Doorway, Range::Any, kT0, ms(1000), false, rng, at);
+                    EXPECT_TRUE(p.fair_from(at)) << at.x << " " << at.z << " " << side;
+                }
+    // На площадке сбоку — у большинства ящиков хоть одна сторона.
+    const Spot aside{-6.0, 2.0};
+    int crates_fair = 0;
+    for (int c = 0; c < static_cast<int>(kCrates.size()); ++c) {
+        bool fair = false;
+        for (const int side : {0, 1}) {
+            ScriptedRandom rng;
+            rng.ints({side, c}).units({0.0});
+            fair = fair || Peek::start(Arena::Yard, Range::Any, kT0, ms(1000), false, rng, aside)
+                               .fair_from(aside);
+        }
+        crates_fair += fair ? 1 : 0;
+    }
+    EXPECT_GE(crates_fair, 9);
+}
+
+TEST(PeekEnemy, EyesInsideTheEnemyIsNoHit) {
+    // Противник прошёл сквозь игрока: луч изнутри коробки — не попадание.
+    const Peek p = right_peek();
+    const Nanoseconds t = kT0 + ms(900);
+    const Spot inside{p.x_at(t), p.z()};
+    for (const double yaw : {0.0, 90.0, 180.0, -90.0})
+        EXPECT_EQ(p.hit(t, {.yaw = yaw}, inside), PeekHit::None) << yaw;
+    EXPECT_FALSE(p.shot(t, {}, inside));
+}
+
+TEST(PeekEnemy, IdleNeverComesOut) {
+    const Peek p = Peek::idle(Arena::Yard, kT0);
+    EXPECT_FALSE(p.present(kT0 - ms(1)));
+    EXPECT_FALSE(p.present(kT0));
+    EXPECT_TRUE(p.gone(kT0));
 }
 
 TEST(PeekEnemy, NotFairFromBehindTheCover) {

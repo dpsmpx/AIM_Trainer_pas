@@ -641,6 +641,34 @@ TEST(GamePeek, ThreeEnemiesEachCountsFromItsOwnShow) {
     EXPECT_EQ(g.misses(), 0);
 }
 
+TEST(GamePeek, NoExitWhilePlayerIsBehindTheWall) {
+    // Игрок прошёл в проход и стоит за стеной: честного выхода нет —
+    // противники ждут, а не выходят на виду из ниоткуда; ни пропусков, ни
+    // жизней. Вернулся — выходы снова.
+    EngineRandom rng(7U);
+    Game g(preset(kPeek), rng, kT0);
+    Nanoseconds t = kT0;
+    for (; g.spot().z < 7.5; t += ms(10))
+        g.update(t, {}, kWalkForward);
+    const int lives = g.lives_left();
+    bool seen_later = false;
+    for (; t < kT0 + ms(40'000); t += ms(10)) {
+        g.update(t, {});
+        g.frame_presented(t, t + ms(1));
+        if (t > kT0 + ms(8'000) && g.enemies().front().peek.present(t)) seen_later = true;
+    }
+    EXPECT_FALSE(seen_later) << "из-за спины игрока противник не выходит";
+    EXPECT_GE(g.lives_left(), lives - 1) << "разве что выход, начатый до прохода";
+    for (; g.spot().z > 0.5; t += ms(10))
+        g.update(t, {}, kWalkBack);
+    bool back = false;
+    for (const Nanoseconds end = t + ms(10'000); t < end && !back; t += ms(10)) {
+        g.update(t, {});
+        back = g.enemies().front().peek.present(t);
+    }
+    EXPECT_TRUE(back) << "игрок вернулся — противник выходит";
+}
+
 TEST(GamePeek, WalkingMovesThePlayerWallsStop) {
     ScriptedRandom rng;
     Game g(preset(kPeek), rng, kT0);

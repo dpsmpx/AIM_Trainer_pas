@@ -90,10 +90,8 @@ void draw_box(Canvas& c, const Box& b, core::Rgba color, core::View view, core::
 
 // Расстояние от глаз до ближней точки коробки: порядок отрисовки.
 double distance_to(const Box& b, Vec3 eye) {
-    const double x = std::clamp(eye.x, b.min.x, b.max.x);
-    const double y = std::clamp(eye.y, b.min.y, b.max.y);
-    const double z = std::clamp(eye.z, b.min.z, b.max.z);
-    return std::hypot(eye.x - x, eye.y - y, eye.z - z);
+    const Vec3 n = core::nearest_on(b, eye);
+    return std::hypot(eye.x - n.x, eye.y - n.y, eye.z - n.z);
 }
 
 }  // namespace
