@@ -64,7 +64,7 @@ constexpr bool crates_by_depth() {
         if (kCrates.at(i).z < kCrates.at(i - 1).z) return false;
     return true;
 }
-static_assert(crates_by_depth(), "kCrates — от ближних к дальним");
+static_assert(crates_by_depth());
 
 bool inside(const Box& b, Vec3 p) {
     return p.x >= b.min.x && p.x <= b.max.x && p.y >= b.min.y && p.y <= b.max.y && p.z >= b.min.z &&
