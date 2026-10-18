@@ -36,6 +36,7 @@ constexpr auto kEnglish = std::to_array<Translation>({
     {"Очки: {}", "Score: {}"},
     {"Засчитано целей: {}", "Targets tracked: {}"},
     {"Пропущено целей: {}", "Targets missed: {}"},
+    {"Пропущено противников: {}", "Enemies missed: {}"},
     {"Медиана реакции: {:.0f} мс", "Median reaction: {:.0f} ms"},
     {"Средняя реакция: {:.0f} мс", "Average reaction: {:.0f} ms"},
     {"Реакций: {}", "Reactions: {}"},

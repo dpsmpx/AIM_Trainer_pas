@@ -319,7 +319,7 @@ void render_measures(Canvas& c, const core::Theme& theme, const core::Game& game
         row(core::trf("Попаданий: {}, промахов: {}", s.hits, s.misses));
         row(core::trf("Точность: {}%", one_decimal(s.accuracy)));
         row(core::trf("Точность попадания: {}%", one_decimal(s.precision)));
-        row(core::trf("Пропущено целей: {}", s.expired));
+        row(core::trf("Пропущено противников: {}", s.expired));
     } else if (game.screen_stimulus()) {
         row(core::trf("Медиана реакции: {:.0f} мс", s.median_reaction_ms));
         row(core::trf("Средняя реакция: {:.0f} мс", s.avg_reaction_ms));
