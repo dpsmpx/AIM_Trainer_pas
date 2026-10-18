@@ -72,7 +72,19 @@ Played play(int preset, Ending ending, Bot bot, Nanoseconds length) {
             const Target& t = g->target();
             if (bot == Bot::Aim && g->options().action == Action::Hover) cursor = t.center();
             const bool ready = bot == Bot::Aim && now - last_click > ms(150);
-            if (ready && g->screen_stimulus()) {
+            if (g->peek_stimulus()) {
+                // 3D (D-58): «курсор» — взгляд на голову противника; выстрел —
+                // через 150 мс после его показа.
+                if (bot == Bot::Aim && g->peek()) {
+                    const View v = view_at(head_center(g->peek()->enemy_at(now)));
+                    cursor = {v.yaw, v.pitch};
+                }
+                const std::optional<Nanoseconds> shown = g->peek_shown_at();
+                if (ready && shown && now > *shown + ms(150)) {
+                    in.emplace_back(ClickInput{.position = cursor, .time = now - ms(1)});
+                    last_click = now;
+                }
+            } else if (ready && g->screen_stimulus()) {
                 if (!false_start || g->signal_lit(now - kFrame)) {
                     in.emplace_back(ClickInput{.position = cursor, .time = now - ms(1)});
                     false_start = true;

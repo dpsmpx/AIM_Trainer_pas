@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "app/draw_util.h"
+#include "app/peek_view.h"
 #include "core/lang.h"
 #include "core/layout.h"
 #include "core/records.h"
@@ -150,14 +151,21 @@ std::vector<HudCell> hud_cells(const core::Game& game, int fps, core::Nanosecond
                       core::tr("300 с")}
             : HudCell{std::string(core::tr("Жизни")),
                       std::to_string(std::max(game.lives_left(), 0)), "30"};
-    if (game.screen_stimulus()) {
+    if (game.screen_stimulus() || game.peek_stimulus()) {
+        // Замеры реакции: на цвет и 3D-выглядывание (D-58).
         const double last = game.reactions().empty() ? 0.0 : core::to_ms(game.reactions().back());
-        return {{"FPS", std::to_string(fps), "9999"},
-                {std::string(core::tr("Реакция")), ms_text(last), core::tr("9999 мс")},
-                {std::string(core::tr("Медиана")), ms_text(game.median_reaction_ms()),
-                 core::tr("9999 мс")},
-                {std::string(core::tr("Фальстарты")), std::to_string(game.misses()), "999"},
-                std::move(ending)};
+        std::vector<HudCell> cells{
+            {"FPS", std::to_string(fps), "9999"},
+            {std::string(core::tr("Реакция")), ms_text(last), core::tr("9999 мс")},
+            {std::string(core::tr("Медиана")), ms_text(game.median_reaction_ms()),
+             core::tr("9999 мс")},
+            {std::string(core::tr(game.peek_stimulus() ? "Промахи" : "Фальстарты")),
+             std::to_string(game.misses()), "999"},
+            std::move(ending)};
+        if (o.speedup)
+            cells.push_back(
+                {std::string(core::tr("Ступень")), std::to_string(game.speed_step()), "99"});
+        return cells;
     }
     std::vector<HudCell> cells{
         {"FPS", std::to_string(fps), "9999"},
@@ -218,12 +226,17 @@ void render_hud(Canvas& c, const core::Theme& theme, core::Field f,
 void render_game(Canvas& c, const core::Theme& theme, const core::Game& game, Effects& effects,
                  const CursorTrail& trail, int fps, core::Nanoseconds now, bool hud) {
     const bool screen = game.screen_stimulus();
-    // Замер на цвет: окно целиком — фон или сигнал (D-37).
-    c.clear(screen && game.signal_lit(now) ? theme.signal : theme.background);
-    if (!screen) {
-        trail.render(c, theme);
-        for (const core::Target& t : game.targets())
-            render_target(c, theme, game, t, now);
+    if (game.peek_stimulus()) {
+        // 3D-сцена и прицел (D-58).
+        render_peek(c, theme, game, now);
+    } else {
+        // Замер на цвет: окно целиком — фон или сигнал (D-37).
+        c.clear(screen && game.signal_lit(now) ? theme.signal : theme.background);
+        if (!screen) {
+            trail.render(c, theme);
+            for (const core::Target& t : game.targets())
+                render_target(c, theme, game, t, now);
+        }
     }
     effects.render(c, theme, now);
     if (!hud) return;  // интерфейс замера выключен (D-45)
@@ -299,6 +312,13 @@ void render_measures(Canvas& c, const core::Theme& theme, const core::Game& game
     if (o.stimulus == core::Stimulus::Target && o.action == core::Action::Hover) {
         row(core::trf("Очки: {}", s.score));
         row(core::trf("Засчитано целей: {}", s.tracked));
+        row(core::trf("Пропущено целей: {}", s.expired));
+    } else if (game.peek_stimulus()) {
+        row(core::trf("Медиана реакции: {:.0f} мс", s.median_reaction_ms));
+        row(core::trf("Средняя реакция: {:.0f} мс", s.avg_reaction_ms));
+        row(core::trf("Попаданий: {}, промахов: {}", s.hits, s.misses));
+        row(core::trf("Точность: {}%", one_decimal(s.accuracy)));
+        row(core::trf("Точность попадания: {}%", one_decimal(s.precision)));
         row(core::trf("Пропущено целей: {}", s.expired));
     } else if (game.screen_stimulus()) {
         row(core::trf("Медиана реакции: {:.0f} мс", s.median_reaction_ms));
@@ -383,7 +403,7 @@ void render_game_over(Canvas& c, const core::Theme& theme, const core::Game& gam
 
     render_params(c, theme, o, game.field());
     render_measures(c, theme, game, flow.last_run(), profile);
-    if (!game.screen_stimulus()) render_heatmap(c, theme, game);
+    if (!game.screen_stimulus() && !game.peek_stimulus()) render_heatmap(c, theme, game);
     render_result_buttons(c, theme, flow, mouse, now);
 }
 
@@ -393,14 +413,17 @@ void render_replay(Canvas& c, const core::Theme& theme, const core::ReplayPlayer
     const core::Game& game = replay.game();
     render_game(c, theme, game, effects, trail, fps, now);
     // Курсор игрока из записи: кольцо с крестом — свой курсор зрителя другой.
-    const int x = round_int(replay.cursor().x);
-    const int y = round_int(replay.cursor().y);
-    const Pen pen{.color = theme.text, .width = 2};
-    c.stroke_circle(x, y, 8, pen);
-    c.line(x - 14, y, x - 4, y, pen);
-    c.line(x + 4, y, x + 14, y, pen);
-    c.line(x, y - 14, x, y - 4, pen);
-    c.line(x, y + 4, x, y + 14, pen);
+    // У 3D курсора нет: «курсор» записи — взгляд, сцена уже в нём (D-58).
+    if (!game.peek_stimulus()) {
+        const int x = round_int(replay.cursor().x);
+        const int y = round_int(replay.cursor().y);
+        const Pen pen{.color = theme.text, .width = 2};
+        c.stroke_circle(x, y, 8, pen);
+        c.line(x - 14, y, x - 4, y, pen);
+        c.line(x + 4, y, x + 14, y, pen);
+        c.line(x, y - 14, x, y - 4, pen);
+        c.line(x, y + 4, x, y + 14, pen);
+    }
     // Плашка сверху: что проигрывается и как выйти.
     const core::RunRecord& run = replay.replay().run;
     const core::LocalTime& w = run.when;

@@ -12,7 +12,7 @@
 
 namespace aim::core {
 
-const std::array<ThemeKey, 39> kThemeKeys{{
+const std::array<ThemeKey, 44> kThemeKeys{{
     {"background", &Theme::background, -1, "фон окна"},
     {"accent", &Theme::accent, -1, "акцент: разделы справки, полоса прокрутки, график, рамки"},
     {"text", &Theme::text, -1, "основной текст"},
@@ -33,6 +33,10 @@ const std::array<ThemeKey, 39> kThemeKeys{{
     {"trail", &Theme::trail, -1, "след курсора"},
     {"wave", &Theme::wave, -1, "волна попадания"},
     {"target_mark", &Theme::target_mark, -1, "метка стороны на цели «по цвету»"},
+    {"scene_floor", &Theme::scene_floor, -1, "3D: пол"},
+    {"scene_wall", &Theme::scene_wall, -1, "3D: стена с проходом"},
+    {"scene_far", &Theme::scene_far, -1, "3D: дальняя стена"},
+    {"enemy", &Theme::enemy, -1, "3D: противник"},
     {"dim", &Theme::dim, -1, "затемнение под панелью"},
     {"panel", &Theme::panel, -1, "панель"},
     {"panel_border", &Theme::panel_border, -1, "рамка панели"},
@@ -51,6 +55,7 @@ const std::array<ThemeKey, 39> kThemeKeys{{
     {"preset_dual", nullptr, 2, "кнопка «Две кнопки»"},
     {"preset_tracking", nullptr, 3, "кнопка «Слежение»"},
     {"preset_flick", nullptr, 4, "кнопка «Флик»"},
+    {"preset_peek", nullptr, 5, "кнопка «Выглядывание»"},
     {"preset_custom", &Theme::custom, -1, "кнопка «Свой набор»"},
 }};
 

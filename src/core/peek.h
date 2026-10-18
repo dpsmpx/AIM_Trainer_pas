@@ -69,6 +69,8 @@ View turned(View v, double dx, double dy, double sensitivity);
 Vec3 eye();
 /// Единичный вектор взгляда.
 Vec3 direction(View v);
+/// Взгляд из глаз на точку p.
+View view_at(Vec3 p);
 /// Точка мира p в системе взгляда: x вправо, y вверх, z — вдоль взгляда.
 Vec3 to_view(Vec3 p, View v);
 /// Точка системы взгляда c на экране поля f (центр поля — прицел); ближе
@@ -121,6 +123,8 @@ struct Enemy {
 };
 /// Противник с центром ног (x, 0, z).
 Enemy enemy_at(double x, double z);
+/// Середина головы.
+Vec3 head_center(const Enemy& e);
 
 /// Попадание лучом взгляда.
 enum class PeekHit : std::uint8_t { None, Body, Head };

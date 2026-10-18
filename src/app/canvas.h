@@ -92,6 +92,10 @@ public:
     void stroke_circle(int x, int y, int r, Pen pen);
     /// Выпуклый многоугольник; вершины — по часовой стрелке на экране.
     void fill_polygon(std::span<const IntPoint> points, core::Rgba color);
+    /// Выпуклый многоугольник без сглаживания края, обход любой: грани
+    /// 3D-сцены (D-58) — у сглаживания край по биссектрисе углов, на
+    /// гранях, обрезанных ближней плоскостью, он уходит далеко.
+    void fill_polygon_sharp(std::span<const IntPoint> points, core::Rgba color);
     /// Отрезок; торцы плоские.
     void line(int x1, int y1, int x2, int y2, Pen pen);
     /// Ломаная.

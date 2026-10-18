@@ -21,6 +21,7 @@
 
 #include "core/measure.h"
 #include "core/mouse.h"
+#include "core/peek.h"
 #include "core/random.h"
 #include "core/rules.h"
 #include "core/target.h"
@@ -113,6 +114,14 @@ public:
     /// Поле замера в логических пикселях (D-52).
     [[nodiscard]] Field field() const { return rules_.field; }
     [[nodiscard]] bool screen_stimulus() const { return options_.stimulus == Stimulus::Screen; }
+    /// 3D-выглядывание (D-58): «точка» щелчка и курсор кадра — взгляд
+    /// (x — рыскание, y — тангаж, градусы).
+    [[nodiscard]] bool peek_stimulus() const { return options_.stimulus == Stimulus::Peek; }
+    /// Выглядывание: текущий выход противника; взгляд прошлого кадра.
+    [[nodiscard]] const std::optional<Peek>& peek() const { return peek_; }
+    [[nodiscard]] View view() const { return view_; }
+    /// Выглядывание: когда показан кадр, где противник виден впервые.
+    [[nodiscard]] std::optional<Nanoseconds> peek_shown_at() const { return peek_shown_; }
     /// Первая цель; все цели на поле — targets() (D-56).
     [[nodiscard]] const Target& target() const { return targets_.front(); }
     /// Цели на поле по порядку отрисовки: щелчок берёт верхнюю — последнюю.
@@ -160,6 +169,9 @@ private:
     void record_miss(Vec2 point);
     void click_screen(MouseButton button, Vec2 point, Nanoseconds t);
     void click_target(MouseButton button, Vec2 point, Nanoseconds t);
+    void click_peek(MouseButton button, View view, Nanoseconds t);
+    /// Выглядывание: следующий выход — после паузы от from.
+    void next_peek(Nanoseconds from);
     void hit(Nanoseconds reaction);
 
     MeasureOptions options_;
@@ -171,6 +183,10 @@ private:
     // Замер на цвет: когда окно сменит цвет и когда это показано.
     Nanoseconds signal_at_ = 0;
     std::optional<Nanoseconds> signal_shown_;
+    // Выглядывание (D-58): выход, его показ и взгляд прошлого кадра.
+    std::optional<Peek> peek_;
+    std::optional<Nanoseconds> peek_shown_;
+    View view_;
 
     Nanoseconds start_;
     Nanoseconds ends_at_ = 0;  // окончание по времени

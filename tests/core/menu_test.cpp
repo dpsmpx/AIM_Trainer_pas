@@ -149,6 +149,8 @@ TEST_F(MenuTest, CustomItemOpensConstructorAndStartsItsOptions) {
     const int size = static_cast<int>(OptionRow::Size);
     menu_.click(click_at(center(constructor_plus(size))));
     EXPECT_EQ(profile_.custom.target_size, 40);
+    // Стимул по кругу: цвет окна → 3D → цель (D-58).
+    menu_.click(click_at(center(constructor_row(static_cast<int>(OptionRow::Stimulus)))));
     menu_.click(click_at(center(constructor_row(static_cast<int>(OptionRow::Stimulus)))));
     // «Начать замер» — опции «Своего набора», панель закрыта, пункт запомнен.
     const std::optional<MeasureOptions> started =

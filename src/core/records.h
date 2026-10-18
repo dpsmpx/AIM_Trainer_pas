@@ -18,8 +18,8 @@ inline constexpr int kDefaultAverageRuns = 50;
 inline constexpr int kMinAverageRuns = 5;
 inline constexpr int kMaxAverageRuns = 500;
 
-/// Главная мера замера: у замера на цвет — медиана реакции (меньше —
-/// лучше), у остальных — очки (больше — лучше).
+/// Главная мера замера: у замера на цвет и выглядывания (D-58) — медиана
+/// реакции (меньше — лучше), у остальных — очки (больше — лучше).
 [[nodiscard]] bool lower_is_better(const MeasureOptions& options);
 [[nodiscard]] double primary_value(const GameSummary& summary);
 /// Замер годится в рекорд: по реакции — от kRecordMinShots выстрелов и с

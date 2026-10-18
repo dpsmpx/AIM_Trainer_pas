@@ -4,6 +4,7 @@
 #include <cmath>
 #include <utility>
 
+#include "core/rounding.h"
 #include "core/screen.h"
 
 namespace aim::core {
@@ -48,6 +49,8 @@ Game::Game(const MeasureOptions& options, Random& rng, Nanoseconds start, Field 
         ends_at_ = start + ms(static_cast<std::uint64_t>(options_.duration_s) * 1000);
     if (screen_stimulus()) {
         next_signal(start);
+    } else if (peek_stimulus()) {
+        next_peek(start);
     } else {
         // Цели — вразнобой: иначе все растут и истекают вместе (D-56).
         const std::size_t n = targets_.size();
@@ -92,6 +95,14 @@ void Game::next_signal(Nanoseconds from) {
     signal_shown_.reset();
 }
 
+void Game::next_peek(Nanoseconds from) {
+    const int delay_ms = rng_.between(static_cast<int>(kPeekMinDelay / ms(1)),
+                                      static_cast<int>(kPeekMaxDelay / ms(1)));
+    peek_ = Peek::start(from + ms(static_cast<std::uint64_t>(delay_ms)), rules_now().lifetime,
+                        rules_.moves, rng_);
+    peek_shown_.reset();
+}
+
 void Game::lose_life(Nanoseconds at) {
     if (options_.ending != Ending::Lives) return;
     ++lost_;
@@ -127,9 +138,54 @@ void Game::click(MouseButton button, Vec2 point, Nanoseconds t) {
     }
     if (screen_stimulus()) {
         click_screen(button, point, t);
+    } else if (peek_stimulus()) {
+        click_peek(button, {.yaw = point.x, .pitch = point.y}, t);
     } else {
         click_target(button, point, t);
     }
+}
+
+void Game::click_peek(MouseButton button, View view, Nanoseconds t) {
+    // Выстрел — ЛКМ (D-58); прицел — в центре поля.
+    if (button != MouseButton::Left || !peek_) return;
+    ++shots_;
+    const Vec2 crosshair{rules_.field.w / 2.0, rules_.field.h / 2.0};
+    if (!peek_shown_ || t < *peek_shown_) {
+        // Выстрел до появления противника — фальстарт; выход — заново.
+        combo_ = 0;
+        ++misses_;
+        events_.push_back({.kind = GameEventKind::FalseStart,
+                           .position = crosshair,
+                           .combo = combo_,
+                           .score = score_});
+        lose_life(t);
+        if (!over()) next_peek(t);
+        return;
+    }
+    const PeekHit where = peek_->hit(t, view);
+    if (where == PeekHit::None) {
+        combo_ = 0;
+        ++misses_;
+        events_.push_back(
+            {.kind = GameEventKind::Miss, .position = crosshair, .combo = combo_, .score = score_});
+        lose_life(t);
+        return;
+    }
+    // В голову — точность 100 % и вдвое больше очков, в тело — 50 %.
+    const bool head = where == PeekHit::Head;
+    hit(t - *peek_shown_);
+    const int points = round_half_even(kBasePoints * (head ? 2.0 : 1.0) * combo_multiplier(combo_));
+    const double accuracy = head ? 1.0 : 0.5;
+    score_ += points;
+    precision_sum_ += accuracy;
+    events_.push_back({.kind = GameEventKind::Hit,
+                       .position = crosshair,
+                       .points = points,
+                       .accuracy = accuracy,
+                       .reaction = reactions_.back(),
+                       .combo = combo_,
+                       .score = score_});
+    next_peek(t);
 }
 
 void Game::click_screen(MouseButton button, Vec2 point, Nanoseconds t) {
@@ -226,6 +282,21 @@ void Game::update(Nanoseconds now, Vec2 cursor) {
     const Nanoseconds dt = now > last_update_ ? now - last_update_ : 0;
     last_update_ = std::max(last_update_, now);
     if (screen_stimulus()) return;
+    if (peek_stimulus()) {
+        view_ = {.yaw = cursor.x, .pitch = cursor.y};
+        if (peek_ && peek_->gone(now)) {
+            // Противник ушёл, не взятый: как истёкшая цель (D-14).
+            combo_ = 0;
+            ++expired_;
+            events_.push_back({.kind = GameEventKind::Expired,
+                               .position = {rules_.field.w / 2.0, rules_.field.h / 2.0},
+                               .combo = combo_,
+                               .score = score_});
+            lose_life(now);
+            if (!over()) next_peek(now);
+        }
+        return;
+    }
 
     for (std::size_t i = 0; i < targets_.size() && !over(); ++i) {
         Target& target = targets_[i];
@@ -271,6 +342,12 @@ void Game::frame_presented(Nanoseconds frame_time, Nanoseconds presented_at) {
     if (over()) return;
     if (screen_stimulus()) {
         if (!signal_shown_ && signal_lit(frame_time)) signal_shown_ = presented_at;
+        return;
+    }
+    if (peek_stimulus()) {
+        // Реакция — от первого кадра, где противник виден (D-12, D-58).
+        if (peek_ && !peek_shown_ && peek_->visible(frame_time, view_, rules_.field))
+            peek_shown_ = presented_at;
         return;
     }
     for (Target& target : targets_)

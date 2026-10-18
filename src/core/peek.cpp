@@ -50,6 +50,15 @@ Vec3 direction(View v) {
     return {std::sin(yaw) * std::cos(pitch), std::sin(pitch), std::cos(yaw) * std::cos(pitch)};
 }
 
+View view_at(Vec3 p) {
+    const Vec3 e = eye();
+    const double dx = p.x - e.x;
+    const double dy = p.y - e.y;
+    const double dz = p.z - e.z;
+    constexpr double kDegrees = 180.0 / std::numbers::pi;
+    return {std::atan2(dx, dz) * kDegrees, std::atan2(dy, std::hypot(dx, dz)) * kDegrees};
+}
+
 Vec3 to_view(Vec3 p, View v) {
     const Vec3 e = eye();
     const Vec3 q{p.x - e.x, p.y - e.y, p.z - e.z};
@@ -96,6 +105,11 @@ Enemy enemy_at(double x, double z) {
                      {x + kBodyHalfWidth, kBodyHeight, z + kBodyHalfDepth}},
             .head = {{x - kHeadHalf, kBodyHeight, z - kHeadHalf},
                      {x + kHeadHalf, kHeadTop, z + kHeadHalf}}};
+}
+
+Vec3 head_center(const Enemy& e) {
+    return {(e.head.min.x + e.head.max.x) / 2, (e.head.min.y + e.head.max.y) / 2,
+            (e.head.min.z + e.head.max.z) / 2};
 }
 
 Peek Peek::start(Nanoseconds start, Nanoseconds exposure, bool moving, Random& rng) {

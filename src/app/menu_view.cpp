@@ -102,6 +102,22 @@ void render_preview(Canvas& c, const core::Theme& theme, int kind, int ax, int a
             target(ax + offset, kR, with_alpha(theme.target_left, 220), theme.text);
             break;
         }
+        case 5: {  // 3D: противник выходит из-за угла и уходит (D-58)
+            c.fill_round_rect(ax - 110, ay - 60, ax + 110, ay + 60, 8, 8, theme.scene_far);
+            c.fill_rect(ax - 110, ay + 34, ax + 110, ay + 60, theme.scene_floor);
+            const double cycle = timer_mod(2400) / 2400;
+            const double out = cycle < 0.2   ? cycle / 0.2
+                               : cycle < 0.6 ? 1.0
+                               : cycle < 0.8 ? 1.0 - (cycle - 0.6) / 0.2
+                                             : 0.0;
+            const int ex = ax + 40 - round_int(32 * out);
+            c.fill_rect(ex - 8, ay - 8, ex + 8, ay + 40, theme.enemy);
+            c.fill_circle(ex, ay - 15, 7, theme.enemy);
+            c.fill_rect(ax - 110, ay - 60, ax - 25, ay + 60, theme.scene_wall);
+            c.fill_rect(ax + 25, ay - 60, ax + 110, ay + 60, theme.scene_wall);
+            cross(ax, ay, theme.text);
+            break;
+        }
         default: {  // мелькание
             const double flick = timer_mod(500) / 500;
             if (flick < 0.25) {

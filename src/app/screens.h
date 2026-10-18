@@ -61,7 +61,7 @@ private:
     /// Смена экрана: меню заново, эффекты замера с нуля, звук конца.
     void screen_changed(const core::ScreenChanged& s, core::Nanoseconds now);
     /// Событие замера: эффекты и звук.
-    void game_event(const core::GameEvent& g, bool screen_stimulus, core::Field field,
+    void game_event(const core::GameEvent& g, core::Stimulus stimulus, core::Field field,
                     const core::Theme& th, core::Nanoseconds now);
     /// Замер записан в профиль: строка истории, реплей рекорда, профиль.
     void run_finished(const core::RunFinished& run);

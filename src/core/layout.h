@@ -30,12 +30,13 @@ inline constexpr int kH = kWindowHeight;
 
 // ---- Меню ----
 inline constexpr Rect kPlate{50, 40, 50 + 330, 40 + 240};  ///< плашка-превью набора
+// Кнопки семи пунктов: шесть наборов и «Свой набор» (D-58).
 inline constexpr int kButtonsX = 420;
-inline constexpr int kButtonsY = 40;
+inline constexpr int kButtonsY = 36;
 inline constexpr int kButtonW = 330;
-inline constexpr int kButtonH = 26;
-inline constexpr int kButtonGap = 5;
-inline constexpr Rect kDescription{420, 226, 420 + 330, 226 + 90};
+inline constexpr int kButtonH = 24;
+inline constexpr int kButtonGap = 4;
+inline constexpr Rect kDescription{420, 232, 420 + 330, 232 + 90};
 
 /// Кнопка пункта i (наборы, затем «Свой набор») через since_enter после
 /// входа в меню: появляется
@@ -72,7 +73,7 @@ inline constexpr Nanoseconds kResultButtonsDelay = ms(500);
 
 // ---- Настройки ----
 inline constexpr int kSettingsW = 480;
-inline constexpr int kSettingsH = 560;
+inline constexpr int kSettingsH = 590;
 inline constexpr int kSettingsRowH = 30;
 inline constexpr int kSettingsButton = 28;
 // Ряды настроек по порядку.
@@ -81,16 +82,17 @@ inline constexpr int kSettingsLifetimeRow = 1;  ///< жизнь цели, «−�
 inline constexpr int kSettingsLivesRow = 2;     ///< жизни, «−»/«+»
 inline constexpr int kSettingsEndingRow = 3;   ///< окончание: жизни или время
 inline constexpr int kSettingsAverageRow = 4;  ///< среднее за N, «−»/«+» (D-38)
-inline constexpr int kSettingsSoundRow = 5;
-inline constexpr int kSettingsThemeRow = 6;
-inline constexpr int kSettingsFontRow = 7;         ///< шрифт (D-43)
-inline constexpr int kSettingsLanguageRow = 8;     ///< язык интерфейса (D-54)
-inline constexpr int kSettingsMenuEffectsRow = 9;  ///< эффекты меню (D-47)
-inline constexpr int kSettingsHudRow = 10;         ///< интерфейс замера (D-45)
-inline constexpr int kSettingsReplaysRow = 11;     ///< запись реплеев (D-45)
-inline constexpr int kSettingsOpenFolderRow = 12;  ///< открыть папку сохранений (D-33)
-inline constexpr int kSettingsChooseFolderRow = 13;  ///< выбрать её (D-33)
-inline constexpr int kSettingsResetRow = 14;
+inline constexpr int kSettingsSensitivityRow = 5;  ///< чувствительность 3D, «−»/«+» (D-58)
+inline constexpr int kSettingsSoundRow = 6;
+inline constexpr int kSettingsThemeRow = 7;
+inline constexpr int kSettingsFontRow = 8;          ///< шрифт (D-43)
+inline constexpr int kSettingsLanguageRow = 9;      ///< язык интерфейса (D-54)
+inline constexpr int kSettingsMenuEffectsRow = 10;  ///< эффекты меню (D-47)
+inline constexpr int kSettingsHudRow = 11;          ///< интерфейс замера (D-45)
+inline constexpr int kSettingsReplaysRow = 12;      ///< запись реплеев (D-45)
+inline constexpr int kSettingsOpenFolderRow = 13;  ///< открыть папку сохранений (D-33)
+inline constexpr int kSettingsChooseFolderRow = 14;  ///< выбрать её (D-33)
+inline constexpr int kSettingsResetRow = 15;
 Rect settings_panel();
 int settings_row_y(int row);
 Rect settings_minus(int row);

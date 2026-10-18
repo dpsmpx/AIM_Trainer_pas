@@ -52,11 +52,12 @@ MeasureOptions Menu::start_selected() {
 }
 
 void Menu::click_settings(Vec2 p) {
-    constexpr std::array<std::pair<int, SettingRow>, 4> kSteppers{{
+    constexpr std::array<std::pair<int, SettingRow>, 5> kSteppers{{
         {kSettingsSizeRow, SettingRow::TargetSize},
         {kSettingsLifetimeRow, SettingRow::Lifetime},
         {kSettingsLivesRow, SettingRow::Lives},
         {kSettingsAverageRow, SettingRow::AverageRuns},
+        {kSettingsSensitivityRow, SettingRow::Sensitivity},
     }};
     for (const auto& [row, setting] : kSteppers) {
         if (settings_minus(row).contains(p)) {

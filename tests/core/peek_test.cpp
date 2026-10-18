@@ -17,17 +17,8 @@ using testing::ScriptedRandom;
 
 constexpr Nanoseconds kT0 = ms(1'000);
 
-double degrees(double radians) {
-    return radians * 180.0 / std::numbers::pi;
-}
-
-// Взгляд на точку p мира.
 View look_at(Vec3 p) {
-    const Vec3 e = eye();
-    const double dx = p.x - e.x;
-    const double dy = p.y - e.y;
-    const double dz = p.z - e.z;
-    return {degrees(std::atan2(dx, dz)), degrees(std::atan2(dy, std::hypot(dx, dz)))};
+    return view_at(p);
 }
 
 TEST(PeekView, TurnLikeCs2) {

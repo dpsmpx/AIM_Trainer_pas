@@ -46,6 +46,10 @@ struct Theme {
     Rgba trail;    ///< след курсора
     Rgba wave;     ///< волна попадания
     Rgba target_mark;  ///< метка стороны на цели «по цвету» (D-48)
+    Rgba scene_floor;  ///< 3D-сцена (D-58): пол
+    Rgba scene_wall;   ///< стена с проходом
+    Rgba scene_far;    ///< дальняя стена
+    Rgba enemy;        ///< противник
     // Панели и кнопки.
     Rgba dim;           ///< затемнение под панелью
     Rgba panel;         ///< панель
@@ -102,6 +106,10 @@ constexpr Theme dark_theme() {
     t.trail = {200, 220, 255};
     t.wave = {255, 255, 255};
     t.target_mark = {20, 20, 24, 210};
+    t.scene_floor = {58, 56, 52};
+    t.scene_wall = {150, 140, 120};
+    t.scene_far = {96, 100, 110};
+    t.enemy = {200, 60, 50};
     t.dim = {15, 15, 18, 215};
     t.panel = {45, 45, 50, 238};
     t.panel_border = {90, 90, 95};
@@ -115,7 +123,12 @@ constexpr Theme dark_theme() {
     t.graph = {30, 30, 35, 150};
     t.grid = {200, 200, 200, 80};
     t.particles = {100, 200, 255};
-    t.presets = {{{120, 90, 200}, {70, 130, 180}, {205, 92, 92}, {60, 179, 113}, {255, 140, 0}}};
+    t.presets = {{{120, 90, 200},
+                  {70, 130, 180},
+                  {205, 92, 92},
+                  {60, 179, 113},
+                  {255, 140, 0},
+                  {150, 120, 90}}};
     t.custom = {110, 110, 130};
     return t;
 }

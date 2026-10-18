@@ -148,6 +148,7 @@ add_library(aim_app STATIC
     src/app/effects.cpp
     src/app/game_view.cpp
     src/app/menu_view.cpp
+    src/app/peek_view.cpp
     src/app/panels_view.cpp
     src/app/player_files.cpp
     src/app/screens.cpp

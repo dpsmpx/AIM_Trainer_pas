@@ -80,12 +80,23 @@ Played play(int preset, Ending ending, int frames, std::uint32_t bot_seed, Field
             // Целей бывает несколько (D-56): бот тянется к одной из них.
             const Target& t =
                 g->targets().at(static_cast<std::size_t>(game_frames / 40) % g->targets().size());
-            cursor.x += (t.center().x - cursor.x) * 0.3 + jitter(bot) * 0.1;
-            cursor.y += (t.center().y - cursor.y) * 0.3 + jitter(bot) * 0.1;
+            Vec2 goal = t.center();
+            double shake = 0.1;
+            if (g->peek_stimulus() && g->peek()) {
+                // 3D (D-58): «курсор» — взгляд, тянется к голове противника.
+                const View head = view_at(head_center(g->peek()->enemy_at(now)));
+                goal = {head.yaw, head.pitch};
+                shake = 0.01;
+            }
+            cursor.x += (goal.x - cursor.x) * 0.3 + jitter(bot) * shake;
+            cursor.y += (goal.y - cursor.y) * 0.3 + jitter(bot) * shake;
             const int roll = chance(bot);
             // Сырой ввод — до 3 мс раньше кадра, бывает и раньше прошлого кадра.
             const Nanoseconds when = now - static_cast<Nanoseconds>(roll % 4) * ms(1);
-            if (g->screen_stimulus()) {
+            if (g->peek_stimulus()) {
+                if ((g->peek_shown_at() && roll < 12) || roll == 99)
+                    in.emplace_back(ClickInput{.position = cursor, .time = when});
+            } else if (g->screen_stimulus()) {
                 if ((g->signal_lit(now - kFrame) && roll < 30) || roll == 99)
                     in.emplace_back(ClickInput{.position = cursor, .time = when});
             } else if (t.shown_at() && roll < 12) {

@@ -31,6 +31,10 @@ const std::array<Preset, kPresetCount> kPresets{{
      "Круг сразу полного размера и живёт недолго. Тренируй резкий перенос прицела.",
      {.grows = false},
      0.7},
+    {"Выглядывание",
+     "3D: противник выглядывает из-за угла. Взгляд — мышью, как в CS2; выстрел — ЛКМ.",
+     {.stimulus = Stimulus::Peek, .bombs = false},
+     1.0},
 }};
 
 MeasureOptions normalized(const MeasureOptions& options) {
@@ -51,6 +55,13 @@ MeasureOptions normalized(const MeasureOptions& options) {
         o.lifetime_ms = defaults.lifetime_ms;
         o.targets = defaults.targets;
         o.speedup = defaults.speedup;
+    } else if (o.stimulus == Stimulus::Peek) {
+        o.action = defaults.action;
+        o.buttons = defaults.buttons;
+        o.grows = defaults.grows;
+        o.bombs = false;
+        o.target_size = defaults.target_size;
+        o.targets = defaults.targets;
     } else if (o.action == Action::Hover) {
         o.buttons = Buttons::Left;
         o.bombs = false;
@@ -73,6 +84,8 @@ std::string options_key(const MeasureOptions& options) {
                            o.grows ? "grow" : "full", o.bombs ? "bombs" : "nobombs", o.target_size,
                            o.lifetime_ms);
     }
+    if (o.stimulus == Stimulus::Peek)
+        key += std::format(";{};life={}", o.moving ? "moving" : "still", o.lifetime_ms);
     if (o.ending == Ending::Lives) {
         key += std::format(";lives={}", o.lives);
     } else {
@@ -86,8 +99,13 @@ std::string options_key(const MeasureOptions& options) {
 std::vector<std::string> describe(const MeasureOptions& options) {
     const MeasureOptions o = normalized(options);
     std::vector<std::string> lines;
-    lines.emplace_back(
-        tr(o.stimulus == Stimulus::Screen ? "Стимул: смена цвета окна" : "Стимул: цель"));
+    lines.emplace_back(tr(o.stimulus == Stimulus::Screen ? "Стимул: смена цвета окна"
+                          : o.stimulus == Stimulus::Peek ? "Стимул: 3D-выглядывание"
+                                                         : "Стимул: цель"));
+    if (o.stimulus == Stimulus::Peek) {
+        lines.emplace_back(tr(o.moving ? "Движение: да" : "Движение: нет"));
+        lines.push_back(trf("На виду: {} мс", o.lifetime_ms));
+    }
     if (o.stimulus == Stimulus::Target) {
         lines.emplace_back(
             tr(o.action == Action::Hover ? "Действие: наведение" : "Действие: щелчок"));
@@ -113,6 +131,10 @@ std::string describe_short(const MeasureOptions& options) {
     std::string text;
     if (o.stimulus == Stimulus::Screen) {
         text = tr("цвет окна");
+    } else if (o.stimulus == Stimulus::Peek) {
+        text = tr("3D-выглядывание");
+        if (o.moving) text += tr(", движение");
+        text += trf(", {} мс", o.lifetime_ms);
     } else {
         text = tr(o.action == Action::Hover ? "наведение" : "щелчок");
         if (o.action == Action::Click && o.buttons == Buttons::Two) text += tr(", по цвету");
@@ -132,7 +154,7 @@ MeasureOptions preset_options(int index, const PresetSettings& settings) {
     const Preset& preset =
         kPresets.at(static_cast<std::size_t>(std::clamp(index, 0, kPresetCount - 1)));
     MeasureOptions o = preset.options;
-    if (o.stimulus == Stimulus::Target) {
+    if (o.stimulus != Stimulus::Screen) {
         o.target_size = settings.target_size;
         o.lifetime_ms =
             static_cast<int>(std::lround(settings.lifetime_ms * preset.lifetime_factor));
@@ -164,6 +186,7 @@ int preset_like(const MeasureOptions& options) {
     if (const std::optional<int> i = preset_index(options)) return *i;
     const MeasureOptions o = normalized(options);
     if (o.stimulus == Stimulus::Screen) return 0;
+    if (o.stimulus == Stimulus::Peek) return 5;
     if (o.action == Action::Hover) return 3;
     if (o.buttons != Buttons::Left) return 2;
     if (!o.grows) return 4;
@@ -172,20 +195,21 @@ int preset_like(const MeasureOptions& options) {
 
 bool option_applies(const MeasureOptions& o, OptionRow row) {
     const bool target = o.stimulus == Stimulus::Target;
+    const bool peek = o.stimulus == Stimulus::Peek;
     const bool click = target && o.action == Action::Click;
     switch (row) {
         case OptionRow::Stimulus:
         case OptionRow::Ending:
         case OptionRow::Amount: return true;
-        case OptionRow::Action:
         case OptionRow::Moving:
+        case OptionRow::Lifetime: return target || peek;
+        case OptionRow::Action:
         case OptionRow::Appear:
         case OptionRow::Size:
-        case OptionRow::Lifetime:
         case OptionRow::Targets: return target;
         case OptionRow::Buttons:
         case OptionRow::Bombs: return click;
-        case OptionRow::Speedup: return target && o.ending == Ending::Lives;
+        case OptionRow::Speedup: return (target || peek) && o.ending == Ending::Lives;
     }
     return false;
 }
@@ -198,7 +222,9 @@ bool option_toggles(OptionRow row) {
 void toggle_option(MeasureOptions& o, OptionRow row) {
     switch (row) {
         case OptionRow::Stimulus:
-            o.stimulus = o.stimulus == Stimulus::Target ? Stimulus::Screen : Stimulus::Target;
+            o.stimulus = o.stimulus == Stimulus::Target   ? Stimulus::Screen
+                         : o.stimulus == Stimulus::Screen ? Stimulus::Peek
+                                                          : Stimulus::Target;
             break;
         case OptionRow::Action:
             o.action = o.action == Action::Click ? Action::Hover : Action::Click;
@@ -263,7 +289,8 @@ std::string_view option_label(const MeasureOptions& o, OptionRow row) {
         case OptionRow::Appear: return tr("Появление");
         case OptionRow::Bombs: return tr("Бомбы");
         case OptionRow::Size: return tr("Размер цели");
-        case OptionRow::Lifetime: return tr("Жизнь цели");
+        case OptionRow::Lifetime:
+            return tr(o.stimulus == Stimulus::Peek ? "На виду" : "Жизнь цели");
         case OptionRow::Targets: return tr("Целей сразу");
         case OptionRow::Ending: return tr("Окончание");
         case OptionRow::Amount: return tr(o.ending == Ending::Lives ? "Жизни" : "Время замера");
@@ -275,7 +302,9 @@ std::string_view option_label(const MeasureOptions& o, OptionRow row) {
 std::string option_value(const MeasureOptions& o, OptionRow row) {
     switch (row) {
         case OptionRow::Stimulus:
-            return std::string(tr(o.stimulus == Stimulus::Screen ? "смена цвета окна" : "цель"));
+            return std::string(tr(o.stimulus == Stimulus::Screen ? "смена цвета окна"
+                                  : o.stimulus == Stimulus::Peek ? "3D-выглядывание"
+                                                                 : "цель"));
         case OptionRow::Action:
             return std::string(tr(o.action == Action::Hover ? "наведение" : "щелчок"));
         case OptionRow::Buttons:
@@ -333,7 +362,12 @@ TargetRules target_rules(const MeasureOptions& options) {
 }
 
 std::string_view stimulus_word(Stimulus s) {
-    return s == Stimulus::Screen ? "screen" : "target";
+    switch (s) {
+        case Stimulus::Target: return "target";
+        case Stimulus::Screen: return "screen";
+        case Stimulus::Peek: return "peek";
+    }
+    return "target";
 }
 
 std::string_view action_word(Action a) {
@@ -356,6 +390,7 @@ std::string_view buttons_word(Buttons b) {
 std::optional<Stimulus> parse_stimulus(std::string_view word) {
     if (word == "target") return Stimulus::Target;
     if (word == "screen") return Stimulus::Screen;
+    if (word == "peek") return Stimulus::Peek;
     return std::nullopt;
 }
 

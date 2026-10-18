@@ -32,9 +32,9 @@ ClickTime ClickTimer::resolve(MouseButton button, Nanoseconds event_time) {
     const auto match = std::find_if(pending_.begin(), pending_.end(), [&](const RawPress& p) {
         return p.button == button && p.time >= earliest && p.time <= latest;
     });
-    ClickTime result{event_time, ClickTimeSource::Event};
+    ClickTime result{event_time, ClickTimeSource::Event, std::nullopt};
     if (match != pending_.end()) {
-        result = {match->time, ClickTimeSource::RawInput};
+        result = {match->time, ClickTimeSource::RawInput, match->motion};
         pending_.erase(match);
     }
     // Нажатия той же кнопки раньше окна — клики, которых SDL не видел; со

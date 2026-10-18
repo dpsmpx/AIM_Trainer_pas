@@ -285,6 +285,19 @@ void Canvas::fill_polygon(std::span<const IntPoint> points, core::Rgba color) {
     fill_convex(renderer_, pts, color);
 }
 
+void Canvas::fill_polygon_sharp(std::span<const IntPoint> points, core::Rgba color) {
+    if (points.size() < 3 || color.a == 0) return;
+    Mesh mesh;
+    const SDL_FColor solid = to_fcolor(color);
+    std::vector<int> v;
+    v.reserve(points.size());
+    for (const IntPoint& p : points)
+        v.push_back(mesh.vertex(gdi(p.x, p.y), solid));
+    for (std::size_t i = 1; i + 1 < v.size(); ++i)
+        mesh.triangle(v.front(), v.at(i), v.at(i + 1));
+    mesh.draw(renderer_);
+}
+
 void Canvas::stroke_circle(int x, int y, int r, Pen pen) {
     if (r <= 0) return;
     const Pt c = gdi(x, y);

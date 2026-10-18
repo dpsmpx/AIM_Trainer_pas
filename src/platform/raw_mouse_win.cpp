@@ -65,6 +65,7 @@ struct RawMouse::Impl {
     std::atomic<bool> active{false};
     std::string problem;                 // под mutex
     std::vector<core::RawPress> queue;   // под mutex
+    core::RawMotion motion;              // под mutex: движение с запуска (D-58)
     std::condition_variable pressed_cv;  // в queue новые нажатия
 
     void run();
@@ -169,7 +170,13 @@ void RawMouse::Impl::handle(HRAWINPUT input, core::Nanoseconds time) {
     constexpr USHORT kAnyDown = RI_MOUSE_LEFT_BUTTON_DOWN | RI_MOUSE_RIGHT_BUTTON_DOWN |
                                 RI_MOUSE_MIDDLE_BUTTON_DOWN | RI_MOUSE_BUTTON_4_DOWN |
                                 RI_MOUSE_BUTTON_5_DOWN;
-    if ((flags & kAnyDown) == 0) return;
+    const bool pressed = (flags & kAnyDown) != 0;
+    // Движение — только относительное (мышь); абсолютное (планшет, удалённый
+    // рабочий стол) взгляд не поворачивает. В пакете движение — раньше
+    // нажатия, как у SDL (WIN_HandleRawMouseInput).
+    const bool moved =
+        (mouse.usFlags & MOUSE_MOVE_ABSOLUTE) == 0 && (mouse.lLastX != 0 || mouse.lLastY != 0);
+    if (!pressed && !moved) return;
 
     // Кнопки настоящей мыши в сыром вводе — физические. Для левши Windows
     // переставляет их уже в сообщениях окна, и SDL отдаёт логические; здесь
@@ -178,9 +185,14 @@ void RawMouse::Impl::handle(HRAWINPUT input, core::Nanoseconds time) {
     const bool swap = data.header.hDevice != nullptr && GetSystemMetrics(SM_SWAPBUTTON) != 0;
     {
         const std::lock_guard lock(mutex);
+        if (moved) {
+            motion.x += mouse.lLastX;
+            motion.y += mouse.lLastY;
+        }
+        if (!pressed) return;
         const auto push = [&](MouseButton button) {
             if (queue.size() >= kMaxQueued) queue.erase(queue.begin());
-            queue.push_back({time, button});
+            queue.push_back({time, button, motion});
         };
         if ((flags & RI_MOUSE_LEFT_BUTTON_DOWN) != 0)
             push(swap ? MouseButton::Right : MouseButton::Left);
@@ -243,6 +255,11 @@ void RawMouse::drain(std::vector<core::RawPress>& out) {
     const std::lock_guard lock(impl_->mutex);
     out.insert(out.end(), impl_->queue.begin(), impl_->queue.end());
     impl_->queue.clear();
+}
+
+core::RawMotion RawMouse::motion() const {
+    const std::lock_guard lock(impl_->mutex);
+    return impl_->motion;
 }
 
 bool RawMouse::wait_for_press(core::Nanoseconds timeout) {

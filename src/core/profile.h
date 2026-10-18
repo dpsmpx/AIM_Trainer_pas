@@ -39,15 +39,18 @@ struct Settings {
     int font = 0;         ///< kFontCount: 0 — Condensed (D-43)
     bool hud = true;      ///< панели и надписи в окне замера (D-45)
     bool replays = true;  ///< писать вход замера и реплей рекорда (D-45)
+    /// Чувствительность 3D-замера, как в CS2: × 0,022° на отсчёт (D-58).
+    double sensitivity = kDefaultSensitivity;
 };
 
 /// Ряд панели настроек со ступенями «−»/«+».
-enum class SettingRow : std::uint8_t { TargetSize, Lifetime, Lives, AverageRuns };
+enum class SettingRow : std::uint8_t { TargetSize, Lifetime, Lives, AverageRuns, Sensitivity };
 
 /// Шаг ряда на delta ступеней с границами.
 void step_setting(Settings& settings, SettingRow row, int delta);
 /// «Сбросить по умолчанию»: размер, жизнь цели, жизни, окончание, N, звук,
-/// интерфейс замера и запись реплеев; тему, шрифт и эффекты не трогает.
+/// интерфейс замера и запись реплеев; тему, шрифт, эффекты и
+/// чувствительность не трогает.
 void reset_settings(Settings& settings);
 /// Значение вне границ — к умолчанию; для настроек, прочитанных из файла.
 /// Возвращает, сколько полей сброшено.

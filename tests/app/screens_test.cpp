@@ -150,6 +150,18 @@ public:
         bool false_start = false;
         for (Nanoseconds t = 0; t < d && flow_.screen() == core::Screen::Game; t += kFrame) {
             const core::Game& g = *flow_.game();
+            if (g.peek_stimulus()) {
+                // 3D (D-58): «курсор» — взгляд на голову противника, выстрел —
+                // раз в 240 мс, когда он показан.
+                if (g.peek()) {
+                    const core::View v = core::view_at(core::head_center(g.peek()->enemy_at(now_)));
+                    mouse_ = {v.yaw, v.pitch};
+                }
+                if (g.peek_shown_at() && t % core::ms(240) < kFrame)
+                    inputs_.emplace_back(core::ClickInput{.position = mouse_, .time = now_});
+                frame(kFrame, t % (kFrame * 6) == 0);
+                continue;
+            }
             if (g.screen_stimulus()) {
                 if (!false_start) {
                     false_start = true;
@@ -272,7 +284,7 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
             tour.shot(std::format("tutorial_{}", step));
             tour.click({400, 300});
         }
-        tour.wait(core::ms(600));
+        tour.wait(core::ms(900));  // кнопки меню на месте
         // Пункты меню — наведением; кнопки уже на месте.
         for (int i = 0; i < core::kMenuItems; ++i) {
             tour.move(center(core::preset_button(i, core::ms(10'000))));
@@ -296,18 +308,20 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
             }
             tour.key(core::Key::Escape);
         }
-        // Конструктор: как есть и со сменой цвета окна.
+        // Конструктор: как есть, со сменой цвета окна и с 3D (D-58).
         tour.click(center(core::preset_button(core::kCustomItem, core::ms(10'000))));
         tour.shot("constructor");
         tour.click(center(core::constructor_row(0)));
         tour.shot("constructor_screen");
+        tour.click(center(core::constructor_row(0)));
+        tour.shot("constructor_peek");
         tour.click(center(core::constructor_row(0)));
         tour.key(core::Key::Escape);
 
         // Наборы: отсчёт, замер ботом, итог; у «Классики» — реплей с итога.
         for (int i = 0; i < core::kPresetCount; ++i) {
             // Кнопки наборов появляются заново после входа в меню.
-            tour.wait(core::ms(600));
+            tour.wait(core::ms(900));
             tour.click(center(core::preset_button(i, core::ms(10'000))));
             tour.wait(core::ms(500));
             tour.shot(std::format("preset_{}_countdown", i));
@@ -333,7 +347,7 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
             ASSERT_EQ(tour.flow().screen(), core::Screen::Menu) << i;
         }
         // Рекорды после замеров и реплей рекорда из них.
-        tour.wait(core::ms(600));
+        tour.wait(core::ms(900));  // кнопки меню на месте
         tour.click(center(core::mini_button(core::MiniButton::Records)));
         tour.shot("records_after");
         tour.click(center(core::records_row(0)));
@@ -383,7 +397,7 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         for (int i = 0; i < 3 && tour.menu().panel() != core::Panel::None; ++i)
             tour.key(core::Key::Escape);
         ASSERT_EQ(tour.menu().panel(), core::Panel::None);
-        tour.wait(core::ms(600));
+        tour.wait(core::ms(900));  // кнопки меню на месте
         tour.click(center(core::preset_button(core::kCustomItem, core::ms(10'000))));
         tour.click(center(core::constructor_row(static_cast<int>(core::OptionRow::Buttons))));
         tour.click(center(core::constructor_row(static_cast<int>(core::OptionRow::Buttons))));
@@ -403,7 +417,7 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         ASSERT_EQ(tour.flow().screen(), core::Screen::Menu);
 
         // Три цели сразу с ускорением (D-56, D-57): ступень — в панели замера.
-        tour.wait(core::ms(600));
+        tour.wait(core::ms(900));  // кнопки меню на месте
         tour.click(center(core::preset_button(core::kCustomItem, core::ms(10'000))));
         tour.click(center(core::constructor_plus(static_cast<int>(core::OptionRow::Targets))));
         tour.click(center(core::constructor_plus(static_cast<int>(core::OptionRow::Targets))));
@@ -425,7 +439,7 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         tour.wait(core::kResultButtonsDelay);
         tour.click(
             center(core::result_button(core::ResultButton::Menu, tour.flow().replay_offered())));
-        tour.wait(core::ms(600));
+        tour.wait(core::ms(900));  // кнопки меню на месте
         tour.shot("menu_custom_long");
         tour.click(center(core::mini_button(core::MiniButton::Records)));
         tour.shot("records_custom_long");

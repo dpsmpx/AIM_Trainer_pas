@@ -24,6 +24,10 @@ void RawMouse::stop() {}
 
 void RawMouse::drain(std::vector<core::RawPress>& /*out*/) {}
 
+core::RawMotion RawMouse::motion() const {
+    return {};
+}
+
 bool RawMouse::wait_for_press(core::Nanoseconds /*timeout*/) {
     return false;
 }

@@ -154,6 +154,7 @@ void render_settings(Canvas& c, const core::Theme& th, const core::Settings& s,
                ? std::string(core::tr("Окончание: по жизням"))
                : core::trf("Окончание: {} с", core::MeasureOptions{}.duration_s));
     stepper(core::kSettingsAverageRow, core::trf("Среднее за N замеров: {}", s.average_runs));
+    stepper(core::kSettingsSensitivityRow, core::trf("Чувствительность 3D: {:.2f}", s.sensitivity));
     toggle(core::kSettingsSoundRow, core::trf("Звук: {}", on_off(s.sound)));
     // «Тема» — по кругу, «Изменить» — редактор (D-51); длинное имя темы
     // игрока — с «…».

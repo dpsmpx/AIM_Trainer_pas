@@ -235,6 +235,11 @@ private:
     /// Время щелчка: сырое нажатие той же кнопки рядом с меткой SDL; не
     /// пришло — ждать его не дольше kRawWaitNs (docs/ARCHITECTURE.md, §3).
     ClickTime click_time(MouseButton button, Nanoseconds event_time);
+    /// 3D-замер (D-58): взгляд мышью — включить при входе в замер, выключить
+    /// при выходе; движение сырого ввода — в поворот.
+    void update_look();
+    /// Взгляд на момент нажатия: сырое нажатие знает своё движение.
+    [[nodiscard]] core::View look_at_click(const ClickTime& click) const;
     /// Ввод, логика, отрисовка и показ кадра.
     void frame();
     /// Запас кадра в замере (D-41): работа кадра — от разбора событий до
@@ -271,6 +276,12 @@ private:
     core::FrameBudget budget_;  // работа кадров замера (D-41)
     bool measuring_ = false;
     core::Area windowed_;  // обычное окно: его место и размер пишутся при закрытии
+    // Взгляд 3D-замера (D-58): на Windows — из своего потока сырого ввода
+    // (курсор скрыт и заперт в окне), иначе — режим relative SDL.
+    bool looking_ = false;
+    bool look_raw_ = false;
+    core::View look_;
+    core::RawMotion look_motion_;  // движение потока, уже ушедшее во взгляд
 };
 
 App::App(const Options& options, SDL_Window* window, SDL_Renderer* renderer, Text& text,
@@ -369,14 +380,59 @@ void App::on_mouse_down(SDL_Event& event) {
     // (D-24).
     const bool from_mouse =
         event.button.which != SDL_TOUCH_MOUSEID && event.button.which != SDL_PEN_MOUSEID;
-    const ClickTime click = from_mouse ? click_time(*button, event.button.timestamp)
-                                       : ClickTime{event.button.timestamp, ClickTimeSource::Event};
+    const ClickTime click =
+        from_mouse ? click_time(*button, event.button.timestamp)
+                   : ClickTime{event.button.timestamp, ClickTimeSource::Event, std::nullopt};
     if (options_.debug_title)
         SDL_SetWindowTitle(window_, describe_click(*button, event.button.x, event.button.y,
                                                    event.button.timestamp, click)
                                         .c_str());
-    inputs_.emplace_back(core::ClickInput{
-        .button = *button, .position = {event.button.x, event.button.y}, .time = click.time});
+    // 3D-замер: «точка» щелчка — взгляд (D-58).
+    const core::View view = look_at_click(click);
+    const core::Vec2 point =
+        looking_ ? core::Vec2{view.yaw, view.pitch} : core::Vec2{event.button.x, event.button.y};
+    inputs_.emplace_back(
+        core::ClickInput{.button = *button, .position = point, .time = click.time});
+}
+
+core::View App::look_at_click(const ClickTime& click) const {
+    if (!looking_ || !look_raw_ || !click.motion) return look_;
+    return core::turned(look_, static_cast<double>(click.motion->x - look_motion_.x),
+                        static_cast<double>(click.motion->y - look_motion_.y),
+                        profile_.settings.sensitivity);
+}
+
+void App::update_look() {
+    const core::Game* game = flow_.game();
+    const bool want =
+        flow_.screen() == core::Screen::Game && game != nullptr && game->peek_stimulus();
+    if (want != looking_) {
+        looking_ = want;
+        if (want) {
+            // Новый замер — взгляд прямо.
+            look_ = {};
+            look_raw_ = raw_mouse_.active();
+            look_motion_ = raw_mouse_.motion();
+        }
+        if (look_raw_) {
+            // Свой поток держит сырой ввод: relative SDL снял бы его (§10).
+            if (want) {
+                SDL_HideCursor();
+            } else {
+                SDL_ShowCursor();
+            }
+            SDL_SetWindowMouseGrab(window_, want);
+        } else if (!SDL_SetWindowRelativeMouseMode(window_, want)) {
+            SDL_Log("режим relative не %s: %s", want ? "включён" : "снят", SDL_GetError());
+        }
+    }
+    if (looking_ && look_raw_) {
+        const core::RawMotion m = raw_mouse_.motion();
+        look_ =
+            core::turned(look_, static_cast<double>(m.x - look_motion_.x),
+                         static_cast<double>(m.y - look_motion_.y), profile_.settings.sensitivity);
+        look_motion_ = m;
+    }
 }
 
 void App::toggle_fullscreen() {
@@ -460,6 +516,14 @@ void App::poll_events() {
                 period_ = frame_period(window_, hz_);
                 SDL_Log("монитор %.1f Гц", static_cast<double>(hz_));
                 break;
+            case SDL_EVENT_MOUSE_MOTION:
+                // Режим relative (без своего потока): xrel — отсчёты мыши без
+                // масштаба системы (§10); события — по порядку с нажатиями.
+                if (looking_ && !look_raw_)
+                    look_ = core::turned(look_, static_cast<double>(event.motion.xrel),
+                                         static_cast<double>(event.motion.yrel),
+                                         profile_.settings.sensitivity);
+                break;
             case SDL_EVENT_MOUSE_WHEEL: {
                 // Целые щелчки, накопленные SDL (§10): сенсорная панель шлёт
                 // доли щелчка, округлённые по одной они пропадали бы.
@@ -500,9 +564,11 @@ void App::frame() {
     float my = wy;
     SDL_RenderCoordinatesFromWindow(renderer_, wx, wy, &mx, &my);
     const core::Vec2 mouse{mx, my};
+    update_look();
     screens_.before_input(flow_, mouse, (held & SDL_BUTTON_LMASK) != 0, now);
     flow_.input(inputs_, now);
-    flow_.update(now, mouse);
+    // У 3D-замера «курсор» кадра — взгляд (D-58).
+    flow_.update(now, looking_ ? core::Vec2{look_.yaw, look_.pitch} : mouse);
     screens_.after_update(flow_, mouse, now);
     screens_.render(flow_, mouse, fps_.fps(), now);
     ++frame_;

@@ -63,6 +63,13 @@ void step_setting(Settings& settings, SettingRow row, int delta) {
         case SettingRow::AverageRuns:
             settings.average_runs = step_average(settings.average_runs, delta);
             break;
+        case SettingRow::Sensitivity: {
+            // Сотые — без накопленной ошибки двоичных дробей.
+            const double next = settings.sensitivity + delta * kSensitivityStep;
+            settings.sensitivity =
+                std::clamp(std::round(next * 100.0) / 100.0, kMinSensitivity, kMaxSensitivity);
+            break;
+        }
     }
 }
 
@@ -94,6 +101,10 @@ int reset_out_of_range(Settings& settings) {
         ++reset;
     }
     check(settings.font, 0, kFontCount - 1, defaults.font);
+    if (!(settings.sensitivity >= kMinSensitivity && settings.sensitivity <= kMaxSensitivity)) {
+        settings.sensitivity = defaults.sensitivity;
+        ++reset;
+    }
     return reset;
 }
 

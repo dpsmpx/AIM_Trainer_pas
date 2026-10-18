@@ -1,6 +1,7 @@
 #include "core/profile_file.h"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <format>
 #include <optional>
@@ -10,6 +11,26 @@
 #include "core/text.h"
 
 namespace aim::core {
+
+namespace {
+
+// Пункт меню в профиле — словом: номер «Своего набора» сдвинулся, когда
+// появилось «Выглядывание» (D-58). Порядок — kPresets, затем kCustomItem.
+constexpr std::array<std::string_view, kMenuItems> kMenuItemWords{
+    "color", "classic", "dual", "tracking", "flick", "peek", "custom"};
+
+// Номер в прежних профилях: 0–4 — наборы, 5 — «Свой набор».
+constexpr int kOldCustomItem = 5;
+
+std::optional<int> parse_menu_item(std::string_view value) {
+    for (std::size_t i = 0; i < kMenuItemWords.size(); ++i)
+        if (kMenuItemWords.at(i) == value) return static_cast<int>(i);
+    const std::optional<int> old = parse_int(value);
+    if (!old || *old < 0 || *old > kOldCustomItem) return std::nullopt;
+    return *old == kOldCustomItem ? kCustomItem : *old;
+}
+
+}  // namespace
 
 std::string profile_file_name(int profile) {
     return std::format("profile{}.ini", profile);
@@ -32,12 +53,14 @@ std::string write_profile(const Profile& p, std::string_view newline) {
     const Settings& s = p.settings;
     line(kProfileVersionLine);
     line(std::format("tutorial_seen={}", p.tutorial_seen ? 1 : 0));
-    line(std::format("preset={}", p.preset));
+    line(std::format("preset={}", kMenuItemWords.at(static_cast<std::size_t>(
+                                      std::clamp(p.preset, 0, kMenuItems - 1)))));
     line(std::format("target_size={}", s.preset.target_size));
     line(std::format("lifetime_ms={}", s.preset.lifetime_ms));
     line(std::format("lives={}", s.preset.lives));
     line(std::format("ending={}", ending_word(s.preset.ending)));
     line(std::format("average_runs={}", s.average_runs));
+    line(std::format("sensitivity={:.2f}", s.sensitivity));
     line(std::format("sound={}", s.sound ? 1 : 0));
     line(std::format("menu_effects={}", s.menu_effects ? 1 : 0));
     line(std::format("theme={}", s.theme));
@@ -88,7 +111,11 @@ bool apply(std::string_view key, std::string_view value, Profile& p) {
         return true;
     };
     if (key == "tutorial_seen") return as_bool(p.tutorial_seen);
-    if (key == "preset") return as_int(p.preset);
+    if (key == "preset") {
+        const std::optional<int> item = parse_menu_item(value);
+        if (item) p.preset = *item;
+        return item.has_value();
+    }
     if (key == "target_size") return as_int(s.preset.target_size);
     if (key == "lifetime_ms") return as_int(s.preset.lifetime_ms);
     if (key == "lives") return as_int(s.preset.lives);
@@ -98,6 +125,11 @@ bool apply(std::string_view key, std::string_view value, Profile& p) {
         return e.has_value();
     }
     if (key == "average_runs") return as_int(s.average_runs);
+    if (key == "sensitivity") {
+        const std::optional<double> v = parse_real(value);
+        if (v) s.sensitivity = *v;
+        return v.has_value();
+    }
     if (key == "sound") return as_bool(s.sound);
     if (key == "menu_effects") return as_bool(s.menu_effects);
     if (key == "theme") {

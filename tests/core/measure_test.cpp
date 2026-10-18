@@ -33,6 +33,8 @@ TEST(Constructor, TogglesFlipAndKeepTheRest) {
     toggle_option(o, OptionRow::Stimulus);
     EXPECT_EQ(o.stimulus, Stimulus::Screen);
     toggle_option(o, OptionRow::Stimulus);
+    EXPECT_EQ(o.stimulus, Stimulus::Peek) << "третье значение — 3D (D-58)";
+    toggle_option(o, OptionRow::Stimulus);
     EXPECT_EQ(o.stimulus, Stimulus::Target);
     EXPECT_EQ(o.target_size, 30) << "опции цели не теряются, пока стимул — цвет";
     toggle_option(o, OptionRow::Action);

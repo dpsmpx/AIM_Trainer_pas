@@ -8,7 +8,8 @@
 namespace aim::core {
 
 bool lower_is_better(const MeasureOptions& options) {
-    return options.stimulus == Stimulus::Screen;
+    // Выглядывание — замер реакции, как смена цвета (D-58).
+    return options.stimulus == Stimulus::Screen || options.stimulus == Stimulus::Peek;
 }
 
 double primary_value(const GameSummary& summary) {
