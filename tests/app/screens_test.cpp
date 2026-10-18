@@ -107,7 +107,7 @@ public:
         screens_.before_input(flow_, mouse_, false, now_);
         flow_.input(inputs_, now_);
         inputs_.clear();
-        flow_.update(now_, mouse_);
+        flow_.update(now_, mouse_, walk_);
         screens_.after_update(flow_, mouse_, now_);
         if (draw) screens_.render(flow_, mouse_, 60, now_);
         flow_.frame_presented(now_, now_ + core::ms(1));
@@ -151,13 +151,20 @@ public:
         for (Nanoseconds t = 0; t < d && flow_.screen() == core::Screen::Game; t += kFrame) {
             const core::Game& g = *flow_.game();
             if (g.peek_stimulus()) {
-                // 3D (D-58): «курсор» — взгляд на голову противника, выстрел —
-                // раз в 240 мс, когда он показан.
-                if (const std::optional<core::Peek>& peek = g.peek(); peek.has_value()) {
-                    const core::View v = core::view_at(core::head_center(peek->enemy_at(now_)));
+                // 3D (D-58, D-61): «курсор» — взгляд на голову вышедшего
+                // противника, выстрел — раз в 240 мс, когда он показан; первые
+                // полсекунды бот идёт вперёд (D-60).
+                bool shown = false;
+                for (const core::Game::Enemy3D& e : g.enemies()) {
+                    if (!e.peek.present(now_)) continue;
+                    const core::View v =
+                        core::view_at(core::head_center(e.peek.enemy_at(now_)), g.spot());
                     mouse_ = {v.yaw, v.pitch};
+                    shown = e.shown.has_value();
+                    break;
                 }
-                if (g.peek_shown_at() && t % core::ms(240) < kFrame)
+                walk_ = t < core::ms(500) ? core::kWalkForward : 0;
+                if (shown && t % core::ms(240) < kFrame)
                     inputs_.emplace_back(core::ClickInput{.position = mouse_, .time = now_});
                 frame(kFrame, t % (kFrame * 6) == 0);
                 continue;
@@ -229,6 +236,7 @@ private:
     std::string run_;
     Nanoseconds now_ = core::ms(1'000);
     Vec2 mouse_{700, 560};
+    std::uint8_t walk_ = 0;  // клавиши хода 3D (D-60)
     std::vector<core::Input> inputs_;
     std::string snapshots_;
     int shots_ = 0;

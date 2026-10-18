@@ -201,7 +201,7 @@ void Flow::input(std::span<const Input> events, Nanoseconds now) {
     }
 }
 
-void Flow::update(Nanoseconds now, Vec2 cursor) {
+void Flow::update(Nanoseconds now, Vec2 cursor, std::uint8_t walk) {
     now_ = now;
     switch (screen_) {
         case Screen::Countdown:
@@ -223,8 +223,8 @@ void Flow::update(Nanoseconds now, Vec2 cursor) {
         case Screen::Game: {
             if (!game_) break;
             Game& game = *game_;
-            if (recorder_) recorder_->update(now, cursor);
-            game.update(now, cursor);
+            if (recorder_) recorder_->update(now, cursor, walk);
+            game.update(now, cursor, walk);
             pass_game_events();
             if (game.over()) show_result();
             break;

@@ -41,13 +41,19 @@ std::optional<ReplayStep> parse_step(std::string_view line) {
     const std::optional<std::int64_t> at = parse_i64(f[1]);
     if (!at) return std::nullopt;
     step.at = *at;
-    if (f[0] == "u" && f.size() == 4) {
+    if (f[0] == "u" && (f.size() == 4 || f.size() == 5)) {
         const auto x = parse_real(f[2]);
         const auto y = parse_real(f[3]);
         if (!x || !y) return std::nullopt;
         step.kind = ReplayStepKind::Update;
         step.time = step.at;
         step.point = {*x, *y};
+        // Клавиши хода 3D — пятым полем, когда нажаты (D-60).
+        if (f.size() == 5) {
+            const std::optional<int> walk = parse_int(f[4]);
+            if (!walk || *walk < 1 || *walk > 15) return std::nullopt;
+            step.walk = static_cast<std::uint8_t>(*walk);
+        }
         return step;
     }
     const std::optional<std::int64_t> time = parse_i64(f[2]);
@@ -112,7 +118,11 @@ std::string write_replay(const Replay& replay, std::string_view newline) {
                                  s.point.y));
                 break;
             case ReplayStepKind::Update:
-                line(std::format("u,{},{},{}", s.at, s.point.x, s.point.y));
+                if (s.walk != 0) {
+                    line(std::format("u,{},{},{},{}", s.at, s.point.x, s.point.y, s.walk));
+                } else {
+                    line(std::format("u,{},{},{}", s.at, s.point.x, s.point.y));
+                }
                 break;
             case ReplayStepKind::Shown: line(std::format("p,{},{}", s.at, s.time)); break;
             case ReplayStepKind::Finish:
@@ -126,10 +136,11 @@ std::string write_replay(const Replay& replay, std::string_view newline) {
 std::optional<Replay> read_replay(std::string_view text) {
     const std::vector<std::string_view> lines = split_lines(text);
     if (lines.size() < 3) return std::nullopt;
-    const bool v3 = lines[0] == kReplayVersionLine && lines[1] == kRunsHeader;
+    const bool v4 = lines[0] == kReplayVersionLine && lines[1] == kRunsHeader;
+    const bool v3 = lines[0] == kReplayVersionLineV3 && lines[1] == kRunsHeaderV3;
     const bool v2 = lines[0] == kReplayVersionLineV2 && lines[1] == kRunsHeaderV2;
     const bool v1 = lines[0] == kReplayVersionLineV1 && lines[1] == kRunsHeaderV1;
-    if (!v1 && !v2 && !v3) return std::nullopt;
+    if (!v1 && !v2 && !v3 && !v4) return std::nullopt;
     std::optional<RunRecord> run = parse_run_line(lines[2]);
     if (!run) return std::nullopt;
     Replay replay{.run = std::move(*run), .steps = {}};
@@ -162,9 +173,12 @@ void ReplayRecorder::click(MouseButton button, Vec2 point, Nanoseconds t, Nanose
                               .button = button});
 }
 
-void ReplayRecorder::update(Nanoseconds now, Vec2 cursor) {
-    replay_->steps.push_back(
-        {.kind = ReplayStepKind::Update, .at = offset(now), .time = offset(now), .point = cursor});
+void ReplayRecorder::update(Nanoseconds now, Vec2 cursor, std::uint8_t walk) {
+    replay_->steps.push_back({.kind = ReplayStepKind::Update,
+                              .at = offset(now),
+                              .time = offset(now),
+                              .point = cursor,
+                              .walk = walk});
 }
 
 void ReplayRecorder::shown(Nanoseconds frame_time, Nanoseconds presented_at) {
@@ -210,7 +224,7 @@ void ReplayPlayer::advance(Nanoseconds now) {
         switch (s.kind) {
             case ReplayStepKind::Click: game_.click(s.button, s.point, clock(s.time)); break;
             case ReplayStepKind::Update:
-                game_.update(clock(s.at), s.point);
+                game_.update(clock(s.at), s.point, s.walk);
                 cursor_ = s.point;
                 frame_time_ = clock(s.at);
                 break;

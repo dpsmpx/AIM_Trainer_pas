@@ -68,8 +68,9 @@ std::vector<Vec3> clipped(const std::array<Vec3, 4>& poly) {
     return out;
 }
 
-void draw_box(Canvas& c, const Box& b, core::Rgba color, core::View view, core::Field field) {
-    const Vec3 eye = core::eye();
+void draw_box(Canvas& c, const Box& b, core::Rgba color, core::View view, core::Field field,
+              core::Spot at) {
+    const Vec3 eye = core::eye(at);
     for (const Face& f : faces(b)) {
         // Только грани к игроку: глаз — с наружной стороны грани.
         const Vec3& p = f.corners.at(0);
@@ -78,7 +79,7 @@ void draw_box(Canvas& c, const Box& b, core::Rgba color, core::View view, core::
         if (side <= 0.0) continue;
         std::array<Vec3, 4> in_view{};
         for (std::size_t i = 0; i < 4; ++i)
-            in_view.at(i) = core::to_view(f.corners.at(i), view);
+            in_view.at(i) = core::to_view(f.corners.at(i), view, at);
         std::vector<IntPoint> points;
         for (const Vec3& v : clipped(in_view))
             if (const std::optional<core::Vec2> s = core::project_view(v, field))
@@ -87,22 +88,50 @@ void draw_box(Canvas& c, const Box& b, core::Rgba color, core::View view, core::
     }
 }
 
+// Расстояние от глаз до ближней точки коробки: порядок отрисовки.
+double distance_to(const Box& b, Vec3 eye) {
+    const double x = std::clamp(eye.x, b.min.x, b.max.x);
+    const double y = std::clamp(eye.y, b.min.y, b.max.y);
+    const double z = std::clamp(eye.z, b.min.z, b.max.z);
+    return std::hypot(eye.x - x, eye.y - y, eye.z - z);
+}
+
 }  // namespace
 
 void render_peek(Canvas& c, const core::Theme& theme, const core::Game& game,
                  core::Nanoseconds now) {
     const core::View view = game.view();
     const core::Field f = game.field();
+    const core::Spot at = game.spot();
+    const core::Scene& scene = core::scene_of(game.options().arena);
     c.clear(theme.background);
-    draw_box(c, core::kFloor, theme.scene_floor, view, f);
-    draw_box(c, core::kBackWall, theme.scene_far, view, f);
-    if (const std::optional<core::Peek>& peek = game.peek()) {
-        const core::Enemy e = peek->enemy_at(now);
-        draw_box(c, e.body, theme.enemy, view, f);
-        draw_box(c, e.head, shaded(theme.enemy, {0, -1, 0}), view, f);
+    // Пол — под всем, края сцены — за всем, что внутри.
+    draw_box(c, scene.floor, theme.scene_floor, view, f, at);
+    for (const Box& b : scene.bounds)
+        draw_box(c, b, theme.scene_far, view, f, at);
+    // Препятствия и противники — от дальних к ближним (порядок художника):
+    // коробки не пересекаются, и ближняя точка коробки задаёт порядок.
+    struct Item {
+        double distance = 0.0;
+        Box box;
+        core::Rgba color;
+        std::optional<Box> head;
+    };
+    const Vec3 eye = core::eye(at);
+    std::vector<Item> items;
+    for (const Box& b : scene.obstacles)
+        items.push_back({distance_to(b, eye), b, theme.scene_wall, std::nullopt});
+    for (const core::Game::Enemy3D& e : game.enemies()) {
+        if (!e.peek.present(now)) continue;
+        const core::Enemy body = e.peek.enemy_at(now);
+        items.push_back({distance_to(body.body, eye), body.body, theme.enemy, body.head});
     }
-    draw_box(c, core::kLeftWall, theme.scene_wall, view, f);
-    draw_box(c, core::kRightWall, theme.scene_wall, view, f);
+    std::sort(items.begin(), items.end(),
+              [](const Item& a, const Item& b) { return a.distance > b.distance; });
+    for (const Item& item : items) {
+        draw_box(c, item.box, item.color, view, f, at);
+        if (item.head) draw_box(c, *item.head, shaded(theme.enemy, {0, -1, 0}), view, f, at);
+    }
     // Прицел: крест с промежутком и точка, с тёмной обводкой.
     const int x = f.w / 2;
     const int y = f.h / 2;

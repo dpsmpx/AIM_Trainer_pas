@@ -26,6 +26,12 @@ enum class Ending : std::uint8_t { Lives, Time };
 /// Какими кнопками берутся цели: только ЛКМ или по цвету цели — двумя
 /// кнопками (ЛКМ, ПКМ) или четырьмя (ещё кнопки 4 и 5, D-55).
 enum class Buttons : std::uint8_t { Left, Two, Four };
+/// Сцена 3D-замера (D-61): стена с проходом (выглядывание, D-58) или
+/// площадка с ящиками на разной дальности.
+enum class Arena : std::uint8_t { Doorway, Yard };
+/// Дальность противника на площадке (D-61): любая, близко 5–15 м, средне
+/// 15–30 м, далеко 30–50 м.
+enum class Range : std::uint8_t { Any, Near, Mid, Far };
 
 // Границы опций — конструктор и разбор файла.
 inline constexpr int kMinTargetSize = 20;
@@ -42,6 +48,8 @@ inline constexpr int kDurationStepS = 10;
 /// Целей на поле сразу (D-56).
 inline constexpr int kMinTargets = 1;
 inline constexpr int kMaxTargets = 5;
+/// Противников 3D сразу — не больше (D-61).
+inline constexpr int kMaxEnemies = 3;
 
 /// Замер на цвет: пауза до смены цвета — случайная, в этих границах.
 inline constexpr Nanoseconds kScreenMinDelay = ms(1000);
@@ -61,8 +69,11 @@ struct MeasureOptions {
     Ending ending = Ending::Lives;
     int lives = 15;
     int duration_s = 60;
-    int targets = 1;  ///< целей на поле сразу (D-56)
+    int targets = 1;  ///< целей на поле сразу (D-56); у 3D — противников, до 3 (D-61)
     bool speedup = false;  ///< ускорение по попаданиям, только по жизням (D-57)
+    Arena arena = Arena::Doorway;  ///< сцена 3D (D-61)
+    Range range = Range::Any;      ///< дальность на площадке (D-61)
+    bool walking = true;           ///< ходьба WASD в 3D (D-60)
 
     friend bool operator==(const MeasureOptions&, const MeasureOptions&) = default;
 };
@@ -95,7 +106,7 @@ struct Preset {
     double lifetime_factor = 1.0;
 };
 
-inline constexpr int kPresetCount = 6;
+inline constexpr int kPresetCount = 7;
 /// Наборы по порядку списка: первым — замер на цвет (D-37).
 extern const std::array<Preset, kPresetCount> kPresets;
 
@@ -127,7 +138,8 @@ std::string_view combo_name(const MeasureOptions& options);
 
 /// Строки конструктора по порядку.
 enum class OptionRow : std::uint8_t {
-    Stimulus,  ///< цель или смена цвета окна
+    Stimulus,  ///< цель, смена цвета окна или 3D
+    Arena,     ///< 3D: проход или площадка (D-61)
     Action,    ///< щелчок или наведение
     Buttons,   ///< ЛКМ или по цвету цели
     Moving,
@@ -135,17 +147,26 @@ enum class OptionRow : std::uint8_t {
     Bombs,
     Size,
     Lifetime,
-    Targets,  ///< целей сразу (D-56)
+    Targets,  ///< целей сразу (D-56); у 3D — противников
+    Range,    ///< 3D на площадке: дальность (D-61)
+    Walking,  ///< 3D: ходьба WASD (D-60)
     Ending,   ///< по жизням или по времени
     Amount,   ///< жизни или секунды — по окончанию
     Speedup,  ///< ускорение по попаданиям (D-57)
 };
-inline constexpr int kOptionRows = 12;
+inline constexpr int kOptionRows = 15;
+/// Строк конструктора на экране — не больше: видны только те, что
+/// относятся к замеру (shown_rows).
+inline constexpr int kShownRowsMax = 12;
 
 /// Строка влияет на замер (как в normalized): у смены цвета нет цели и её
 /// опций, у наведения — кнопок и бомб, у окончания по времени — ускорения.
 /// Остальные не правятся.
 bool option_applies(const MeasureOptions& options, OptionRow row);
+/// Строки конструктора на экране по порядку — те, что относятся к замеру.
+std::vector<OptionRow> shown_rows(const MeasureOptions& options);
+/// Место строки row на экране конструктора; не видна — пусто.
+std::optional<int> shown_row(const MeasureOptions& options, OptionRow row);
 /// Строка — переключатель; иначе — «−»/«+».
 bool option_toggles(OptionRow row);
 /// Переключить строку-переключатель.
@@ -180,9 +201,13 @@ std::string_view stimulus_word(Stimulus s);
 std::string_view action_word(Action a);
 std::string_view ending_word(Ending e);
 std::string_view buttons_word(Buttons b);
+std::string_view arena_word(Arena a);
+std::string_view range_word(Range r);
 std::optional<Stimulus> parse_stimulus(std::string_view word);
 std::optional<Action> parse_action(std::string_view word);
 std::optional<Ending> parse_ending(std::string_view word);
 std::optional<Buttons> parse_buttons(std::string_view word);
+std::optional<Arena> parse_arena(std::string_view word);
+std::optional<Range> parse_range(std::string_view word);
 
 }  // namespace aim::core

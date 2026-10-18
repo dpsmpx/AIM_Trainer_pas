@@ -115,8 +115,9 @@ public:
 
     /// Ввод кадра, по порядку времени. now — время кадра.
     void input(std::span<const Input> events, Nanoseconds now);
-    /// Кадр на момент now: отсчёт, замер. cursor — курсор в окне.
-    void update(Nanoseconds now, Vec2 cursor);
+    /// Кадр на момент now: отсчёт, замер. cursor — курсор в окне (у 3D —
+    /// взгляд); walk — клавиши хода у 3D (D-60).
+    void update(Nanoseconds now, Vec2 cursor, std::uint8_t walk = 0);
     /// Кадр на момент frame_time показан в presented_at (D-12).
     void frame_presented(Nanoseconds frame_time, Nanoseconds presented_at);
     /// Из меню — реплей с момента now (D-39); не в меню — ничего.

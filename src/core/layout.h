@@ -30,13 +30,13 @@ inline constexpr int kH = kWindowHeight;
 
 // ---- Меню ----
 inline constexpr Rect kPlate{50, 40, 50 + 330, 40 + 240};  ///< плашка-превью набора
-// Кнопки семи пунктов: шесть наборов и «Свой набор» (D-58).
+// Кнопки восьми пунктов: семь наборов и «Свой набор» (D-58, D-61).
 inline constexpr int kButtonsX = 420;
-inline constexpr int kButtonsY = 36;
+inline constexpr int kButtonsY = 34;
 inline constexpr int kButtonW = 330;
-inline constexpr int kButtonH = 24;
-inline constexpr int kButtonGap = 4;
-inline constexpr Rect kDescription{420, 232, 420 + 330, 232 + 90};
+inline constexpr int kButtonH = 22;
+inline constexpr int kButtonGap = 3;
+inline constexpr Rect kDescription{420, 234, 420 + 330, 234 + 90};
 
 /// Кнопка пункта i (наборы, затем «Свой набор») через since_enter после
 /// входа в меню: появляется
@@ -119,9 +119,9 @@ inline constexpr int kConstructorW = 680;
 inline constexpr int kConstructorH = 560;
 inline constexpr int kConstructorRowH = 30;  ///< шаг строк опций
 Rect constructor_panel();
-/// Заготовка — набор i (два ряда: три и два): щелчок заполняет опции.
+/// Заготовка — набор i (два ряда по четыре): щелчок заполняет опции.
 Rect constructor_preset(int i);
-/// Строка опции row (OptionRow) целиком: щелчок переключает.
+/// Строка r на экране — r-я из shown_rows: щелчок переключает.
 Rect constructor_row(int row);
 Rect constructor_minus(int row);
 Rect constructor_plus(int row);

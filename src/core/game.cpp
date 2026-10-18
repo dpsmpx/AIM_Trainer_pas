@@ -50,7 +50,9 @@ Game::Game(const MeasureOptions& options, Random& rng, Nanoseconds start, Field 
     if (screen_stimulus()) {
         next_signal(start);
     } else if (peek_stimulus()) {
-        next_peek(start);
+        enemies_.resize(static_cast<std::size_t>(options_.targets));
+        for (std::size_t i = 0; i < enemies_.size(); ++i)
+            next_peek(i, start);
     } else {
         // Цели — вразнобой: иначе все растут и истекают вместе (D-56).
         const std::size_t n = targets_.size();
@@ -95,12 +97,27 @@ void Game::next_signal(Nanoseconds from) {
     signal_shown_.reset();
 }
 
-void Game::next_peek(Nanoseconds from) {
+void Game::next_peek(std::size_t slot, Nanoseconds from) {
     const int delay_ms = rng_.between(static_cast<int>(kPeekMinDelay / ms(1)),
                                       static_cast<int>(kPeekMaxDelay / ms(1)));
-    peek_ = Peek::start(from + ms(static_cast<std::uint64_t>(delay_ms)), rules_now().lifetime,
-                        rules_.moves, rng_);
-    peek_shown_.reset();
+    const Nanoseconds start = from + ms(static_cast<std::uint64_t>(delay_ms));
+    // Несколько противников (D-61) не выходят в одно время в одно место:
+    // такой выход — заново, до kPeekTries раз.
+    const auto clashes = [&](const Peek& p) {
+        for (std::size_t i = 0; i < enemies_.size(); ++i)
+            if (i != slot && p.overlaps(enemies_[i].peek)) return true;
+        return false;
+    };
+    constexpr int kPeekTries = 8;
+    Peek peek;
+    for (int i = 0; i < kPeekTries; ++i) {
+        peek = Peek::start(options_.arena, options_.range, start, rules_now().lifetime,
+                           rules_.moves, rng_);
+        if (!clashes(peek)) break;
+    }
+    Enemy3D& enemy = enemies_.at(slot);
+    enemy.peek = peek;
+    enemy.shown.reset();
 }
 
 void Game::lose_life(Nanoseconds at) {
@@ -147,11 +164,13 @@ void Game::click(MouseButton button, Vec2 point, Nanoseconds t) {
 
 void Game::click_peek(MouseButton button, View view, Nanoseconds t) {
     // Выстрел — ЛКМ (D-58); прицел — в центре поля.
-    if (button != MouseButton::Left || !peek_) return;
+    if (button != MouseButton::Left) return;
     ++shots_;
     const Vec2 crosshair{rules_.field.w / 2.0, rules_.field.h / 2.0};
-    if (!peek_shown_ || t < *peek_shown_) {
-        // Выстрел до появления противника — фальстарт; выход — заново.
+    const auto shown = [&](const Enemy3D& e) { return e.shown && *e.shown <= t; };
+    if (std::none_of(enemies_.begin(), enemies_.end(), shown)) {
+        // Выстрел, когда никого не видно, — фальстарт; кто уже выходит —
+        // заново (D-61).
         combo_ = 0;
         ++misses_;
         events_.push_back({.kind = GameEventKind::FalseStart,
@@ -159,10 +178,23 @@ void Game::click_peek(MouseButton button, View view, Nanoseconds t) {
                            .combo = combo_,
                            .score = score_});
         lose_life(t);
-        if (!over()) next_peek(t);
+        for (std::size_t i = 0; i < enemies_.size() && !over(); ++i)
+            if (enemies_[i].peek.present(t)) next_peek(i, t);
         return;
     }
-    const PeekHit where = peek_->hit(t, view);
+    // Попадание — в ближнего на луче из тех, кого видно.
+    std::optional<std::size_t> slot;
+    double nearest = 0.0;
+    for (std::size_t i = 0; i < enemies_.size(); ++i) {
+        if (!shown(enemies_[i])) continue;
+        const std::optional<double> d = enemies_[i].peek.hit_distance(t, view, spot_);
+        if (d && (!slot || *d < nearest)) {
+            slot = i;
+            nearest = *d;
+        }
+    }
+    const PeekHit where =
+        slot ? enemies_.at(*slot).peek.hit(t, view, spot_) : PeekHit::None;
     if (where == PeekHit::None) {
         combo_ = 0;
         ++misses_;
@@ -173,7 +205,8 @@ void Game::click_peek(MouseButton button, View view, Nanoseconds t) {
     }
     // В голову — точность 100 % и вдвое больше очков, в тело — 50 %.
     const bool head = where == PeekHit::Head;
-    hit(t - *peek_shown_);
+    const std::size_t taken = slot.value_or(0);
+    hit(t - enemies_.at(taken).shown.value_or(t));
     const int points = round_half_even(kBasePoints * (head ? 2.0 : 1.0) * combo_multiplier(combo_));
     const double accuracy = head ? 1.0 : 0.5;
     score_ += points;
@@ -185,7 +218,7 @@ void Game::click_peek(MouseButton button, View view, Nanoseconds t) {
                        .reaction = reactions_.back(),
                        .combo = combo_,
                        .score = score_});
-    next_peek(t);
+    next_peek(taken, t);
 }
 
 void Game::click_screen(MouseButton button, Vec2 point, Nanoseconds t) {
@@ -273,7 +306,7 @@ void Game::click_target(MouseButton button, Vec2 point, Nanoseconds t) {
     respawn(slot, t);
 }
 
-void Game::update(Nanoseconds now, Vec2 cursor) {
+void Game::update(Nanoseconds now, Vec2 cursor, std::uint8_t walk) {
     if (over()) return;
     if (options_.ending == Ending::Time && now >= ends_at_) {
         end(EndReason::Time, ends_at_);
@@ -284,7 +317,11 @@ void Game::update(Nanoseconds now, Vec2 cursor) {
     if (screen_stimulus()) return;
     if (peek_stimulus()) {
         view_ = {.yaw = cursor.x, .pitch = cursor.y};
-        if (peek_ && peek_->gone(now)) {
+        // Ходьба — за время кадра с клавишами кадра (D-60).
+        if (options_.walking)
+            spot_ = walked(spot_, walk, view_.yaw, dt, scene_of(options_.arena));
+        for (std::size_t i = 0; i < enemies_.size() && !over(); ++i) {
+            if (!enemies_[i].peek.gone(now)) continue;
             // Противник ушёл, не взятый: как истёкшая цель (D-14).
             combo_ = 0;
             ++expired_;
@@ -293,7 +330,7 @@ void Game::update(Nanoseconds now, Vec2 cursor) {
                                .combo = combo_,
                                .score = score_});
             lose_life(now);
-            if (!over()) next_peek(now);
+            if (!over()) next_peek(i, now);
         }
         return;
     }
@@ -346,8 +383,9 @@ void Game::frame_presented(Nanoseconds frame_time, Nanoseconds presented_at) {
     }
     if (peek_stimulus()) {
         // Реакция — от первого кадра, где противник виден (D-12, D-58).
-        if (peek_ && !peek_shown_ && peek_->visible(frame_time, view_, rules_.field))
-            peek_shown_ = presented_at;
+        for (Enemy3D& e : enemies_)
+            if (!e.shown && e.peek.visible(frame_time, view_, rules_.field, spot_))
+                e.shown = presented_at;
         return;
     }
     for (Target& target : targets_)

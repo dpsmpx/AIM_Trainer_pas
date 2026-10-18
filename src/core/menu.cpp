@@ -193,10 +193,11 @@ std::optional<MeasureOptions> Menu::click_constructor(Vec2 p) {
             return std::nullopt;
         }
     }
-    for (int r = 0; r < kOptionRows; ++r) {
-        const auto row = static_cast<OptionRow>(r);
-        // Опция, которая к замеру не относится, не правится.
-        if (!constructor_row(r).contains(p) || !option_applies(o, row)) continue;
+    // Строки — только те, что относятся к замеру (shown_rows).
+    const std::vector<OptionRow> rows = shown_rows(o);
+    for (int r = 0; r < static_cast<int>(rows.size()); ++r) {
+        const OptionRow row = rows.at(static_cast<std::size_t>(r));
+        if (!constructor_row(r).contains(p)) continue;
         if (option_toggles(row)) {
             toggle_option(o, row);
         } else if (constructor_minus(r).contains(p)) {

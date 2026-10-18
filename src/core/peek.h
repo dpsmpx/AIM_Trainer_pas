@@ -1,19 +1,23 @@
 #pragma once
 
-// 3D-замер «Выглядывание из-за угла» (D-58): сцена, взгляд, противник.
+// 3D-замер (D-58, D-60, D-61): сцены, взгляд, ходьба, противник.
 //
-// Мир — в метрах: x вправо, y вверх, z вперёд от игрока; игрок стоит в
-// начале координат, глаза — на высоте kEyeHeight. Перед ним — стена с
-// проходом посередине; за стеной противник выходит из-за левого или правого
-// края прохода, стоит (или ходит по проходу) и уходит обратно. Взгляд —
+// Мир — в метрах: x вправо, y вверх, z вперёд от начала замера; игрок
+// стоит на полу в точке Spot, глаза — на высоте kEyeHeight. Сцены: стена с
+// проходом (выглядывание из-за угла) и площадка с ящиками на разной
+// дальности. Противник выходит из-за края прохода или ящика, стоит (или
+// ходит) и уходит обратно; до выхода и после ухода его нет. Взгляд —
 // рыскание yaw (вправо — плюс) и тангаж pitch (вверх — плюс) в градусах,
 // поворот — как в CS2: чувствительность × 0,022° на отсчёт мыши. Поле
 // зрения — 90° по горизонтали при 4:3: шире окно — шире вид (как в CS2).
-// Всё здесь — без SDL: рисует программа (app/peek_view.h).
+// Ходьба — WASD относительно взгляда, сквозь стены и ящики нельзя. Всё
+// здесь — без SDL: рисует программа (app/peek_view.h).
 
-#include <array>
+#include <cstdint>
 #include <optional>
+#include <vector>
 
+#include "core/measure.h"
 #include "core/random.h"
 #include "core/screen.h"
 #include "core/target.h"
@@ -43,6 +47,14 @@ struct View {
     friend bool operator==(const View&, const View&) = default;
 };
 
+/// Где стоит игрок: точка пола (x, z).
+struct Spot {
+    double x = 0.0;
+    double z = 0.0;
+
+    friend bool operator==(const Spot&, const Spot&) = default;
+};
+
 /// Поворот на отсчёт мыши при чувствительности 1, градусы — m_yaw и
 /// m_pitch CS2.
 inline constexpr double kDegreesPerCount = 0.022;
@@ -65,52 +77,102 @@ inline constexpr double kNearPlane = 0.05;
 /// экрану: взгляд опускается); тангаж — в ±kMaxPitch, рыскание — в
 /// (−180, 180].
 View turned(View v, double dx, double dy, double sensitivity);
-/// Глаза игрока.
-Vec3 eye();
+/// Глаза игрока, стоящего в at.
+Vec3 eye(Spot at = {});
 /// Единичный вектор взгляда.
 Vec3 direction(View v);
-/// Взгляд из глаз на точку p.
-View view_at(Vec3 p);
-/// Точка мира p в системе взгляда: x вправо, y вверх, z — вдоль взгляда.
-Vec3 to_view(Vec3 p, View v);
+/// Взгляд из глаз игрока в at на точку p.
+View view_at(Vec3 p, Spot at = {});
+/// Точка мира p в системе взгляда игрока в at: x вправо, y вверх, z — вдоль
+/// взгляда.
+Vec3 to_view(Vec3 p, View v, Spot at = {});
 /// Точка системы взгляда c на экране поля f (центр поля — прицел); ближе
 /// kNearPlane — пусто.
 std::optional<Vec2> project_view(Vec3 c, Field f);
-/// Точка мира p на экране поля f при взгляде v.
-std::optional<Vec2> project(Vec3 p, View v, Field f);
+/// Точка мира p на экране поля f при взгляде v игрока в at.
+std::optional<Vec2> project(Vec3 p, View v, Field f, Spot at = {});
 /// Луч из origin по dir: расстояние до коробки b (dir — единичный); мимо —
 /// пусто. Начало внутри коробки — 0.
 std::optional<double> ray_box(Vec3 origin, Vec3 dir, const Box& b);
 
-// ---- Сцена ----
+// ---- Сцены ----
 
-/// Стена с проходом: левая и правая части, проход — |x| < kGapHalf.
+/// Сцена: пол (рисуется первым), края (стены вокруг — сразу после пола) и
+/// препятствия (стена с проходом, ящики). Края и препятствия закрывают
+/// обзор, ловят выстрел и не пускают игрока.
+struct Scene {
+    Box floor;
+    std::vector<Box> bounds;
+    std::vector<Box> obstacles;
+};
+/// Сцена сцены-опции a.
+const Scene& scene_of(Arena a);
+
+/// Проход: стена на глубине kWallNear…kWallFar, проход — |x| < kGapHalf.
 inline constexpr double kGapHalf = 1.0;
-inline constexpr double kWallNear = 5.0;  ///< передняя грань стены, м
-inline constexpr double kWallFar = 6.0;   ///< задняя грань стены, м
+inline constexpr double kWallNear = 5.0;
+inline constexpr double kWallFar = 6.0;
 inline constexpr double kWallHeight = 2.6;
 inline constexpr double kWallHalfWidth = 12.0;
-inline constexpr Box kLeftWall{{-kWallHalfWidth, 0.0, kWallNear},
-                               {-kGapHalf, kWallHeight, kWallFar}};
-inline constexpr Box kRightWall{{kGapHalf, 0.0, kWallNear},
-                                {kWallHalfWidth, kWallHeight, kWallFar}};
-/// Дальняя стена за проходом.
-inline constexpr Box kBackWall{{-kWallHalfWidth, 0.0, 12.0}, {kWallHalfWidth, 4.0, 12.4}};
-/// Пол — тонкая коробка под ногами до дальней стены.
-inline constexpr Box kFloor{{-kWallHalfWidth, -0.1, 0.5}, {kWallHalfWidth, 0.0, 12.0}};
-/// Всё, что закрывает противника и ловит промах.
-inline constexpr std::array<Box, 4> kSceneBoxes{kLeftWall, kRightWall, kBackWall, kFloor};
+/// Глубина противника за стеной прохода, м: от и до.
+inline constexpr double kEnemyNearZ = 7.0;
+inline constexpr double kEnemyFarZ = 10.0;
 
-/// Противник: тело и голова — коробки.
+/// Площадка: ящик 2 × 2 м в плане 2 × 1 м, противник прячется прямо за ним.
+struct Crate {
+    double x = 0.0;
+    double z = 0.0;  ///< середина ящика, м от начала замера
+};
+inline constexpr double kCrateHalfWidth = 1.0;
+inline constexpr double kCrateHalfDepth = 0.5;
+inline constexpr double kCrateHeight = 2.0;
+/// Ящики площадки по дальности: близко, средне, далеко — по четыре.
+inline constexpr std::array<Crate, 12> kCrates{{
+    {-4.0, 7.0},
+    {3.0, 9.0},
+    {-1.0, 12.0},
+    {5.0, 14.0},
+    {-6.0, 17.0},
+    {2.0, 20.0},
+    {-3.0, 24.0},
+    {6.0, 27.0},
+    {-5.0, 33.0},
+    {1.0, 38.0},
+    {-2.0, 43.0},
+    {4.0, 48.0},
+}};
+/// Ящики дальности r: первый и за последним в kCrates.
+struct CrateSpan {
+    int first = 0;
+    int end = 0;
+};
+CrateSpan crates_of(Range r);
+
+// ---- Ходьба (D-60) ----
+
+/// Клавиши хода — биты.
+inline constexpr std::uint8_t kWalkForward = 1;
+inline constexpr std::uint8_t kWalkBack = 2;
+inline constexpr std::uint8_t kWalkLeft = 4;
+inline constexpr std::uint8_t kWalkRight = 8;
+/// Скорость ходьбы, м/с; по диагонали — та же.
+inline constexpr double kWalkSpeed = 5.0;
+/// Игрок в плане — круг этого радиуса, м.
+inline constexpr double kPlayerRadius = 0.3;
+
+/// Игрок из at через dt с клавишами keys при рыскании yaw: вперёд — по
+/// взгляду на полу; сквозь края и препятствия сцены нельзя, вдоль них —
+/// скользит.
+Spot walked(Spot at, std::uint8_t keys, double yaw, Nanoseconds dt, const Scene& s);
+
+// ---- Противник ----
+
 inline constexpr double kBodyHalfWidth = 0.25;
 inline constexpr double kBodyHalfDepth = 0.15;
 inline constexpr double kBodyHeight = 1.45;
 inline constexpr double kHeadHalf = 0.13;
 inline constexpr double kHeadTop = 1.75;
-/// Глубина противника за стеной, м: от и до.
-inline constexpr double kEnemyNearZ = 7.0;
-inline constexpr double kEnemyFarZ = 10.0;
-/// Скорость выхода из-за угла и шага по проходу, м/с.
+/// Скорость выхода из-за края и шага на виду, м/с.
 inline constexpr double kPeekSpeed = 4.0;
 inline constexpr double kStrafeSpeed = 2.5;
 /// Пауза до выхода: от и до (как у замера на цвет).
@@ -129,37 +191,55 @@ Vec3 head_center(const Enemy& e);
 /// Попадание лучом взгляда.
 enum class PeekHit : std::uint8_t { None, Body, Head };
 
-/// Один выход противника: из-за какого края, на какой глубине, когда.
+/// Один выход противника: откуда, куда, когда.
 class Peek {
 public:
-    /// Выход, который начнётся в start: сторона, глубина и насколько далеко
-    /// выйдет — из rng; exposure — сколько стоит на виду; moving — ходит по
-    /// проходу. Порядок обращений к rng: between(0, 1) — сторона; unit —
-    /// глубина; unit — насколько выйдет.
-    static Peek start(Nanoseconds start, Nanoseconds exposure, bool moving, Random& rng);
+    /// Выход в сцене arena (на площадке — в дальности range), который
+    /// начнётся в start: exposure — сколько стоит на виду; moving — ходит на
+    /// виду туда и обратно. Порядок обращений к rng — проход: between(0, 1)
+    /// — сторона; unit — глубина; unit — насколько выйдет. Площадка:
+    /// between(0, 1) — сторона; between — ящик дальности; unit — насколько
+    /// выйдет.
+    static Peek start(Arena arena, Range range, Nanoseconds start, Nanoseconds exposure,
+                      bool moving, Random& rng);
 
-    /// Где противник в момент t (x центра; до выхода и после ухода — за
-    /// стеной).
+    /// Противник есть: вышел и ещё не ушёл (D-60).
+    [[nodiscard]] bool present(Nanoseconds t) const { return t >= start_ && t < gone_at_; }
+    /// Где противник в момент t (x центра; до выхода и после ухода — в
+    /// укрытии).
     [[nodiscard]] double x_at(Nanoseconds t) const;
     [[nodiscard]] double z() const { return z_; }
     [[nodiscard]] Enemy enemy_at(Nanoseconds t) const { return core::enemy_at(x_at(t), z_); }
-    /// Ушёл обратно за стену: выход кончился.
+    /// Ушёл обратно в укрытие: выход кончился.
     [[nodiscard]] bool gone(Nanoseconds t) const { return t >= gone_at_; }
-    /// Виден ли противник в момент t при взгляде v на поле f: хоть одна его
-    /// точка не закрыта стеной и попадает на экран.
-    [[nodiscard]] bool visible(Nanoseconds t, View v, Field f) const;
-    /// Луч взгляда v в момент t: голова, тело или мимо (стена ближе — мимо).
-    [[nodiscard]] PeekHit hit(Nanoseconds t, View v) const;
+    /// Виден ли противник в момент t игроку в at со взглядом v на поле f:
+    /// он есть и хоть одна его точка не закрыта сценой и попадает на экран.
+    [[nodiscard]] bool visible(Nanoseconds t, View v, Field f, Spot at = {}) const;
+    /// Луч взгляда v игрока в at в момент t: голова, тело или мимо (сцена
+    /// ближе — мимо); противника нет — мимо.
+    [[nodiscard]] PeekHit hit(Nanoseconds t, View v, Spot at = {}) const;
+    /// Расстояние луча взгляда до противника, если попал; для выбора
+    /// ближнего из нескольких.
+    [[nodiscard]] std::optional<double> hit_distance(Nanoseconds t, View v, Spot at = {}) const;
     [[nodiscard]] int side() const { return side_; }
+    /// Выход other мешает этому: оба на виду в одно время и в одном месте —
+    /// у прохода на близкой глубине (ходят от края до края), на площадке —
+    /// у одного ящика.
+    [[nodiscard]] bool overlaps(const Peek& other) const;
 
 private:
-    /// На виду: стоит на месте выхода или ходит по проходу.
+    /// На виду: стоит на месте выхода или ходит.
     [[nodiscard]] double standing_x(Nanoseconds t) const;
 
-    int side_ = 1;  // −1 — слева, +1 — справа
+    Arena arena_ = Arena::Doorway;
+    int side_ = 1;    // −1 — слева, +1 — справа
+    int crate_ = -1;  // ящик площадки в kCrates; у прохода — −1
     double z_ = kEnemyNearZ;
-    double hidden_x_ = 0.0;  // за стеной, со знаком стороны
-    double out_x_ = 0.0;     // на виду, со знаком стороны
+    double hidden_x_ = 0.0;  // в укрытии
+    double out_x_ = 0.0;     // на виду
+    // Ходит на виду между near_x_ и far_x_, начиная от out_x_ к far_x_.
+    double near_x_ = 0.0;
+    double far_x_ = 0.0;
     bool moving_ = false;
     Nanoseconds start_ = 0;    // начал выходить
     Nanoseconds out_at_ = 0;   // вышел

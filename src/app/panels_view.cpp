@@ -281,24 +281,23 @@ void render_constructor(Canvas& c, const core::Theme& th, const core::Profile& p
         c.text_centered(r, core::tr(core::kPresets.at(static_cast<std::size_t>(i)).name), kText,
                         th.text);
     }
-    const core::Rgba off = faded(th.text_dim, 0.55);
-    for (int r = 0; r < core::kOptionRows; ++r) {
-        const auto row = static_cast<core::OptionRow>(r);
+    // Строки — только те, что относятся к замеру (shown_rows).
+    const std::vector<core::OptionRow> rows = core::shown_rows(o);
+    for (int r = 0; r < static_cast<int>(rows.size()); ++r) {
+        const core::OptionRow row = rows.at(static_cast<std::size_t>(r));
         const Rect box = core::constructor_row(r);
-        const bool on = core::option_applies(o, row);
-        c.fill_round_rect(box, 8, 8, on ? th.row : faded(th.row, 0.4));
+        c.fill_round_rect(box, 8, 8, th.row);
         const int ty = box.y1 + (box.y2 - box.y1 - c.line_height(kText)) / 2;
-        c.text(box.x1 + 12, ty, core::option_label(o, row), kText, on ? th.text : off);
-        const std::string value = on ? core::option_value(o, row) : "—";
+        c.text(box.x1 + 12, ty, core::option_label(o, row), kText, th.text);
+        const std::string value = core::option_value(o, row);
         if (core::option_toggles(row)) {
-            c.text(box.x2 - 12 - c.text_width(value, kText), ty, value, kText,
-                   on ? th.accent : off);
+            c.text(box.x2 - 12 - c.text_width(value, kText), ty, value, kText, th.accent);
             continue;
         }
         const Rect minus = core::constructor_minus(r);
         const Rect plus = core::constructor_plus(r);
-        if (on) steppers(c, th, minus, plus);
-        c.text_centered(minus.x2, box.y1, plus.x1, box.y2, value, kText, on ? th.text : off);
+        steppers(c, th, minus, plus);
+        c.text_centered(minus.x2, box.y1, plus.x1, box.y2, value, kText, th.text);
     }
     const Rect start = core::constructor_start();
     c.fill_round_rect(start, 10, 10, th.good);

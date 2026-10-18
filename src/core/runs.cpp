@@ -11,10 +11,12 @@ namespace aim::core {
 namespace {
 
 // Полей в строке: версия 1 — без поля замера, версия 2 — с ним (D-52),
-// версия 3 — ещё число целей и ускорение (D-56, D-57).
+// версия 3 — ещё число целей и ускорение (D-56, D-57), версия 4 — ещё
+// опции 3D (D-60, D-61).
 constexpr std::size_t kRunFieldsV1 = 27;
 constexpr std::size_t kRunFieldsV2 = 29;
-constexpr std::size_t kRunFields = 31;
+constexpr std::size_t kRunFieldsV3 = 31;
+constexpr std::size_t kRunFields = 34;
 
 std::optional<bool> parse_flag(std::string_view word, std::string_view yes, std::string_view no) {
     if (word == yes) return true;
@@ -79,18 +81,20 @@ std::string run_line(const RunRecord& run) {
     const LocalTime& w = run.when;
     return std::format(
         "{:04}-{:02}-{:02},{:02}:{:02}:{:02},{},{},{},{},{},{},{},{},{},{},{},{},"
-        "{},{},{},{},{},{},{},{:.2f},{:.2f},{:.2f},{:.2f},{},{},{},{},{},{}",
+        "{},{},{},{},{},{},{},{:.2f},{:.2f},{:.2f},{:.2f},{},{},{},{},{},{},{},{},{}",
         w.year, w.month, w.day, w.hour, w.minute, w.second, s.seed, stimulus_word(o.stimulus),
         action_word(o.action), buttons_word(o.buttons), o.moving ? 1 : 0, o.grows ? "grow" : "full",
         o.bombs ? 1 : 0, o.target_size, o.lifetime_ms, ending_word(o.ending), o.lives, o.duration_s,
         s.score, s.hits, s.shots, s.misses, s.expired, s.tracked, s.max_combo, s.accuracy,
         s.precision, s.avg_reaction_ms, s.median_reaction_ms, s.duration_ms, end_word(s.end),
-        s.field.w, s.field.h, o.targets, o.speedup ? 1 : 0);
+        s.field.w, s.field.h, o.targets, o.speedup ? 1 : 0, arena_word(o.arena),
+        range_word(o.range), o.walking ? 1 : 0);
 }
 
 std::optional<RunRecord> parse_run_line(std::string_view line) {
     const std::vector<std::string_view> f = split(line, ',');
-    if (f.size() != kRunFields && f.size() != kRunFieldsV2 && f.size() != kRunFieldsV1)
+    if (f.size() != kRunFields && f.size() != kRunFieldsV3 && f.size() != kRunFieldsV2 &&
+        f.size() != kRunFieldsV1)
         return std::nullopt;
     Field field;
     if (f.size() >= kRunFieldsV2) {
@@ -104,12 +108,26 @@ std::optional<RunRecord> parse_run_line(std::string_view line) {
     }
     int targets = 1;
     bool speedup = false;
-    if (f.size() == kRunFields) {
+    if (f.size() >= kRunFieldsV3) {
         const auto n = parse_int(f[29]);
         const auto fast = parse_flag(f[30], "1", "0");
         if (!n || !fast) return std::nullopt;
         targets = *n;
         speedup = *fast;
+    }
+    // 3D до версии 4 — проход; ходьба — как по умолчанию: без клавиш хода
+    // игрок и так стоит, а набор прежних замеров не меняется (D-61).
+    Arena arena = Arena::Doorway;
+    Range range = Range::Any;
+    bool walking = true;
+    if (f.size() == kRunFields) {
+        const auto a = parse_arena(f[31]);
+        const auto r = parse_range(f[32]);
+        const auto walk = parse_flag(f[33], "1", "0");
+        if (!a || !r || !walk) return std::nullopt;
+        arena = *a;
+        range = *r;
+        walking = *walk;
     }
     RunRecord run;
     const auto when = parse_when(f[0], f[1]);
@@ -164,7 +182,10 @@ std::optional<RunRecord> parse_run_line(std::string_view line) {
                                  .lives = *lives,
                                  .duration_s = *duration,
                                  .targets = targets,
-                                 .speedup = speedup};
+                                 .speedup = speedup,
+                                 .arena = arena,
+                                 .range = range,
+                                 .walking = walking};
     // Опции вне границ конструктора — испорченная строка: зажатые в
     // границы, они попали бы в рекорды чужого набора (AUD-50).
     if (MeasureOptions bounds = written; reset_out_of_range(bounds) > 0) return std::nullopt;
@@ -190,8 +211,8 @@ std::vector<RunRecord> read_runs(std::string_view csv, std::size_t* skipped) {
     std::vector<RunRecord> runs;
     std::size_t bad = 0;
     for (const std::string_view line : split_lines(csv)) {
-        if (line.empty() || line.starts_with('#') || line == kRunsHeader || line == kRunsHeaderV2 ||
-            line == kRunsHeaderV1)
+        if (line.empty() || line.starts_with('#') || line == kRunsHeader || line == kRunsHeaderV3 ||
+            line == kRunsHeaderV2 || line == kRunsHeaderV1)
             continue;
         if (auto run = parse_run_line(line)) {
             runs.push_back(std::move(*run));
@@ -218,7 +239,8 @@ std::optional<std::string> upgrade_runs_header(std::string_view csv, std::string
     take(second);
     const bool v1 = first == kRunsVersionLineV1 && second == kRunsHeaderV1;
     const bool v2 = first == kRunsVersionLineV2 && second == kRunsHeaderV2;
-    if (!v1 && !v2) return std::nullopt;
+    const bool v3 = first == kRunsVersionLineV3 && second == kRunsHeaderV3;
+    if (!v1 && !v2 && !v3) return std::nullopt;
     return std::format("{}{}{}{}{}", kRunsVersionLine, newline, kRunsHeader, newline, rest);
 }
 

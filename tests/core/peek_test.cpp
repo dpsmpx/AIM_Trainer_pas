@@ -1,5 +1,5 @@
-// 3D-замер «Выглядывание» (D-58): поворот как в CS2, проекция с полем
-// зрения 90° при 4:3, луч взгляда и противник за стеной.
+// 3D-замер (D-58, D-60, D-61): поворот как в CS2, проекция с полем зрения
+// 90° при 4:3, луч взгляда, противник за стеной и за ящиком, ходьба.
 
 #include "core/peek.h"
 
@@ -72,7 +72,7 @@ TEST(PeekView, RayBox) {
 Peek right_peek(bool moving = false) {
     ScriptedRandom rng;
     rng.ints({1}).units({0.0, 0.0});
-    return Peek::start(kT0, ms(1000), moving, rng);
+    return Peek::start(Arena::Doorway, Range::Any, kT0, ms(1000), moving, rng);
 }
 
 TEST(PeekEnemy, ComesOutStaysAndGoesBack) {
@@ -111,6 +111,126 @@ TEST(PeekEnemy, WalkingStaysInTheDoorway) {
         EXPECT_LE(std::abs(p.x_at(t)), edge) << t;
         EXPECT_TRUE(p.visible(t, {}, {})) << t;
     }
+}
+
+// Выход из-за ящика crate площадки, справа или слева, на шаге out от края.
+Peek yard_peek(int crate, int side, double out, bool moving = false) {
+    ScriptedRandom rng;
+    rng.ints({side > 0 ? 1 : 0, crate}).units({out});
+    return Peek::start(Arena::Yard, Range::Any, kT0, ms(1000), moving, rng);
+}
+
+TEST(PeekEnemy, YardEnemyBehindItsCrateInItsRange) {
+    // Близко — 5–15 м, средне — 15–30, далеко — 30–50 (D-61).
+    struct Band {
+        Range range;
+        double from;
+        double to;
+    };
+    for (const Band b : {Band{Range::Near, 5, 15}, Band{Range::Mid, 15, 30},
+                         Band{Range::Far, 30, 50}, Band{Range::Any, 5, 50}}) {
+        const CrateSpan span = crates_of(b.range);
+        ASSERT_LT(span.first, span.end);
+        for (int c = span.first; c < span.end; ++c) {
+            ScriptedRandom rng;
+            rng.ints({1, c});
+            const Peek p = Peek::start(Arena::Yard, b.range, kT0, ms(1000), false, rng);
+            EXPECT_GE(p.z(), b.from) << c;
+            EXPECT_LE(p.z(), b.to) << c;
+        }
+    }
+}
+
+TEST(PeekEnemy, YardEnemyHiddenByCrateThenSeenFromStart) {
+    // Из начала замера противник не виден за своим ящиком и виден, когда
+    // вышел, — с любой стороны, на любом шаге и на ходу; ящиков не задевает.
+    const Scene& yard = scene_of(Arena::Yard);
+    for (int c = 0; c < static_cast<int>(kCrates.size()); ++c)
+        for (const int side : {-1, 1})
+            for (const double out : {0.0, 1.0})
+                for (const bool moving : {false, true}) {
+                    const Peek p = yard_peek(c, side, out, moving);
+                    EXPECT_EQ(p.side(), side);
+                    const View look = view_at({p.x_at(kT0), 1.0, p.z()});
+                    EXPECT_FALSE(p.visible(kT0 + ms(1), look, {})) << c;
+                    for (Nanoseconds t = kT0 + ms(600); t < kT0 + ms(1400); t += ms(100)) {
+                        const Enemy e = p.enemy_at(t);
+                        EXPECT_TRUE(p.visible(t, view_at(head_center(e)), {}))
+                            << "ящик " << c << " сторона " << side << " t " << t;
+                        for (const Box& b : yard.obstacles) {
+                            const bool apart = e.body.max.x <= b.min.x ||
+                                               e.body.min.x >= b.max.x ||
+                                               e.body.max.z <= b.min.z || e.body.min.z >= b.max.z;
+                            EXPECT_TRUE(apart) << "ящик " << c << " задевает";
+                        }
+                    }
+                }
+}
+
+TEST(PeekEnemy, ExistsOnlyDuringItsPeek) {
+    // D-60: до выхода и после ухода противника нет — ни на экране, ни для
+    // выстрела, даже если игрок зашёл за укрытие.
+    const Peek p = right_peek();
+    const Spot behind{p.x_at(kT0), p.z() - 0.6};
+    const View at_him = view_at(head_center(p.enemy_at(kT0)), behind);
+    EXPECT_FALSE(p.present(kT0 - ms(1)));
+    EXPECT_FALSE(p.visible(kT0 - ms(1), at_him, {}, behind));
+    EXPECT_EQ(p.hit(kT0 - ms(1), at_him, behind), PeekHit::None);
+    EXPECT_EQ(p.hit(kT0 + ms(1), at_him, behind), PeekHit::Head) << "вышел — есть";
+    EXPECT_FALSE(p.present(kT0 + ms(3000)));
+    EXPECT_EQ(p.hit(kT0 + ms(3000), at_him, behind), PeekHit::None);
+}
+
+TEST(PeekEnemy, OverlapsOnlyAtTheSamePlaceAndTime) {
+    const Peek a = yard_peek(3, 1, 0.0);
+    EXPECT_TRUE(a.overlaps(yard_peek(3, -1, 1.0))) << "тот же ящик";
+    EXPECT_FALSE(a.overlaps(yard_peek(4, 1, 0.0))) << "другой ящик";
+    ScriptedRandom later;
+    later.ints({1, 3});
+    const Peek after = Peek::start(Arena::Yard, Range::Any, kT0 + ms(5000), ms(1000), false, later);
+    EXPECT_FALSE(a.overlaps(after)) << "первый уже ушёл";
+    ScriptedRandom deep;
+    deep.ints({0}).units({1.0});
+    const Peek far_side = Peek::start(Arena::Doorway, Range::Any, kT0, ms(1000), false, deep);
+    EXPECT_FALSE(right_peek().overlaps(far_side)) << "у прохода на другой глубине";
+    EXPECT_TRUE(right_peek().overlaps(right_peek(true)));
+}
+
+TEST(PeekWalk, StepsAtWalkSpeedRelativeToView) {
+    const Scene& yard = scene_of(Arena::Yard);
+    const Spot ahead = walked({}, kWalkForward, 0.0, ms(1000), yard);
+    EXPECT_NEAR(ahead.x, 0.0, 1e-9);
+    EXPECT_NEAR(ahead.z, kWalkSpeed, 1e-9);
+    const Spot right = walked({}, kWalkRight, 90.0, ms(200), yard);
+    EXPECT_NEAR(right.x, 0.0, 1e-9) << "взгляд вдоль +x: вправо — к началу замера";
+    EXPECT_NEAR(right.z, -1.0, 1e-9);
+    const Spot diagonal = walked({}, kWalkForward | kWalkLeft, 0.0, ms(400), yard);
+    EXPECT_NEAR(std::hypot(diagonal.x, diagonal.z), 2.0, 1e-9) << "по диагонали — та же";
+    EXPECT_LT(diagonal.x, 0.0);
+    EXPECT_EQ(walked({1, 2}, kWalkForward | kWalkBack, 0.0, ms(1000), yard), (Spot{1, 2}))
+        << "вперёд и назад разом — стоит";
+    EXPECT_EQ(walked({1, 2}, kWalkForward, 0.0, 0, yard), (Spot{1, 2}));
+}
+
+TEST(PeekWalk, WallsStopAndSlide) {
+    const Scene& doorway = scene_of(Arena::Doorway);
+    // В стену прохода — упор на радиусе игрока.
+    const Spot wall = walked({3.0, 0.0}, kWalkForward, 0.0, ms(2000), doorway);
+    EXPECT_NEAR(wall.x, 3.0, 1e-9);
+    EXPECT_NEAR(wall.z, kWallNear - kPlayerRadius, 0.06);
+    // В проход — насквозь.
+    EXPECT_GT(walked({}, kWalkForward, 0.0, ms(1500), doorway).z, kWallFar);
+    // Наискось в стену — скользит вдоль неё.
+    const Spot slide = walked({3.0, 4.0}, kWalkForward, 45.0, ms(400), doorway);
+    EXPECT_NEAR(slide.z, kWallNear - kPlayerRadius, 0.06);
+    EXPECT_GT(slide.x, 4.0);
+    // Край сцены — стена: дальше не уйти.
+    const Spot back = walked({}, kWalkBack, 0.0, ms(10'000), doorway);
+    EXPECT_GT(back.z, doorway.floor.min.z);
+    // Ящик площадки — препятствие.
+    const Crate& c = kCrates.front();
+    const Spot crate = walked({c.x, 0.0}, kWalkForward, 0.0, ms(3000), scene_of(Arena::Yard));
+    EXPECT_NEAR(crate.z, c.z - kCrateHalfDepth - kPlayerRadius, 0.06);
 }
 
 }  // namespace

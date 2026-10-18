@@ -99,8 +99,9 @@ public:
     void click(MouseButton button, Vec2 point, Nanoseconds t);
 
     /// Кадр на момент now: конец по времени, истечение цели, движение и
-    /// наводка. cursor — курсор в окне.
-    void update(Nanoseconds now, Vec2 cursor);
+    /// наводка. cursor — курсор в окне (у 3D — взгляд); walk — клавиши хода
+    /// кадра у 3D (kWalkForward…, D-60).
+    void update(Nanoseconds now, Vec2 cursor, std::uint8_t walk = 0);
 
     /// Кадр, нарисованный на момент frame_time, показан в presented_at (D-12).
     void frame_presented(Nanoseconds frame_time, Nanoseconds presented_at);
@@ -117,11 +118,15 @@ public:
     /// 3D-выглядывание (D-58): «точка» щелчка и курсор кадра — взгляд
     /// (x — рыскание, y — тангаж, градусы).
     [[nodiscard]] bool peek_stimulus() const { return options_.stimulus == Stimulus::Peek; }
-    /// Выглядывание: текущий выход противника; взгляд прошлого кадра.
-    [[nodiscard]] const std::optional<Peek>& peek() const { return peek_; }
+    /// 3D: противник — его выход и когда показан кадр, где он виден впервые.
+    struct Enemy3D {
+        Peek peek;
+        std::optional<Nanoseconds> shown;
+    };
+    /// 3D: противники (до трёх, D-61); взгляд и место игрока прошлого кадра.
+    [[nodiscard]] const std::vector<Enemy3D>& enemies() const { return enemies_; }
     [[nodiscard]] View view() const { return view_; }
-    /// Выглядывание: когда показан кадр, где противник виден впервые.
-    [[nodiscard]] std::optional<Nanoseconds> peek_shown_at() const { return peek_shown_; }
+    [[nodiscard]] Spot spot() const { return spot_; }
     /// Первая цель; все цели на поле — targets() (D-56).
     [[nodiscard]] const Target& target() const { return targets_.front(); }
     /// Цели на поле по порядку отрисовки: щелчок берёт верхнюю — последнюю.
@@ -170,8 +175,8 @@ private:
     void click_screen(MouseButton button, Vec2 point, Nanoseconds t);
     void click_target(MouseButton button, Vec2 point, Nanoseconds t);
     void click_peek(MouseButton button, View view, Nanoseconds t);
-    /// Выглядывание: следующий выход — после паузы от from.
-    void next_peek(Nanoseconds from);
+    /// 3D: следующий выход противника slot — после паузы от from.
+    void next_peek(std::size_t slot, Nanoseconds from);
     void hit(Nanoseconds reaction);
 
     MeasureOptions options_;
@@ -183,10 +188,10 @@ private:
     // Замер на цвет: когда окно сменит цвет и когда это показано.
     Nanoseconds signal_at_ = 0;
     std::optional<Nanoseconds> signal_shown_;
-    // Выглядывание (D-58): выход, его показ и взгляд прошлого кадра.
-    std::optional<Peek> peek_;
-    std::optional<Nanoseconds> peek_shown_;
+    // 3D (D-58, D-60, D-61): противники, взгляд и место игрока.
+    std::vector<Enemy3D> enemies_;
     View view_;
+    Spot spot_;
 
     Nanoseconds start_;
     Nanoseconds ends_at_ = 0;  // окончание по времени

@@ -97,7 +97,7 @@ Rect constructor_panel() {
 Rect constructor_preset(int i) {
     const Rect p = constructor_panel();
     constexpr int kGap = 6;
-    constexpr int kPerRow = 3;
+    constexpr int kPerRow = 4;
     constexpr int kChipW = (kConstructorW - 32 - (kPerRow - 1) * kGap) / kPerRow;
     const int x = p.x1 + 16 + (i % kPerRow) * (kChipW + kGap);
     const int y = p.y1 + 48 + (i / kPerRow) * 34;
@@ -123,7 +123,7 @@ Rect constructor_plus(int row) {
 Rect constructor_start() {
     const Rect p = constructor_panel();
     const int x = (p.x1 + p.x2) / 2 - 90;
-    const int y = p.y1 + 124 + kOptionRows * kConstructorRowH + 6;
+    const int y = p.y1 + 124 + kShownRowsMax * kConstructorRowH + 6;
     return {x, y, x + 180, y + 34};
 }
 

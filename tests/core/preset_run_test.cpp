@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <numeric>
 #include <variant>
 #include <vector>
@@ -64,6 +65,7 @@ Played play(int preset, Ending ending, Bot bot, Nanoseconds length) {
     Nanoseconds game_start = 0;
     bool false_start = false;
     Nanoseconds last_click = 0;
+    std::uint8_t walk = 0;
     for (int i = 0; i < 200'000 && flow.screen() != Screen::GameOver; ++i) {
         now += kFrame;
         std::vector<Input> in;
@@ -73,16 +75,19 @@ Played play(int preset, Ending ending, Bot bot, Nanoseconds length) {
             if (bot == Bot::Aim && g->options().action == Action::Hover) cursor = t.center();
             const bool ready = bot == Bot::Aim && now - last_click > ms(150);
             if (g->peek_stimulus()) {
-                // 3D (D-58): «курсор» — взгляд на голову противника; выстрел —
-                // через 150 мс после его показа.
-                if (bot == Bot::Aim && g->peek()) {
-                    const View v = view_at(head_center(g->peek()->enemy_at(now)));
+                // 3D (D-58, D-61): «курсор» — взгляд на голову показанного
+                // противника; выстрел — через 150 мс после его показа. Первые
+                // 300 мс бот идёт вперёд (D-60).
+                if (bot == Bot::Aim && now - game_start < ms(300)) walk = kWalkForward;
+                for (const Game::Enemy3D& e : g->enemies()) {
+                    if (bot != Bot::Aim || !e.shown) continue;
+                    const View v = view_at(head_center(e.peek.enemy_at(now)), g->spot());
                     cursor = {v.yaw, v.pitch};
-                }
-                const std::optional<Nanoseconds> shown = g->peek_shown_at();
-                if (ready && shown && now > *shown + ms(150)) {
-                    in.emplace_back(ClickInput{.position = cursor, .time = now - ms(1)});
-                    last_click = now;
+                    if (ready && now > *e.shown + ms(150)) {
+                        in.emplace_back(ClickInput{.position = cursor, .time = now - ms(1)});
+                        last_click = now;
+                    }
+                    break;
                 }
             } else if (ready && g->screen_stimulus()) {
                 if (!false_start || g->signal_lit(now - kFrame)) {
@@ -101,7 +106,8 @@ Played play(int preset, Ending ending, Bot bot, Nanoseconds length) {
                 in.emplace_back(KeyInput{.key = Key::Escape, .time = now});
         }
         flow.input(in, now);
-        flow.update(now, cursor);
+        flow.update(now, cursor, walk);
+        walk = 0;
         flow.frame_presented(now, now + ms(2));
         for (const FlowEvent& e : flow.take_events()) {
             if (const auto* ge = std::get_if<GameEvent>(&e)) run.events.push_back(*ge);
