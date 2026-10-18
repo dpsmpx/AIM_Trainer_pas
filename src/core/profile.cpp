@@ -1,6 +1,7 @@
 #include "core/profile.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdlib>
 
@@ -101,7 +102,8 @@ int reset_out_of_range(Settings& settings) {
         ++reset;
     }
     check(settings.font, 0, kFontCount - 1, defaults.font);
-    if (!(settings.sensitivity >= kMinSensitivity && settings.sensitivity <= kMaxSensitivity)) {
+    const double sensitivity = settings.sensitivity;
+    if (std::isnan(sensitivity) || sensitivity < kMinSensitivity || sensitivity > kMaxSensitivity) {
         settings.sensitivity = defaults.sensitivity;
         ++reset;
     }

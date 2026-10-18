@@ -153,8 +153,8 @@ public:
             if (g.peek_stimulus()) {
                 // 3D (D-58): «курсор» — взгляд на голову противника, выстрел —
                 // раз в 240 мс, когда он показан.
-                if (g.peek()) {
-                    const core::View v = core::view_at(core::head_center(g.peek()->enemy_at(now_)));
+                if (const std::optional<core::Peek>& peek = g.peek(); peek.has_value()) {
+                    const core::View v = core::view_at(core::head_center(peek->enemy_at(now_)));
                     mouse_ = {v.yaw, v.pitch};
                 }
                 if (g.peek_shown_at() && t % core::ms(240) < kFrame)

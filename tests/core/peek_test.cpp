@@ -42,8 +42,9 @@ TEST(PeekView, DirectionIsViewAxis) {
         const std::optional<Vec2> s =
             project({e.x + 10 * d.x, e.y + 10 * d.y, e.z + 10 * d.z}, v, {});
         ASSERT_TRUE(s.has_value());
-        EXPECT_NEAR(s->x, 400.0, 1e-9) << "что по оси взгляда — под прицелом";
-        EXPECT_NEAR(s->y, 300.0, 1e-9);
+        const Vec2 at = s.value_or(Vec2{});
+        EXPECT_NEAR(at.x, 400.0, 1e-9) << "что по оси взгляда — под прицелом";
+        EXPECT_NEAR(at.y, 300.0, 1e-9);
     }
 }
 
@@ -52,10 +53,10 @@ TEST(PeekView, FieldOfView90At4x3AndWiderWindowSeesMore) {
     const Vec3 right45{4.0, kEyeHeight, 4.0};
     const std::optional<Vec2> s = project(right45, {}, {});
     ASSERT_TRUE(s.has_value());
-    EXPECT_NEAR(s->x, 800.0, 1e-9);
+    EXPECT_NEAR(s.value_or(Vec2{}).x, 800.0, 1e-9);
     const std::optional<Vec2> wide = project(right45, {}, {1600, 900});
     ASSERT_TRUE(wide.has_value());
-    EXPECT_LT(wide->x, 1600.0);
+    EXPECT_LT(wide.value_or(Vec2{1600, 0}).x, 1600.0);
     EXPECT_FALSE(project({0.0, kEyeHeight, -3.0}, {}, {})) << "за спиной — не рисуется";
 }
 
