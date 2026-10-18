@@ -34,11 +34,11 @@ for step in 1 2 3 4; do
 done
 
 if [ "$FONT" = mono ]; then
-    # «Настройки» → строка «Шрифт» (core/layout.h: панель 560 px, ряд 7,
+    # «Настройки» → строка «Шрифт» (core/layout.h: панель 590 px, ряд 8,
     # шаг 30).
     gui click 155 577
     sleep 0.3
-    gui click 400 302
+    gui click 400 317
     gui key Escape
     sleep 0.3
 fi
@@ -121,11 +121,11 @@ shot 06_replay
 gui key Escape
 sleep 0.3
 
-# Эффекты меню выключены (D-47): «Настройки» → ряд 9.
+# Эффекты меню выключены (D-47): «Настройки» → ряд 10.
 gui key Escape
 gui click 155 577
 sleep 0.3
-gui click 400 362
+gui click 400 377
 sleep 0.2
 shot 07_settings_effects_off
 gui key Escape
