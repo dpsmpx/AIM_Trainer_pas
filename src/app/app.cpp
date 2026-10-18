@@ -235,8 +235,8 @@ private:
     /// Время щелчка: сырое нажатие той же кнопки рядом с меткой SDL; не
     /// пришло — ждать его не дольше kRawWaitNs (docs/ARCHITECTURE.md, §3).
     ClickTime click_time(MouseButton button, Nanoseconds event_time);
-    /// 3D-замер (D-58): взгляд мышью — включить при входе в замер, выключить
-    /// при выходе; движение сырого ввода — в поворот.
+    /// 3D-замер (D-58): взгляд мышью — с отсчёта 3D-набора до конца замера;
+    /// на каждом отсчёте — прямо; движение сырого ввода — в поворот.
     void update_look();
     /// Взгляд на момент нажатия: сырое нажатие знает своё движение.
     [[nodiscard]] core::View look_at_click(const ClickTime& click) const;
@@ -280,6 +280,7 @@ private:
     // (курсор скрыт и заперт в окне), иначе — режим relative SDL.
     bool looking_ = false;
     bool look_raw_ = false;
+    core::Screen look_screen_ = core::Screen::Menu;  // экран прошлого кадра
     core::View look_;
     core::RawMotion look_motion_;  // движение потока, уже ушедшее во взгляд
 };
@@ -403,17 +404,19 @@ core::View App::look_at_click(const ClickTime& click) const {
 }
 
 void App::update_look() {
-    const core::Game* game = flow_.game();
-    const bool want =
-        flow_.screen() == core::Screen::Game && game != nullptr && game->peek_stimulus();
+    // Уже на отсчёте: в первом кадре замера взгляд — не точка курсора.
+    const core::Screen screen = flow_.screen();
+    const bool peek = flow_.options().stimulus == core::Stimulus::Peek;
+    const bool want = peek && (screen == core::Screen::Countdown || screen == core::Screen::Game);
+    // Новый отсчёт — взгляд прямо.
+    if (want && screen == core::Screen::Countdown && look_screen_ != core::Screen::Countdown) {
+        look_ = {};
+        look_motion_ = raw_mouse_.motion();
+    }
+    look_screen_ = screen;
     if (want != looking_) {
         looking_ = want;
-        if (want) {
-            // Новый замер — взгляд прямо.
-            look_ = {};
-            look_raw_ = raw_mouse_.active();
-            look_motion_ = raw_mouse_.motion();
-        }
+        if (want) look_raw_ = raw_mouse_.active();
         if (look_raw_) {
             // Свой поток держит сырой ввод: relative SDL снял бы его (§10).
             if (want) {
