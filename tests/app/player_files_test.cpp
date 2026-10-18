@@ -327,6 +327,19 @@ TEST_F(PlayerFilesTest, LanguageIsSavedAndReadBack) {
     EXPECT_EQ(again.profile_number(), 2) << "последний профиль — как был";
 }
 
+TEST_F(PlayerFilesTest, LanguageIsKnownBeforeTheProfileLoads) {
+    // Язык — до загрузки профиля: её уведомления пишутся уже на нём (D-54).
+    PlayerFiles f = files();
+    f.load(messages_);
+    ASSERT_TRUE(f.save_language(core::Lang::En, error_)) << error_;
+    PlayerFiles again = files();
+    again.read_state();
+    EXPECT_EQ(again.language(), core::Lang::En) << "ещё до load";
+    std::vector<std::string> m;
+    again.load(m);
+    EXPECT_EQ(again.language(), core::Lang::En);
+}
+
 TEST_F(PlayerFilesTest, EditorThemeIsWrittenOldTextKeptAsBackup) {
     PlayerFiles f = files();
     f.load(messages_);

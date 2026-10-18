@@ -35,6 +35,10 @@ public:
     /// скажет первое сообщение load.
     explicit PlayerFiles(std::optional<platform::Storage> home, std::string problem = {});
 
+    /// Прочитать aim_trainer.ini (папка, окно, язык) — до load, когда язык
+    /// нужен раньше уведомлений загрузки (D-54); load читает его сам, если
+    /// не прочитан.
+    void read_state();
     /// Папка сохранений из aim_trainer.ini и профиль, открытый последним
     /// (AUD-21). Выбранная папка недоступна — папка по умолчанию и сообщение.
     core::Profile load(std::vector<std::string>& messages);
@@ -124,6 +128,7 @@ private:
     std::string problem_;
     int number_ = 1;
     core::AppState remembered_;  ///< что записано в aim_trainer.ini
+    bool state_read_ = false;    ///< aim_trainer.ini прочитан
     std::string data_dir_;  ///< выбранная папка; пусто — по умолчанию
     std::set<std::string, std::less<>> replays_;  ///< файлы папки реплеев
     std::vector<std::string> themes_;

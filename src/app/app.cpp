@@ -201,6 +201,15 @@ PlayerFiles open_files() {
     return PlayerFiles(std::move(storage), problem);
 }
 
+// Язык — из aim_trainer.ini ещё до загрузки профиля: её уведомления (профиль
+// не читается, папка недоступна) — на нём (D-54); первый запуск — язык
+// системы.
+core::Profile load_in_language(PlayerFiles& files, std::vector<std::string>& messages) {
+    files.read_state();
+    core::set_lang(files.language().value_or(system_language()));
+    return files.load(messages);
+}
+
 // Программа в главном цикле: события, кадр, темп кадров.
 class App {
 public:
@@ -281,7 +290,6 @@ private:
     // (курсор скрыт и заперт в окне), иначе — режим relative SDL.
     bool looking_ = false;
     bool look_raw_ = false;
-    core::Screen look_screen_ = core::Screen::Menu;  // экран прошлого кадра
     core::View look_;
     core::RawMotion look_motion_;  // движение потока, уже ушедшее во взгляд
 };
@@ -294,7 +302,7 @@ App::App(const Options& options, SDL_Window* window, SDL_Renderer* renderer, Tex
       text_(text),
       period_(frame_period(window, hz_)),
       files_(open_files()),
-      profile_(files_.load(messages_)),
+      profile_(load_in_language(files_, messages_)),
       rng_(SDL_GetPerformanceCounter()),
       // Туториал — при запуске, если профиль его ещё не видел.
       menu_(profile_, files_.profile_number(), !profile_.tutorial_seen),
@@ -398,10 +406,13 @@ void App::on_mouse_down(SDL_Event& event) {
 }
 
 core::View App::look_at_click(const ClickTime& click) const {
-    if (!looking_ || !look_raw_ || !click.motion) return look_;
-    return core::turned(look_, static_cast<double>(click.motion->x - look_motion_.x),
-                        static_cast<double>(click.motion->y - look_motion_.y),
-                        profile_.settings.sensitivity);
+    if (!looking_ || !look_raw_) return look_;
+    // Сырое нажатие несёт движение на свой момент; без него (не дождались)
+    // — всё движение на момент разбора: ближе к правде, чем взгляд прошлого
+    // кадра.
+    const core::RawMotion m = click.motion.value_or(raw_mouse_.motion());
+    return core::turned(look_, static_cast<double>(m.x - look_motion_.x),
+                        static_cast<double>(m.y - look_motion_.y), profile_.settings.sensitivity);
 }
 
 void App::update_look() {
@@ -409,12 +420,12 @@ void App::update_look() {
     const core::Screen screen = flow_.screen();
     const bool peek = flow_.options().stimulus == core::Stimulus::Peek;
     const bool want = peek && (screen == core::Screen::Countdown || screen == core::Screen::Game);
-    // Новый отсчёт — взгляд прямо.
-    if (want && screen == core::Screen::Countdown && look_screen_ != core::Screen::Countdown) {
+    // На отсчёте сцены не видно: взгляд держится прямо, движение мыши не
+    // копится — замер начинается лицом к укрытию.
+    if (want && screen == core::Screen::Countdown) {
         look_ = {};
         look_motion_ = raw_mouse_.motion();
     }
-    look_screen_ = screen;
     if (want != looking_) {
         looking_ = want;
         if (want) look_raw_ = raw_mouse_.active();

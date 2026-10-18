@@ -36,10 +36,16 @@ std::string PlayerFiles::folder() const {
     return storage_ ? storage_->dir() : std::string{};
 }
 
+void PlayerFiles::read_state() {
+    state_read_ = true;
+    if (!home_) return;
+    if (const auto state = home_->read(core::app_state_file_name()))
+        remembered_ = core::read_app_state(*state);
+}
+
 core::Profile PlayerFiles::load(std::vector<std::string>& messages) {
+    if (!state_read_) read_state();
     if (home_) {
-        if (const auto state = home_->read(core::app_state_file_name()))
-            remembered_ = core::read_app_state(*state);
         if (!remembered_.data_dir.empty()) {
             std::string problem;
             if (auto chosen = platform::Storage::open(remembered_.data_dir, problem)) {
