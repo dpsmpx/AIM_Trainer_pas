@@ -12,6 +12,7 @@
 #include <string_view>
 
 #include "app/draw_util.h"
+#include "core/lang.h"
 #include "core/layout.h"
 #include "core/records.h"
 #include "core/rules.h"
@@ -87,7 +88,7 @@ void render_heatmap(Canvas& c, const core::Theme& theme, const core::Game& game)
     constexpr int kCellW = 200 / core::kHeatmapCols;
     constexpr int kCellH = 100 / core::kHeatmapRows;
 
-    c.text_centered(kOriginX, kOriginY - 22, kOriginX + 200, kOriginY, "Промахи", kText,
+    c.text_centered(kOriginX, kOriginY - 22, kOriginX + 200, kOriginY, core::tr("Промахи"), kText,
                     theme.text_dim);
     c.fill_round_rect(kOriginX, kOriginY, kOriginX + 200, kOriginY + 100, 4, 4, theme.graph);
     for (int cx = 0; cx < core::kHeatmapCols; ++cx) {
@@ -119,7 +120,8 @@ void render_countdown(Canvas& c, const core::Theme& theme, const core::Flow& flo
                     theme.text);
     c.text_centered(
         0, cy + 114, w, cy + 148,
-        o.stimulus == core::Stimulus::Screen ? "Жми, как только окно сменит цвет" : "Приготовься!",
+        core::tr(o.stimulus == core::Stimulus::Screen ? "Жми, как только окно сменит цвет"
+                                                      : "Приготовься!"),
         kTitle, theme.text);
 }
 
@@ -133,27 +135,30 @@ struct HudCell {
 };
 
 std::array<HudCell, 5> hud_cells(const core::Game& game, int fps, core::Nanoseconds now) {
-    const auto ms_text = [](double v) { return std::format("{} мс", round_int(v)); };
+    const auto ms_text = [](double v) { return core::trf("{} мс", round_int(v)); };
     const core::MeasureOptions& o = game.options();
     HudCell ending =
         o.ending == core::Ending::Time
-            ? HudCell{"Время",
-                      std::format("{} с", (game.time_left(now) + core::ms(999)) / core::ms(1000)),
-                      "300 с"}
-            : HudCell{"Жизни", std::to_string(std::max(game.lives_left(), 0)), "30"};
+            ? HudCell{std::string(core::tr("Время")),
+                      core::trf("{} с", (game.time_left(now) + core::ms(999)) / core::ms(1000)),
+                      core::tr("300 с")}
+            : HudCell{std::string(core::tr("Жизни")),
+                      std::to_string(std::max(game.lives_left(), 0)), "30"};
     if (game.screen_stimulus()) {
         const double last = game.reactions().empty() ? 0.0 : core::to_ms(game.reactions().back());
         return {{{"FPS", std::to_string(fps), "9999"},
-                 {"Реакция", ms_text(last), "9999 мс"},
-                 {"Медиана", ms_text(game.median_reaction_ms()), "9999 мс"},
-                 {"Фальстарты", std::to_string(game.misses()), "999"},
+                 {std::string(core::tr("Реакция")), ms_text(last), core::tr("9999 мс")},
+                 {std::string(core::tr("Медиана")), ms_text(game.median_reaction_ms()),
+                  core::tr("9999 мс")},
+                 {std::string(core::tr("Фальстарты")), std::to_string(game.misses()), "999"},
                  std::move(ending)}};
     }
-    return {{{"FPS", std::to_string(fps), "9999"},
-             {"Очки", std::to_string(game.score()), "99999"},
-             {"Точность", one_decimal(game.accuracy()) + "%", "100.0%"},
-             {"Средняя", ms_text(game.avg_reaction_ms()), "9999 мс"},
-             std::move(ending)}};
+    return {
+        {{"FPS", std::to_string(fps), "9999"},
+         {std::string(core::tr("Очки")), std::to_string(game.score()), "99999"},
+         {std::string(core::tr("Точность")), one_decimal(game.accuracy()) + "%", "100.0%"},
+         {std::string(core::tr("Средняя")), ms_text(game.avg_reaction_ms()), core::tr("9999 мс")},
+         std::move(ending)}};
 }
 
 // Панель замера внизу поля f: ячейки по ширине текста, посередине.
@@ -211,12 +216,12 @@ void render_game(Canvas& c, const core::Theme& theme, const core::Game& game, Ef
         side_mark(c, theme.target_mark, 26, 26, kHintR, 0);
         c.fill_circle(106, 26, kHintR, theme.target_right);
         side_mark(c, theme.target_mark, 106, 26, kHintR, 1);
-        c.text_centered(36, 15, 96, 37, "ЛКМ", kText, theme.text);
-        c.text_centered(116, 15, 180, 37, "ПКМ", kText, theme.text);
+        c.text_centered(36, 15, 96, 37, core::tr("ЛКМ"), kText, theme.text);
+        c.text_centered(116, 15, 180, 37, core::tr("ПКМ"), kText, theme.text);
     }
     if (game.combo() >= 2) {
         c.fill_round_rect(f.w - 130, 10, f.w - 10, 40, 8, 8, theme.overlay);
-        c.text_centered(f.w - 130, 10, f.w - 10, 40, std::format("Серия x{}", game.combo()), kText,
+        c.text_centered(f.w - 130, 10, f.w - 10, 40, core::trf("Серия x{}", game.combo()), kText,
                         game.combo() >= 10 ? theme.gold : theme.text);
     }
 }
@@ -227,13 +232,13 @@ void render_params(Canvas& c, const core::Theme& theme, const core::MeasureOptio
     constexpr int kP1 = core::kResultParamsX1;
     constexpr int kP2 = core::kResultParamsX2;
     int y = 150;
-    c.text_centered(kP1, y, kP2, y + 20, "Параметры", kText, theme.accent);
+    c.text_centered(kP1, y, kP2, y + 20, core::tr("Параметры"), kText, theme.accent);
     y += 26;
     for (const std::string& line : core::describe(o)) {
         c.pair_centered(kP1, y, kP2, y + 20, line, kText, theme.label, theme.text);
         y += 22;
     }
-    c.pair_centered(kP1, y, kP2, y + 20, std::format("Поле: {}×{}", field.w, field.h), kText,
+    c.pair_centered(kP1, y, kP2, y + 20, core::trf("Поле: {}×{}", field.w, field.h), kText,
                     theme.label, theme.text);
 }
 
@@ -246,7 +251,7 @@ void render_measures(Canvas& c, const core::Theme& theme, const core::Game& game
     constexpr int kM1 = core::kResultMeasuresX1;
     constexpr int kM2 = core::kResultMeasuresX2;
     int y = 150;
-    c.text_centered(kM1, y, kM2, y + 20, "Результат", kText, theme.accent);
+    c.text_centered(kM1, y, kM2, y + 20, core::tr("Результат"), kText, theme.accent);
     y += 26;
     // Подпись — приглушённо, значение — ярко (D-43).
     const auto row = [&](const std::string& text, std::optional<core::Rgba> value = {}) {
@@ -254,39 +259,41 @@ void render_measures(Canvas& c, const core::Theme& theme, const core::Game& game
         y += 22;
     };
     if (o.stimulus == core::Stimulus::Target && o.action == core::Action::Hover) {
-        row(std::format("Очки: {}", s.score));
-        row(std::format("Засчитано целей: {}", s.tracked));
-        row(std::format("Пропущено целей: {}", s.expired));
+        row(core::trf("Очки: {}", s.score));
+        row(core::trf("Засчитано целей: {}", s.tracked));
+        row(core::trf("Пропущено целей: {}", s.expired));
     } else if (game.screen_stimulus()) {
-        row(std::format("Медиана реакции: {:.0f} мс", s.median_reaction_ms));
-        row(std::format("Средняя реакция: {:.0f} мс", s.avg_reaction_ms));
-        row(std::format("Реакций: {}", s.hits));
-        row(std::format("Фальстартов: {}", s.misses));
+        row(core::trf("Медиана реакции: {:.0f} мс", s.median_reaction_ms));
+        row(core::trf("Средняя реакция: {:.0f} мс", s.avg_reaction_ms));
+        row(core::trf("Реакций: {}", s.hits));
+        row(core::trf("Фальстартов: {}", s.misses));
     } else {
-        row(std::format("Очки: {}", s.score));
-        row("Точность: " + one_decimal(s.accuracy) + "%");
-        row("Точность попадания: " + one_decimal(s.precision) + "%");
-        row(std::format("Реакция средняя: {:.0f} мс", s.avg_reaction_ms));
-        row(std::format("Реакция медиана: {:.0f} мс", s.median_reaction_ms));
-        row(std::format("Попаданий: {}, промахов: {}", s.hits, s.misses));
-        row(std::format("Пропущено целей: {}", s.expired));
-        row(std::format("Лучшая серия: x{}", s.max_combo));
+        row(core::trf("Очки: {}", s.score));
+        row(core::trf("Точность: {}%", one_decimal(s.accuracy)));
+        row(core::trf("Точность попадания: {}%", one_decimal(s.precision)));
+        row(core::trf("Реакция средняя: {:.0f} мс", s.avg_reaction_ms));
+        row(core::trf("Реакция медиана: {:.0f} мс", s.median_reaction_ms));
+        row(core::trf("Попаданий: {}, промахов: {}", s.hits, s.misses));
+        row(core::trf("Пропущено целей: {}", s.expired));
+        row(core::trf("Лучшая серия: x{}", s.max_combo));
     }
-    row(std::format("Длительность: {:.1f} с", s.duration_ms / 1000.0));
+    row(core::trf("Длительность: {:.1f} с", s.duration_ms / 1000.0));
 
     // Рекорд и среднее за N набора.
     const core::ComboStats st = core::combo_stats(profile.runs, o, profile.settings.average_runs);
     const auto primary = [&](double v) { return primary_text(o, v); };
     y += 10;
     if (run && run->new_best) {
-        c.text_centered(kM1, y, kM2, y + 24, "Новый рекорд набора!", kTextBold, theme.gold);
+        c.text_centered(kM1, y, kM2, y + 24, core::tr("Новый рекорд набора!"), kTextBold,
+                        theme.gold);
         y += 30;
     }
     if (st.best)
-        row("Рекорд набора: " + primary(core::primary_value(profile.runs.at(*st.best).summary)),
+        row(core::trf("Рекорд набора: {}",
+                      primary(core::primary_value(profile.runs.at(*st.best).summary))),
             theme.gold);
     if (st.average.runs > 0)
-        row(std::format("Среднее за {}: {}", st.average.runs, primary(st.average.primary)),
+        row(core::trf("Среднее за {}: {}", st.average.runs, primary(st.average.primary)),
             theme.gold);
 }
 
@@ -301,9 +308,10 @@ void render_result_buttons(Canvas& c, const core::Theme& theme, const core::Flow
         std::string_view text;
         core::Rgba fill;
     };
-    const std::array<Button, 3> buttons{{{core::ResultButton::Again, "Ещё раз", theme.good},
-                                         {core::ResultButton::Menu, "В меню", theme.control},
-                                         {core::ResultButton::Replay, "▶ Реплей", theme.control}}};
+    const std::array<Button, 3> buttons{
+        {{core::ResultButton::Again, core::tr("Ещё раз"), theme.good},
+         {core::ResultButton::Menu, core::tr("В меню"), theme.control},
+         {core::ResultButton::Replay, core::tr("▶ Реплей"), theme.control}}};
     for (const Button& b : buttons) {
         if (b.id == core::ResultButton::Replay && !with_replay) continue;
         const core::Rect r = core::result_button(b.id, with_replay);
@@ -314,7 +322,7 @@ void render_result_buttons(Canvas& c, const core::Theme& theme, const core::Flow
     }
     const int y = core::kResultButtonsY + core::kResultButtonH + 6;
     c.text_centered(core::kResultMeasuresX1, y, core::kResultMeasuresX2, y + 22,
-                    "Space или M — в меню, R — заново", kText, theme.text_dim);
+                    core::tr("Space или M — в меню, R — заново"), kText, theme.text_dim);
 }
 
 void render_game_over(Canvas& c, const core::Theme& theme, const core::Game& game,
@@ -332,7 +340,7 @@ void render_game_over(Canvas& c, const core::Theme& theme, const core::Game& gam
         case core::EndReason::ToMenu: break;
     }
     // Верх окна (20–60) — место уведомлений: заголовок ниже.
-    c.text_centered(0, 60, kW, 114, title, kHeadline, theme.text);
+    c.text_centered(0, 60, kW, 114, core::tr(title), kHeadline, theme.text);
     c.text_centered(0, 112, kW, 132, core::combo_name(o), kText, theme.text_dim);
 
     render_params(c, theme, o, game.field());
@@ -363,15 +371,16 @@ void render_replay(Canvas& c, const core::Theme& theme, const core::ReplayPlayer
     const int x1 = (game.field().w - kW) / 2 + 200;
     const int x2 = (game.field().w + kW) / 2 - 140;
     c.fill_round_rect(x1, 6, x2, 56, 8, 8, theme.overlay);
-    c.text_centered(x1, 8, x2, 30,
-                    std::format("РЕПЛЕЙ · {} · {:02}.{:02}.{:04} {:02}:{:02}",
-                                core::combo_name(run.summary.options), w.day, w.month, w.year,
-                                w.hour, w.minute),
-                    kText, theme.good);
+    c.text_centered(
+        x1, 8, x2, 30,
+        core::trf("РЕПЛЕЙ · {} · {:02}.{:02}.{:04} {:02}:{:02}",
+                  core::combo_name(run.summary.options), w.day, w.month, w.year, w.hour, w.minute),
+        kText, theme.good);
     const std::string_view exit =
-        back == core::Screen::GameOver ? "Esc, Space или M — к итогу" : "Esc, Space или M — в меню";
+        core::tr(back == core::Screen::GameOver ? "Esc, Space или M — к итогу"
+                                                : "Esc, Space или M — в меню");
     c.text_centered(x1, 31, x2, 53,
-                    finished ? std::format("Реплей окончен · {}", exit) : std::string(exit), kText,
+                    finished ? core::trf("Реплей окончен · {}", exit) : std::string(exit), kText,
                     theme.text_dim);
 }
 

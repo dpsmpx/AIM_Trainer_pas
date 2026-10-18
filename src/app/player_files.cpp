@@ -8,6 +8,7 @@
 #include <string_view>
 #include <utility>
 
+#include "core/lang.h"
 #include "core/profile_file.h"
 #include "core/theme.h"
 
@@ -46,8 +47,8 @@ core::Profile PlayerFiles::load(std::vector<std::string>& messages) {
                 data_dir_ = remembered_.data_dir;
             } else {
                 messages.push_back(
-                    std::format("Папка сохранений {} недоступна ({}): файлы — в папке по умолчанию",
-                                remembered_.data_dir, problem));
+                    core::trf("Папка сохранений {} недоступна ({}): файлы — в папке по умолчанию",
+                              remembered_.data_dir, problem));
             }
         }
     }
@@ -57,12 +58,12 @@ core::Profile PlayerFiles::load(std::vector<std::string>& messages) {
 core::Profile PlayerFiles::open(int number, std::vector<std::string>& messages) {
     if (number >= 1 && number <= core::kProfileCount) number_ = number;
     if (!storage_) {
-        messages.push_back("Нет папки игрока, профиль не сохраняется: " + problem_);
+        messages.push_back(core::trf("Нет папки игрока, профиль не сохраняется: {}", problem_));
         return {};
     }
     std::string error;
     const auto save_or_say = [&](const core::Profile& profile) {
-        if (!save(profile, error)) messages.push_back("Профиль не записан: " + error);
+        if (!save(profile, error)) messages.push_back(core::trf("Профиль не записан: {}", error));
     };
 
     core::Profile profile;
@@ -75,16 +76,16 @@ core::Profile PlayerFiles::open(int number, std::vector<std::string>& messages) 
         profile = std::move(loaded.profile);
         if (loaded.corrupt) {
             if (!storage_->write(core::corrupt_backup_file_name(number_), *text, error))
-                messages.push_back("Копия повреждённого профиля не записана: " + error);
+                messages.push_back(core::trf("Копия повреждённого профиля не записана: {}", error));
             messages.push_back(
-                std::format("Профиль {} не читается: сброшен, копия сохранена", number_));
+                core::trf("Профиль {} не читается: сброшен, копия сохранена", number_));
             save_or_say(profile);
         } else if (!loaded.reset_fields.empty()) {
-            messages.push_back(std::format("Профиль {}: неверных значений сброшено — {}", number_,
-                                           loaded.reset_fields.size()));
+            messages.push_back(core::trf("Профиль {}: неверных значений сброшено — {}", number_,
+                                         loaded.reset_fields.size()));
             save_or_say(profile);
         } else if (!remember(error)) {
-            messages.push_back("Номер профиля не записан: " + error);
+            messages.push_back(core::trf("Номер профиля не записан: {}", error));
         }
     }
     if (const std::optional<std::string> runs = storage_->read(history_file_name())) {
@@ -93,13 +94,13 @@ core::Profile PlayerFiles::open(int number, std::vector<std::string>& messages) 
         if (const std::optional<std::string> up =
                 core::upgrade_runs_header(*runs, platform::kNewline);
             up && !storage_->write(history_file_name(), *up, error)) {
-            messages.push_back("Заголовок истории не обновлён: " + error);
+            messages.push_back(core::trf("Заголовок истории не обновлён: {}", error));
         }
         std::size_t skipped = 0;
         profile.runs = core::read_runs(*runs, &skipped);
         if (skipped > 0)
-            messages.push_back(std::format("История профиля {}: испорченных строк пропущено — {}",
-                                           number_, skipped));
+            messages.push_back(core::trf("История профиля {}: испорченных строк пропущено — {}",
+                                         number_, skipped));
     }
     scan_replays();
     scan_themes();
@@ -127,7 +128,7 @@ std::optional<std::string> PlayerFiles::read_theme(std::string_view name) const 
 
 bool PlayerFiles::save_theme(std::string_view name, std::string_view text, std::string& error) {
     if (!storage_) {
-        error = "нет папки игрока";
+        error = core::tr("нет папки игрока");
         return false;
     }
     const std::optional<platform::Storage> folder =
@@ -156,7 +157,7 @@ void PlayerFiles::scan_replays() {
 
 bool PlayerFiles::save_replay(const core::Replay& replay, std::string& error) {
     if (!storage_) {
-        error = "нет папки игрока";
+        error = core::tr("нет папки игрока");
         return false;
     }
     const std::optional<platform::Storage> folder =
@@ -172,17 +173,17 @@ std::optional<core::Replay> PlayerFiles::load_replay(const core::MeasureOptions&
                                                      std::string& error) const {
     const std::string name = core::replay_file_name(number_, options);
     if (!storage_ || !replays_.contains(name)) {
-        error = "Реплея нет: он пишется при новом рекорде набора";
+        error = core::tr("Реплея нет: он пишется при новом рекорде набора");
         return std::nullopt;
     }
     const platform::Storage folder(storage_->path(core::kReplayFolder) + "/");
     const std::optional<std::string> text = folder.read(name);
     if (!text) {
-        error = "Реплей набора не читается";
+        error = core::tr("Реплей набора не читается");
         return std::nullopt;
     }
     std::optional<core::Replay> replay = core::read_replay(*text);
-    if (!replay) error = "Реплей набора повреждён";
+    if (!replay) error = core::tr("Реплей набора повреждён");
     return replay;
 }
 
@@ -192,7 +193,7 @@ bool PlayerFiles::has_replay(const core::MeasureOptions& options) const {
 
 bool PlayerFiles::save(const core::Profile& profile, std::string& error) {
     if (!storage_) {
-        error = "нет папки игрока";
+        error = core::tr("нет папки игрока");
         return false;
     }
     return storage_->write(core::profile_file_name(number_),
@@ -202,7 +203,7 @@ bool PlayerFiles::save(const core::Profile& profile, std::string& error) {
 
 bool PlayerFiles::write_state(const core::AppState& state, std::string& error) {
     if (!home_) {
-        error = "нет папки игрока";
+        error = core::tr("нет папки игрока");
         return false;
     }
     if (state == remembered_ && home_->exists(core::app_state_file_name())) return true;
@@ -221,6 +222,12 @@ bool PlayerFiles::remember(std::string& error) {
     return write_state(state, error);
 }
 
+bool PlayerFiles::save_language(core::Lang language, std::string& error) {
+    core::AppState state = remembered_;
+    state.language = language;
+    return write_state(state, error);
+}
+
 bool PlayerFiles::save_window(const core::WindowState& window, std::string& error) {
     core::AppState state = remembered_;
     state.window = window;
@@ -233,7 +240,7 @@ std::string PlayerFiles::history_file_name() const {
 
 bool PlayerFiles::log_run(const core::RunRecord& run, std::string& error) {
     if (!storage_) {
-        error = "нет папки игрока";
+        error = core::tr("нет папки игрока");
         return false;
     }
     const std::string name = history_file_name();
@@ -249,7 +256,7 @@ bool PlayerFiles::export_history(const core::LocalTime& when, std::string& file_
     const std::optional<std::string> history =
         storage_ ? storage_->read(history_file_name()) : std::nullopt;
     if (!history || !storage_) {
-        error = "нет данных для экспорта";
+        error = core::tr("нет данных для экспорта");
         return false;
     }
     file_name = core::export_file_name(number_, when);
@@ -262,11 +269,11 @@ std::optional<core::Profile> PlayerFiles::change_folder(const std::string& dir,
     std::string problem;
     std::optional<platform::Storage> target = platform::Storage::open(dir, problem);
     if (!target || !target->writable(problem)) {
-        messages.push_back(std::format("Папка {} не подходит: {}", dir, problem));
+        messages.push_back(core::trf("Папка {} не подходит: {}", dir, problem));
         return std::nullopt;
     }
     if (storage_ && target->dir() == storage_->dir()) {
-        messages.emplace_back("Эта папка уже — папка сохранений");
+        messages.emplace_back(core::tr("Эта папка уже — папка сохранений"));
         return std::nullopt;
     }
     if (storage_ && !copy_saves(*storage_, *target, when, messages)) return std::nullopt;
@@ -293,14 +300,14 @@ bool PlayerFiles::copy_saves(const platform::Storage& from, const platform::Stor
         const std::optional<std::vector<std::string>> names = src.files(error);
         if (!names) {
             messages.push_back(
-                std::format("Папка сохранений не читается: {} — папка прежняя", error));
+                core::trf("Папка сохранений не читается: {} — папка прежняя", error));
             return false;
         }
         for (const std::string& name : *names) {
             if (!wanted(name)) continue;
             const std::optional<std::string> data = src.read(name);
             if (!data) {
-                messages.push_back(std::format("Файл {} не читается — папка прежняя", name));
+                messages.push_back(core::trf("Файл {} не читается — папка прежняя", name));
                 return false;
             }
             const std::optional<std::string> there = dst.read(name);
@@ -310,14 +317,14 @@ bool PlayerFiles::copy_saves(const platform::Storage& from, const platform::Stor
                 std::optional<platform::Storage> keep = backup;
                 if (keep && !sub.empty()) keep = platform::Storage::open(keep->path(sub), error);
                 if (!keep || !keep->write(name, *there, error)) {
-                    messages.push_back(std::format(
+                    messages.push_back(core::trf(
                         "Копия файла {} новой папки не записана: {} — папка прежняя", name, error));
                     return false;
                 }
             }
             if (!dst.write(name, *data, error)) {
                 messages.push_back(
-                    std::format("Файл {} не скопирован: {} — папка прежняя", name, error));
+                    core::trf("Файл {} не скопирован: {} — папка прежняя", name, error));
                 return false;
             }
             ++copied;
@@ -338,14 +345,14 @@ bool PlayerFiles::copy_saves(const platform::Storage& from, const platform::Stor
         const std::optional<platform::Storage> to_sub =
             platform::Storage::open(target.path(sub), error);
         if (!to_sub) {
-            messages.push_back(std::format("Папка {} не создана: {} — папка прежняя", sub, error));
+            messages.push_back(core::trf("Папка {} не создана: {} — папка прежняя", sub, error));
             return false;
         }
         if (!copy_folder(from_sub, *to_sub, wanted, sub)) return false;
     }
     // Два уведомления, а не одно: длинная строка шире окна.
-    messages.push_back(std::format("Папка сохранений сменилась, файлов скопировано: {}", copied));
-    if (backup) messages.push_back("Прежние файлы этой папки — в " + backup_name);
+    messages.push_back(core::trf("Папка сохранений сменилась, файлов скопировано: {}", copied));
+    if (backup) messages.push_back(core::trf("Прежние файлы этой папки — в {}", backup_name));
     return true;
 }
 
@@ -357,7 +364,7 @@ std::optional<platform::Storage> PlayerFiles::backup_folder(const platform::Stor
         if (target.exists(name)) continue;
         return platform::Storage::open(target.path(name), error);
     }
-    error = "все имена backup_… заняты";
+    error = core::tr("все имена backup_… заняты");
     return std::nullopt;
 }
 

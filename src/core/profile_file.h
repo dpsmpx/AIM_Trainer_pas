@@ -15,6 +15,7 @@
 #include <string_view>
 #include <vector>
 
+#include "core/lang.h"
 #include "core/profile.h"
 #include "core/runs.h"
 #include "core/window_state.h"
@@ -55,6 +56,7 @@ struct AppState {
     int last_profile = 1;
     std::string data_dir;               ///< пусто — папка по умолчанию
     std::optional<WindowState> window;  ///< нет — окно как при первом запуске
+    std::optional<Lang> language;  ///< нет — язык системы (D-54)
 
     friend bool operator==(const AppState&, const AppState&) = default;
 };

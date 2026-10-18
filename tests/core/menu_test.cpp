@@ -287,6 +287,9 @@ TEST_F(MenuTest, SettingsStepToggleResetAndClose) {
     // Тему по кругу листает программа: темы игрока знает она (D-44).
     menu_.click(click_at(center(settings_theme_cycle())));
     EXPECT_EQ(count<NextTheme>(menu_.take_requests()), 1);
+    // Язык — тоже программа: он один на все профили (D-54).
+    menu_.click(click_at(center(settings_toggle(kSettingsLanguageRow))));
+    EXPECT_EQ(count<NextLanguage>(menu_.take_requests()), 1);
     EXPECT_EQ(profile_.settings.theme, "dark");
     menu_.click(click_at(center(settings_toggle(kSettingsFontRow))));
     EXPECT_EQ(profile_.settings.font, 1) << "Condensed → Mono (D-43)";

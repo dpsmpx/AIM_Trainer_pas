@@ -12,6 +12,7 @@
 #include "app/draw_util.h"
 #include "app/version.h"
 #include "core/help.h"
+#include "core/lang.h"
 #include "core/layout.h"
 #include "core/menu.h"
 #include "core/records.h"
@@ -33,14 +34,16 @@ void panel_back(Canvas& c, const core::Theme& th, const Rect& panel) {
     c.stroke_round_rect(panel, 14, 14, {.color = th.panel_border});
 }
 
+// Заголовок и подпись панели — строки интерфейса: на языке сейчас (D-54).
 void panel_title(Canvas& c, const core::Theme& th, const Rect& panel, int top,
                  std::string_view title) {
-    c.text_centered(panel.x1, panel.y1 + top, panel.x2, panel.y1 + top + 34, title, kTitle,
-                    th.text);
+    c.text_centered(panel.x1, panel.y1 + top, panel.x2, panel.y1 + top + 34, core::tr(title),
+                    kTitle, th.text);
 }
 
 void panel_footer(Canvas& c, const core::Theme& th, const Rect& panel, std::string_view text) {
-    c.text_centered(panel.x1, panel.y2 - 28, panel.x2, panel.y2 - 6, text, kText, th.text_dim);
+    c.text_centered(panel.x1, panel.y2 - 28, panel.x2, panel.y2 - 6, core::tr(text), kText,
+                    th.text_dim);
 }
 
 // Строка не шире width шрифтом kText: конец — «…».
@@ -96,8 +99,8 @@ void render_help(Canvas& c, const core::Theme& th, int scroll) {
         const core::HelpLine& line = core::kHelp.at(static_cast<std::size_t>(at));
         const int y = top + i * core::kHelpLineH;
         // Версия сборки — для отчёта об ошибке (D-49).
-        const std::string text =
-            line.version ? std::string(line.text) + std::string(kVersion) : std::string(line.text);
+        const std::string text = std::string(core::tr(line.text)) +
+                                 (line.version ? std::string(kVersion) : std::string());
         c.text_centered(p.x1 + 20, y, p.x2 - 30, y + core::kHelpLineH, text,
                         line.heading ? kTextBold : kText, line.heading ? th.accent : th.text);
     }
@@ -113,7 +116,7 @@ void render_help(Canvas& c, const core::Theme& th, int scroll) {
                                              : 0);
     c.fill_round_rect(track.x1, thumb_y, track.x2, thumb_y + thumb_h, 6, 6, th.accent);
     c.text_centered(p.x1, p.y2 - 26, p.x2, p.y2 - 6,
-                    "↑ ↓ и колёсико — листать · Esc или клик вне панели — закрыть", kText,
+                    core::tr("↑ ↓ и колёсико — листать · Esc или клик вне панели — закрыть"), kText,
                     th.text_dim);
 }
 
@@ -142,42 +145,46 @@ void render_settings(Canvas& c, const core::Theme& th, const core::Settings& s,
     };
     const auto on_off = [](bool on) { return on ? "ON" : "OFF"; };
     const core::PresetSettings& ps = s.preset;
-    stepper(core::kSettingsSizeRow, std::format("Размер цели: {} px", ps.target_size));
-    stepper(core::kSettingsLifetimeRow, std::format("Жизнь цели: {} мс", ps.lifetime_ms));
-    stepper(core::kSettingsLivesRow, std::format("Жизни: {}", ps.lives));
+    stepper(core::kSettingsSizeRow, core::trf("Размер цели: {} px", ps.target_size));
+    stepper(core::kSettingsLifetimeRow, core::trf("Жизнь цели: {} мс", ps.lifetime_ms));
+    stepper(core::kSettingsLivesRow, core::trf("Жизни: {}", ps.lives));
     toggle(core::kSettingsEndingRow,
            ps.ending == core::Ending::Lives
-               ? "Окончание: по жизням"
-               : std::format("Окончание: {} с", core::MeasureOptions{}.duration_s));
-    stepper(core::kSettingsAverageRow, std::format("Среднее за N замеров: {}", s.average_runs));
-    toggle(core::kSettingsSoundRow, std::format("Звук: {}", on_off(s.sound)));
+               ? std::string(core::tr("Окончание: по жизням"))
+               : core::trf("Окончание: {} с", core::MeasureOptions{}.duration_s));
+    stepper(core::kSettingsAverageRow, core::trf("Среднее за N замеров: {}", s.average_runs));
+    toggle(core::kSettingsSoundRow, core::trf("Звук: {}", on_off(s.sound)));
     // «Тема» — по кругу, «Изменить» — редактор (D-51); длинное имя темы
     // игрока — с «…».
     const Rect cycle = core::settings_theme_cycle();
     c.fill_round_rect(cycle, 8, 8, th.row);
+    const std::string_view theme_label = core::tr("Тема: ");
     c.pair_centered(cycle,
-                    "Тема: " + fit_text(c, core::theme_title(s.theme),
-                                        cycle.x2 - cycle.x1 - 16 - c.text_width("Тема: ", kText)),
+                    std::string(theme_label) +
+                        fit_text(c, core::theme_title(s.theme),
+                                 cycle.x2 - cycle.x1 - 16 - c.text_width(theme_label, kText)),
                     kText, th.label, th.text);
     const Rect edit = core::settings_theme_edit();
     c.fill_round_rect(edit, 8, 8, th.control);
-    c.text_centered(edit, "Изменить", kText, th.text);
+    c.text_centered(edit, core::tr("Изменить"), kText, th.text);
     toggle(core::kSettingsFontRow,
-           std::string("Шрифт: ") + (s.font == 1 ? "DejaVu Sans Mono" : "DejaVu Sans Condensed"));
-    toggle(core::kSettingsMenuEffectsRow, std::format("Эффекты меню: {}", on_off(s.menu_effects)));
-    toggle(core::kSettingsHudRow, std::format("Интерфейс замера: {}", on_off(s.hud)));
-    toggle(core::kSettingsReplaysRow, std::format("Запись реплеев: {}", on_off(s.replays)));
-    toggle(core::kSettingsOpenFolderRow, "Открыть папку сохранений");
+           core::trf("Шрифт: {}", s.font == 1 ? "DejaVu Sans Mono" : "DejaVu Sans Condensed"));
+    // Название языка — на нём самом (D-54).
+    toggle(core::kSettingsLanguageRow, core::trf("Язык: {}", core::lang_name(core::lang())));
+    toggle(core::kSettingsMenuEffectsRow, core::trf("Эффекты меню: {}", on_off(s.menu_effects)));
+    toggle(core::kSettingsHudRow, core::trf("Интерфейс замера: {}", on_off(s.hud)));
+    toggle(core::kSettingsReplaysRow, core::trf("Запись реплеев: {}", on_off(s.replays)));
+    toggle(core::kSettingsOpenFolderRow, std::string(core::tr("Открыть папку сохранений")));
     const Rect folder_row = core::settings_toggle(core::kSettingsChooseFolderRow);
     toggle(core::kSettingsChooseFolderRow,
-           fit_path(c, "Папка: ", folder, folder_row.x2 - folder_row.x1 - 16));
+           fit_path(c, core::tr("Папка: "), folder, folder_row.x2 - folder_row.x1 - 16));
 
     const Rect reset = core::settings_reset();
     c.fill_round_rect(reset, 8, 8, th.control);
-    c.text_centered(reset, "Сбросить", kText, th.text);
+    c.text_centered(reset, core::tr("Сбросить"), kText, th.text);
     c.text_centered(p.x1 + 10, p.y2 - 44, p.x2 - 10, p.y2 - 6,
-                    "Размер, жизнь цели, жизни и окончание — для всех наборов. Клик вне "
-                    "панели — закрыть.",
+                    core::tr("Размер, жизнь цели, жизни и окончание — для всех наборов. Клик "
+                             "вне панели — закрыть."),
                     kText, th.text_dim);
 }
 
@@ -185,11 +192,10 @@ void render_theme_editor(Canvas& c, const core::Theme& th, const core::ThemeEdit
     const Rect p = core::theme_editor_panel();
     panel_back(c, th, p);
     panel_title(c, th, p, 4, "Редактор темы");
-    const std::string where =
-        e.new_file() && core::builtin_theme(e.base()) != nullptr
-            ? std::format("«{}» — встроенная: запишется темой «{}»", core::theme_title(e.base()),
-                          e.name())
-            : std::format("Тема «{}» — файл themes/{}.ini", e.name(), e.name());
+    const std::string where = e.new_file() && core::builtin_theme(e.base()) != nullptr
+                                  ? core::trf("«{}» — встроенная: запишется темой «{}»",
+                                              core::theme_title(e.base()), e.name())
+                                  : core::trf("Тема «{}» — файл themes/{}.ini", e.name(), e.name());
     c.text_centered(p.x1 + 16, p.y1 + 34, p.x2 - 16, p.y1 + 54,
                     fit_text(c, where, p.x2 - p.x1 - 40), kText, th.text_dim);
 
@@ -205,8 +211,8 @@ void render_theme_editor(Canvas& c, const core::Theme& th, const core::ThemeEdit
         color_sample(c, th, {r.x1 + 4, r.y1 + 3, r.x1 + 22, r.y1 + 21},
                      core::theme_color(e.theme(), k));
         const int x = r.x1 + 30;
-        c.text_left(x, r.y1 + 1, r.x2 - 4, r.y2, fit_text(c, k.meaning, r.x2 - 4 - x), kText,
-                    th.text);
+        c.text_left(x, r.y1 + 1, r.x2 - 4, r.y2, fit_text(c, core::tr(k.meaning), r.x2 - 4 - x),
+                    kText, th.text);
     }
     const Rect track = core::theme_editor_track();
     c.fill_round_rect(track, 4, 4, th.row);
@@ -223,7 +229,7 @@ void render_theme_editor(Canvas& c, const core::Theme& th, const core::ThemeEdit
     const int rx1 = sample.x1;
     const int rx2 = p.x2 - 16;
     c.text_left(rx1, p.y1 + 56, rx2, p.y1 + 78, k.key, kTextBold, th.accent);
-    c.text_left(rx1, p.y1 + 80, rx2, p.y1 + 126, k.meaning, kText, th.text);
+    c.text_left(rx1, p.y1 + 80, rx2, p.y1 + 126, core::tr(k.meaning), kText, th.text);
     color_sample(c, th, sample, e.color());
     const core::Rgba col = e.color();
     c.text_left(sample.x2 + 16, sample.y1 + 30, rx2, sample.y2,
@@ -232,8 +238,8 @@ void render_theme_editor(Canvas& c, const core::Theme& th, const core::ThemeEdit
     for (int ch = 0; ch < core::kColorChannels; ++ch) {
         // Подпись — от левого края ползунка: рамка — по ширине строки.
         const Rect label = core::theme_editor_label(ch);
-        const std::string text =
-            std::format("{}: {}", kChannels.at(static_cast<std::size_t>(ch)), e.channel(ch));
+        const std::string text = std::format(
+            "{}: {}", core::tr(kChannels.at(static_cast<std::size_t>(ch))), e.channel(ch));
         c.pair_centered(label.x1, label.y1, label.x1 + c.text_width(text, kText), label.y2, text,
                         kText, th.label, th.text);
         const Rect s = core::theme_editor_slider(ch);
@@ -245,17 +251,17 @@ void render_theme_editor(Canvas& c, const core::Theme& th, const core::ThemeEdit
     }
     const Rect reset = core::theme_editor_reset();
     c.fill_round_rect(reset, 8, 8, th.control);
-    c.text_centered(reset, "Как в основе", kText, th.text);
+    c.text_centered(reset, core::tr("Как в основе"), kText, th.text);
 
     c.text_centered(p.x1 + 16, p.y1 + 476, p.x2 - 16, p.y1 + 500,
-                    "↑ ↓ — роль · колёсико над ползунком — ±1 · Esc — закрыть без записи", kText,
-                    th.text_dim);
+                    core::tr("↑ ↓ — роль · колёсико над ползунком — ±1 · Esc — закрыть без записи"),
+                    kText, th.text_dim);
     const Rect save = core::theme_editor_save();
     c.fill_round_rect(save, 8, 8, e.changed() || e.new_file() ? th.good : faded(th.good, 0.4));
-    c.text_centered(save, "Сохранить", kText, th.text);
+    c.text_centered(save, core::tr("Сохранить"), kText, th.text);
     const Rect cancel = core::theme_editor_cancel();
     c.fill_round_rect(cancel, 8, 8, th.control);
-    c.text_centered(cancel, "Отмена", kText, th.text);
+    c.text_centered(cancel, core::tr("Отмена"), kText, th.text);
 }
 
 // Опция, которая к замеру не относится, — бледная и с прочерком.
@@ -270,7 +276,8 @@ void render_constructor(Canvas& c, const core::Theme& th, const core::Profile& p
         const Rect r = core::constructor_preset(i);
         c.fill_round_rect(
             r, 6, 6, faded(th.presets.at(static_cast<std::size_t>(i)), same == i ? 1.0 : 0.45));
-        c.text_centered(r, core::kPresets.at(static_cast<std::size_t>(i)).name, kText, th.text);
+        c.text_centered(r, core::tr(core::kPresets.at(static_cast<std::size_t>(i)).name), kText,
+                        th.text);
     }
     const core::Rgba off = faded(th.text_dim, 0.55);
     for (int r = 0; r < core::kOptionRows; ++r) {
@@ -293,7 +300,7 @@ void render_constructor(Canvas& c, const core::Theme& th, const core::Profile& p
     }
     const Rect start = core::constructor_start();
     c.fill_round_rect(start, 10, 10, th.good);
-    c.text_centered(start, "Начать замер", kTextBold, th.text);
+    c.text_centered(start, core::tr("Начать замер"), kTextBold, th.text);
     panel_footer(c, th, p, "Заготовка заполняет опции · Esc или клик вне панели — закрыть");
 }
 
@@ -307,7 +314,8 @@ void render_records(Canvas& c, const core::Theme& th, const core::Profile& profi
     const int n = profile.settings.average_runs;
     const std::vector<core::ComboStats> all = core::all_combo_stats(profile.runs, n);
     if (all.empty())
-        c.text_centered(p.x1, p.y1 + 120, p.x2, p.y1 + 150, "Пока нет замеров", kText, th.text_dim);
+        c.text_centered(p.x1, p.y1 + 120, p.x2, p.y1 + 150, core::tr("Пока нет замеров"), kText,
+                        th.text_dim);
     bool any_replay = false;
     for (int i = 0; i < std::min(core::kRecordsRows, static_cast<int>(all.size())); ++i) {
         const core::ComboStats& st = all.at(static_cast<std::size_t>(i));
@@ -333,8 +341,8 @@ void render_records(Canvas& c, const core::Theme& th, const core::Profile& profi
                 : "—";
         c.text_centered(
             p.x1 + 28, y + 21, p.x2 - 20, y + 40,
-            std::format("рекорд {} · среднее за {}: {} · замеров: {}", best, st.average.runs,
-                        primary_text(st.options, st.average.primary), st.runs),
+            core::trf("рекорд {} · среднее за {}: {} · замеров: {}", best, st.average.runs,
+                      primary_text(st.options, st.average.primary), st.runs),
             kText, th.gold);
     }
     panel_footer(c, th, p,
@@ -351,10 +359,10 @@ void render_achievements(Canvas& c, const core::Theme& th, const core::Profile& 
         const auto at = static_cast<std::size_t>(i);
         const core::Rgba col = profile.achievements.at(at) ? th.gold : faded(th.text_dim, 0.6);
         c.fill_round_rect(p.x1 + 16, y, p.x2 - 16, y + 42, 8, 8, th.row);
-        c.text_centered(p.x1 + 26, y + 2, p.x2 - 26, y + 21, core::kAchievements.at(at).name, kText,
-                        col);
+        c.text_centered(p.x1 + 26, y + 2, p.x2 - 26, y + 21,
+                        core::tr(core::kAchievements.at(at).name), kText, col);
         c.text_centered(p.x1 + 26, y + 21, p.x2 - 26, y + 40,
-                        core::kAchievements.at(at).description, kText, th.text_dim);
+                        core::tr(core::kAchievements.at(at).description), kText, th.text_dim);
     }
     panel_footer(c, th, p, "Клик — закрыть");
 }
@@ -366,7 +374,7 @@ void render_history(Canvas& c, const core::Theme& th, const core::Profile& profi
     panel_back(c, th, p);
     panel_title(c, th, p, 12, "История");
     c.text_centered(p.x1, p.y1 + 42, p.x2, p.y1 + 64,
-                    std::format("Замеров в истории: {}", profile.runs.size()), kText, th.text_dim);
+                    core::trf("Замеров в истории: {}", profile.runs.size()), kText, th.text_dim);
     constexpr int kRows = 14;
     const auto& runs = profile.runs;
     const std::size_t from = runs.size() > kRows ? runs.size() - kRows : 0;
@@ -377,18 +385,18 @@ void render_history(Canvas& c, const core::Theme& th, const core::Profile& profi
         std::string text = std::format("{:02}.{:02} {:02}:{:02}  {}  ", r.when.day, r.when.month,
                                        r.when.hour, r.when.minute, core::combo_name(g.options));
         text += core::lower_is_better(g.options)
-                    ? std::format("{:.0f} мс, фальстартов {}", g.median_reaction_ms, g.misses)
-                    : std::format("{} очков, {}%, {:.0f} мс", g.score, one_decimal(g.accuracy),
-                                  g.avg_reaction_ms);
+                    ? core::trf("{:.0f} мс, фальстартов {}", g.median_reaction_ms, g.misses)
+                    : core::trf("{} очков, {}%, {:.0f} мс", g.score, one_decimal(g.accuracy),
+                                g.avg_reaction_ms);
         // Поле замера — если не 800×600 (D-52).
-        if (g.field != core::Field{}) text += std::format(" · поле {}×{}", g.field.w, g.field.h);
+        if (g.field != core::Field{}) text += core::trf(" · поле {}×{}", g.field.w, g.field.h);
         c.text_centered(p.x1 + 16, y, p.x2 - 16, y + 22, text, kText, th.text);
         y += 22;
     }
     // «Экспорт в CSV» — в папку сохранений (D-33).
     const Rect export_button = core::history_export();
     c.fill_round_rect(export_button, 8, 8, th.control);
-    c.text_centered(export_button, "Экспорт в CSV", kText, th.text);
+    c.text_centered(export_button, core::tr("Экспорт в CSV"), kText, th.text);
     c.text_centered(export_button.x2 + 10, export_button.y1, p.x2 - 10, export_button.y2, file_name,
                     kText, th.text_dim);
     panel_footer(c, th, p, "Клик вне панели — закрыть");
@@ -401,7 +409,7 @@ void render_profiles(Canvas& c, const core::Theme& th, int current) {
     for (int n = 1; n <= core::kProfileCount; ++n) {
         const Rect row = core::profile_row(n);
         c.fill_round_rect(row, 8, 8, n == current ? faded(th.accent, 0.8) : th.row);
-        c.text_centered(row, std::format("Профиль {}", n), kText, th.text);
+        c.text_centered(row, core::trf("Профиль {}", n), kText, th.text);
     }
     panel_footer(c, th, p, "Клик по профилю — переключить");
 }
@@ -412,12 +420,12 @@ void render_tutorial(Canvas& c, const core::Theme& th, int step) {
     c.fill_round_rect(p, 14, 14, th.panel);
     const int at = std::clamp(step, 0, core::kTutorialSteps - 1);
     c.text_centered(p.x1 + 20, p.y1 + 30, p.x2 - 20, p.y1 + 130,
-                    kTutorial.at(static_cast<std::size_t>(at)), kText, th.text);
+                    core::tr(kTutorial.at(static_cast<std::size_t>(at))), kText, th.text);
     c.text_centered(p.x1, p.y2 - 54, p.x2, p.y2 - 32,
                     std::format("{} / {}", at + 1, core::kTutorialSteps), kText, th.text_dim);
     c.text_centered(p.x1, p.y2 - 30, p.x2, p.y2 - 8,
-                    at < core::kTutorialSteps - 1 ? "Клик — далее" : "Клик — начать!", kText,
-                    th.text_dim);
+                    core::tr(at < core::kTutorialSteps - 1 ? "Клик — далее" : "Клик — начать!"),
+                    kText, th.text_dim);
 }
 
 }  // namespace aim::app

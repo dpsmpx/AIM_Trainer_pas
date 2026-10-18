@@ -92,6 +92,10 @@ public:
     /// Записать окно в aim_trainer.ini (при закрытии программы); не
     /// изменилось — не писать. false — error для журнала.
     bool save_window(const core::WindowState& window, std::string& error);
+    /// Язык интерфейса (D-54); не записан — пусто: язык системы.
+    [[nodiscard]] std::optional<core::Lang> language() const { return remembered_.language; }
+    /// Записать язык в aim_trainer.ini; не изменился — не писать.
+    bool save_language(core::Lang language, std::string& error);
 
     [[nodiscard]] int profile_number() const { return number_; }
     [[nodiscard]] bool available() const { return storage_.has_value(); }

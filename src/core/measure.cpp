@@ -4,6 +4,7 @@
 #include <cmath>
 #include <format>
 
+#include "core/lang.h"
 #include "core/rules.h"
 
 namespace aim::core {
@@ -79,20 +80,21 @@ std::string options_key(const MeasureOptions& options) {
 std::vector<std::string> describe(const MeasureOptions& options) {
     const MeasureOptions o = normalized(options);
     std::vector<std::string> lines;
-    lines.emplace_back(o.stimulus == Stimulus::Screen ? "Стимул: смена цвета окна"
-                                                      : "Стимул: цель");
+    lines.emplace_back(
+        tr(o.stimulus == Stimulus::Screen ? "Стимул: смена цвета окна" : "Стимул: цель"));
     if (o.stimulus == Stimulus::Target) {
-        lines.emplace_back(o.action == Action::Hover ? "Действие: наведение" : "Действие: щелчок");
+        lines.emplace_back(
+            tr(o.action == Action::Hover ? "Действие: наведение" : "Действие: щелчок"));
         if (o.action == Action::Click)
-            lines.emplace_back(o.color_buttons ? "Кнопки: по цвету цели" : "Кнопки: ЛКМ");
-        lines.emplace_back(o.moving ? "Движение: да" : "Движение: нет");
-        lines.emplace_back(o.grows ? "Появление: рост и сжатие" : "Появление: сразу полная");
-        if (o.action == Action::Click) lines.emplace_back(o.bombs ? "Бомбы: да" : "Бомбы: нет");
-        lines.push_back(std::format("Размер цели: {} px", o.target_size));
-        lines.push_back(std::format("Жизнь цели: {} мс", o.lifetime_ms));
+            lines.emplace_back(tr(o.color_buttons ? "Кнопки: по цвету цели" : "Кнопки: ЛКМ"));
+        lines.emplace_back(tr(o.moving ? "Движение: да" : "Движение: нет"));
+        lines.emplace_back(tr(o.grows ? "Появление: рост и сжатие" : "Появление: сразу полная"));
+        if (o.action == Action::Click) lines.emplace_back(tr(o.bombs ? "Бомбы: да" : "Бомбы: нет"));
+        lines.push_back(trf("Размер цели: {} px", o.target_size));
+        lines.push_back(trf("Жизнь цели: {} мс", o.lifetime_ms));
     }
-    lines.push_back(o.ending == Ending::Lives ? std::format("Окончание: {} жизней", o.lives)
-                                              : std::format("Окончание: {} с", o.duration_s));
+    lines.push_back(o.ending == Ending::Lives ? trf("Окончание: {} жизней", o.lives)
+                                              : trf("Окончание: {} с", o.duration_s));
     return lines;
 }
 
@@ -100,17 +102,16 @@ std::string describe_short(const MeasureOptions& options) {
     const MeasureOptions o = normalized(options);
     std::string text;
     if (o.stimulus == Stimulus::Screen) {
-        text = "цвет окна";
+        text = tr("цвет окна");
     } else {
-        text = o.action == Action::Hover ? "наведение" : "щелчок";
-        if (o.action == Action::Click && o.color_buttons) text += ", по цвету";
-        if (o.moving) text += ", движение";
-        text += o.grows ? ", рост" : ", сразу";
-        if (o.action == Action::Click && o.bombs) text += ", бомбы";
-        text += std::format(", {} px, {} мс", o.target_size, o.lifetime_ms);
+        text = tr(o.action == Action::Hover ? "наведение" : "щелчок");
+        if (o.action == Action::Click && o.color_buttons) text += tr(", по цвету");
+        if (o.moving) text += tr(", движение");
+        text += tr(o.grows ? ", рост" : ", сразу");
+        if (o.action == Action::Click && o.bombs) text += tr(", бомбы");
+        text += trf(", {} px, {} мс", o.target_size, o.lifetime_ms);
     }
-    text += o.ending == Ending::Lives ? std::format(", {} жизней", o.lives)
-                                      : std::format(", {} с", o.duration_s);
+    text += o.ending == Ending::Lives ? trf(", {} жизней", o.lives) : trf(", {} с", o.duration_s);
     return text;
 }
 
@@ -229,16 +230,16 @@ void step_option(MeasureOptions& o, OptionRow row, int delta) {
 
 std::string_view option_label(const MeasureOptions& o, OptionRow row) {
     switch (row) {
-        case OptionRow::Stimulus: return "Стимул";
-        case OptionRow::Action: return "Действие";
-        case OptionRow::Buttons: return "Кнопки";
-        case OptionRow::Moving: return "Движение";
-        case OptionRow::Appear: return "Появление";
-        case OptionRow::Bombs: return "Бомбы";
-        case OptionRow::Size: return "Размер цели";
-        case OptionRow::Lifetime: return "Жизнь цели";
-        case OptionRow::Ending: return "Окончание";
-        case OptionRow::Amount: return o.ending == Ending::Lives ? "Жизни" : "Время замера";
+        case OptionRow::Stimulus: return tr("Стимул");
+        case OptionRow::Action: return tr("Действие");
+        case OptionRow::Buttons: return tr("Кнопки");
+        case OptionRow::Moving: return tr("Движение");
+        case OptionRow::Appear: return tr("Появление");
+        case OptionRow::Bombs: return tr("Бомбы");
+        case OptionRow::Size: return tr("Размер цели");
+        case OptionRow::Lifetime: return tr("Жизнь цели");
+        case OptionRow::Ending: return tr("Окончание");
+        case OptionRow::Amount: return tr(o.ending == Ending::Lives ? "Жизни" : "Время замера");
     }
     return {};
 }
@@ -246,18 +247,20 @@ std::string_view option_label(const MeasureOptions& o, OptionRow row) {
 std::string option_value(const MeasureOptions& o, OptionRow row) {
     switch (row) {
         case OptionRow::Stimulus:
-            return o.stimulus == Stimulus::Screen ? "смена цвета окна" : "цель";
-        case OptionRow::Action: return o.action == Action::Hover ? "наведение" : "щелчок";
-        case OptionRow::Buttons: return o.color_buttons ? "по цвету цели" : "ЛКМ";
-        case OptionRow::Moving: return o.moving ? "да" : "нет";
-        case OptionRow::Appear: return o.grows ? "рост и сжатие" : "сразу полная";
-        case OptionRow::Bombs: return o.bombs ? "да" : "нет";
+            return std::string(tr(o.stimulus == Stimulus::Screen ? "смена цвета окна" : "цель"));
+        case OptionRow::Action:
+            return std::string(tr(o.action == Action::Hover ? "наведение" : "щелчок"));
+        case OptionRow::Buttons: return std::string(tr(o.color_buttons ? "по цвету цели" : "ЛКМ"));
+        case OptionRow::Moving: return std::string(tr(o.moving ? "да" : "нет"));
+        case OptionRow::Appear: return std::string(tr(o.grows ? "рост и сжатие" : "сразу полная"));
+        case OptionRow::Bombs: return std::string(tr(o.bombs ? "да" : "нет"));
         case OptionRow::Size: return std::format("{} px", o.target_size);
-        case OptionRow::Lifetime: return std::format("{} мс", o.lifetime_ms);
-        case OptionRow::Ending: return o.ending == Ending::Lives ? "по жизням" : "по времени";
+        case OptionRow::Lifetime: return trf("{} мс", o.lifetime_ms);
+        case OptionRow::Ending:
+            return std::string(tr(o.ending == Ending::Lives ? "по жизням" : "по времени"));
         case OptionRow::Amount:
             return o.ending == Ending::Lives ? std::format("{}", o.lives)
-                                             : std::format("{} с", o.duration_s);
+                                             : trf("{} с", o.duration_s);
     }
     return {};
 }
@@ -278,7 +281,7 @@ int reset_out_of_range(MeasureOptions& o) {
 }
 
 std::string_view combo_name(const MeasureOptions& options) {
-    return preset_name(options).value_or("Свой набор");
+    return tr(preset_name(options).value_or("Свой набор"));
 }
 
 TargetRules target_rules(const MeasureOptions& options) {

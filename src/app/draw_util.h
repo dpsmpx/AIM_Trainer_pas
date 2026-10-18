@@ -5,6 +5,7 @@
 #include <format>
 #include <string>
 
+#include "core/lang.h"
 #include "core/measure.h"
 #include "core/records.h"
 #include "core/rounding.h"
@@ -24,7 +25,7 @@ inline std::string one_decimal(double v) {
 /// Главная мера замера (D-38): у замера на цвет — медиана реакции, мс; у
 /// остальных — очки.
 inline std::string primary_text(const core::MeasureOptions& options, double value) {
-    return core::lower_is_better(options) ? std::format("{:.0f} мс", value)
+    return core::lower_is_better(options) ? core::trf("{:.0f} мс", value)
                                           : std::format("{:.0f}", value);
 }
 

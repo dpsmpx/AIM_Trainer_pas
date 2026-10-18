@@ -314,6 +314,19 @@ TEST_F(PlayerFilesTest, WindowIsSavedWithoutLosingProfileAndFolder) {
     EXPECT_EQ(again.window(), w);
 }
 
+TEST_F(PlayerFilesTest, LanguageIsSavedAndReadBack) {
+    PlayerFiles f = files();
+    f.load(messages_);
+    EXPECT_EQ(f.language(), std::nullopt) << "первый запуск — язык системы";
+    std::vector<std::string> m;
+    f.open(2, m);
+    ASSERT_TRUE(f.save_language(core::Lang::En, error_)) << error_;
+    PlayerFiles again = files();
+    again.load(messages_);
+    EXPECT_EQ(again.language(), core::Lang::En);
+    EXPECT_EQ(again.profile_number(), 2) << "последний профиль — как был";
+}
+
 TEST_F(PlayerFilesTest, EditorThemeIsWrittenOldTextKeptAsBackup) {
     PlayerFiles f = files();
     f.load(messages_);
@@ -381,8 +394,9 @@ TEST_F(PlayerFilesTest, BackToDefaultFolderForgetsTheChoice) {
 TEST_F(PlayerFilesTest, UnavailableChosenFolderFallsBackToDefault) {
     ASSERT_TRUE(disk_.write(
         "aim_trainer.ini",
-        core::write_app_state({.last_profile = 1, .data_dir = dir_ + "file_not_dir", .window = {}},
-                              platform::kNewline),
+        core::write_app_state(
+            {.last_profile = 1, .data_dir = dir_ + "file_not_dir", .window = {}, .language = {}},
+            platform::kNewline),
         error_));
     ASSERT_TRUE(disk_.write("file_not_dir", "x", error_));
     PlayerFiles f = files();

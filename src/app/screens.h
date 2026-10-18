@@ -52,6 +52,7 @@ public:
     /// журнал.
     void check_text(bool on) { canvas_.check_text(on); }
     [[nodiscard]] std::size_t clipped_texts() const { return canvas_.clipped_texts(); }
+    [[nodiscard]] std::size_t untranslated_texts() const { return canvas_.untranslated_texts(); }
 
 private:
     /// Записать профиль; посреди замера — по его концу (AUD-40): запись в

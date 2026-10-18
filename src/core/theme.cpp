@@ -7,6 +7,7 @@
 #include <system_error>
 #include <tuple>
 
+#include "core/lang.h"
 #include "core/text.h"
 
 namespace aim::core {
@@ -71,7 +72,7 @@ const BuiltinTheme* builtin_theme(std::string_view id) {
 }
 
 std::string theme_title(std::string_view id) {
-    if (const BuiltinTheme* b = builtin_theme(id)) return std::string(b->name);
+    if (const BuiltinTheme* b = builtin_theme(id)) return std::string(tr(b->name));
     return std::string(id);
 }
 
@@ -136,8 +137,10 @@ std::string write_theme(const Theme& theme, std::string_view newline) {
 }
 
 std::string write_theme_file(const Theme& theme, std::string_view base, std::string_view newline) {
-    return std::format("; Тема DP AIM Trainer — записана редактором тем{}base={}{}", newline, base,
-                       newline) +
+    // Файл не переводится (D-54).
+    return std::format(
+               "; Тема DP AIM Trainer — записана редактором тем{}base={}{}",  // не переводится
+               newline, base, newline) +
            write_theme(theme, newline);
 }
 
@@ -164,7 +167,7 @@ std::string next_theme(std::string_view current, const std::vector<std::string>&
 
 std::string free_theme_name(const std::vector<std::string>& names) {
     for (int n = 1;; ++n) {
-        std::string name = std::format("Своя {}", n);
+        std::string name = trf("Своя {}", n);
         if (std::find(names.begin(), names.end(), name) == names.end()) return name;
     }
 }

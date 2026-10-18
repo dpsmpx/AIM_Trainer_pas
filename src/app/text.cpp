@@ -6,6 +6,7 @@
 #include <string>
 #include <utility>
 
+#include "core/lang.h"
 #include "core/wrap.h"
 
 namespace aim::app {
@@ -29,7 +30,7 @@ std::unique_ptr<Text> Text::open(SDL_Renderer* renderer, std::string& problem) {
         for (const std::string_view file : family) {
             const std::string path = dir + std::string(file);
             if (!SDL_GetPathInfo(path.c_str(), nullptr)) {
-                problem = "Нет файла шрифта: " + path;
+                problem = core::trf("Нет файла шрифта: {}", path);
                 return nullptr;
             }
         }

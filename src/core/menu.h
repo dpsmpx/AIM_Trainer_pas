@@ -49,6 +49,9 @@ struct ChooseDataFolder {};
 /// Следующая тема по кругу: встроенные, затем темы игрока — их знает
 /// программа (D-44).
 struct NextTheme {};
+/// Другой язык интерфейса (D-54): он один на все профили — его пишет
+/// программа.
+struct NextLanguage {};
 /// Реплей лучшего замера набора — щелчок по строке «Рекордов наборов»
 /// (D-39); есть ли он — знает программа.
 struct PlayReplay {
@@ -64,8 +67,9 @@ struct SaveTheme {
     Theme theme;
     std::string base;
 };
-using MenuRequest = std::variant<SaveProfile, SwitchProfile, ExportHistory, OpenDataFolder,
-                                 ChooseDataFolder, PlayReplay, NextTheme, EditTheme, SaveTheme>;
+using MenuRequest =
+    std::variant<SaveProfile, SwitchProfile, ExportHistory, OpenDataFolder, ChooseDataFolder,
+                 PlayReplay, NextTheme, EditTheme, SaveTheme, NextLanguage>;
 
 /// Шагов туториала первого запуска.
 inline constexpr int kTutorialSteps = 4;

@@ -32,7 +32,7 @@ struct Options {
 
 /// Ключи запуска; неверные — пусто.
 std::optional<Options> parse_options(int argc, char* argv[]);
-/// Строка «использование» для журнала.
+/// Строка «использование» для журнала — не переводится.
 inline constexpr const char* kUsage =
     "использование: AimTrainer [--frames N] [--screenshot файл.bmp] [--debug-title] "
     "[--text-check]";

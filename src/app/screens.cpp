@@ -10,6 +10,7 @@
 
 #include "app/game_view.h"
 #include "app/view.h"
+#include "core/lang.h"
 #include "core/overload.h"
 #include "core/palette.h"
 #include "core/rounding.h"
@@ -54,13 +55,13 @@ const core::Theme& Screens::theme() {
     const std::optional<std::string> text = files_.read_theme(name);
     if (!text) {
         theme_ = fallback.theme;
-        message(std::format("Тема «{}» не найдена — «{}»", name, fallback.name));
+        message(core::trf("Тема «{}» не найдена — «{}»", name, fallback.name));
         return theme_;
     }
     const core::ParsedTheme parsed = core::read_theme(*text);
     theme_ = parsed.theme;
     if (parsed.bad_lines > 0)
-        message(std::format("Тема «{}»: неверных строк — {}", name, parsed.bad_lines));
+        message(core::trf("Тема «{}»: неверных строк — {}", name, parsed.bad_lines));
     return theme_;
 }
 
@@ -82,12 +83,12 @@ void Screens::save_theme(const core::SaveTheme& t) {
     std::string error;
     if (!files_.save_theme(t.name, core::write_theme_file(t.theme, t.base, platform::kNewline),
                            error)) {
-        message("Тема не записана: " + error);
+        message(core::trf("Тема не записана: {}", error));
         return;
     }
     profile_.settings.theme = t.name;
     theme_for_.clear();  // тот же файл с новыми цветами — перечитать
-    message(std::format("Тема «{}» записана", t.name));
+    message(core::trf("Тема «{}» записана", t.name));
     save();
 }
 
@@ -98,7 +99,7 @@ void Screens::save() {
     }
     save_pending_ = false;
     std::string error;
-    if (!files_.save(profile_, error)) message("Профиль не записан: " + error);
+    if (!files_.save(profile_, error)) message(core::trf("Профиль не записан: {}", error));
 }
 
 void Screens::play(core::Beep beep) {
@@ -109,7 +110,7 @@ void Screens::take_folder_choice() {
     const std::optional<platform::FolderChoice> choice = folder_picker_.take();
     if (!choice) return;
     if (!choice->error.empty()) {
-        message("Выбор папки недоступен: " + choice->error);
+        message(core::trf("Выбор папки недоступен: {}", choice->error));
         return;
     }
     if (choice->path.empty()) return;  // отмена
@@ -160,14 +161,15 @@ void Screens::game_event(const core::GameEvent& g, bool screen_stimulus, core::F
             if (screen_stimulus) {
                 // Замер на цвет: реакция — надписью посреди окна.
                 effects_.label(field.w / 2, field.h / 2,
-                               std::format("{:.0f} мс", core::to_ms(g.reaction)), th.text, now);
+                               core::trf("{:.0f} мс", core::to_ms(g.reaction)), th.text, now);
                 break;
             }
             effects_.hit(x, y, color, th.text, g.points, rng_, now);
             break;
         case core::GameEventKind::FalseStart:
             play(core::kMissBeep);
-            effects_.label(field.w / 2, field.h / 2, "Фальстарт", th.warn, now);
+            effects_.label(field.w / 2, field.h / 2, std::string(core::tr("Фальстарт")), th.warn,
+                           now);
             break;
         case core::GameEventKind::Tracked:
             effects_.hit(x, y, color, th.text, g.points, rng_, now);
@@ -182,10 +184,11 @@ void Screens::game_event(const core::GameEvent& g, bool screen_stimulus, core::F
 
 void Screens::run_finished(const core::RunFinished& run) {
     std::string error;
-    if (!files_.log_run(run.record, error)) message("Замер не записан в историю: " + error);
+    if (!files_.log_run(run.record, error))
+        message(core::trf("Замер не записан в историю: {}", error));
     // Лучший замер набора — реплеем вместо прежнего (D-39).
     if (run.new_best && run.replay && !files_.save_replay(*run.replay, error))
-        message("Реплей не записан: " + error);
+        message(core::trf("Реплей не записан: {}", error));
     save();
 }
 
@@ -204,14 +207,14 @@ void Screens::menu_request(const core::MenuRequest& r, core::Flow& flow, core::N
                 std::string name;
                 std::string error;
                 if (files_.export_history(local_now(), name, error))
-                    message("CSV экспортирован: " + name);
+                    message(core::trf("CSV экспортирован: {}", name));
                 else
-                    message("Ошибка экспорта: " + error);
+                    message(core::trf("Ошибка экспорта: {}", error));
             },
             [&](const core::OpenDataFolder&) {
                 std::string error;
                 if (!platform::open_folder(files_.folder(), error))
-                    message("Папка не открылась: " + error);
+                    message(core::trf("Папка не открылась: {}", error));
             },
             [&](const core::ChooseDataFolder&) { folder_picker_.show(window_, files_.folder()); },
             [&](const core::NextTheme&) {
@@ -220,6 +223,14 @@ void Screens::menu_request(const core::MenuRequest& r, core::Flow& flow, core::N
                 save();
             },
             [&](const core::EditTheme&) { edit_theme(); },
+            [&](const core::NextLanguage&) {
+                const core::Lang next =
+                    core::lang() == core::Lang::Ru ? core::Lang::En : core::Lang::Ru;
+                core::set_lang(next);
+                std::string error;
+                if (!files_.save_language(next, error))
+                    message(core::trf("Язык не записан: {}", error));
+            },
             [&](const core::SaveTheme& t) { save_theme(t); },
             [&](const core::PlayReplay& p) {
                 std::string error;
@@ -246,9 +257,9 @@ void Screens::after_update(core::Flow& flow, core::Vec2 mouse, core::Nanoseconds
                 [&](const core::ScreenChanged& s) { screen_changed(s, now); },
                 [&](const core::GameEvent& g) { game_event(g, screen_stimulus, field, th, now); },
                 [&](const core::AchievementUnlocked& a) {
-                    message(
-                        "Достижение: " +
-                        std::string(core::kAchievements.at(static_cast<std::size_t>(a.id)).name));
+                    message(core::trf(
+                        "Достижение: {}",
+                        core::tr(core::kAchievements.at(static_cast<std::size_t>(a.id)).name)));
                     // Посреди замера — запись по его концу (AUD-40).
                     save();
                 },

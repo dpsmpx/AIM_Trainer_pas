@@ -200,6 +200,7 @@ constexpr int kWindowSizeLimit = 100'000;
 std::string write_app_state(const AppState& state, std::string_view newline) {
     std::string out = std::format("[App]{}LastProfile={}{}", newline, state.last_profile, newline);
     if (!state.data_dir.empty()) out += std::format("DataDir={}{}", state.data_dir, newline);
+    if (state.language) out += std::format("Language={}{}", lang_word(*state.language), newline);
     if (const std::optional<WindowState>& w = state.window) {
         out +=
             std::format("WindowX={}{}WindowY={}{}WindowWidth={}{}WindowHeight={}{}", w->window.x,
@@ -234,6 +235,8 @@ AppState read_app_state(std::string_view text) {
             if (n && *n >= 1 && *n <= kProfileCount) state.last_profile = *n;
         } else if (raw.starts_with("DataDir=")) {
             state.data_dir = std::string(raw.substr(8));
+        } else if (raw.starts_with("Language=")) {
+            state.language = parse_lang(raw.substr(9));
         } else if (raw.starts_with("WindowX=")) {
             x = coord(raw.substr(8));
         } else if (raw.starts_with("WindowY=")) {

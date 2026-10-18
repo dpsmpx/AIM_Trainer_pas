@@ -23,6 +23,7 @@
 #include "core/click_time.h"
 #include "core/flow.h"
 #include "core/frame_budget.h"
+#include "core/lang.h"
 #include "core/menu.h"
 #include "core/profile.h"
 #include "core/random.h"
@@ -86,11 +87,11 @@ std::optional<core::Key> to_key(SDL_Scancode scancode) {
 
 std::string_view button_name(MouseButton button) {
     switch (button) {
-        case MouseButton::Left: return "ЛКМ";
-        case MouseButton::Middle: return "СКМ";
-        case MouseButton::Right: return "ПКМ";
-        case MouseButton::X1: return "кнопка 4";
-        case MouseButton::X2: return "кнопка 5";
+        case MouseButton::Left: return "ЛКМ";     // не переводится
+        case MouseButton::Middle: return "СКМ";   // не переводится
+        case MouseButton::Right: return "ПКМ";    // не переводится
+        case MouseButton::X1: return "кнопка 4";  // не переводится
+        case MouseButton::X2: return "кнопка 5";  // не переводится
     }
     return "?";
 }
@@ -101,11 +102,28 @@ std::string describe_click(MouseButton button, float x, float y, Nanoseconds eve
                            const ClickTime& click) {
     const std::string text =
         std::format("{} — {} ({:.0f}, {:.0f}): ", kWindowTitle, button_name(button), x, y);
+    // Отладочный заголовок — не переводится (D-54).
     if (click.source == ClickTimeSource::Event) return text + "время из события SDL";
     const bool event_earlier = event_time <= click.time;
     const Nanoseconds gap = event_earlier ? click.time - event_time : event_time - click.time;
+    // Не переводится.
     return text + std::format("время из сырого ввода, метка SDL {} на {:.1f} мс",
                               event_earlier ? "раньше" : "позже", core::to_ms(gap));
+}
+
+// Язык системы (D-54): первый из русского и английского в списке языков
+// пользователя; нет списка — английский.
+core::Lang system_language() {
+    std::vector<std::string> codes;
+    int count = 0;
+    if (SDL_Locale** locales = SDL_GetPreferredLocales(&count)) {
+        for (int i = 0; i < count; ++i)
+            if (locales[i] != nullptr && locales[i]->language != nullptr)
+                codes.emplace_back(locales[i]->language);
+        SDL_free(reinterpret_cast<void*>(locales));
+    }
+    const std::vector<std::string_view> views(codes.begin(), codes.end());
+    return core::system_lang(views);
 }
 
 // Масштаб монитора для окна при запуске (D-42): масштаб главного монитора,
@@ -269,17 +287,30 @@ App::App(const Options& options, SDL_Window* window, SDL_Renderer* renderer, Tex
       menu_(profile_, files_.profile_number(), !profile_.tutorial_seen),
       flow_(profile_, rng_, menu_, core::engine_random, local_now),
       screens_(window, renderer, text, profile_, files_, rng_, menu_, sound_) {
-    const std::string raw_state = raw_mouse_.active() ? "есть" : "нет — " + raw_mouse_.problem();
+    const std::string raw_state =
+        raw_mouse_.active() ? "есть" : "нет — " + raw_mouse_.problem();  // не переводится
     SDL_Log("DP AIM Trainer, версия %.*s", static_cast<int>(kVersion.size()), kVersion.data());
     SDL_Log("SDL %d.%d.%d, рендер %s; сырой ввод мыши: %s; масштаб %.2f; монитор %.1f Гц",
             SDL_VERSIONNUM_MAJOR(SDL_GetVersion()), SDL_VERSIONNUM_MINOR(SDL_GetVersion()),
             SDL_VERSIONNUM_MICRO(SDL_GetVersion()), SDL_GetRendererName(renderer),
             raw_state.c_str(), static_cast<double>(scale), static_cast<double>(hz_));
+    // Отладочный заголовок — не переводится.
     if (options.debug_title)
         SDL_SetWindowTitle(
             window, std::format("{} — C++: сырой ввод мыши {}", kWindowTitle, raw_state).c_str());
     if (files_.available()) SDL_Log("папка сохранений: %s", files_.folder().c_str());
     if (!sound_.active()) SDL_Log("звука нет: %s", sound_.problem().c_str());
+    // Язык — из aim_trainer.ini; первый запуск — язык системы, и он
+    // записывается (D-54).
+    const std::optional<core::Lang> saved = files_.language();
+    core::set_lang(saved.value_or(system_language()));
+    if (!saved) {
+        std::string error;
+        if (!files_.save_language(core::lang(), error))
+            SDL_Log("язык не записан: %s", error.c_str());
+    }
+    SDL_Log("язык интерфейса: %.*s%s", static_cast<int>(core::lang_word(core::lang()).size()),
+            core::lang_word(core::lang()).data(), saved ? "" : " (язык системы)");
     restore_window();
     screens_.start(SDL_GetTicksNS());
     screens_.check_text(options.text_check);
@@ -299,8 +330,9 @@ int App::loop() {
     }
     screens_.shutdown();
     save_window();
-    if (options_.text_check && screens_.clipped_texts() > 0) {
-        SDL_Log("не поместилось надписей: %zu", screens_.clipped_texts());
+    if (options_.text_check && screens_.clipped_texts() + screens_.untranslated_texts() > 0) {
+        SDL_Log("не поместилось надписей: %zu, без перевода: %zu", screens_.clipped_texts(),
+                screens_.untranslated_texts());
         if (status_ == 0) status_ = 3;
     }
     return status_;
@@ -568,6 +600,8 @@ int run(const Options& options) {
     }
     SDL_SetWindowMinimumSize(sdl.window, kMinWindowWidth, kMinWindowHeight);
     SDL_SetRenderDrawBlendMode(sdl.renderer, SDL_BLENDMODE_BLEND);
+    // Сообщение до профиля (нет шрифта) — на языке системы (D-54).
+    core::set_lang(system_language());
     std::string font_problem;
     // Знаки шрифта — текстуры рендера: текст закрывается раньше окна.
     std::unique_ptr<Text> text = Text::open(sdl.renderer, font_problem);

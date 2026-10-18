@@ -8,6 +8,8 @@
 #include <string>
 #include <vector>
 
+#include "core/lang.h"
+
 namespace aim::app {
 
 namespace {
@@ -311,7 +313,19 @@ void Canvas::polyline(std::span<const IntPoint> points, Pen pen) {
     mesh.draw(renderer_);
 }
 
+void Canvas::note_language(std::string_view s) {
+    // Кириллица UTF-8 — U+0400…U+04FF: первый байт 0xD0…0xD3.
+    const bool cyrillic = std::any_of(s.begin(), s.end(), [](char ch) {
+        const auto b = static_cast<unsigned char>(ch);
+        return b >= 0xD0U && b <= 0xD3U;
+    });
+    if (check_text_ && cyrillic && core::lang() == core::Lang::En &&
+        untranslated_.emplace(s).second)
+        SDL_Log("надпись без перевода: %.*s", static_cast<int>(s.size()), s.data());
+}
+
 void Canvas::text(int x, int y, std::string_view s, Font font, core::Rgba color) {
+    note_language(s);
     text_.out(static_cast<float>(x), static_cast<float>(y), s, font, color);
 }
 
@@ -329,6 +343,7 @@ void Canvas::text_box(int x1, int y1, int x2, int y2, std::string_view s, Font f
                       core::Rgba color, bool centered) {
     const SDL_Rect box{x1, y1, x2 - x1, y2 - y1};
     if (box.w <= 0 || box.h <= 0) return;
+    note_language(s);
     // Перенос — по ширине прямоугольника, как DrawString GDI+.
     const std::vector<std::string> lines = text_.wrap(s, font, box.w);
     const int line_h = text_.height(font);
@@ -369,6 +384,7 @@ void Canvas::pair_centered(int x1, int y1, int x2, int y2, std::string_view s, F
     }
     const float left = static_cast<float>(x1) + static_cast<float>(x2 - x1 - total) / 2.0F;
     const float top = static_cast<float>(y1) + static_cast<float>(y2 - y1 - line_h) / 2.0F;
+    note_language(s);
     text_.out(left, top, head, font, label);
     text_.out(left + static_cast<float>(head_w), top, tail, font, value);
 }

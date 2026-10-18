@@ -12,6 +12,7 @@
 
 #include "app/draw_util.h"
 #include "app/panels_view.h"
+#include "core/lang.h"
 #include "core/layout.h"
 #include "core/profile_file.h"
 #include "core/records.h"
@@ -67,7 +68,9 @@ void render_preview(Canvas& c, const core::Theme& theme, int kind, int ax, int a
             const bool lit = cycle > 0.75;
             c.fill_round_rect(ax - 90, ay - 50, ax + 90, ay + 50, 10, 10,
                               lit ? theme.signal : theme.background);
-            if (lit) c.text_centered(ax - 90, ay - 50, ax + 90, ay + 50, "Жми!", kText, theme.text);
+            if (lit)
+                c.text_centered(ax - 90, ay - 50, ax + 90, ay + 50, core::tr("Жми!"), kText,
+                                theme.text);
             break;
         }
         case 1: {  // появление и сжатие
@@ -113,8 +116,8 @@ void render_preview(Canvas& c, const core::Theme& theme, int kind, int ax, int a
 
 // Название пункта меню: набор или «Свой набор».
 std::string_view item_name(int i) {
-    return i == core::kCustomItem ? std::string_view("Свой набор")
-                                  : core::kPresets.at(static_cast<std::size_t>(i)).name;
+    return core::tr(i == core::kCustomItem ? std::string_view("Свой набор")
+                                           : core::kPresets.at(static_cast<std::size_t>(i)).name);
 }
 
 void render_preset_buttons(Canvas& c, const core::Theme& theme, int preset,
@@ -144,8 +147,9 @@ void render_description(Canvas& c, const core::Theme& theme, const core::Measure
     c.fill_round_rect(d, 8, 8, theme.row);
     const std::string description =
         preset == core::kCustomItem
-            ? std::format("Свои опции: {}. Щелчок — конструктор.", core::describe_short(options))
-            : std::string(core::kPresets.at(static_cast<std::size_t>(preset)).description);
+            ? core::trf("Свои опции: {}. Щелчок — конструктор.", core::describe_short(options))
+            : std::string(
+                  core::tr(core::kPresets.at(static_cast<std::size_t>(preset)).description));
     // Перенос — по мере строк шрифта (D-43): у Condensed знаки разной ширины.
     c.text_left(d.x1 + 12, d.y1 + 6, d.x2 - 10, d.y2 - 6, description, kText, theme.text);
 }
@@ -179,7 +183,7 @@ void render_graph(Canvas& c, const core::Theme& theme, const core::Profile& prof
     }
     if (recent.empty()) {
         c.text_centered(kGraphX, kGraphY, kGraphX + kGraphW, kGraphY + kGraphH,
-                        "Пока нет замеров этого набора", kText, theme.text_dim);
+                        core::tr("Пока нет замеров этого набора"), kText, theme.text_dim);
     } else {
         const auto count = static_cast<int>(recent.size());
         std::vector<IntPoint> pts;
@@ -206,31 +210,34 @@ void render_bottom(Canvas& c, const core::Theme& theme, const core::Profile& pro
     const bool by_reaction = core::lower_is_better(options);
     constexpr int kBottomY = kH - 50;
     constexpr int kCol = kW / 3;
-    const std::string measure = by_reaction ? "медиана" : "очки";
+    const std::string_view measure = core::tr(by_reaction ? "медиана" : "очки");
+    const std::string best =
+        st.best ? primary_text(options, core::primary_value(profile.runs.at(*st.best).summary))
+                : "—";
+    const std::string average =
+        st.average.runs > 0 ? primary_text(options, st.average.primary) : "—";
+    const int average_runs = st.average.runs > 0 ? st.average.runs : n;
     const std::array<std::string, 3> stats{
-        std::format(
-            "Рекорд ({}): {}", measure,
-            st.best ? primary_text(options, core::primary_value(profile.runs.at(*st.best).summary))
-                    : "—"),
-        std::format("Среднее за {}: {}", st.average.runs > 0 ? st.average.runs : n,
-                    st.average.runs > 0 ? primary_text(options, st.average.primary) : "—"),
-        std::format("Замеров набора: {}", st.runs),
+        core::trf("Рекорд ({}): {}", measure, best),
+        core::trf("Среднее за {}: {}", average_runs, average),
+        core::trf("Замеров набора: {}", st.runs),
     };
     for (int i = 0; i < 3; ++i)
         c.pair_centered(kCol * i, kBottomY - 11, i == 2 ? kW : kCol * (i + 1), kBottomY + 11,
                         stats.at(static_cast<std::size_t>(i)), kText, theme.label, theme.text);
 
     // Кнопки внизу (DrawMiniButton).
-    const std::array<std::string, 6> labels{"Справка", "Настройки",
-                                            "Рекорды", "Награды",
-                                            "История", std::format("Профиль {}", profile_number)};
+    const std::array<std::string, 6> labels{
+        std::string(core::tr("Справка")), std::string(core::tr("Настройки")),
+        std::string(core::tr("Рекорды")), std::string(core::tr("Награды")),
+        std::string(core::tr("История")), core::trf("Профиль {}", profile_number)};
     for (std::size_t i = 0; i < core::kMiniButtons.size(); ++i) {
         const Rect b = core::mini_button(core::kMiniButtons.at(i));
         c.stroke_round_rect(b, 10, 10, {.color = faded(theme.text, 0.8)});
         c.text_centered(b, labels.at(i), kText, theme.text_dim);
     }
     c.text_centered(kW - 200, kH - 30, kW - 10, kH - 8,
-                    profile.settings.menu_effects ? "Эффекты: ON" : "Эффекты: OFF", kText,
+                    core::tr(profile.settings.menu_effects ? "Эффекты: ON" : "Эффекты: OFF"), kText,
                     theme.text_dim);
 }
 
@@ -317,8 +324,8 @@ void MenuView::render_plate(Canvas& c, const core::Theme& theme, std::string_vie
 
     render_preview(c, theme, kind, x + w / 2, y + h / 2 + 12, static_cast<long long>(anim_ms_));
 
-    constexpr std::string_view kHint = "Кликни для старта";
-    c.text(x + (w - c.text_width(kHint, kText)) / 2, y + h - 24, kHint, kText, theme.text);
+    const std::string_view hint = core::tr("Кликни для старта");
+    c.text(x + (w - c.text_width(hint, kText)) / 2, y + h - 24, hint, kText, theme.text);
 }
 
 void MenuView::render(Canvas& c, Toasts& toasts, const core::Theme& theme, const core::Menu& menu,

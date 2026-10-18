@@ -9,6 +9,7 @@
 #include <string>
 
 #include "app/app.h"
+#include "core/lang.h"
 
 int main(int argc, char* argv[]) {
     const std::optional<aim::app::Options> options = aim::app::parse_options(argc, argv);
@@ -21,13 +22,14 @@ int main(int argc, char* argv[]) {
     try {
         return aim::app::run(*options);
     } catch (const std::exception& e) {
-        const std::string text = std::string("Программа остановилась из-за ошибки: ") + e.what();
+        const std::string text =
+            aim::core::trf("Программа остановилась из-за ошибки: {}", e.what());
         SDL_Log("%s", text.c_str());
         SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "DP AIM Trainer", text.c_str(), nullptr);
     } catch (...) {
         SDL_Log("Программа остановилась из-за неизвестной ошибки");
-        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "DP AIM Trainer",
-                                 "Программа остановилась из-за неизвестной ошибки", nullptr);
+        const std::string text(aim::core::tr("Программа остановилась из-за неизвестной ошибки"));
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "DP AIM Trainer", text.c_str(), nullptr);
     }
     return 1;
 }

@@ -46,7 +46,8 @@ SingleInstance::SingleInstance(const std::string& dir) {
     const std::wstring name = std::format(L"Local\\DPAimTrainer-{:016x}", folder_hash(dir));
     HANDLE mutex = CreateMutexW(nullptr, FALSE, name.c_str());
     if (mutex == nullptr) {
-        problem_ = std::format("CreateMutexW: ошибка Windows {}", GetLastError());
+        problem_ =
+            std::format("CreateMutexW: ошибка Windows {}", GetLastError());  // не переводится
         return;
     }
     if (GetLastError() == ERROR_ALREADY_EXISTS) {

@@ -6,6 +6,8 @@
 #include <string>
 #include <utility>
 
+#include "core/lang.h"
+
 namespace aim::platform {
 
 namespace {
@@ -43,7 +45,7 @@ bool write_io(const std::string& path, std::string_view name, const char* mode,
 
 std::optional<Storage> Storage::open(std::string dir, std::string& problem) {
     if (dir.empty()) {
-        problem = "пустой путь папки";
+        problem = core::tr("пустой путь папки");
         return std::nullopt;
     }
     if (!dir.ends_with('/') && !dir.ends_with('\\')) dir += '/';

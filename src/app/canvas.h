@@ -136,10 +136,16 @@ public:
     void check_text(bool on) { check_text_ = on; }
     /// Сколько разных надписей не поместилось.
     [[nodiscard]] std::size_t clipped_texts() const { return clipped_.size(); }
+    /// С проверкой текста на английском (D-54): сколько разных надписей
+    /// осталось с кириллицей — без перевода.
+    [[nodiscard]] std::size_t untranslated_texts() const { return untranslated_.size(); }
 
     [[nodiscard]] SDL_Renderer* renderer() const { return renderer_; }
 
 private:
+    /// Надпись с кириллицей на английском — в журнал и счёт (проверка
+    /// текста).
+    void note_language(std::string_view s);
     /// Текст в прямоугольнике с переносом: по центру или от левого края.
     void text_box(int x1, int y1, int x2, int y2, std::string_view s, Font font, core::Rgba color,
                   bool centered);
@@ -148,6 +154,7 @@ private:
     Text& text_;
     bool check_text_ = false;
     std::set<std::string, std::less<>> clipped_;
+    std::set<std::string, std::less<>> untranslated_;
 };
 
 }  // namespace aim::app

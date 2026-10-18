@@ -123,7 +123,8 @@ TEST(ParseFuzz, AppState) {
                  .data_dir = "D:/Игры/",
                  .window = WindowState{.window = {.x = -10, .y = 20, .w = 1280, .h = 720},
                                        .maximized = true,
-                                       .fullscreen = false}},
+                                       .fullscreen = false},
+                 .language = {}},
         "\n");
     Mutator mutate(2);
     for (int i = 0; i < kRounds; ++i) {

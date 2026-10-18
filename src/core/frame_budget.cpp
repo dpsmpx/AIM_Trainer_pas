@@ -32,6 +32,7 @@ FrameBudgetReport FrameBudget::report() const {
 }
 
 std::string describe(const FrameBudgetReport& r) {
+    // Журнал и отладочный заголовок — не переводится.
     return std::format("кадр замера: 99 % — {:.2f} мс при запасе {:.2f} мс, дольше — {} из {}",
                        to_ms(r.p99), to_ms(r.period / 2), r.over_half, r.frames);
 }

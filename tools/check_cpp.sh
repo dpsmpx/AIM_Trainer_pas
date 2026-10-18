@@ -2,7 +2,7 @@
 # Проверка C++-версии одной командой (D-19, D-25) — перед каждым коммитом с
 # кодом C++; итог в конце — в описание PR (D-07).
 #
-#   tools/check_cpp.sh              документы, оформление, слои, скрипты;
+#   tools/check_cpp.sh              документы, перевод, оформление, слои, скрипты;
 #                                   сборка и тесты всех пресетов сессии
 #   tools/check_cpp.sh --fix        то же, но оформление clang-format правится
 #   tools/check_cpp.sh ПРЕСЕТ…      только эти пресеты (остальные проверки — всегда)
@@ -67,6 +67,14 @@ if python3 tools/check_docs.py >"$LOGS/docs.log" 2>&1; then
 else
     cat "$LOGS/docs.log"
     result "документы (tools/check_docs.py)" "есть находки"
+fi
+
+# ---- Перевод интерфейса (D-54) ----
+if python3 tools/check_lang.py >"$LOGS/lang.log" 2>&1; then
+    result "перевод (tools/check_lang.py)" "зелёное"
+else
+    cat "$LOGS/lang.log"
+    result "перевод (tools/check_lang.py)" "есть находки"
 fi
 
 # ---- Оформление ----

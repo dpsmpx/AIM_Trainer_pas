@@ -29,6 +29,7 @@
 #include "app/view.h"
 #include "core/flow.h"
 #include "core/help.h"
+#include "core/lang.h"
 #include "core/layout.h"
 #include "core/menu.h"
 #include "core/profile.h"
@@ -216,23 +217,35 @@ private:
     int shots_ = 0;
 };
 
-// Шрифт (0 — Condensed, 1 — Mono) и ширина окна: 800 — без масштаба, 1000 —
-// масштаб Windows 125 % (меню и поле 800×600 в масштабе), 1200 — меню при
-// масштабе 150 % и поле замера во всё окно, 1200×900 (D-42, D-50, D-52).
-using Run = std::tuple<int, int>;
+// Шрифт (0 — Condensed, 1 — Mono), ширина окна и язык: 800 — без масштаба,
+// 1000 — масштаб Windows 125 % (меню и поле 800×600 в масштабе), 1200 — меню
+// при масштабе 150 % и поле замера во всё окно, 1200×900 (D-42, D-50, D-52);
+// на английском — ещё и ни одной надписи с кириллицей (D-54).
+using Run = std::tuple<int, int, core::Lang>;
 constexpr int kBigWindow = 1200;
 
 std::string run_name(const Run& run) {
-    const auto [font, width] = run;
+    const auto [font, width, language] = run;
     std::string name = font == 1 ? "mono" : "condensed";
     if (width != core::kWindowWidth) name += std::format("_{}", width);
+    if (language == core::Lang::En) name += "_en";
     return name;
 }
+
+// Язык теста — и обратно русский: язык один на программу.
+class LangScope {
+public:
+    explicit LangScope(core::Lang language) { core::set_lang(language); }
+    ~LangScope() { core::set_lang(core::Lang::Ru); }
+    LangScope(const LangScope&) = delete;
+    LangScope& operator=(const LangScope&) = delete;
+};
 
 class ScreensTest : public ::testing::TestWithParam<Run> {};
 
 TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
-    const auto [font, width] = GetParam();
+    const auto [font, width, language] = GetParam();
+    const LangScope lang_scope(language);
     Sdl sdl(width);
     ASSERT_TRUE(sdl.ok()) << SDL_GetError();
     std::string problem;
@@ -327,8 +340,11 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         tour.click(center(core::mini_button(core::MiniButton::History)));
         tour.shot("history");
         tour.screens().message(
-            "Проверка уведомления: длинный текст переносится и не выходит за окно — "
-            "D:\\Очень\\длинная\\папка\\сохранений\\AimTrainer\\");
+            language == core::Lang::En
+                ? "Notification check: a long text wraps and stays inside the window — "
+                  "D:\\Very\\long\\saves\\folder\\path\\AimTrainer\\"
+                : "Проверка уведомления: длинный текст переносится и не выходит за окно — "
+                  "D:\\Очень\\длинная\\папка\\сохранений\\AimTrainer\\");
         tour.frame();  // уведомление появляется с первого кадра, где нарисовано
         tour.wait(core::ms(400));
         tour.shot("history_toast");
@@ -353,12 +369,14 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         tour.frame();  // уведомление «Тема … записана»
         tour.wait(core::ms(400));
         tour.shot("theme_saved");
-        EXPECT_EQ(tour.profile().settings.theme, "Своя 1");
-        EXPECT_TRUE(platform::Storage(dir + "themes/").exists("Своя 1.ini"));
+        const std::string custom = core::trf("Своя {}", 1);
+        EXPECT_EQ(tour.profile().settings.theme, custom);
+        EXPECT_TRUE(platform::Storage(dir + "themes/").exists(custom + ".ini"));
         tour.key(core::Key::Escape);
 
         tour.screens().shutdown();
         EXPECT_EQ(tour.screens().clipped_texts(), 0U) << "надписи не поместились — журнал теста";
+        EXPECT_EQ(tour.screens().untranslated_texts(), 0U) << "надписи без перевода — журнал теста";
     }
     std::filesystem::remove_all(dir);
 }
@@ -372,8 +390,13 @@ std::string test_name(const ::testing::TestParamInfo<Run>& info) {
 
 INSTANTIATE_TEST_SUITE_P(BothFonts, ScreensTest,
                          ::testing::Combine(::testing::Values(0, 1),
-                                            ::testing::Values(core::kWindowWidth, 1000,
-                                                              kBigWindow)),
+                                            ::testing::Values(core::kWindowWidth, 1000, kBigWindow),
+                                            ::testing::Values(core::Lang::Ru)),
+                         test_name);
+INSTANTIATE_TEST_SUITE_P(English, ScreensTest,
+                         ::testing::Values(Run{0, core::kWindowWidth, core::Lang::En},
+                                           Run{1, core::kWindowWidth, core::Lang::En},
+                                           Run{1, kBigWindow, core::Lang::En}),
                          test_name);
 
 }  // namespace

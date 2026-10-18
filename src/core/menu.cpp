@@ -84,6 +84,8 @@ void Menu::click_settings(Vec2 p) {
     } else if (settings_toggle(kSettingsFontRow).contains(p)) {
         s.font = (s.font + 1) % kFontCount;
         requests_.emplace_back(SaveProfile{});
+    } else if (settings_toggle(kSettingsLanguageRow).contains(p)) {
+        requests_.emplace_back(NextLanguage{});
     } else if (settings_toggle(kSettingsMenuEffectsRow).contains(p)) {
         s.menu_effects = !s.menu_effects;
         requests_.emplace_back(SaveProfile{});

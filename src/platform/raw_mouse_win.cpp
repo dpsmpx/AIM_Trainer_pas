@@ -48,6 +48,7 @@ constexpr ULONG kPenOrTouchMask = 0xFFFFFF00;
 constexpr ULONG kPenOrTouchSignature = 0xFF515700;
 
 std::string win32_error(const char* call) {
+    // Журнал — не переводится.
     return std::string(call) + ": ошибка Windows " + std::to_string(GetLastError());
 }
 
@@ -125,7 +126,7 @@ void RawMouse::Impl::run() {
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
     finish_start(true, {});
 
-    std::string why = "поток сырого ввода остановлен";
+    std::string why = "поток сырого ввода остановлен";  // не переводится
     for (;;) {
         // MWMO_INPUTAVAILABLE — проснуться и на ввод, который уже лежит в
         // очереди, а не только на новый.
@@ -133,6 +134,7 @@ void RawMouse::Impl::run() {
             MsgWaitForMultipleObjectsEx(1, &stop_event, INFINITE, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
         if (woke == WAIT_OBJECT_0) break;  // сигнал остановки
         if (woke != WAIT_OBJECT_0 + 1) {
+            // Не переводится.
             why = "поток сырого ввода остановился — " + win32_error("MsgWaitForMultipleObjectsEx");
             break;
         }
@@ -193,6 +195,7 @@ void RawMouse::Impl::handle(HRAWINPUT input, core::Nanoseconds time) {
 
 RawMouse::RawMouse() : impl_(std::make_unique<Impl>()) {
     if (g_receiver_taken.exchange(true)) {
+        // Не переводится.
         impl_->problem = "сырой ввод мыши уже получает другой приёмник в этой программе";
         return;
     }
@@ -207,6 +210,7 @@ RawMouse::RawMouse() : impl_(std::make_unique<Impl>()) {
     try {
         impl_->thread = std::thread([impl = impl_.get()] { impl->run(); });
     } catch (const std::system_error& e) {
+        // Не переводится.
         impl_->problem = std::string("поток сырого ввода не запущен: ") + e.what();
         return;
     }

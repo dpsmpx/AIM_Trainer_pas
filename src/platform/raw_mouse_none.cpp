@@ -5,7 +5,7 @@
 namespace aim::platform {
 
 struct RawMouse::Impl {
-    std::string problem = "свой поток сырого ввода — только на Windows (D-24)";
+    std::string problem = "свой поток сырого ввода — только на Windows (D-24)";  // не переводится
 };
 
 RawMouse::RawMouse() : impl_(std::make_unique<Impl>()) {}
