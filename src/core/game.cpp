@@ -171,8 +171,10 @@ void Game::click_peek(MouseButton button, View view, Nanoseconds t) {
     const Vec2 crosshair{rules_.field.w / 2.0, rules_.field.h / 2.0};
     const auto shown = [&](const Enemy3D& e) { return e.shown && *e.shown <= t; };
     if (std::none_of(enemies_.begin(), enemies_.end(), shown)) {
-        // Выстрел, когда никого не видно, — фальстарт; кто уже выходит —
-        // заново (D-61).
+        // Выстрел, когда никого не видно, — фальстарт и новый выход
+        // каждого, после новой паузы (D-58, D-61): как у замера на цвет,
+        // стрельба наугад выход не приближает. С одним противником — те же
+        // шаги генератора, что до D-61: прежние реплеи повторяются.
         combo_ = 0;
         ++misses_;
         events_.push_back({.kind = GameEventKind::FalseStart,
@@ -181,7 +183,7 @@ void Game::click_peek(MouseButton button, View view, Nanoseconds t) {
                            .score = score_});
         lose_life(t);
         for (std::size_t i = 0; i < enemies_.size() && !over(); ++i)
-            if (enemies_[i].peek.present(t)) next_peek(i, t);
+            next_peek(i, t);
         return;
     }
     // Попадание — в ближнего на луче из тех, кого видно.
