@@ -244,6 +244,33 @@ TEST(Game, DualNeedsMatchingButton) {
     EXPECT_EQ(g.hits(), 1);
 }
 
+TEST(Game, SideButtonsShootOnlyWithFourColors) {
+    // Кнопки 4 и 5 (D-55): у двух цветов — не выстрел, у четырёх — по своей
+    // цели.
+    ScriptedRandom two;
+    two.ints({200, 200, 1});
+    Game dual(preset(kTwoButtons), two, kT0);
+    show(dual, kT0 + ms(15));
+    dual.click(MouseButton::X1, center_of(dual), kT0 + ms(300));
+    dual.click(MouseButton::X2, center_of(dual), kT0 + ms(310));
+    EXPECT_EQ(dual.shots(), 0);
+
+    ScriptedRandom four;
+    four.ints({200, 200, 2, 600, 400, 3});  // зелёная, потом жёлтая
+    MeasureOptions o = preset(kClassic);
+    o.buttons = Buttons::Four;
+    Game g(o, four, kT0);
+    show(g, kT0 + ms(15));
+    g.click(MouseButton::X2, center_of(g), kT0 + ms(300));
+    EXPECT_EQ(g.misses(), 1) << "зелёная — кнопкой 4, не 5";
+    g.click(MouseButton::X1, center_of(g), kT0 + ms(350));
+    EXPECT_EQ(g.hits(), 1);
+    show(g, kT0 + ms(370));
+    g.click(MouseButton::X2, center_of(g), kT0 + ms(600));
+    EXPECT_EQ(g.hits(), 2);
+    EXPECT_EQ(g.shots(), 3);
+}
+
 TEST(Game, TrackingScoresByHoverWithoutShots) {
     ScriptedRandom rng;
     rng.ints({400, 300, 60});  // место и скорость 60 px/с; unit() 0,5 — масштаб 1, влево

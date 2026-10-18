@@ -21,7 +21,7 @@ const std::array<Preset, kPresetCount> kPresets{{
      1.0},
     {"Две кнопки",
      "Синие круги — ЛКМ, красные — ПКМ. Проверь обе руки.",
-     {.color_buttons = true},
+     {.buttons = Buttons::Two},
      1.0},
     {"Слежение",
      "Удерживай курсор на движущемся круге, пока он не засчитается.",
@@ -42,14 +42,14 @@ MeasureOptions normalized(const MeasureOptions& options) {
     o.duration_s = std::clamp(o.duration_s, kMinDurationS, kMaxDurationS);
     if (o.stimulus == Stimulus::Screen) {
         o.action = defaults.action;
-        o.color_buttons = defaults.color_buttons;
+        o.buttons = defaults.buttons;
         o.moving = defaults.moving;
         o.grows = defaults.grows;
         o.bombs = defaults.bombs;
         o.target_size = defaults.target_size;
         o.lifetime_ms = defaults.lifetime_ms;
     } else if (o.action == Action::Hover) {
-        o.color_buttons = false;
+        o.buttons = Buttons::Left;
         o.bombs = false;
     }
     if (o.ending == Ending::Lives) {
@@ -65,7 +65,7 @@ std::string options_key(const MeasureOptions& options) {
     std::string key = std::string(stimulus_word(o.stimulus));
     if (o.stimulus == Stimulus::Target) {
         key += std::format(";{};{};{};{};{};size={};life={}", action_word(o.action),
-                           o.color_buttons ? "color" : "left", o.moving ? "moving" : "still",
+                           buttons_word(o.buttons), o.moving ? "moving" : "still",
                            o.grows ? "grow" : "full", o.bombs ? "bombs" : "nobombs", o.target_size,
                            o.lifetime_ms);
     }
@@ -86,7 +86,9 @@ std::vector<std::string> describe(const MeasureOptions& options) {
         lines.emplace_back(
             tr(o.action == Action::Hover ? "Действие: наведение" : "Действие: щелчок"));
         if (o.action == Action::Click)
-            lines.emplace_back(tr(o.color_buttons ? "Кнопки: по цвету цели" : "Кнопки: ЛКМ"));
+            lines.emplace_back(tr(o.buttons == Buttons::Four ? "Кнопки: 4 по цвету цели"
+                                  : o.buttons == Buttons::Two ? "Кнопки: по цвету цели"
+                                                              : "Кнопки: ЛКМ"));
         lines.emplace_back(tr(o.moving ? "Движение: да" : "Движение: нет"));
         lines.emplace_back(tr(o.grows ? "Появление: рост и сжатие" : "Появление: сразу полная"));
         if (o.action == Action::Click) lines.emplace_back(tr(o.bombs ? "Бомбы: да" : "Бомбы: нет"));
@@ -105,7 +107,8 @@ std::string describe_short(const MeasureOptions& options) {
         text = tr("цвет окна");
     } else {
         text = tr(o.action == Action::Hover ? "наведение" : "щелчок");
-        if (o.action == Action::Click && o.color_buttons) text += tr(", по цвету");
+        if (o.action == Action::Click && o.buttons == Buttons::Two) text += tr(", по цвету");
+        if (o.action == Action::Click && o.buttons == Buttons::Four) text += tr(", 4 по цвету");
         if (o.moving) text += tr(", движение");
         text += tr(o.grows ? ", рост" : ", сразу");
         if (o.action == Action::Click && o.bombs) text += tr(", бомбы");
@@ -133,9 +136,8 @@ std::optional<int> preset_index(const MeasureOptions& options) {
     const MeasureOptions o = normalized(options);
     for (int i = 0; i < kPresetCount; ++i) {
         const MeasureOptions p = normalized(kPresets.at(static_cast<std::size_t>(i)).options);
-        if (o.stimulus == p.stimulus && o.action == p.action &&
-            o.color_buttons == p.color_buttons && o.moving == p.moving && o.grows == p.grows &&
-            o.bombs == p.bombs)
+        if (o.stimulus == p.stimulus && o.action == p.action && o.buttons == p.buttons &&
+            o.moving == p.moving && o.grows == p.grows && o.bombs == p.bombs)
             return i;
     }
     return std::nullopt;
@@ -152,7 +154,7 @@ int preset_like(const MeasureOptions& options) {
     const MeasureOptions o = normalized(options);
     if (o.stimulus == Stimulus::Screen) return 0;
     if (o.action == Action::Hover) return 3;
-    if (o.color_buttons) return 2;
+    if (o.buttons != Buttons::Left) return 2;
     if (!o.grows) return 4;
     return 1;
 }
@@ -187,7 +189,11 @@ void toggle_option(MeasureOptions& o, OptionRow row) {
         case OptionRow::Action:
             o.action = o.action == Action::Click ? Action::Hover : Action::Click;
             break;
-        case OptionRow::Buttons: o.color_buttons = !o.color_buttons; break;
+        case OptionRow::Buttons:
+            o.buttons = o.buttons == Buttons::Left  ? Buttons::Two
+                        : o.buttons == Buttons::Two ? Buttons::Four
+                                                    : Buttons::Left;
+            break;
         case OptionRow::Moving: o.moving = !o.moving; break;
         case OptionRow::Appear: o.grows = !o.grows; break;
         case OptionRow::Bombs: o.bombs = !o.bombs; break;
@@ -250,7 +256,10 @@ std::string option_value(const MeasureOptions& o, OptionRow row) {
             return std::string(tr(o.stimulus == Stimulus::Screen ? "смена цвета окна" : "цель"));
         case OptionRow::Action:
             return std::string(tr(o.action == Action::Hover ? "наведение" : "щелчок"));
-        case OptionRow::Buttons: return std::string(tr(o.color_buttons ? "по цвету цели" : "ЛКМ"));
+        case OptionRow::Buttons:
+            return std::string(tr(o.buttons == Buttons::Four  ? "4 по цвету цели"
+                                  : o.buttons == Buttons::Two ? "по цвету цели"
+                                                              : "ЛКМ"));
         case OptionRow::Moving: return std::string(tr(o.moving ? "да" : "нет"));
         case OptionRow::Appear: return std::string(tr(o.grows ? "рост и сжатие" : "сразу полная"));
         case OptionRow::Bombs: return std::string(tr(o.bombs ? "да" : "нет"));
@@ -289,11 +298,12 @@ TargetRules target_rules(const MeasureOptions& options) {
     TargetRules rules;
     rules.lifetime = ms(static_cast<std::uint64_t>(o.lifetime_ms));
     rules.grows = o.grows;
-    rules.two_buttons = o.action == Action::Click && o.color_buttons;
+    if (o.action == Action::Click)
+        rules.colors = o.buttons == Buttons::Four ? 4 : o.buttons == Buttons::Two ? 2 : 1;
     rules.moves = o.moving;
     rules.hover = o.action == Action::Hover;
     rules.bombs = o.action == Action::Click && o.bombs;
-    rules.top_reserve = rules.two_buttons ? kDualTopReserve : 0;
+    rules.top_reserve = rules.colors > 1 ? kDualTopReserve : 0;
     return rules;
 }
 
@@ -307,6 +317,15 @@ std::string_view action_word(Action a) {
 
 std::string_view ending_word(Ending e) {
     return e == Ending::Time ? "time" : "lives";
+}
+
+std::string_view buttons_word(Buttons b) {
+    switch (b) {
+        case Buttons::Left: return "left";
+        case Buttons::Two: return "color";
+        case Buttons::Four: return "color4";
+    }
+    return "left";
 }
 
 std::optional<Stimulus> parse_stimulus(std::string_view word) {
@@ -324,6 +343,13 @@ std::optional<Action> parse_action(std::string_view word) {
 std::optional<Ending> parse_ending(std::string_view word) {
     if (word == "lives") return Ending::Lives;
     if (word == "time") return Ending::Time;
+    return std::nullopt;
+}
+
+std::optional<Buttons> parse_buttons(std::string_view word) {
+    if (word == "left") return Buttons::Left;
+    if (word == "color") return Buttons::Two;
+    if (word == "color4") return Buttons::Four;
     return std::nullopt;
 }
 

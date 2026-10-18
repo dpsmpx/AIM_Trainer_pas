@@ -12,7 +12,7 @@
 
 namespace aim::core {
 
-const std::array<ThemeKey, 37> kThemeKeys{{
+const std::array<ThemeKey, 39> kThemeKeys{{
     {"background", &Theme::background, -1, "фон окна"},
     {"accent", &Theme::accent, -1, "акцент: разделы справки, полоса прокрутки, график, рамки"},
     {"text", &Theme::text, -1, "основной текст"},
@@ -23,6 +23,8 @@ const std::array<ThemeKey, 37> kThemeKeys{{
     {"warn", &Theme::warn, -1, "предупреждение: «Фальстарт»"},
     {"target_left", &Theme::target_left, -1, "цель для ЛКМ"},
     {"target_right", &Theme::target_right, -1, "цель для ПКМ"},
+    {"target_button4", &Theme::target_button4, -1, "цель для кнопки 4"},
+    {"target_button5", &Theme::target_button5, -1, "цель для кнопки 5"},
     {"signal", &Theme::signal, -1, "замер на цвет: окно после смены цвета"},
     {"bomb", &Theme::bomb, -1, "бомба"},
     {"bomb_cross", &Theme::bomb_cross, -1, "крест на бомбе"},

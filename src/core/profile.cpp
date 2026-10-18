@@ -144,9 +144,10 @@ FinishResult finish_game(Profile& profile, const RunRecord& run) {
     try_unlock(kFirstRun, runs >= 1);
     try_unlock(kSniper, summary.shots >= kRecordMinShots && summary.accuracy >= kSniperAccuracy);
     try_unlock(kVeteran, runs >= kVeteranRuns);
-    try_unlock(kTwoHands,
-               summary.options.color_buttons && summary.options.action == Action::Click &&
-                   summary.options.stimulus == Stimulus::Target && summary.score >= kTwoHandsScore);
+    try_unlock(kTwoHands, summary.options.buttons != Buttons::Left &&
+                              summary.options.action == Action::Click &&
+                              summary.options.stimulus == Stimulus::Target &&
+                              summary.score >= kTwoHandsScore);
     return result;
 }
 

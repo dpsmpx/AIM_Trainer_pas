@@ -135,7 +135,10 @@ void Game::click_screen(MouseButton button, Vec2 point, Nanoseconds t) {
 
 void Game::click_target(MouseButton button, Vec2 point, Nanoseconds t) {
     if (rules_.hover) return;
-    if (button != MouseButton::Left && button != MouseButton::Right) return;
+    // Кнопки 4 и 5 — только у целей четырёх цветов (D-55); иначе не выстрел.
+    const bool side = button == MouseButton::X1 || button == MouseButton::X2;
+    if (side ? rules_.colors < 4 : button != MouseButton::Left && button != MouseButton::Right)
+        return;
     ++shots_;
     const HitInfo info = target_.hit(point, button, t);
     if (info.bomb) {

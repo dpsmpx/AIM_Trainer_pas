@@ -48,7 +48,7 @@ std::string write_profile(const Profile& p, std::string_view newline) {
     const MeasureOptions& c = p.custom;
     line(std::format("custom.stimulus={}", stimulus_word(c.stimulus)));
     line(std::format("custom.action={}", action_word(c.action)));
-    line(std::format("custom.buttons={}", c.color_buttons ? "color" : "left"));
+    line(std::format("custom.buttons={}", buttons_word(c.buttons)));
     line(std::format("custom.moving={}", c.moving ? 1 : 0));
     line(std::format("custom.appear={}", c.grows ? "grow" : "full"));
     line(std::format("custom.bombs={}", c.bombs ? 1 : 0));
@@ -132,7 +132,11 @@ bool apply(std::string_view key, std::string_view value, Profile& p) {
         if (v) c.action = *v;
         return v.has_value();
     }
-    if (key == "custom.buttons") return as_word(c.color_buttons, "color", "left");
+    if (key == "custom.buttons") {
+        const std::optional<Buttons> v = parse_buttons(value);
+        if (v) c.buttons = *v;
+        return v.has_value();
+    }
     if (key == "custom.moving") return as_bool(c.moving);
     if (key == "custom.appear") return as_word(c.grows, "grow", "full");
     if (key == "custom.bombs") return as_bool(c.bombs);

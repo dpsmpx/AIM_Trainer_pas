@@ -30,7 +30,7 @@ TEST(ProfileFile, WriteThenReadKeepsEverything) {
     p.achievements[7] = true;
     p.custom = {.stimulus = Stimulus::Screen,
                 .action = Action::Hover,
-                .color_buttons = true,
+                .buttons = Buttons::Four,
                 .moving = true,
                 .grows = false,
                 .bombs = false,
@@ -88,7 +88,7 @@ TEST(ProfileFile, CustomItemAndItsBadValues) {
     const LoadedProfile loaded = read_profile(text);
     EXPECT_EQ(loaded.profile.preset, kCustomItem);
     EXPECT_EQ(loaded.profile.custom.stimulus, Stimulus::Target) << "слово не то — по умолчанию";
-    EXPECT_TRUE(loaded.profile.custom.color_buttons);
+    EXPECT_EQ(loaded.profile.custom.buttons, Buttons::Two);
     EXPECT_EQ(loaded.profile.custom.target_size, 40) << "вне границ — по умолчанию";
     EXPECT_EQ(loaded.profile.custom.lives, 7);
     EXPECT_EQ(loaded.reset_fields.size(), 2U) << "custom.stimulus и custom";

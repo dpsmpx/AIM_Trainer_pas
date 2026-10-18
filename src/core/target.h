@@ -33,6 +33,16 @@ struct HitInfo {
     double accuracy = 0.0;  ///< точность попадания 1 − расстояние/радиус, 0…1
 };
 
+/// Кнопка, которой берётся цель цвета color (D-55).
+constexpr MouseButton button_of_color(int color) {
+    switch (color) {
+        case 1: return MouseButton::Right;
+        case 2: return MouseButton::X1;
+        case 3: return MouseButton::X2;
+        default: return MouseButton::Left;
+    }
+}
+
 class Target {
 public:
     /// Новая цель в момент now на поле rules.field. prev — центр прежней
@@ -41,7 +51,8 @@ public:
     /// этой цели быть бомбой (не первая цель замера; правила решают сами).
     ///
     /// Порядок обращений к rng (для тестов): unit — масштаб; between x, y —
-    /// место, по паре на попытку; between(0, 1) — цвет (кнопки по цвету);
+    /// место, по паре на попытку; between(0, цветов − 1) — цвет (кнопки по
+    /// цвету);
     /// unit — бомба (если правила и allow_bomb разрешают); unit —
     /// направление и between — скорость (движение).
     static Target spawn(const TargetRules& rules, int max_radius, Vec2 prev, bool allow_bomb,
@@ -75,7 +86,8 @@ public:
     [[nodiscard]] Vec2 velocity() const { return velocity_; }
     [[nodiscard]] double size_factor() const { return size_factor_; }
     [[nodiscard]] int peak_radius() const { return peak_radius_; }
-    /// 0 — синяя (ЛКМ), 1 — красная (ПКМ, только кнопки по цвету).
+    /// 0 — синяя (ЛКМ); по цвету — 1 красная (ПКМ), 2 зелёная (кнопка 4),
+    /// 3 жёлтая (кнопка 5) (D-55).
     [[nodiscard]] int color() const { return color_; }
     [[nodiscard]] bool is_bomb() const { return bomb_; }
     [[nodiscard]] Nanoseconds spawned_at() const { return spawned_at_; }

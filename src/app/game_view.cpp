@@ -28,9 +28,13 @@ constexpr int kH = core::kWindowHeight;
 // Метка стороны на цели «по цвету» (D-48): полукольцо внутри цели — у ЛКМ
 // слева, у ПКМ справа; не только цвет говорит, какой кнопкой жать.
 void side_mark(Canvas& c, core::Rgba color, int x, int y, int r, int button) {
-    // Углы окна: от низа (π/2) через левый край до верха — левая половина;
-    // от верха (−π/2) через правый край — правая.
-    const double from = button == 1 ? -std::numbers::pi / 2 : std::numbers::pi / 2;
+    // Углы окна (y вниз): от низа (π/2) через левый край до верха — левая
+    // половина, ЛКМ; от верха (−π/2) через правый край — правая, ПКМ; от
+    // правого края (0) через низ — нижняя, кнопка 4; от левого (π) через
+    // верх — верхняя, кнопка 5 (D-55).
+    constexpr double kPi = std::numbers::pi;
+    const std::array<double, 4> starts{kPi / 2, -kPi / 2, 0.0, kPi};
+    const double from = starts.at(static_cast<std::size_t>(std::clamp(button, 0, 3)));
     c.arc(x, y, r * 0.72, from, std::numbers::pi,
           {.color = color, .width = std::max(2, round_int(r * 0.14))});
 }
@@ -55,7 +59,7 @@ void render_target(Canvas& c, const core::Theme& theme, const core::Game& game,
     c.fill_circle(x, y, r, fill);
     // Мельче — метка не видна; цвет есть и так.
     constexpr int kMarkMinRadius = 6;
-    if (game.options().color_buttons && r >= kMarkMinRadius)
+    if (game.options().buttons != core::Buttons::Left && r >= kMarkMinRadius)
         side_mark(c, theme.target_mark, x, y, r, t.color());
     if (game.options().action == core::Action::Hover) {
         // Кольцо наводки: чем ближе к засчитыванию, тем ярче.
@@ -207,17 +211,30 @@ void render_game(Canvas& c, const core::Theme& theme, const core::Game& game, Ef
     const core::Field f = game.field();
     render_hud(c, theme, f, hud_cells(game, fps, now));
 
-    if (!screen && o.action == core::Action::Click && o.color_buttons) {
+    if (!screen && o.action == core::Action::Click && o.buttons != core::Buttons::Left) {
         // Подсказка «какой цвет какой кнопкой» — с теми же метками стороны
-        // (D-48); цели под ней не появляются.
-        c.fill_round_rect(10, 8, 190, 44, 8, 8, theme.overlay);
+        // (D-48, D-55); цели под ней не появляются.
+        struct Slot {
+            int x;  // центр кружка
+            int label_w;
+            const char* label;
+        };
+        constexpr std::array<Slot, 4> kSlots{{
+            {26, 60, "ЛКМ"},
+            {106, 64, "ПКМ"},
+            {190, 24, "4"},
+            {238, 24, "5"},
+        }};
+        const int colors = o.buttons == core::Buttons::Four ? 4 : 2;
+        c.fill_round_rect(10, 8, colors == 4 ? 268 : 190, 44, 8, 8, theme.overlay);
         constexpr int kHintR = 10;
-        c.fill_circle(26, 26, kHintR, theme.target_left);
-        side_mark(c, theme.target_mark, 26, 26, kHintR, 0);
-        c.fill_circle(106, 26, kHintR, theme.target_right);
-        side_mark(c, theme.target_mark, 106, 26, kHintR, 1);
-        c.text_centered(36, 15, 96, 37, core::tr("ЛКМ"), kText, theme.text);
-        c.text_centered(116, 15, 180, 37, core::tr("ПКМ"), kText, theme.text);
+        for (int i = 0; i < colors; ++i) {
+            const Slot& s = kSlots.at(static_cast<std::size_t>(i));
+            c.fill_circle(s.x, 26, kHintR, theme.target(i));
+            side_mark(c, theme.target_mark, s.x, 26, kHintR, i);
+            c.text_centered(s.x + 10, 15, s.x + 10 + s.label_w, 37, core::tr(s.label), kText,
+                            theme.text);
+        }
     }
     if (game.combo() >= 2) {
         c.fill_round_rect(f.w - 130, 10, f.w - 10, 40, 8, 8, theme.overlay);

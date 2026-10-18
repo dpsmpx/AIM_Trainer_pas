@@ -35,7 +35,7 @@ Target Target::spawn(const TargetRules& rules, int max_radius, Vec2 prev, bool a
         if (dx * dx + dy * dy >= min_dist_sq || attempt >= kSpawnAttempts) break;
     }
 
-    target.color_ = rules.two_buttons ? rng.between(0, 1) : 0;
+    target.color_ = rules.colors > 1 ? rng.between(0, rules.colors - 1) : 0;
     target.bomb_ = allow_bomb && rules.bombs && rng.unit() < kBombChance;
     if (rules.moves) {
         const double angle = rng.unit() * 2.0 * std::numbers::pi;
@@ -72,9 +72,7 @@ HitInfo Target::hit(Vec2 p, MouseButton button, Nanoseconds t) const {
         info.bomb = true;
         return info;
     }
-    const MouseButton needed =
-        rules_.two_buttons && color_ == 1 ? MouseButton::Right : MouseButton::Left;
-    if (button != needed) return info;
+    if (button != button_of_color(color_)) return info;
     info.hit = true;
     info.accuracy = std::clamp(1.0 - dist / r, 0.0, 1.0);
     return info;

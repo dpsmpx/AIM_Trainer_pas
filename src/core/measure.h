@@ -22,6 +22,9 @@ enum class Stimulus : std::uint8_t { Target, Screen };
 enum class Action : std::uint8_t { Click, Hover };
 /// Когда замер кончается: по жизням или по времени.
 enum class Ending : std::uint8_t { Lives, Time };
+/// Какими кнопками берутся цели: только ЛКМ или по цвету цели — двумя
+/// кнопками (ЛКМ, ПКМ) или четырьмя (ещё кнопки 4 и 5, D-55).
+enum class Buttons : std::uint8_t { Left, Two, Four };
 
 // Границы опций — конструктор и разбор файла.
 inline constexpr int kMinTargetSize = 20;
@@ -43,7 +46,9 @@ inline constexpr Nanoseconds kScreenMaxDelay = ms(3000);
 struct MeasureOptions {
     Stimulus stimulus = Stimulus::Target;
     Action action = Action::Click;
-    bool color_buttons = false;  ///< синие — ЛКМ, красные — ПКМ; иначе только ЛКМ
+    /// По цвету: синие — ЛКМ, красные — ПКМ, зелёные — кнопка 4, жёлтые —
+    /// кнопка 5 (D-55).
+    Buttons buttons = Buttons::Left;
     bool moving = false;  ///< цель движется и отскакивает от краёв
     bool grows = true;  ///< растёт и сжимается; иначе сразу полного размера
     bool bombs = true;       ///< бывают бомбы
@@ -146,7 +151,7 @@ int reset_out_of_range(MeasureOptions& options);
 struct TargetRules {
     Nanoseconds lifetime = 0;
     bool grows = false;
-    bool two_buttons = false;  ///< синие — ЛКМ, красные — ПКМ; иначе только ЛКМ
+    int colors = 1;  ///< цветов цели по кнопкам: 1 — только ЛКМ, 2 или 4 (D-55)
     bool moves = false;
     bool hover = false;  ///< засчитывается наводкой, щелчки не читаются
     bool bombs = false;
@@ -160,8 +165,10 @@ TargetRules target_rules(const MeasureOptions& options);
 std::string_view stimulus_word(Stimulus s);
 std::string_view action_word(Action a);
 std::string_view ending_word(Ending e);
+std::string_view buttons_word(Buttons b);
 std::optional<Stimulus> parse_stimulus(std::string_view word);
 std::optional<Action> parse_action(std::string_view word);
 std::optional<Ending> parse_ending(std::string_view word);
+std::optional<Buttons> parse_buttons(std::string_view word);
 
 }  // namespace aim::core

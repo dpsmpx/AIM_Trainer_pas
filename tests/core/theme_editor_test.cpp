@@ -5,6 +5,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -76,7 +77,10 @@ TEST(ThemeEditor, ResetRoleTakesBaseColorAlsoForPresetButtons) {
     mine.panel = {5, 6, 7, 8};
     ThemeEditor e;
     e.open(mine, "neon", "моя", false);
-    e.select(33);  // preset_dual — цвет в массиве presets
+    // preset_dual — цвет в массиве presets.
+    const auto dual = std::find_if(kThemeKeys.begin(), kThemeKeys.end(),
+                                   [](const ThemeKey& k) { return k.key == "preset_dual"; });
+    e.select(static_cast<int>(dual - kThemeKeys.begin()));
     ASSERT_EQ(e.key().key, "preset_dual");
     e.reset_role();
     EXPECT_EQ(e.theme().presets.at(2), neon().presets.at(2));

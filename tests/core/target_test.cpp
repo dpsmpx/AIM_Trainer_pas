@@ -52,9 +52,9 @@ TEST(PresetRules, FlagsPerPreset) {
     const TargetRules classic = preset_rules(kClassic, 1000);
     EXPECT_TRUE(classic.grows);
     EXPECT_TRUE(classic.bombs);
-    EXPECT_FALSE(classic.two_buttons);
+    EXPECT_EQ(classic.colors, 1);
     const TargetRules dual = preset_rules(kTwoButtons, 1000);
-    EXPECT_TRUE(dual.two_buttons);
+    EXPECT_EQ(dual.colors, 2);
     EXPECT_EQ(dual.top_reserve, kDualTopReserve);
     const TargetRules tracking = preset_rules(kTracking, 1000);
     EXPECT_FALSE(tracking.grows);
@@ -64,7 +64,7 @@ TEST(PresetRules, FlagsPerPreset) {
     const TargetRules flick = preset_rules(kFlick, 1000);
     EXPECT_FALSE(flick.grows);  // D-21: сразу полный размер
     EXPECT_TRUE(flick.bombs);
-    EXPECT_FALSE(flick.two_buttons);
+    EXPECT_EQ(flick.colors, 1);
 }
 
 TEST(TargetSpawn, SizeFactorAndPeakRadius) {
@@ -207,6 +207,26 @@ TEST(TargetHit, ButtonsByMode) {
     blue.mark_shown(kT0 + ms(16), kT0 + ms(16));
     EXPECT_TRUE(blue.hit({400, 300}, MouseButton::Left, kT0 + ms(500)).hit);
     EXPECT_FALSE(blue.hit({400, 300}, MouseButton::Right, kT0 + ms(500)).hit);
+}
+
+TEST(TargetHit, FourColorsEachByOwnButton) {
+    // Четыре кнопки (D-55): цвет — between(0, 3), берётся только своей
+    // кнопкой.
+    const TargetRules rules = target_rules({.buttons = Buttons::Four});
+    const std::array<MouseButton, 4> buttons{MouseButton::Left, MouseButton::Right, MouseButton::X1,
+                                             MouseButton::X2};
+    for (int color = 0; color < 4; ++color) {
+        ScriptedRandom rng;
+        rng.units({0.5}).ints({400, 300, color});
+        Target t = Target::spawn(rules, 40, {}, false, kT0, rng);
+        ASSERT_EQ(t.color(), color);
+        t.mark_shown(kT0 + ms(16), kT0 + ms(16));
+        for (int b = 0; b < 4; ++b)
+            EXPECT_EQ(t.hit({400, 300}, buttons.at(static_cast<std::size_t>(b)), kT0 + ms(500)).hit,
+                      b == color)
+                << "цвет " << color << ", кнопка " << b;
+        EXPECT_EQ(button_of_color(color), buttons.at(static_cast<std::size_t>(color)));
+    }
 }
 
 TEST(TargetHit, BombAnyButton) {

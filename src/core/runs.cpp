@@ -79,11 +79,11 @@ std::string run_line(const RunRecord& run) {
         "{:04}-{:02}-{:02},{:02}:{:02}:{:02},{},{},{},{},{},{},{},{},{},{},{},{},"
         "{},{},{},{},{},{},{},{:.2f},{:.2f},{:.2f},{:.2f},{},{},{},{}",
         w.year, w.month, w.day, w.hour, w.minute, w.second, s.seed, stimulus_word(o.stimulus),
-        action_word(o.action), o.color_buttons ? "color" : "left", o.moving ? 1 : 0,
-        o.grows ? "grow" : "full", o.bombs ? 1 : 0, o.target_size, o.lifetime_ms,
-        ending_word(o.ending), o.lives, o.duration_s, s.score, s.hits, s.shots, s.misses, s.expired,
-        s.tracked, s.max_combo, s.accuracy, s.precision, s.avg_reaction_ms, s.median_reaction_ms,
-        s.duration_ms, end_word(s.end), s.field.w, s.field.h);
+        action_word(o.action), buttons_word(o.buttons), o.moving ? 1 : 0, o.grows ? "grow" : "full",
+        o.bombs ? 1 : 0, o.target_size, o.lifetime_ms, ending_word(o.ending), o.lives, o.duration_s,
+        s.score, s.hits, s.shots, s.misses, s.expired, s.tracked, s.max_combo, s.accuracy,
+        s.precision, s.avg_reaction_ms, s.median_reaction_ms, s.duration_ms, end_word(s.end),
+        s.field.w, s.field.h);
 }
 
 std::optional<RunRecord> parse_run_line(std::string_view line) {
@@ -104,7 +104,7 @@ std::optional<RunRecord> parse_run_line(std::string_view line) {
     const auto seed = parse_u64(f[2]);
     const auto stimulus = parse_stimulus(f[3]);
     const auto action = parse_action(f[4]);
-    const auto buttons = parse_flag(f[5], "color", "left");
+    const auto buttons = parse_buttons(f[5]);
     const auto moving = parse_flag(f[6], "1", "0");
     const auto grows = parse_flag(f[7], "grow", "full");
     const auto bombs = parse_flag(f[8], "1", "0");
@@ -142,7 +142,7 @@ std::optional<RunRecord> parse_run_line(std::string_view line) {
     s.seed = *seed;
     const MeasureOptions written{.stimulus = *stimulus,
                                  .action = *action,
-                                 .color_buttons = *buttons,
+                                 .buttons = *buttons,
                                  .moving = *moving,
                                  .grows = *grows,
                                  .bombs = *bombs,

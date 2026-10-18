@@ -52,6 +52,20 @@ TEST(Runs, LineRoundTrip) {
     EXPECT_EQ(run_line(back), line);
 }
 
+TEST(Runs, FourButtonsWordRoundTrip) {
+    // Четыре кнопки (D-55) — слово color4 в том же столбце.
+    RunRecord r = sample();
+    r.summary.options.buttons = Buttons::Four;
+    const std::string line = run_line(r);
+    EXPECT_NE(line.find(",click,color4,"), std::string::npos) << line;
+    const auto parsed = parse_run_line(line);
+    ASSERT_TRUE(parsed.has_value());
+    EXPECT_EQ(parsed.value_or(RunRecord{}).summary.options.buttons, Buttons::Four);
+    std::string bad = line;
+    bad.replace(bad.find("color4"), 6, "color5");
+    EXPECT_FALSE(parse_run_line(bad)) << "слово не то — испорченная строка";
+}
+
 TEST(Runs, FieldIsWrittenAndOldLinesAre800x600) {
     // Поле замера — в конце строки (D-52); строка версии 1 — без него.
     RunRecord r = sample();

@@ -5,6 +5,8 @@
 
 #include <gtest/gtest.h>
 
+#include "core/rules.h"
+
 namespace aim::core {
 namespace {
 
@@ -40,7 +42,7 @@ TEST(Constructor, TogglesFlipAndKeepTheRest) {
     toggle_option(o, OptionRow::Bombs);
     toggle_option(o, OptionRow::Ending);
     EXPECT_EQ(o.action, Action::Hover);
-    EXPECT_TRUE(o.color_buttons);
+    EXPECT_EQ(o.buttons, Buttons::Two);
     EXPECT_TRUE(o.moving);
     EXPECT_FALSE(o.grows);
     EXPECT_FALSE(o.bombs);
@@ -90,11 +92,47 @@ TEST(Constructor, PresetLikeForPreview) {
     EXPECT_FALSE(preset_index(o));
     EXPECT_EQ(preset_like(o), 1);
     EXPECT_EQ(combo_name(o), "Свой набор");
-    o.color_buttons = true;
+    o.buttons = Buttons::Two;
     EXPECT_EQ(preset_like(o), 2);
+    o.buttons = Buttons::Four;
+    EXPECT_EQ(preset_like(o), 2) << "четыре кнопки — превью «Двух кнопок»";
+    EXPECT_FALSE(preset_index(o));
     o.action = Action::Hover;
     o.grows = true;
     EXPECT_EQ(preset_like(o), 3);
+}
+
+TEST(Constructor, ButtonsCycleThroughFour) {
+    MeasureOptions o;
+    toggle_option(o, OptionRow::Buttons);
+    EXPECT_EQ(o.buttons, Buttons::Two);
+    EXPECT_EQ(option_value(o, OptionRow::Buttons), "по цвету цели");
+    toggle_option(o, OptionRow::Buttons);
+    EXPECT_EQ(o.buttons, Buttons::Four);
+    EXPECT_EQ(option_value(o, OptionRow::Buttons), "4 по цвету цели");
+    EXPECT_EQ(target_rules(o).colors, 4);
+    EXPECT_EQ(target_rules(o).top_reserve, kDualTopReserve);
+    toggle_option(o, OptionRow::Buttons);
+    EXPECT_EQ(o.buttons, Buttons::Left);
+    EXPECT_EQ(target_rules(o).colors, 1);
+}
+
+TEST(Constructor, FourButtonsKeyIsNewOthersKept) {
+    MeasureOptions o;
+    const std::string left = options_key(o);
+    o.buttons = Buttons::Two;
+    const std::string two = options_key(o);
+    o.buttons = Buttons::Four;
+    const std::string four = options_key(o);
+    EXPECT_NE(four, two);
+    EXPECT_NE(four, left);
+    EXPECT_NE(four.find(";color4;"), std::string::npos) << four;
+    EXPECT_NE(two.find(";color;"), std::string::npos) << "ключ двух кнопок прежний: " << two;
+    o.action = Action::Hover;
+    EXPECT_EQ(normalized(o).buttons, Buttons::Left) << "наведение — без кнопок";
+    for (const Buttons b : {Buttons::Left, Buttons::Two, Buttons::Four})
+        EXPECT_EQ(parse_buttons(buttons_word(b)), b);
+    EXPECT_FALSE(parse_buttons("color5"));
 }
 
 TEST(Constructor, OutOfRangeFromFileGoesToDefault) {

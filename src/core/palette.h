@@ -34,12 +34,14 @@ struct Theme {
     Rgba good;   ///< «Начать замер», «▶», плашка реплея
     Rgba warn;   ///< предупреждение: «Фальстарт»
     // Замер.
-    Rgba target_left;   ///< цель для ЛКМ
-    Rgba target_right;  ///< цель для ПКМ
-    Rgba signal;        ///< замер на цвет: окно после смены цвета
-    Rgba bomb;          ///< бомба
-    Rgba bomb_cross;    ///< крест на бомбе
-    Rgba hud;           ///< ячейки панели замера
+    Rgba target_left;     ///< цель для ЛКМ
+    Rgba target_right;    ///< цель для ПКМ
+    Rgba target_button4;  ///< цель для кнопки 4 (D-55)
+    Rgba target_button5;  ///< цель для кнопки 5
+    Rgba signal;          ///< замер на цвет: окно после смены цвета
+    Rgba bomb;            ///< бомба
+    Rgba bomb_cross;      ///< крест на бомбе
+    Rgba hud;             ///< ячейки панели замера
     Rgba overlay;  ///< плашки поверх замера: серия, подсказка кнопок, реплей
     Rgba trail;    ///< след курсора
     Rgba wave;     ///< волна попадания
@@ -62,8 +64,16 @@ struct Theme {
     std::array<Rgba, kPresetCount> presets;  ///< кнопки наборов по порядку kPresets
     Rgba custom;                             ///< кнопка «Своего набора»
 
-    /// Цель цвета color: 0 — для ЛКМ, 1 — для ПКМ.
-    [[nodiscard]] Rgba target(int color) const { return color == 1 ? target_right : target_left; }
+    /// Цель цвета color: 0 — для ЛКМ, 1 — для ПКМ, 2 — для кнопки 4, 3 — для
+    /// кнопки 5.
+    [[nodiscard]] Rgba target(int color) const {
+        switch (color) {
+            case 1: return target_right;
+            case 2: return target_button4;
+            case 3: return target_button5;
+            default: return target_left;
+        }
+    }
 
     friend bool operator==(const Theme&, const Theme&) = default;
 };
@@ -82,6 +92,8 @@ constexpr Theme dark_theme() {
     t.warn = {255, 120, 100};
     t.target_left = {97, 207, 255, 220};
     t.target_right = {255, 80, 80, 220};
+    t.target_button4 = {90, 220, 110, 220};
+    t.target_button5 = {255, 215, 60, 220};
     t.signal = {46, 180, 90};
     t.bomb = {40, 20, 20, 230};
     t.bomb_cross = {255, 255, 255};
@@ -114,6 +126,8 @@ constexpr Theme neon_theme() {
     t.accent = {180, 80, 255};
     t.target_left = {0, 255, 220, 230};
     t.target_right = {255, 0, 180, 230};
+    t.target_button4 = {120, 255, 60, 230};
+    t.target_button5 = {255, 240, 0, 230};
     t.signal = {0, 230, 140};
     t.particles = {180, 80, 255};
     t.trail = {0, 255, 220};
@@ -128,6 +142,8 @@ constexpr Theme minimal_theme() {
     t.accent = {160, 160, 165};
     t.target_left = {150, 150, 160, 220};
     t.target_right = {180, 140, 140, 220};
+    t.target_button4 = {140, 175, 140, 220};
+    t.target_button5 = {185, 180, 130, 220};
     t.signal = {190, 190, 195};
     t.particles = {150, 150, 155};
     t.trail = {170, 170, 175};

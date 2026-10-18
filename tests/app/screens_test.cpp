@@ -167,8 +167,7 @@ public:
                 mouse_ = c;
             } else if (!target.is_bomb() && r > 8 && target.shown_at() &&
                        t % core::ms(240) < kFrame) {
-                const auto button =
-                    target.color() == 1 ? core::MouseButton::Right : core::MouseButton::Left;
+                const core::MouseButton button = core::button_of_color(target.color());
                 mouse_ = {c.x + r * 0.4, c.y};
                 inputs_.emplace_back(
                     core::ClickInput{.button = button, .position = mouse_, .time = now_});
@@ -373,6 +372,25 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         EXPECT_EQ(tour.profile().settings.theme, custom);
         EXPECT_TRUE(platform::Storage(dir + "themes/").exists(custom + ".ini"));
         tour.key(core::Key::Escape);
+
+        // «Свой набор» с четырьмя кнопками (D-55): подсказка — четыре кружка.
+        for (int i = 0; i < 3 && tour.menu().panel() != core::Panel::None; ++i)
+            tour.key(core::Key::Escape);
+        ASSERT_EQ(tour.menu().panel(), core::Panel::None);
+        tour.wait(core::ms(600));
+        tour.click(center(core::preset_button(core::kCustomItem, core::ms(10'000))));
+        tour.click(center(core::constructor_row(static_cast<int>(core::OptionRow::Buttons))));
+        tour.click(center(core::constructor_row(static_cast<int>(core::OptionRow::Buttons))));
+        ASSERT_EQ(tour.profile().custom.buttons, core::Buttons::Four);
+        tour.shot("constructor_four_buttons");
+        tour.click(center(core::constructor_start()));
+        tour.wait(core::kCountdown);
+        ASSERT_EQ(tour.flow().screen(), core::Screen::Game);
+        tour.play(core::ms(3'000));
+        tour.shot("custom_four_buttons_game");
+        tour.key(core::Key::Escape);
+        tour.wait(core::kResultButtonsDelay);
+        tour.shot("custom_four_buttons_over");
 
         tour.screens().shutdown();
         EXPECT_EQ(tour.screens().clipped_texts(), 0U) << "надписи не поместились — журнал теста";
