@@ -328,10 +328,12 @@ void step_option(MeasureOptions& o, OptionRow row, int delta) {
             o.lifetime_ms =
                 std::clamp(o.lifetime_ms + delta * kLifetimeStepMs, kMinLifetimeMs, kMaxLifetimeMs);
             break;
-        case OptionRow::Targets:
-            o.targets = std::clamp(o.targets + delta, kMinTargets,
-                                   o.stimulus == Stimulus::Peek ? kMaxEnemies : kMaxTargets);
+        case OptionRow::Targets: {
+            // Шаг — от видимого: у 3D не больше kMaxEnemies (D-61).
+            const int most = o.stimulus == Stimulus::Peek ? kMaxEnemies : kMaxTargets;
+            o.targets = std::clamp(std::min(o.targets, most) + delta, kMinTargets, most);
             break;
+        }
         case OptionRow::Amount:
             if (o.ending == Ending::Lives) {
                 o.lives = std::clamp(o.lives + delta, kMinLives, kMaxLives);
@@ -398,7 +400,9 @@ std::string option_value(const MeasureOptions& o, OptionRow row) {
         case OptionRow::Bombs: return std::string(tr(o.bombs ? "да" : "нет"));
         case OptionRow::Size: return std::format("{} px", o.target_size);
         case OptionRow::Lifetime: return trf("{} мс", o.lifetime_ms);
-        case OptionRow::Targets: return std::format("{}", o.targets);
+        // У 3D противников не больше трёх (D-61): видно то, с чем пойдёт
+        // замер.
+        case OptionRow::Targets: return std::format("{}", normalized(o).targets);
         case OptionRow::Ending:
             return std::string(tr(o.ending == Ending::Lives ? "по жизням" : "по времени"));
         case OptionRow::Amount:

@@ -55,6 +55,11 @@ TEST(Constructor, PeekRowsAndShownOrder) {
     }
     toggle_option(o, OptionRow::Walking);
     EXPECT_FALSE(o.walking);
+    // Пять целей у цели — у 3D видно три: с ними пойдёт замер.
+    o.targets = kMaxTargets;
+    EXPECT_EQ(option_value(o, OptionRow::Targets), "3");
+    step_option(o, OptionRow::Targets, -1);
+    EXPECT_EQ(o.targets, 2) << "«−» — от того, что видно";
     // Не больше строк, чем помещается в конструктор.
     for (const Stimulus st : {Stimulus::Target, Stimulus::Screen, Stimulus::Peek})
         for (const Arena a : {Arena::Doorway, Arena::Yard}) {
