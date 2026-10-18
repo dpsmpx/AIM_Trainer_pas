@@ -90,17 +90,20 @@ TargetRules Game::rules_now() const {
     return rules;
 }
 
-void Game::next_signal(Nanoseconds from) {
+Nanoseconds Game::after_pause(Nanoseconds from) {
     const int delay_ms = rng_.between(static_cast<int>(kScreenMinDelay / ms(1)),
                                       static_cast<int>(kScreenMaxDelay / ms(1)));
-    signal_at_ = from + ms(static_cast<std::uint64_t>(delay_ms));
+    return from + ms(static_cast<std::uint64_t>(delay_ms));
+}
+
+void Game::next_signal(Nanoseconds from) {
+    signal_at_ = after_pause(from);
     signal_shown_.reset();
 }
 
 void Game::next_peek(std::size_t slot, Nanoseconds from) {
-    const int delay_ms = rng_.between(static_cast<int>(kPeekMinDelay / ms(1)),
-                                      static_cast<int>(kPeekMaxDelay / ms(1)));
-    const Nanoseconds start = from + ms(static_cast<std::uint64_t>(delay_ms));
+    // Пауза до выхода — как у замера на цвет (D-58).
+    const Nanoseconds start = after_pause(from);
     // Выход — честный с места игрока: в начале за укрытием, вышел — на
     // виду; несколько противников (D-61) не выходят в одно время в одно
     // место. Иначе — заново, до kPeekTries раз; не вышло (игрок зашёл за

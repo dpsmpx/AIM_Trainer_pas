@@ -188,9 +188,6 @@ inline constexpr double kHeadTop = 1.75;
 /// Скорость выхода из-за края и шага на виду, м/с.
 inline constexpr double kPeekSpeed = 4.0;
 inline constexpr double kStrafeSpeed = 2.5;
-/// Пауза до выхода: от и до (как у замера на цвет).
-inline constexpr Nanoseconds kPeekMinDelay = ms(1000);
-inline constexpr Nanoseconds kPeekMaxDelay = ms(3000);
 
 /// Глубина противника за ящиком c, м: прямо за ним, с зазором.
 constexpr double enemy_depth(const Crate& c) {

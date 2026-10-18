@@ -153,6 +153,17 @@ TEST(Achievements, OnHitEvents) {
     EXPECT_EQ(achievements_on_event(p, hit), (std::vector<int>{3, 4}));
     EXPECT_TRUE(achievements_on_event(p, hit).empty());
 
+    // У 3D точность — голова (100 %) или тело: «В яблочко» за голову не
+    // даётся, «Молниеносно» — как у всех.
+    Profile peek;
+    const GameEvent head{.kind = GameEventKind::Hit,
+                         .position = {},
+                         .accuracy = 1.0,
+                         .reaction = ms(149),
+                         .combo = 1,
+                         .score = 26};
+    EXPECT_EQ(achievements_on_event(peek, head, Stimulus::Peek), (std::vector<int>{2}));
+
     Profile q;
     const GameEvent tracked{.kind = GameEventKind::Tracked, .position = {}, .score = 5000};
     EXPECT_TRUE(achievements_on_event(q, tracked).empty()) << "только по попаданию щелчком";

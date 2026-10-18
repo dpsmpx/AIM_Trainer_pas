@@ -327,13 +327,15 @@ void Canvas::polyline(std::span<const IntPoint> points, Pen pen) {
 }
 
 void Canvas::note_language(std::string_view s) {
+    // Только при проверке надписей и английском: в обычной игре строки кадра
+    // не перебираются.
+    if (!check_text_ || core::lang() != core::Lang::En) return;
     // Кириллица UTF-8 — U+0400…U+04FF: первый байт 0xD0…0xD3.
     const bool cyrillic = std::any_of(s.begin(), s.end(), [](char ch) {
         const auto b = static_cast<unsigned char>(ch);
         return b >= 0xD0U && b <= 0xD3U;
     });
-    if (check_text_ && cyrillic && core::lang() == core::Lang::En &&
-        untranslated_.emplace(s).second)
+    if (cyrillic && untranslated_.emplace(s).second)
         SDL_Log("надпись без перевода: %.*s", static_cast<int>(s.size()), s.data());
 }
 

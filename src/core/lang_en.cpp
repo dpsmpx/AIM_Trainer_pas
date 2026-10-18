@@ -143,6 +143,7 @@ constexpr auto kEnglish = std::to_array<Translation>({
     {"Достижения", "Achievements"},
     {"Замеров в истории: {}", "Runs in history: {}"},
     {"{:.0f} мс, фальстартов {}", "{:.0f} ms, false starts {}"},
+    {"{:.0f} мс, промахов {}", "{:.0f} ms, misses {}"},
     {"{} очков, {}%, {:.0f} мс", "{} points, {}%, {:.0f} ms"},
     {" · поле {}×{}", " · field {}×{}"},
     {"Экспорт в CSV", "Export to CSV"},

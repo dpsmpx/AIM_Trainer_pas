@@ -127,13 +127,14 @@ bool unlock(Profile& profile, int achievement) {
     return true;
 }
 
-std::vector<int> achievements_on_event(Profile& profile, const GameEvent& event) {
+std::vector<int> achievements_on_event(Profile& profile, const GameEvent& event,
+                                       Stimulus stimulus) {
     std::vector<int> opened;
     if (event.kind != GameEventKind::Hit) return opened;
     const auto try_unlock = [&](int id, bool condition) {
         if (condition && unlock(profile, id)) opened.push_back(id);
     };
-    try_unlock(kBullseye, event.accuracy >= kPreciseHit);
+    try_unlock(kBullseye, stimulus == Stimulus::Target && event.accuracy >= kPreciseHit);
     try_unlock(kLightning, to_ms(event.reaction) < kFastReactionMs);
     try_unlock(kCombo100, event.combo >= kComboAchievement);
     try_unlock(kThousand, event.score >= kScoreAchievement);

@@ -55,7 +55,7 @@ const core::Theme& Screens::theme() {
     const std::optional<std::string> text = files_.read_theme(name);
     if (!text) {
         theme_ = fallback.theme;
-        message(core::trf("Тема «{}» не найдена — «{}»", name, fallback.name));
+        message(core::trf("Тема «{}» не найдена — «{}»", name, core::tr(fallback.name)));
         return theme_;
     }
     const core::ParsedTheme parsed = core::read_theme(*text);

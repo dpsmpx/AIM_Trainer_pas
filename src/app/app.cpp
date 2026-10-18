@@ -511,7 +511,10 @@ void App::poll_events() {
     while (SDL_PollEvent(&event)) {
         switch (event.type) {
             case SDL_EVENT_QUIT: running_ = false; break;
-            case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED: on_resized(); break;
+            // Масштаб экрана меняет поле и без смены пикселей (развёрнутое
+            // окно, полный экран): поле — пиксели / масштаб (D-52).
+            case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
+            case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED: on_resized(); break;
             case SDL_EVENT_WINDOW_MOVED:
             case SDL_EVENT_WINDOW_RESIZED: track_window(); break;
             case SDL_EVENT_WINDOW_DISPLAY_CHANGED:

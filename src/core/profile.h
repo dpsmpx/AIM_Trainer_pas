@@ -97,9 +97,12 @@ MeasureOptions selected_options(const Profile& profile);
 /// Открыть достижение; true — открыто сейчас, а не раньше.
 bool unlock(Profile& profile, int achievement);
 
-/// Достижения по событию замера: по попаданию — «В яблочко»,
-/// «Молниеносно», «Серия x100», «Тысяча». Возвращает открытые сейчас.
-std::vector<int> achievements_on_event(Profile& profile, const GameEvent& event);
+/// Достижения по событию замера со стимулом stimulus: по попаданию — «В
+/// яблочко» (только у цели: у 3D точность — голова или тело, а не близость
+/// к центру), «Молниеносно», «Серия x100», «Тысяча». Возвращает открытые
+/// сейчас.
+std::vector<int> achievements_on_event(Profile& profile, const GameEvent& event,
+                                       Stimulus stimulus = Stimulus::Target);
 
 struct FinishResult {
     std::vector<int> unlocked;  ///< открытые сейчас достижения

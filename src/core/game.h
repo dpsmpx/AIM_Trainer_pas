@@ -171,6 +171,9 @@ private:
     void respawn(std::size_t slot, Nanoseconds now);
     /// Правила новых целей: с ускорением — короче и быстрее (D-57).
     [[nodiscard]] TargetRules rules_now() const;
+    /// Момент после случайной паузы 1–3 с от from: смена цвета и выход
+    /// противника (kScreenMinDelay…kScreenMaxDelay).
+    Nanoseconds after_pause(Nanoseconds from);
     void next_signal(Nanoseconds from);
     void lose_life(Nanoseconds at);
     void end(EndReason why, Nanoseconds at);

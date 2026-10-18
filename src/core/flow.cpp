@@ -34,7 +34,7 @@ void Flow::pass_game_events() {
     if (!game_) return;
     for (const GameEvent& e : game_->take_events()) {
         events_.emplace_back(e);
-        for (const int id : achievements_on_event(profile_, e))
+        for (const int id : achievements_on_event(profile_, e, game_->options().stimulus))
             events_.emplace_back(AchievementUnlocked{.id = id});
     }
 }
