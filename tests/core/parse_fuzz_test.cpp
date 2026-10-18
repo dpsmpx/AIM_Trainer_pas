@@ -137,11 +137,16 @@ TEST(ParseFuzz, AppState) {
 TEST(ParseFuzz, Runs) {
     std::string csv = runs_file_header("\n");
     RunRecord r = sample_run();
-    for (int i = 0; i < 5; ++i) {
+    for (int i = 0; i < kPresetCount; ++i) {
         csv += run_line(r) + "\n";
         r.summary.score += 7;
         r.summary.options = preset_options(i, PresetSettings{});
     }
+    // 3D на площадке со всеми опциями не по умолчанию (D-60, D-61).
+    r.summary.options.range = Range::Far;
+    r.summary.options.walking = false;
+    r.summary.options.targets = 3;
+    csv += run_line(r) + "\n";
     Mutator mutate(3);
     for (int i = 0; i < kRounds; ++i) {
         std::size_t skipped = 0;
@@ -157,11 +162,14 @@ TEST(ParseFuzz, Runs) {
 TEST(ParseFuzz, Replay) {
     Replay replay;
     replay.run = sample_run();
+    replay.run.summary.options = preset_options(6, PresetSettings{});
     for (int i = 0; i < 40; ++i) {
+        // Клавиши хода 3D — в части шагов кадра (D-60).
         replay.steps.push_back({.kind = ReplayStepKind::Update,
                                 .at = i * 7'000'000LL,
                                 .time = i * 7'000'000LL,
                                 .point = {100.5 + i, 200.25},
+                                .walk = static_cast<std::uint8_t>(i % 3 == 0 ? 0 : i % 16),
                                 .button = MouseButton::Left,
                                 .reason = EndReason::None});
         if (i % 5 == 0)
