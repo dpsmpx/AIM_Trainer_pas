@@ -70,6 +70,7 @@ HitInfo Target::hit(Vec2 p, MouseButton button, Nanoseconds t) const {
     if (r <= 0.0) return info;
     const double dist = std::hypot(p.x - center_.x, p.y - center_.y);
     if (dist > r) return info;
+    info.under = true;
     if (bomb_) {
         // Бомба срабатывает от любой кнопки: сам щелчок по ней — ошибка.
         info.hit = true;

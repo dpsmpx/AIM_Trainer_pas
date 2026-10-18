@@ -263,17 +263,19 @@ void Game::click_target(MouseButton button, Vec2 point, Nanoseconds t) {
     if (side ? rules_.colors < 4 : button != MouseButton::Left && button != MouseButton::Right)
         return;
     ++shots_;
-    // Цель под щелчком — верхняя, то есть нарисованная последней (D-56).
+    // Цель под щелчком — верхняя из показанных, то есть нарисованная
+    // последней (D-56); судит она одна: не той кнопкой по ней — промах, а не
+    // попадание по цели или бомбе под ней.
     std::size_t slot = targets_.size();
     HitInfo info;
     for (std::size_t i = targets_.size(); i-- > 0;) {
         info = targets_[i].hit(point, button, t);
-        if (info.hit) {
+        if (info.under) {
             slot = i;
             break;
         }
     }
-    if (slot == targets_.size()) {
+    if (slot == targets_.size() || !info.hit) {
         // Мимо всех целей или не той кнопкой — промах.
         combo_ = 0;
         ++misses_;

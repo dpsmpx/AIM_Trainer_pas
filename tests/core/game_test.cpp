@@ -419,6 +419,31 @@ TEST(GameTargets, StaggeredStartAndClickTakesTopTarget) {
     EXPECT_EQ(g.lives_left(), 14);
 }
 
+TEST(GameTargets, WrongButtonOnTopTargetIsMissNotHitBelow) {
+    // Верхняя цель судит щелчок одна (D-56): не той кнопкой по ней —
+    // промах, хоть под ней и цель нужного цвета.
+    ScriptedRandom rng;
+    rng.ints({400, 300, 0});  // первая — синяя (ЛКМ)
+    for (int i = 0; i < kSpawnAttempts; ++i)
+        rng.ints({400, 300});  // вторая — там же: места не нашлось
+    rng.ints({1});  // красная (ПКМ)
+    MeasureOptions o = preset(kTwoButtons);
+    o.targets = 2;
+    o.grows = false;
+    o.bombs = false;
+    Game g(o, rng, kT0);
+    ASSERT_EQ(g.targets()[1].center(), g.targets()[0].center());
+    ASSERT_EQ(g.targets()[1].color(), 1);
+    const Nanoseconds t = kT0 + ms(600);
+    g.update(t, {});
+    show(g, t);
+    g.click(MouseButton::Left, {400, 300}, t + ms(10));
+    EXPECT_EQ(g.hits(), 0);
+    EXPECT_EQ(g.misses(), 1);
+    g.click(MouseButton::Right, {400, 300}, t + ms(20));
+    EXPECT_EQ(g.hits(), 1) << "своей кнопкой — по верхней";
+}
+
 TEST(GameTargets, FirstTargetsAreNeverBombs) {
     // unit() = 0 — бомба всякий раз, когда можно: первые N целей — нет.
     ScriptedRandom rng;
