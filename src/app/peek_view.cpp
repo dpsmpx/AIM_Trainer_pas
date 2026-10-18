@@ -119,6 +119,7 @@ void render_peek(Canvas& c, const core::Theme& theme, const core::Game& game,
     };
     const Vec3 eye = core::eye(at);
     std::vector<Item> items;
+    items.reserve(scene.obstacles.size() + game.enemies().size());
     for (const Box& b : scene.obstacles)
         items.push_back({distance_to(b, eye), b, theme.scene_wall, std::nullopt});
     for (const core::Game::Enemy3D& e : game.enemies()) {
