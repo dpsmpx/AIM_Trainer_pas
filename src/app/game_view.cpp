@@ -285,9 +285,13 @@ void render_params(Canvas& c, const core::Theme& theme, const core::MeasureOptio
     int y = 150;
     c.text_centered(kP1, y, kP2, y + 20, core::tr("Параметры"), kText, theme.accent);
     y += 26;
-    for (const std::string& line : core::describe(o)) {
+    // Больше десяти строк с полем (цель со всеми опциями) — плотнее: иначе
+    // «Поле» ложится на заголовок карты промахов под столбцом.
+    const std::vector<std::string> lines = core::describe(o);
+    const int step = lines.size() + 1 > 10 ? 20 : 22;
+    for (const std::string& line : lines) {
         c.pair_centered(kP1, y, kP2, y + 20, line, kText, theme.label, theme.text);
-        y += 22;
+        y += step;
     }
     c.pair_centered(kP1, y, kP2, y + 20, core::trf("Поле: {}×{}", field.w, field.h), kText,
                     theme.label, theme.text);
