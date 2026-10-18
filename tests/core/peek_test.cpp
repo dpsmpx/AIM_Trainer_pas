@@ -156,8 +156,7 @@ TEST(PeekEnemy, YardHasFairPeeksFromStartInEveryRange) {
                     for (Nanoseconds t = kT0; t < kT0 + ms(3000); t += ms(50)) {
                         const Enemy e = p.enemy_at(t);
                         for (const Box& b : yard.obstacles) {
-                            const bool apart = e.body.max.x <= b.min.x ||
-                                               e.body.min.x >= b.max.x ||
+                            const bool apart = e.body.max.x <= b.min.x || e.body.min.x >= b.max.x ||
                                                e.body.max.z <= b.min.z || e.body.min.z >= b.max.z;
                             EXPECT_TRUE(apart) << "ящик " << c << " задевает";
                         }

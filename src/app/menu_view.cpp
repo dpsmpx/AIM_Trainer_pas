@@ -118,6 +118,38 @@ void render_preview(Canvas& c, const core::Theme& theme, int kind, int ax, int a
             cross(ax, ay, theme.text);
             break;
         }
+        case 6: {  // 3D: противник выходит из-за ящика — по очереди ближнего,
+                   // дальнего и среднего (D-61)
+            c.fill_round_rect(ax - 110, ay - 60, ax + 110, ay + 60, 8, 8, theme.scene_far);
+            c.fill_rect(ax - 110, ay + 4, ax + 110, ay + 60, theme.scene_floor);
+            struct Box2 {
+                int x;       // середина ящика
+                int bottom;  // низ ящика
+                int half;    // половина ширины; высота — так же
+            };
+            constexpr std::array<Box2, 3> kBoxes{{{-62, 52, 24}, {8, 18, 9}, {62, 32, 15}}};
+            const long long round = timer / 2400;
+            const auto& box = kBoxes.at(static_cast<std::size_t>(round % 3));
+            const double cycle = timer_mod(2400) / 2400;
+            const double out = cycle < 0.2   ? cycle / 0.2
+                               : cycle < 0.6 ? 1.0
+                               : cycle < 0.8 ? 1.0 - (cycle - 0.6) / 0.2
+                                             : 0.0;
+            // Противник — того же масштаба, что ящик, и ниже его: за ящиком
+            // не виден.
+            const double k = box.half / 24.0;
+            const int ex = ax + box.x + round_int((box.half + 8 * k) * out);
+            const int foot = ay + box.bottom;
+            const int body_top = foot - round_int(32 * k);
+            c.fill_rect(ex - round_int(7 * k), body_top, ex + round_int(7 * k), foot, theme.enemy);
+            c.fill_circle(ex, body_top - round_int(6 * k), std::max(2, round_int(6 * k)),
+                          theme.enemy);
+            for (const Box2& b : kBoxes)
+                c.fill_rect(ax + b.x - b.half, ay + b.bottom - 2 * b.half, ax + b.x + b.half,
+                            ay + b.bottom, theme.scene_wall);
+            cross(ax, ay, theme.text);
+            break;
+        }
         default: {  // мелькание
             const double flick = timer_mod(500) / 500;
             if (flick < 0.25) {

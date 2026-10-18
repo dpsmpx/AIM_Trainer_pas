@@ -195,8 +195,7 @@ void Game::click_peek(MouseButton button, View view, Nanoseconds t) {
             nearest = *d;
         }
     }
-    const PeekHit where =
-        slot ? enemies_.at(*slot).peek.hit(t, view, spot_) : PeekHit::None;
+    const PeekHit where = slot ? enemies_.at(*slot).peek.hit(t, view, spot_) : PeekHit::None;
     if (where == PeekHit::None) {
         combo_ = 0;
         ++misses_;
@@ -320,8 +319,7 @@ void Game::update(Nanoseconds now, Vec2 cursor, std::uint8_t walk) {
     if (peek_stimulus()) {
         view_ = {.yaw = cursor.x, .pitch = cursor.y};
         // Ходьба — за время кадра с клавишами кадра (D-60).
-        if (options_.walking)
-            spot_ = walked(spot_, walk, view_.yaw, dt, scene_of(options_.arena));
+        if (options_.walking) spot_ = walked(spot_, walk, view_.yaw, dt, scene_of(options_.arena));
         for (std::size_t i = 0; i < enemies_.size() && !over(); ++i) {
             if (!enemies_[i].peek.gone(now)) continue;
             // Противник ушёл, не взятый: как истёкшая цель (D-14).

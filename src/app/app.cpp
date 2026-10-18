@@ -25,6 +25,7 @@
 #include "core/frame_budget.h"
 #include "core/lang.h"
 #include "core/menu.h"
+#include "core/peek.h"
 #include "core/profile.h"
 #include "core/random.h"
 #include "core/screen.h"
@@ -570,8 +571,18 @@ void App::frame() {
     update_look();
     screens_.before_input(flow_, mouse, (held & SDL_BUTTON_LMASK) != 0, now);
     flow_.input(inputs_, now);
-    // У 3D-замера «курсор» кадра — взгляд (D-58).
-    flow_.update(now, looking_ ? core::Vec2{look_.yaw, look_.pitch} : mouse);
+    // У 3D-замера «курсор» кадра — взгляд (D-58), а клавиши хода — WASD по
+    // положению (D-60): состояние SDL — после событий кадра, при потере
+    // фокуса оно сброшено (docs/ARCHITECTURE.md, §10).
+    std::uint8_t walk = 0;
+    if (looking_) {
+        const bool* keys = SDL_GetKeyboardState(nullptr);
+        if (keys[SDL_SCANCODE_W]) walk |= core::kWalkForward;
+        if (keys[SDL_SCANCODE_S]) walk |= core::kWalkBack;
+        if (keys[SDL_SCANCODE_A]) walk |= core::kWalkLeft;
+        if (keys[SDL_SCANCODE_D]) walk |= core::kWalkRight;
+    }
+    flow_.update(now, looking_ ? core::Vec2{look_.yaw, look_.pitch} : mouse, walk);
     screens_.after_update(flow_, mouse, now);
     screens_.render(flow_, mouse, fps_.fps(), now);
     ++frame_;

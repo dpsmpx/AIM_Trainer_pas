@@ -101,7 +101,8 @@ Played play(int preset, Ending ending, int frames, std::uint32_t bot_seed, Field
                 shake = 0.01;
                 const std::array<std::uint8_t, 4> keys{kWalkForward, kWalkLeft, kWalkBack,
                                                        kWalkRight | kWalkForward};
-                if (game_frames % 90 < 30) walk = keys.at(static_cast<std::size_t>(game_frames / 90) % 4);
+                if (game_frames % 90 < 30)
+                    walk = keys.at(static_cast<std::size_t>(game_frames / 90) % 4);
             }
             cursor.x += (goal.x - cursor.x) * 0.3 + jitter(bot) * shake;
             cursor.y += (goal.y - cursor.y) * 0.3 + jitter(bot) * shake;
@@ -184,8 +185,8 @@ TEST(ReplayWalk, WalkingAndThreeEnemiesInTheYardReplaySame) {
     EXPECT_TRUE(p.summary.options.walking);
     EXPECT_GT(p.summary.hits, 0);
     const std::vector<ReplayStep>& steps = p.replay->steps;
-    EXPECT_TRUE(std::any_of(steps.begin(), steps.end(),
-                            [](const ReplayStep& s) { return s.walk != 0; }));
+    EXPECT_TRUE(
+        std::any_of(steps.begin(), steps.end(), [](const ReplayStep& s) { return s.walk != 0; }));
     expect_same(replay_summary(p.replay, ms(90'000)), p.summary);
     const std::optional<Replay> back = read_replay(write_replay(*p.replay));
     ASSERT_TRUE(back.has_value());

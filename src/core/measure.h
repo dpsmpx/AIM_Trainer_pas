@@ -140,6 +140,7 @@ std::string_view combo_name(const MeasureOptions& options);
 enum class OptionRow : std::uint8_t {
     Stimulus,  ///< цель, смена цвета окна или 3D
     Arena,     ///< 3D: проход или площадка (D-61)
+    Range,     ///< 3D на площадке: дальность (D-61)
     Action,    ///< щелчок или наведение
     Buttons,   ///< ЛКМ или по цвету цели
     Moving,
@@ -148,7 +149,6 @@ enum class OptionRow : std::uint8_t {
     Size,
     Lifetime,
     Targets,  ///< целей сразу (D-56); у 3D — противников
-    Range,    ///< 3D на площадке: дальность (D-61)
     Walking,  ///< 3D: ходьба WASD (D-60)
     Ending,   ///< по жизням или по времени
     Amount,   ///< жизни или секунды — по окончанию

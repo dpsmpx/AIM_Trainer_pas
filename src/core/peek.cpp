@@ -350,7 +350,8 @@ bool Peek::in_sight(Nanoseconds t, Spot at) const {
 }
 
 bool Peek::fair_from(Spot at) const {
-    return !in_sight(start_, at) && clear_line(scene_of(arena_), at, head_center(enemy_at(out_at_)));
+    return !in_sight(start_, at) &&
+           clear_line(scene_of(arena_), at, head_center(enemy_at(out_at_)));
 }
 
 std::optional<double> Peek::hit_distance(Nanoseconds t, View v, Spot at) const {

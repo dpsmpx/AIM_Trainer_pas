@@ -39,14 +39,13 @@ TEST(Constructor, PeekRowsAndShownOrder) {
     MeasureOptions o;
     o.stimulus = Stimulus::Peek;
     const std::vector<OptionRow> doorway = shown_rows(o);
-    EXPECT_EQ(doorway, (std::vector<OptionRow>{OptionRow::Stimulus, OptionRow::Arena,
-                                               OptionRow::Moving, OptionRow::Lifetime,
-                                               OptionRow::Targets, OptionRow::Walking,
-                                               OptionRow::Ending, OptionRow::Amount,
-                                               OptionRow::Speedup}));
+    EXPECT_EQ(doorway,
+              (std::vector<OptionRow>{OptionRow::Stimulus, OptionRow::Arena, OptionRow::Moving,
+                                      OptionRow::Lifetime, OptionRow::Targets, OptionRow::Walking,
+                                      OptionRow::Ending, OptionRow::Amount, OptionRow::Speedup}));
     EXPECT_FALSE(shown_row(o, OptionRow::Range));
     o.arena = Arena::Yard;
-    EXPECT_EQ(shown_row(o, OptionRow::Range), 5);
+    EXPECT_EQ(shown_row(o, OptionRow::Range), 2) << "сразу под сценой";
     EXPECT_EQ(shown_row(o, OptionRow::Walking), 6);
     toggle_option(o, OptionRow::Arena);
     EXPECT_EQ(o.arena, Arena::Doorway);
@@ -77,7 +76,8 @@ TEST(Constructor, PeekOptionsNormalizedAndKeyed) {
     EXPECT_EQ(normalized(o).targets, kMaxEnemies);
     o.arena = Arena::Yard;
     o.walking = false;
-    EXPECT_EQ(options_key(normalized(o)), "peek;still;life=1000;yard;range=far;nowalk;lives=15;targets=3");
+    EXPECT_EQ(options_key(normalized(o)),
+              "peek;still;life=1000;yard;range=far;nowalk;lives=15;targets=3");
     MeasureOptions target = o;
     target.stimulus = Stimulus::Target;
     const MeasureOptions n = normalized(target);

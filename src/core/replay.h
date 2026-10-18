@@ -39,7 +39,7 @@ struct ReplayStep {
     ReplayStepKind kind = ReplayStepKind::Update;
     std::int64_t at = 0;  ///< кадр, в котором сделан вызов
     std::int64_t time = 0;  ///< щелчка, показа кадра или конца; у Update — как at
-    Vec2 point;  ///< точка щелчка; у Update — курсор
+    Vec2 point;             ///< точка щелчка; у Update — курсор
     std::uint8_t walk = 0;  ///< у Update — клавиши хода 3D (D-60)
     MouseButton button = MouseButton::Left;
     EndReason reason = EndReason::None;

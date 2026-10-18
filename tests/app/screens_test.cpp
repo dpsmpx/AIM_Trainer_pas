@@ -316,14 +316,26 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
             }
             tour.key(core::Key::Escape);
         }
-        // Конструктор: как есть, со сменой цвета окна и с 3D (D-58).
+        // Строка конструктора с опцией r: только действующие, подряд (D-61).
+        const auto row = [&](core::OptionRow r) {
+            const std::optional<int> at = core::shown_row(tour.profile().custom, r);
+            EXPECT_TRUE(at.has_value()) << static_cast<int>(r);
+            return at.value_or(0);
+        };
+        // Конструктор: как есть, со сменой цвета окна и с 3D (D-58), у 3D —
+        // и площадка (D-61).
         tour.click(center(core::preset_button(core::kCustomItem, core::ms(10'000))));
         tour.shot("constructor");
-        tour.click(center(core::constructor_row(0)));
+        tour.click(center(core::constructor_row(row(core::OptionRow::Stimulus))));
         tour.shot("constructor_screen");
-        tour.click(center(core::constructor_row(0)));
+        tour.click(center(core::constructor_row(row(core::OptionRow::Stimulus))));
         tour.shot("constructor_peek");
-        tour.click(center(core::constructor_row(0)));
+        tour.click(center(core::constructor_row(row(core::OptionRow::Arena))));
+        ASSERT_EQ(tour.profile().custom.arena, core::Arena::Yard);
+        tour.shot("constructor_yard");
+        tour.click(center(core::constructor_row(row(core::OptionRow::Arena))));
+        tour.click(center(core::constructor_row(row(core::OptionRow::Stimulus))));
+        ASSERT_EQ(tour.profile().custom.stimulus, core::Stimulus::Target);
         tour.key(core::Key::Escape);
 
         // Наборы: отсчёт, замер ботом, итог; у «Классики» — реплей с итога.
@@ -407,8 +419,8 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         ASSERT_EQ(tour.menu().panel(), core::Panel::None);
         tour.wait(core::ms(900));  // кнопки меню на месте
         tour.click(center(core::preset_button(core::kCustomItem, core::ms(10'000))));
-        tour.click(center(core::constructor_row(static_cast<int>(core::OptionRow::Buttons))));
-        tour.click(center(core::constructor_row(static_cast<int>(core::OptionRow::Buttons))));
+        tour.click(center(core::constructor_row(row(core::OptionRow::Buttons))));
+        tour.click(center(core::constructor_row(row(core::OptionRow::Buttons))));
         ASSERT_EQ(tour.profile().custom.buttons, core::Buttons::Four);
         tour.shot("constructor_four_buttons");
         tour.click(center(core::constructor_start()));
@@ -427,11 +439,11 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         // Три цели сразу с ускорением (D-56, D-57): ступень — в панели замера.
         tour.wait(core::ms(900));  // кнопки меню на месте
         tour.click(center(core::preset_button(core::kCustomItem, core::ms(10'000))));
-        tour.click(center(core::constructor_plus(static_cast<int>(core::OptionRow::Targets))));
-        tour.click(center(core::constructor_plus(static_cast<int>(core::OptionRow::Targets))));
-        tour.click(center(core::constructor_row(static_cast<int>(core::OptionRow::Speedup))));
+        tour.click(center(core::constructor_plus(row(core::OptionRow::Targets))));
+        tour.click(center(core::constructor_plus(row(core::OptionRow::Targets))));
+        tour.click(center(core::constructor_row(row(core::OptionRow::Speedup))));
         // С движением — самая длинная строка опций: она помещается везде.
-        tour.click(center(core::constructor_row(static_cast<int>(core::OptionRow::Moving))));
+        tour.click(center(core::constructor_row(row(core::OptionRow::Moving))));
         ASSERT_EQ(tour.profile().custom.targets, 3);
         ASSERT_TRUE(tour.profile().custom.speedup);
         tour.shot("constructor_targets_speedup");
@@ -452,6 +464,37 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         tour.click(center(core::mini_button(core::MiniButton::Records)));
         tour.shot("records_custom_long");
         tour.key(core::Key::Escape);
+
+        // 3D на площадке: далеко, три противника, без ходьбы (D-61) — опций
+        // 3D больше всего; бот всё равно жмёт W.
+        tour.wait(core::ms(900));  // кнопки меню на месте
+        tour.click(center(core::preset_button(core::kCustomItem, core::ms(10'000))));
+        tour.click(center(core::constructor_row(row(core::OptionRow::Stimulus))));
+        tour.click(center(core::constructor_row(row(core::OptionRow::Stimulus))));
+        ASSERT_EQ(tour.profile().custom.stimulus, core::Stimulus::Peek);
+        tour.click(center(core::constructor_row(row(core::OptionRow::Arena))));
+        for (int i = 0; i < 3; ++i)
+            tour.click(center(core::constructor_row(row(core::OptionRow::Range))));
+        tour.click(center(core::constructor_row(row(core::OptionRow::Walking))));
+        ASSERT_EQ(tour.profile().custom.range, core::Range::Far);
+        ASSERT_FALSE(tour.profile().custom.walking);
+        ASSERT_EQ(tour.profile().custom.targets, 3) << "три цели — три противника";
+        tour.shot("constructor_yard_far");
+        tour.click(center(core::constructor_start()));
+        tour.wait(core::kCountdown);
+        ASSERT_EQ(tour.flow().screen(), core::Screen::Game);
+        tour.play(core::ms(6'000));
+        EXPECT_EQ(tour.flow().game()->enemies().size(), 3U);
+        EXPECT_EQ(tour.flow().game()->spot(), core::Spot{}) << "без ходьбы — на месте";
+        tour.shot("custom_yard_game");
+        tour.key(core::Key::Escape);
+        tour.wait(core::kResultButtonsDelay);
+        tour.shot("custom_yard_over");
+        tour.wait(core::kResultButtonsDelay);
+        tour.click(
+            center(core::result_button(core::ResultButton::Menu, tour.flow().replay_offered())));
+        tour.wait(core::ms(900));  // кнопки меню на месте
+        tour.shot("menu_custom_yard");
 
         tour.screens().shutdown();
         EXPECT_EQ(tour.screens().clipped_texts(), 0U) << "надписи не поместились — журнал теста";
