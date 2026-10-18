@@ -36,7 +36,9 @@ struct Averages {
     double precision = 0.0;
     double avg_reaction_ms = 0.0;     ///< по замерам с попаданиями
     double median_reaction_ms = 0.0;  ///< по замерам с попаданиями
-    double primary = 0.0;             ///< главная мера
+    /// Главная мера; у мер реакции — только по замерам с реакциями, таких
+    /// нет — пусто (D-59).
+    std::optional<double> primary;
 };
 
 /// Рекорд набора.

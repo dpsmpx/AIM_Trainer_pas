@@ -347,7 +347,9 @@ void render_records(Canvas& c, const core::Theme& th, const core::Profile& profi
         c.text_centered(
             p.x1 + 28, y + 21, p.x2 - 20, y + 40,
             core::trf("рекорд {} · среднее за {}: {} · замеров: {}", best, st.average.runs,
-                      primary_text(st.options, st.average.primary), st.runs),
+                      st.average.primary ? primary_text(st.options, *st.average.primary)
+                                         : std::string("—"),
+                      st.runs),
             kText, th.gold);
     }
     panel_footer(c, th, p,

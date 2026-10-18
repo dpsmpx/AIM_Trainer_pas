@@ -246,6 +246,9 @@ TrueJointTileMaker с PascalABC.NET на C++
     `app/peek_view.h`, `App::update_look`; тесты `PeekView`, `PeekEnemy`,
     `ClickTimer.RawPressCarriesItsMotion`, прогоны и реплеи шестого набора,
     обход экранов; сценарий 48 — `К`
+  - [+] «Среднее за N» мер реакции — только по замерам с реакциями (D-59) —
+    `average_of`; тест `Records.ReactionAverageSkipsRunsWithoutReactions`;
+    сценарий 29 — `М`
   - [ ] Ходьба WASD во всех 3D-замерах: на ходу точно, везде, кроме стен,
     опция «Ходьба» (D-60) — `С`
   - [ ] «Цели на разной дальности»: площадка с ящиками, опции 3D в

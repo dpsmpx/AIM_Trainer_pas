@@ -48,7 +48,7 @@ TEST(Records, BestAndAverageOfLastN) {
     ASSERT_TRUE(st.best.has_value());
     EXPECT_EQ(runs[st.best.value_or(0)].summary.score, 60);
     EXPECT_EQ(st.average.runs, 5);
-    EXPECT_DOUBLE_EQ(st.average.primary, 40) << "50, 20, 30, 40, 60";
+    EXPECT_DOUBLE_EQ(st.average.primary.value_or(0), 40) << "50, 20, 30, 40, 60";
     EXPECT_EQ(st.last, 5U);
     const std::vector<double> recent = recent_primary(runs, classic, 3);
     EXPECT_EQ(recent, (std::vector<double>{30, 40, 60}));
@@ -62,9 +62,27 @@ TEST(Records, ScreenBestIsLowestMedianFromTwentyShots) {
     ASSERT_TRUE(st.best.has_value());
     EXPECT_DOUBLE_EQ(runs[st.best.value_or(0)].summary.median_reaction_ms, 260)
         << "150 — из 5 выстрелов";
-    EXPECT_DOUBLE_EQ(st.average.primary, (150 + 280 + 260 + 300) / 4.0)
+    EXPECT_DOUBLE_EQ(st.average.primary.value_or(0), (150 + 280 + 260 + 300) / 4.0)
         << "в среднее идут все замеры";
     EXPECT_TRUE(lower_is_better(screen));
+}
+
+TEST(Records, ReactionAverageSkipsRunsWithoutReactions) {
+    // D-59: замер реакции без реакций (сразу Esc) в среднее не входит; если
+    // других нет — среднего нет. У очков — как было.
+    const MeasureOptions screen = preset_options(0, {});
+    RunRecord empty = run(screen, 0, 0, 0);
+    std::vector<RunRecord> runs{run(screen, 0, 240), empty};
+    ComboStats st = combo_stats(runs, screen, 50);
+    EXPECT_EQ(st.average.runs, 2);
+    EXPECT_DOUBLE_EQ(st.average.primary.value_or(0), 240);
+    runs = {empty};
+    st = combo_stats(runs, screen, 50);
+    EXPECT_FALSE(st.average.primary.has_value());
+    const MeasureOptions classic = preset_options(1, {});
+    runs = {run(classic, 100), run(classic, 0, 0, 0)};
+    EXPECT_DOUBLE_EQ(combo_stats(runs, classic, 50).average.primary.value_or(-1), 50)
+        << "очки — по всем замерам";
 }
 
 TEST(Records, AllCombosFreshFirst) {

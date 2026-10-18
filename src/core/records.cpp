@@ -36,13 +36,19 @@ namespace {
 Averages average_of(const std::vector<RunRecord>& runs, const std::vector<std::size_t>& picked) {
     Averages avg;
     int with_hits = 0;
+    int with_primary = 0;
+    double primary = 0.0;
     for (const std::size_t i : picked) {
         const GameSummary& s = runs[i].summary;
         ++avg.runs;
         avg.score += s.score;
         avg.accuracy += s.accuracy;
         avg.precision += s.precision;
-        avg.primary += primary_value(s);
+        // Замер реакции без реакций медианы не имеет (D-59).
+        if (!lower_is_better(s.options) || s.hits > 0) {
+            ++with_primary;
+            primary += primary_value(s);
+        }
         if (s.hits > 0) {
             ++with_hits;
             avg.avg_reaction_ms += s.avg_reaction_ms;
@@ -53,8 +59,8 @@ Averages average_of(const std::vector<RunRecord>& runs, const std::vector<std::s
         avg.score /= avg.runs;
         avg.accuracy /= avg.runs;
         avg.precision /= avg.runs;
-        avg.primary /= avg.runs;
     }
+    if (with_primary > 0) avg.primary = primary / with_primary;
     if (with_hits > 0) {
         avg.avg_reaction_ms /= with_hits;
         avg.median_reaction_ms /= with_hits;

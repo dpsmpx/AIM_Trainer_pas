@@ -237,7 +237,7 @@ void render_bottom(Canvas& c, const core::Theme& theme, const core::Profile& pro
         st.best ? primary_text(options, core::primary_value(profile.runs.at(*st.best).summary))
                 : "—";
     const std::string average =
-        st.average.runs > 0 ? primary_text(options, st.average.primary) : "—";
+        st.average.primary ? primary_text(options, *st.average.primary) : "—";
     const int average_runs = st.average.runs > 0 ? st.average.runs : n;
     const std::array<std::string, 3> stats{
         core::trf("Рекорд ({}): {}", measure, best),

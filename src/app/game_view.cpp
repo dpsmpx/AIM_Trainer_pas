@@ -351,7 +351,8 @@ void render_measures(Canvas& c, const core::Theme& theme, const core::Game& game
                       primary(core::primary_value(profile.runs.at(*st.best).summary))),
             theme.gold);
     if (st.average.runs > 0)
-        row(core::trf("Среднее за {}: {}", st.average.runs, primary(st.average.primary)),
+        row(core::trf("Среднее за {}: {}", st.average.runs,
+                      st.average.primary ? primary(*st.average.primary) : std::string("—")),
             theme.gold);
 }
 
