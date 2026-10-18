@@ -8,7 +8,6 @@
 
 #include <cmath>
 #include <cstddef>
-#include <optional>
 #include <vector>
 
 #include "core/random.h"
@@ -617,26 +616,24 @@ TEST(GamePeek, ThreeEnemiesEachCountsFromItsOwnShow) {
     ASSERT_EQ(g.enemies().size(), 3U);
     std::vector<int> hit_slots(3, 0);
     for (Nanoseconds t = kT0; t < kT0 + ms(30'000) && !g.over(); t += ms(5)) {
-        std::optional<std::size_t> aim;
-        for (std::size_t i = 0; i < g.enemies().size(); ++i)
-            if (g.enemies()[i].peek.present(t)) {
-                aim = i;
-                break;
-            }
-        g.update(t, aim ? at_head(g, *aim, t) : look(g.view()));
+        // Вышедший противник, на которого смотрит бот; нет — kNobody.
+        constexpr std::size_t kNobody = 99;
+        std::size_t aim = kNobody;
+        for (std::size_t i = 0; i < g.enemies().size() && aim == kNobody; ++i)
+            if (g.enemies()[i].peek.present(t)) aim = i;
+        g.update(t, aim != kNobody ? at_head(g, aim, t) : look(g.view()));
         g.frame_presented(t, t + ms(1));
         for (std::size_t i = 0; i < g.enemies().size(); ++i)
             for (std::size_t j = i + 1; j < g.enemies().size(); ++j)
                 EXPECT_FALSE(g.enemies()[i].peek.present(t) && g.enemies()[j].peek.present(t) &&
                              g.enemies()[i].peek.overlaps(g.enemies()[j].peek));
-        if (!aim) continue;
-        const Game::Enemy3D& e = g.enemies().at(*aim);
-        if (!e.shown || t < *e.shown + ms(180)) continue;
-        const Nanoseconds shown = *e.shown;
-        g.click(MouseButton::Left, at_head(g, *aim, t), t);
+        if (aim == kNobody) continue;
+        const Nanoseconds shown = g.enemies().at(aim).shown.value_or(t);
+        if (t < shown + ms(180)) continue;
+        g.click(MouseButton::Left, at_head(g, aim, t), t);
         ASSERT_FALSE(g.reactions().empty());
         EXPECT_EQ(g.reactions().back(), t - shown) << "от показа того, в кого попал";
-        ++hit_slots.at(*aim);
+        ++hit_slots.at(aim);
     }
     EXPECT_EQ(g.hits(), hit_slots[0] + hit_slots[1] + hit_slots[2]);
     for (const int n : hit_slots)

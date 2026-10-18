@@ -71,7 +71,7 @@ TEST(Records, ReactionAverageSkipsRunsWithoutReactions) {
     // D-59: замер реакции без реакций (сразу Esc) в среднее не входит; если
     // других нет — среднего нет. У очков — как было.
     const MeasureOptions screen = preset_options(0, {});
-    RunRecord empty = run(screen, 0, 0, 0);
+    const RunRecord empty = run(screen, 0, 0, 0);
     std::vector<RunRecord> runs{run(screen, 0, 240), empty};
     ComboStats st = combo_stats(runs, screen, 50);
     EXPECT_EQ(st.average.runs, 2);
