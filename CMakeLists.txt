@@ -30,10 +30,12 @@ include(CTest)
 include(tools/cmake/dependencies.cmake)
 
 # Версия — git describe при настройке (D-49, AUD-52): справка, журнал,
-# свойства EXE. Исходники без Git (ZIP с GitHub) — «без Git». Настройка
-# повторяется, когда меняется HEAD или ветка: после коммита версия новая.
+# свойства EXE. Исходники без Git (ZIP с GitHub) — «без Git», в справке — на
+# языке интерфейса (AIM_VERSION_FROM_GIT). Настройка повторяется, когда
+# меняется HEAD или ветка: после коммита версия новая.
 find_package(Git QUIET)
 set(AIM_VERSION "без Git")
+set(AIM_VERSION_FROM_GIT false)
 set(AIM_BUILD_NUMBER 0)
 if(GIT_FOUND AND EXISTS "${CMAKE_SOURCE_DIR}/.git/HEAD")
     execute_process(COMMAND "${GIT_EXECUTABLE}" describe --tags --always --dirty
@@ -41,6 +43,7 @@ if(GIT_FOUND AND EXISTS "${CMAKE_SOURCE_DIR}/.git/HEAD")
                     OUTPUT_VARIABLE _aim_describe OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
     if(_aim_git EQUAL 0)
         set(AIM_VERSION "${_aim_describe}")
+        set(AIM_VERSION_FROM_GIT true)
     endif()
     execute_process(COMMAND "${GIT_EXECUTABLE}" rev-list --count HEAD
                     WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}" RESULT_VARIABLE _aim_git

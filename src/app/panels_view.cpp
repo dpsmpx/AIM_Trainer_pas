@@ -99,8 +99,9 @@ void render_help(Canvas& c, const core::Theme& th, int scroll) {
         const core::HelpLine& line = core::kHelp.at(static_cast<std::size_t>(at));
         const int y = top + i * core::kHelpLineH;
         // Версия сборки — для отчёта об ошибке (D-49).
+        const std::string_view version = kVersionFromGit ? kVersion : core::tr("без Git");
         const std::string text = std::string(core::tr(line.text)) +
-                                 (line.version ? std::string(kVersion) : std::string());
+                                 (line.version ? std::string(version) : std::string());
         c.text_centered(p.x1 + 20, y, p.x2 - 30, y + core::kHelpLineH, text,
                         line.heading ? kTextBold : kText, line.heading ? th.accent : th.text);
     }

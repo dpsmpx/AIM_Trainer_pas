@@ -45,7 +45,7 @@ cmake --build --preset windows
 ```
 
 Версию сборки настройка берёт из `git describe` и печатает строкой «DP AIM
-Trainer, версия …»; исходники из ZIP без Git — «без Git» (D-49). Значок и
+Trainer, версия …»; исходники из ZIP без Git — «без Git», в английской справке — «without Git» (D-49, D-54). Значок и
 сведения о версии EXE — ресурс `src/app/aim_trainer.rc.in` (`windres`).
 
 Первая настройка качает SDL 3.4.18, SDL3_ttf 3.2.2, FreeType 2.15.0 и

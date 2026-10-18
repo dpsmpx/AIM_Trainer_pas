@@ -8,5 +8,8 @@
 namespace aim::app {
 
 inline constexpr std::string_view kVersion = "@AIM_VERSION@";
+/// false — исходники без Git: kVersion — «без Git», справка пишет это на
+/// языке интерфейса.
+inline constexpr bool kVersionFromGit = @AIM_VERSION_FROM_GIT@;
 
 }  // namespace aim::app

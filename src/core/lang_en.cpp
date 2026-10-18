@@ -259,6 +259,7 @@ constexpr auto kEnglish = std::to_array<Translation>({
      "lines “key=#RRGGBB”, chosen with “Theme” in the settings"},
     {"О программе", "About"},
     {"DP AIM Trainer, версия ", "DP AIM Trainer, version "},
+    {"без Git", "without Git"},
     {"Реакция на цвет", "Color reaction"},
     {"Окно меняет цвет через случайную паузу — щёлкни как можно быстрее. Щелчок раньше — "
      "фальстарт.",
