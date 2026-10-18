@@ -31,6 +31,23 @@ double edge_at(double z) {
     return kGapHalf * z / kWallFar;
 }
 
+// Тень ящика c из начала замера на глубине противника z (его тело — от
+// z − kBodyHalfDepth до z + kBodyHalfDepth): левый и правый край.
+struct Shade {
+    double left = 0.0;
+    double right = 0.0;
+};
+Shade crate_shade(const Crate& c, double z) {
+    Shade shade{std::numeric_limits<double>::infinity(), -std::numeric_limits<double>::infinity()};
+    for (const double cx : {c.x - kCrateHalfWidth, c.x + kCrateHalfWidth})
+        for (const double cz : {c.z - kCrateHalfDepth, c.z + kCrateHalfDepth})
+            for (const double ez : {z - kBodyHalfDepth, z + kBodyHalfDepth}) {
+                shade.left = std::min(shade.left, cx * ez / cz);
+                shade.right = std::max(shade.right, cx * ez / cz);
+            }
+    return shade;
+}
+
 Box crate_box(const Crate& c) {
     return {{c.x - kCrateHalfWidth, 0.0, c.z - kCrateHalfDepth},
             {c.x + kCrateHalfWidth, kCrateHeight, c.z + kCrateHalfDepth}};
@@ -97,6 +114,28 @@ double scene_hit(const Scene& s, Vec3 from, Vec3 dir) {
     for (const Box& b : s.obstacles)
         check(b);
     return nearest;
+}
+
+// Из глаз игрока в at точку p не закрывает сцена s.
+bool clear_line(const Scene& s, Spot at, Vec3 p) {
+    const Vec3 from = eye(at);
+    const Vec3 to{p.x - from.x, p.y - from.y, p.z - from.z};
+    const double d = length(to);
+    return scene_hit(s, from, {to.x / d, to.y / d, to.z / d}) >= d - 1e-6;
+}
+
+// Хоть одна точка противника e видна из at сквозь сцену s и проходит
+// on_screen: точки передней грани тела и середина головы; передняя — та, что
+// к игроку.
+template <typename OnScreen>
+bool any_seen(const Enemy& e, const Scene& s, Spot at, OnScreen on_screen) {
+    const auto seen = [&](Vec3 p) { return on_screen(p) && clear_line(s, at, p); };
+    const double z = eye(at).z <= e.body.min.z ? e.body.min.z : e.body.max.z;
+    for (const double x :
+         {e.body.min.x + 0.02, (e.body.min.x + e.body.max.x) / 2, e.body.max.x - 0.02})
+        for (const double y : {0.1, 0.7, kBodyHeight - 0.05})
+            if (seen({x, y, z})) return true;
+    return seen(head_center(e));
 }
 
 }  // namespace
@@ -242,14 +281,17 @@ Peek Peek::start(Arena arena, Range range, Nanoseconds start, Nanoseconds exposu
         p.near_x_ = side * inner;
         p.far_x_ = -side * inner;
     } else {
-        // За ящиком дальности — прямо за ним; выходит вбок, ходит дальше от
-        // ящика и обратно.
+        // За ящиком дальности — в его тени из начала замера; выходит вбок из
+        // тени целиком, на случайном шаге от края; ходит дальше от ящика и
+        // обратно.
         const CrateSpan span = crates_of(range);
         p.crate_ = rng.between(span.first, span.end - 1);
         const Crate& crate = kCrates.at(static_cast<std::size_t>(p.crate_));
         p.z_ = crate.z + kCrateHalfDepth + kBodyHalfDepth + 0.15;
-        p.hidden_x_ = crate.x;
-        p.out_x_ = crate.x + side * (kCrateHalfWidth + kBodyHalfWidth + 0.15 + rng.unit() * 0.5);
+        const Shade shade = crate_shade(crate, p.z_);
+        p.hidden_x_ = (shade.left + shade.right) / 2;
+        const double edge = side < 0 ? shade.left : shade.right;
+        p.out_x_ = edge + side * (kBodyHalfWidth + 0.1 + rng.unit() * 0.5);
         p.near_x_ = p.out_x_;
         p.far_x_ = p.out_x_ + side * 1.5;
     }
@@ -295,25 +337,20 @@ bool Peek::overlaps(const Peek& other) const {
 
 bool Peek::visible(Nanoseconds t, View v, Field f, Spot at) const {
     if (!present(t)) return false;
-    const Enemy e = enemy_at(t);
-    const Vec3 from = eye(at);
-    const Scene& s = scene_of(arena_);
-    const auto seen = [&](Vec3 p) {
-        const std::optional<Vec2> on_screen = project(p, v, f, at);
-        if (!on_screen || on_screen->x < 0.0 || on_screen->x > f.w || on_screen->y < 0.0 ||
-            on_screen->y > f.h)
-            return false;
-        const Vec3 to{p.x - from.x, p.y - from.y, p.z - from.z};
-        const double d = length(to);
-        return scene_hit(s, from, {to.x / d, to.y / d, to.z / d}) >= d - 1e-6;
+    const auto on_screen = [&](Vec3 p) {
+        const std::optional<Vec2> q = project(p, v, f, at);
+        return q && q->x >= 0.0 && q->x <= f.w && q->y >= 0.0 && q->y <= f.h;
     };
-    // Точки передней грани тела и голова; передняя — та, что к игроку.
-    const double z = from.z <= e.body.min.z ? e.body.min.z : e.body.max.z;
-    for (const double x :
-         {e.body.min.x + 0.02, (e.body.min.x + e.body.max.x) / 2, e.body.max.x - 0.02})
-        for (const double y : {0.1, 0.7, kBodyHeight - 0.05})
-            if (seen({x, y, z})) return true;
-    return seen(head_center(e));
+    return any_seen(enemy_at(t), scene_of(arena_), at, on_screen);
+}
+
+bool Peek::in_sight(Nanoseconds t, Spot at) const {
+    if (!present(t)) return false;
+    return any_seen(enemy_at(t), scene_of(arena_), at, [](Vec3) { return true; });
+}
+
+bool Peek::fair_from(Spot at) const {
+    return !in_sight(start_, at) && clear_line(scene_of(arena_), at, head_center(enemy_at(out_at_)));
 }
 
 std::optional<double> Peek::hit_distance(Nanoseconds t, View v, Spot at) const {

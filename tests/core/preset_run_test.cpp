@@ -75,15 +75,15 @@ Played play(int preset, Ending ending, Bot bot, Nanoseconds length) {
             if (bot == Bot::Aim && g->options().action == Action::Hover) cursor = t.center();
             const bool ready = bot == Bot::Aim && now - last_click > ms(150);
             if (g->peek_stimulus()) {
-                // 3D (D-58, D-61): «курсор» — взгляд на голову показанного
+                // 3D (D-58, D-61): «курсор» — взгляд на голову вышедшего
                 // противника; выстрел — через 150 мс после его показа. Первые
                 // 300 мс бот идёт вперёд (D-60).
                 if (bot == Bot::Aim && now - game_start < ms(300)) walk = kWalkForward;
                 for (const Game::Enemy3D& e : g->enemies()) {
-                    if (bot != Bot::Aim || !e.shown) continue;
+                    if (bot != Bot::Aim || !e.peek.present(now)) continue;
                     const View v = view_at(head_center(e.peek.enemy_at(now)), g->spot());
                     cursor = {v.yaw, v.pitch};
-                    if (ready && now > *e.shown + ms(150)) {
+                    if (ready && e.shown && now > *e.shown + ms(150)) {
                         in.emplace_back(ClickInput{.position = cursor, .time = now - ms(1)});
                         last_click = now;
                     }

@@ -176,7 +176,8 @@ TEST(ReplayTargets, ManyTargetsWithSpeedupReplaySame) {
 TEST(ReplayWalk, WalkingAndThreeEnemiesInTheYardReplaySame) {
     // Ходьба (D-60) и три противника на площадке (D-61): реплей повторяет
     // замер, клавиши хода — в шагах кадра файла версии 4.
-    const Played p = play(6, Ending::Lives, 3000, 13U, {}, 3);
+    // По времени: случайные выстрелы бота — фальстарты — не кончают замер.
+    const Played p = play(6, Ending::Time, 3000, 13U, {}, 3);
     ASSERT_NE(p.replay, nullptr);
     EXPECT_EQ(p.summary.options.arena, Arena::Yard);
     EXPECT_EQ(p.summary.options.targets, 3);
@@ -229,7 +230,9 @@ TEST(ReplayWalk, VersionThreePeekReplayIsDoorwayWithWalking) {
     EXPECT_EQ(o.arena, Arena::Doorway);
     EXPECT_EQ(o.range, Range::Any);
     EXPECT_TRUE(o.walking);
-    EXPECT_EQ(options_key(o), options_key(preset_options(5, {})));
+    MeasureOptions preset = preset_options(5, {});
+    preset.lives = 5;
+    EXPECT_EQ(options_key(o), options_key(preset)) << "набор прежних замеров — тот же";
 }
 
 class ReplayOfPreset : public ::testing::TestWithParam<int> {};

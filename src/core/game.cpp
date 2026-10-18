@@ -101,19 +101,21 @@ void Game::next_peek(std::size_t slot, Nanoseconds from) {
     const int delay_ms = rng_.between(static_cast<int>(kPeekMinDelay / ms(1)),
                                       static_cast<int>(kPeekMaxDelay / ms(1)));
     const Nanoseconds start = from + ms(static_cast<std::uint64_t>(delay_ms));
-    // Несколько противников (D-61) не выходят в одно время в одно место:
-    // такой выход — заново, до kPeekTries раз.
-    const auto clashes = [&](const Peek& p) {
+    // Выход — честный с места игрока: в начале за укрытием, вышел — на
+    // виду; несколько противников (D-61) не выходят в одно время в одно
+    // место. Иначе — заново, до kPeekTries раз; не вышло — последний.
+    const auto fits = [&](const Peek& p) {
+        if (!p.fair_from(spot_)) return false;
         for (std::size_t i = 0; i < enemies_.size(); ++i)
-            if (i != slot && p.overlaps(enemies_[i].peek)) return true;
-        return false;
+            if (i != slot && p.overlaps(enemies_[i].peek)) return false;
+        return true;
     };
-    constexpr int kPeekTries = 8;
+    constexpr int kPeekTries = 16;
     Peek peek;
     for (int i = 0; i < kPeekTries; ++i) {
         peek = Peek::start(options_.arena, options_.range, start, rules_now().lifetime,
                            rules_.moves, rng_);
-        if (!clashes(peek)) break;
+        if (fits(peek)) break;
     }
     Enemy3D& enemy = enemies_.at(slot);
     enemy.peek = peek;

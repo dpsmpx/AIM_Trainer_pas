@@ -13,6 +13,7 @@
 // Ходьба — WASD относительно взгляда, сквозь стены и ящики нельзя. Всё
 // здесь — без SDL: рисует программа (app/peek_view.h).
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <vector>
@@ -118,7 +119,8 @@ inline constexpr double kWallHalfWidth = 12.0;
 inline constexpr double kEnemyNearZ = 7.0;
 inline constexpr double kEnemyFarZ = 10.0;
 
-/// Площадка: ящик 2 × 2 м в плане 2 × 1 м, противник прячется прямо за ним.
+/// Площадка: ящик 2 × 2 м в плане 2 × 1 м, противник прячется за ним — в
+/// его тени из начала замера.
 struct Crate {
     double x = 0.0;
     double z = 0.0;  ///< середина ящика, м от начала замера
@@ -127,19 +129,21 @@ inline constexpr double kCrateHalfWidth = 1.0;
 inline constexpr double kCrateHalfDepth = 0.5;
 inline constexpr double kCrateHeight = 2.0;
 /// Ящики площадки по дальности: близко, средне, далеко — по четыре.
+/// Раскладка — чтобы из начала замера у каждого ящика хоть одна сторона
+/// выхода была на виду (Peek::fair_from).
 inline constexpr std::array<Crate, 12> kCrates{{
-    {-4.0, 7.0},
-    {3.0, 9.0},
-    {-1.0, 12.0},
-    {5.0, 14.0},
-    {-6.0, 17.0},
+    {-9.0, 7.0},
+    {10.0, 9.0},
+    {-5.0, 12.0},
+    {-4.0, 14.0},
+    {8.0, 17.0},
     {2.0, 20.0},
-    {-3.0, 24.0},
-    {6.0, 27.0},
+    {8.0, 24.0},
+    {-4.0, 27.0},
     {-5.0, 33.0},
-    {1.0, 38.0},
-    {-2.0, 43.0},
-    {4.0, 48.0},
+    {8.0, 38.0},
+    {0.0, 43.0},
+    {-3.0, 48.0},
 }};
 /// Ящики дальности r: первый и за последним в kCrates.
 struct CrateSpan {
@@ -222,6 +226,12 @@ public:
     /// ближнего из нескольких.
     [[nodiscard]] std::optional<double> hit_distance(Nanoseconds t, View v, Spot at = {}) const;
     [[nodiscard]] int side() const { return side_; }
+    /// Из at противник в момент t виден хоть одной точкой при каком-нибудь
+    /// взгляде: его не закрывает сцена.
+    [[nodiscard]] bool in_sight(Nanoseconds t, Spot at) const;
+    /// Выход честный для игрока в at: в начале противник за укрытием, а
+    /// когда вышел — его голова на виду (D-61).
+    [[nodiscard]] bool fair_from(Spot at) const;
     /// Выход other мешает этому: оба на виду в одно время и в одном месте —
     /// у прохода на близкой глубине (ходят от края до края), на площадке —
     /// у одного ящика.

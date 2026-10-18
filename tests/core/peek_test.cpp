@@ -141,22 +141,20 @@ TEST(PeekEnemy, YardEnemyBehindItsCrateInItsRange) {
     }
 }
 
-TEST(PeekEnemy, YardEnemyHiddenByCrateThenSeenFromStart) {
-    // Из начала замера противник не виден за своим ящиком и виден, когда
-    // вышел, — с любой стороны, на любом шаге и на ходу; ящиков не задевает.
+TEST(PeekEnemy, YardHasFairPeeksFromStartInEveryRange) {
+    // Из начала замера у каждого ящика хоть одна сторона — честная: за
+    // ящиком противник скрыт, выйдя — виден (D-61); стоящий виден, пока на
+    // виду (ходящий может зайти за другой ящик), ящиков никто не задевает.
     const Scene& yard = scene_of(Arena::Yard);
-    for (int c = 0; c < static_cast<int>(kCrates.size()); ++c)
+    for (int c = 0; c < static_cast<int>(kCrates.size()); ++c) {
+        int fair = 0;
         for (const int side : {-1, 1})
             for (const double out : {0.0, 1.0})
                 for (const bool moving : {false, true}) {
                     const Peek p = yard_peek(c, side, out, moving);
                     EXPECT_EQ(p.side(), side);
-                    const View look = view_at({p.x_at(kT0), 1.0, p.z()});
-                    EXPECT_FALSE(p.visible(kT0 + ms(1), look, {})) << c;
-                    for (Nanoseconds t = kT0 + ms(600); t < kT0 + ms(1400); t += ms(100)) {
+                    for (Nanoseconds t = kT0; t < kT0 + ms(3000); t += ms(50)) {
                         const Enemy e = p.enemy_at(t);
-                        EXPECT_TRUE(p.visible(t, view_at(head_center(e)), {}))
-                            << "ящик " << c << " сторона " << side << " t " << t;
                         for (const Box& b : yard.obstacles) {
                             const bool apart = e.body.max.x <= b.min.x ||
                                                e.body.min.x >= b.max.x ||
@@ -164,7 +162,37 @@ TEST(PeekEnemy, YardEnemyHiddenByCrateThenSeenFromStart) {
                             EXPECT_TRUE(apart) << "ящик " << c << " задевает";
                         }
                     }
+                    if (!p.fair_from({})) continue;
+                    ++fair;
+                    if (moving) continue;
+                    for (Nanoseconds t = kT0 + ms(600); t < kT0 + ms(1300); t += ms(100))
+                        EXPECT_TRUE(p.visible(t, view_at(head_center(p.enemy_at(t))), {}))
+                            << "ящик " << c << " сторона " << side << " t " << t;
                 }
+        EXPECT_GE(fair, 4) << "ящик " << c;
+    }
+}
+
+TEST(PeekEnemy, DoorwayPeeksAreFairFromStart) {
+    // У прохода из начала замера честен любой выход: прежние реплеи (D-58)
+    // повторяются без перебора.
+    for (const int side : {0, 1})
+        for (const double depth : {0.0, 0.5, 1.0})
+            for (const double out : {0.0, 1.0})
+                for (const bool moving : {false, true}) {
+                    ScriptedRandom rng;
+                    rng.ints({side}).units({depth, out});
+                    const Peek p =
+                        Peek::start(Arena::Doorway, Range::Any, kT0, ms(1000), moving, rng);
+                    EXPECT_TRUE(p.fair_from({})) << side << " " << depth << " " << out;
+                }
+}
+
+TEST(PeekEnemy, NotFairFromBehindTheCover) {
+    // Игрок зашёл за стену прохода: выход оттуда не честен — в начале
+    // противник уже виден.
+    const Peek p = right_peek();
+    EXPECT_FALSE(p.fair_from({p.x_at(kT0), p.z() - 0.6}));
 }
 
 TEST(PeekEnemy, ExistsOnlyDuringItsPeek) {

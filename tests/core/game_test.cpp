@@ -7,8 +7,11 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <cstddef>
+#include <optional>
 #include <vector>
 
+#include "core/random.h"
 #include "core/rules.h"
 #include "scripted_random.h"
 
@@ -533,6 +536,123 @@ TEST(Median, OddEvenAndEmpty) {
     std::vector<double> mostly_300(19, 300.0);
     mostly_300.push_back(2000);
     EXPECT_DOUBLE_EQ(median(mostly_300), 300) << "одна долгая реакция медиану не сдвигает";
+}
+
+// ---- 3D (D-58, D-60, D-61) ----
+
+constexpr int kPeek = 5;
+constexpr int kRange = 6;
+
+Vec2 look(View v) {
+    return {v.yaw, v.pitch};
+}
+
+// Взгляд на голову противника slot в момент t.
+Vec2 at_head(const Game& g, std::size_t slot, Nanoseconds t) {
+    return look(view_at(head_center(g.enemies().at(slot).peek.enemy_at(t)), g.spot()));
+}
+
+TEST(GamePeek, HeadHitReactionFromShownFrameDoublePoints) {
+    // Пауза — 1 с, слева, середина глубины; выход — за 0,3 с.
+    ScriptedRandom rng;
+    Game g(preset(kPeek), rng, kT0);
+    ASSERT_EQ(g.enemies().size(), 1U);
+    const Nanoseconds t = kT0 + ms(1500);
+    g.update(t, at_head(g, 0, t));
+    g.frame_presented(t, t + ms(2));
+    ASSERT_EQ(g.enemies().front().shown, t + ms(2));
+    g.click(MouseButton::Left, at_head(g, 0, t + ms(200)), t + ms(200));
+    const std::vector<GameEvent> events = g.take_events();
+    ASSERT_EQ(events.size(), 1U);
+    EXPECT_EQ(events.front().kind, GameEventKind::Hit);
+    EXPECT_EQ(events.front().reaction, ms(198));
+    EXPECT_DOUBLE_EQ(events.front().accuracy, 1.0) << "в голову — 100 %";
+    EXPECT_EQ(events.front().points, 2 * kBasePoints);
+    EXPECT_GT(g.enemies().front().peek.x_at(t + ms(3000)), -100.0) << "следующий выход";
+    EXPECT_FALSE(g.enemies().front().shown);
+}
+
+TEST(GamePeek, ShotWhenNobodyIsVisibleIsFalseStart) {
+    ScriptedRandom rng;
+    Game g(preset(kPeek), rng, kT0);
+    g.update(kT0 + ms(500), {});
+    g.frame_presented(kT0 + ms(500), kT0 + ms(502));
+    g.click(MouseButton::Left, {}, kT0 + ms(510));
+    const std::vector<GameEvent> events = g.take_events();
+    ASSERT_EQ(events.size(), 1U);
+    EXPECT_EQ(events.front().kind, GameEventKind::FalseStart);
+    EXPECT_EQ(g.misses(), 1);
+    EXPECT_EQ(g.lives_left(), kDefaults.lives - 1);
+    // Вышел, но не виден (взгляд — назад): выстрел — тоже фальстарт, а
+    // противник выходит заново.
+    const Nanoseconds t = kT0 + ms(2000);
+    g.update(t, {180.0, 0.0});
+    g.frame_presented(t, t + ms(2));
+    ASSERT_TRUE(g.enemies().front().peek.present(t));
+    g.click(MouseButton::Left, {180.0, 0.0}, t + ms(5));
+    EXPECT_EQ(g.take_events().front().kind, GameEventKind::FalseStart);
+    EXPECT_FALSE(g.enemies().front().peek.present(t + ms(5))) << "выход — заново, после паузы";
+}
+
+TEST(GamePeek, GoneUnhitIsExpired) {
+    ScriptedRandom rng;
+    Game g(preset(kPeek), rng, kT0);
+    for (Nanoseconds t = kT0; t < kT0 + ms(4000); t += ms(10)) {
+        g.update(t, at_head(g, 0, t));
+        g.frame_presented(t, t + ms(1));
+    }
+    std::vector<GameEvent> events = g.take_events();
+    ASSERT_FALSE(events.empty());
+    EXPECT_EQ(events.front().kind, GameEventKind::Expired);
+    EXPECT_EQ(g.lives_left(), kDefaults.lives - 1);
+}
+
+TEST(GamePeek, ThreeEnemiesEachCountsFromItsOwnShow) {
+    // Площадка, три противника (D-61): каждый со своей паузой; реакция — от
+    // показа того, в кого попал; вместе в одном месте не выходят.
+    MeasureOptions o = preset(kRange);
+    o.targets = 3;
+    EngineRandom rng(20261018U);
+    Game g(o, rng, kT0);
+    ASSERT_EQ(g.enemies().size(), 3U);
+    std::vector<int> hit_slots(3, 0);
+    for (Nanoseconds t = kT0; t < kT0 + ms(30'000) && !g.over(); t += ms(5)) {
+        std::optional<std::size_t> aim;
+        for (std::size_t i = 0; i < g.enemies().size(); ++i)
+            if (g.enemies()[i].peek.present(t)) {
+                aim = i;
+                break;
+            }
+        g.update(t, aim ? at_head(g, *aim, t) : look(g.view()));
+        g.frame_presented(t, t + ms(1));
+        for (std::size_t i = 0; i < g.enemies().size(); ++i)
+            for (std::size_t j = i + 1; j < g.enemies().size(); ++j)
+                EXPECT_FALSE(g.enemies()[i].peek.present(t) && g.enemies()[j].peek.present(t) &&
+                             g.enemies()[i].peek.overlaps(g.enemies()[j].peek));
+        if (!aim) continue;
+        const Game::Enemy3D& e = g.enemies().at(*aim);
+        if (!e.shown || t < *e.shown + ms(180)) continue;
+        const Nanoseconds shown = *e.shown;
+        g.click(MouseButton::Left, at_head(g, *aim, t), t);
+        ASSERT_FALSE(g.reactions().empty());
+        EXPECT_EQ(g.reactions().back(), t - shown) << "от показа того, в кого попал";
+        ++hit_slots.at(*aim);
+    }
+    EXPECT_EQ(g.hits(), hit_slots[0] + hit_slots[1] + hit_slots[2]);
+    for (const int n : hit_slots)
+        EXPECT_GT(n, 0) << "каждый противник засчитывается";
+    EXPECT_EQ(g.misses(), 0);
+}
+
+TEST(GamePeek, WalkingMovesThePlayerWallsStop) {
+    ScriptedRandom rng;
+    Game g(preset(kPeek), rng, kT0);
+    g.update(kT0 + ms(200), {}, kWalkForward);
+    EXPECT_NEAR(g.spot().z, 1.0, 1e-9) << "5 м/с";
+    g.update(kT0 + ms(400), {90.0, 0.0}, kWalkForward);
+    EXPECT_NEAR(g.spot().x, 1.0, 1e-9) << "вперёд — по взгляду";
+    g.update(kT0 + ms(5000), {90.0, 0.0}, kWalkForward);
+    EXPECT_NEAR(g.spot().x, kWallHalfWidth - kPlayerRadius, 0.06) << "край сцены — стена";
 }
 
 }  // namespace

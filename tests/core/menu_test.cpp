@@ -123,7 +123,9 @@ TEST_F(MenuTest, InformationPanelsCloseOnAnyClick) {
 }
 
 TEST_F(MenuTest, CustomItemOpensConstructorAndStartsItsOptions) {
-    // «Свой набор» — шестая кнопка: щелчок открывает конструктор, а не замер.
+    // «Свой набор» — последняя кнопка: щелчок открывает конструктор, а не
+    // замер. Строки конструктора — только действующие, подряд (D-61).
+    const auto row = [&](OptionRow r) { return shown_row(profile_.custom, r).value_or(-1); };
     EXPECT_EQ(menu_.click(click_at(center(preset_button(kCustomItem, kLater)))), std::nullopt);
     ASSERT_EQ(menu_.panel(), Panel::Constructor);
     EXPECT_EQ(menu_.selected_preset(), kCustomItem);
@@ -132,9 +134,9 @@ TEST_F(MenuTest, CustomItemOpensConstructorAndStartsItsOptions) {
     menu_.click(click_at(center(constructor_preset(4))));
     EXPECT_EQ(profile_.custom, preset_options(4, profile_.settings.preset));
     // Переключатель и шаги.
-    menu_.click(click_at(center(constructor_row(static_cast<int>(OptionRow::Ending)))));
+    menu_.click(click_at(center(constructor_row(row(OptionRow::Ending)))));
     EXPECT_EQ(profile_.custom.ending, Ending::Time);
-    const int amount = static_cast<int>(OptionRow::Amount);
+    const int amount = row(OptionRow::Amount);
     menu_.click(click_at(center(constructor_plus(amount))));
     EXPECT_EQ(profile_.custom.duration_s, 70);
     menu_.click(click_at(center(constructor_minus(amount))));
@@ -144,14 +146,23 @@ TEST_F(MenuTest, CustomItemOpensConstructorAndStartsItsOptions) {
     menu_.click(click_at(center(constructor_row(amount))));
     EXPECT_EQ(profile_.custom.duration_s, 50);
     EXPECT_EQ(count<SaveProfile>(menu_.take_requests()), 5) << "каждая правка записывается";
-    // Опция не к замеру не правится: у смены цвета размера цели нет.
-    menu_.click(click_at(center(constructor_row(static_cast<int>(OptionRow::Stimulus)))));
-    const int size = static_cast<int>(OptionRow::Size);
-    menu_.click(click_at(center(constructor_plus(size))));
-    EXPECT_EQ(profile_.custom.target_size, 40);
-    // Стимул по кругу: цвет окна → 3D → цель (D-58).
-    menu_.click(click_at(center(constructor_row(static_cast<int>(OptionRow::Stimulus)))));
-    menu_.click(click_at(center(constructor_row(static_cast<int>(OptionRow::Stimulus)))));
+    // Опции не к замеру не видно: у смены цвета размера цели нет.
+    menu_.click(click_at(center(constructor_row(row(OptionRow::Stimulus)))));
+    EXPECT_EQ(profile_.custom.stimulus, Stimulus::Screen);
+    EXPECT_EQ(row(OptionRow::Size), -1);
+    // Стимул по кругу: цвет окна → 3D → цель (D-58). У 3D — сцена, а на
+    // площадке — ещё дальность (D-61).
+    menu_.click(click_at(center(constructor_row(row(OptionRow::Stimulus)))));
+    EXPECT_EQ(profile_.custom.stimulus, Stimulus::Peek);
+    EXPECT_EQ(row(OptionRow::Range), -1);
+    menu_.click(click_at(center(constructor_row(row(OptionRow::Arena)))));
+    EXPECT_EQ(profile_.custom.arena, Arena::Yard);
+    menu_.click(click_at(center(constructor_row(row(OptionRow::Range)))));
+    EXPECT_EQ(profile_.custom.range, Range::Near);
+    menu_.click(click_at(center(constructor_row(row(OptionRow::Walking)))));
+    EXPECT_FALSE(profile_.custom.walking);
+    menu_.click(click_at(center(constructor_row(row(OptionRow::Stimulus)))));
+    EXPECT_EQ(profile_.custom.stimulus, Stimulus::Target);
     // «Начать замер» — опции «Своего набора», панель закрыта, пункт запомнен.
     const std::optional<MeasureOptions> started =
         menu_.click(click_at(center(constructor_start())));

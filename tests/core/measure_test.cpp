@@ -5,6 +5,8 @@
 
 #include <gtest/gtest.h>
 
+#include <vector>
+
 #include "core/rules.h"
 
 namespace aim::core {
@@ -12,8 +14,12 @@ namespace {
 
 TEST(Constructor, RowsApplyLikeNormalized) {
     MeasureOptions o;
-    for (int r = 0; r < kOptionRows; ++r)
-        EXPECT_TRUE(option_applies(o, static_cast<OptionRow>(r))) << "у цели со щелчком — все";
+    for (int r = 0; r < kOptionRows; ++r) {
+        const auto row = static_cast<OptionRow>(r);
+        const bool only_3d =
+            row == OptionRow::Arena || row == OptionRow::Range || row == OptionRow::Walking;
+        EXPECT_EQ(option_applies(o, row), !only_3d) << "у цели со щелчком — все, кроме 3D";
+    }
     o.action = Action::Hover;
     EXPECT_FALSE(option_applies(o, OptionRow::Buttons)) << "наведение — без кнопок";
     EXPECT_FALSE(option_applies(o, OptionRow::Bombs)) << "и без бомб";
@@ -25,6 +31,66 @@ TEST(Constructor, RowsApplyLikeNormalized) {
         EXPECT_FALSE(option_applies(o, row)) << "смена цвета — без цели";
     EXPECT_TRUE(option_applies(o, OptionRow::Ending));
     EXPECT_TRUE(option_applies(o, OptionRow::Amount));
+}
+
+TEST(Constructor, PeekRowsAndShownOrder) {
+    // 3D (D-61): сцена, ходьба, противников сразу; дальность — только на
+    // площадке. Конструктор показывает только действующие строки подряд.
+    MeasureOptions o;
+    o.stimulus = Stimulus::Peek;
+    const std::vector<OptionRow> doorway = shown_rows(o);
+    EXPECT_EQ(doorway, (std::vector<OptionRow>{OptionRow::Stimulus, OptionRow::Arena,
+                                               OptionRow::Moving, OptionRow::Lifetime,
+                                               OptionRow::Targets, OptionRow::Walking,
+                                               OptionRow::Ending, OptionRow::Amount,
+                                               OptionRow::Speedup}));
+    EXPECT_FALSE(shown_row(o, OptionRow::Range));
+    o.arena = Arena::Yard;
+    EXPECT_EQ(shown_row(o, OptionRow::Range), 5);
+    EXPECT_EQ(shown_row(o, OptionRow::Walking), 6);
+    toggle_option(o, OptionRow::Arena);
+    EXPECT_EQ(o.arena, Arena::Doorway);
+    for (const Range r : {Range::Near, Range::Mid, Range::Far, Range::Any}) {
+        toggle_option(o, OptionRow::Range);
+        EXPECT_EQ(o.range, r) << "дальность — по кругу";
+    }
+    toggle_option(o, OptionRow::Walking);
+    EXPECT_FALSE(o.walking);
+    // Не больше строк, чем помещается в конструктор.
+    for (const Stimulus st : {Stimulus::Target, Stimulus::Screen, Stimulus::Peek})
+        for (const Arena a : {Arena::Doorway, Arena::Yard}) {
+            MeasureOptions any;
+            any.stimulus = st;
+            any.arena = a;
+            EXPECT_LE(shown_rows(any).size(), static_cast<std::size_t>(kShownRowsMax));
+        }
+}
+
+TEST(Constructor, PeekOptionsNormalizedAndKeyed) {
+    // Прочее 3D не берёт; у прохода дальность — любая; ключ набора прежнего
+    // 3D (проход, по одному, с ходьбой) не меняется (D-61).
+    MeasureOptions o = preset_options(5, {});
+    EXPECT_EQ(options_key(o), "peek;still;life=1000;lives=15");
+    o.range = Range::Far;
+    o.targets = 5;
+    EXPECT_EQ(normalized(o).range, Range::Any) << "у прохода — любая";
+    EXPECT_EQ(normalized(o).targets, kMaxEnemies);
+    o.arena = Arena::Yard;
+    o.walking = false;
+    EXPECT_EQ(options_key(normalized(o)), "peek;still;life=1000;yard;range=far;nowalk;lives=15;targets=3");
+    MeasureOptions target = o;
+    target.stimulus = Stimulus::Target;
+    const MeasureOptions n = normalized(target);
+    EXPECT_EQ(n.arena, Arena::Doorway) << "у цели опций 3D нет";
+    EXPECT_EQ(n.range, Range::Any);
+    EXPECT_TRUE(n.walking);
+    const MeasureOptions range = preset_options(6, {});
+    EXPECT_EQ(range.arena, Arena::Yard);
+    EXPECT_EQ(range.range, Range::Any);
+    EXPECT_EQ(range.targets, 1);
+    EXPECT_TRUE(range.walking);
+    EXPECT_EQ(preset_index(range), 6);
+    EXPECT_EQ(preset_like(o), 6);
 }
 
 TEST(Constructor, TogglesFlipAndKeepTheRest) {
