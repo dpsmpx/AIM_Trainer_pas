@@ -91,6 +91,21 @@ TEST(PeekEnemy, ComesOutStaysAndGoesBack) {
     EXPECT_DOUBLE_EQ(p.x_at(kT0 + ms(2000)), hidden);
 }
 
+TEST(PeekEnemy, SeenByItsSideFaceFirst) {
+    // Из-за правого края прохода первой выходит левая боковая грань, её
+    // дальнее ребро; показ — уже по нему (D-12), когда передняя грань ещё за
+    // стеной.
+    const Peek p = right_peek();
+    Nanoseconds first = 0;
+    for (Nanoseconds t = kT0; t < kT0 + ms(1000) && first == 0; t += ms(1))
+        if (p.visible(t, view_at(head_center(p.enemy_at(t))), {})) first = t;
+    ASSERT_GT(first, kT0);
+    const Box body = p.enemy_at(first).body;
+    const double edge_front = kGapHalf * body.min.z / kWallFar;
+    EXPECT_GT(body.min.x + 0.02, edge_front) << "передняя грань ещё за стеной";
+    EXPECT_FALSE(p.visible(first - ms(1), view_at(head_center(p.enemy_at(first))), {}));
+}
+
 TEST(PeekEnemy, HeadBodyOrWall) {
     const Peek p = right_peek();
     const Nanoseconds t = kT0 + ms(900);

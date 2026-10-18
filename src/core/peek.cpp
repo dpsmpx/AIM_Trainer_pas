@@ -1,6 +1,7 @@
 #include "core/peek.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <numbers>
@@ -147,17 +148,27 @@ bool clear_line(const Scene& s, Spot at, Vec3 p) {
 }
 
 // Хоть одна точка противника e видна из at сквозь сцену s и проходит
-// on_screen: точки передней грани тела и середина головы; передняя — та, что
-// к игроку.
+// on_screen: точки передней грани тела (передняя — та, что к игроку),
+// середина головы и четыре вертикальных ребра тела. Из-за угла первой
+// выходит боковая грань, её дальнее ребро — раньше передней грани: без рёбер
+// показ запаздывал на кадры (D-12). Видна точка коробки сквозь сцену — видна
+// и коробка: луч к точке входит в неё через грань к игроку.
 template <typename OnScreen>
 bool any_seen(const Enemy& e, const Scene& s, Spot at, OnScreen on_screen) {
     const auto seen = [&](Vec3 p) { return on_screen(p) && clear_line(s, at, p); };
-    const double z = eye(at).z <= e.body.min.z ? e.body.min.z : e.body.max.z;
-    for (const double x :
-         {e.body.min.x + 0.02, (e.body.min.x + e.body.max.x) / 2, e.body.max.x - 0.02})
-        for (const double y : {0.1, 0.7, kBodyHeight - 0.05})
+    constexpr double kInset = 0.02;
+    const Box& b = e.body;
+    const double z = eye(at).z <= b.min.z ? b.min.z : b.max.z;
+    const std::array<double, 3> heights{0.1, 0.7, kBodyHeight - 0.05};
+    for (const double x : {b.min.x + kInset, (b.min.x + b.max.x) / 2, b.max.x - kInset})
+        for (const double y : heights)
             if (seen({x, y, z})) return true;
-    return seen(head_center(e));
+    if (seen(head_center(e))) return true;
+    for (const double x : {b.min.x + kInset, b.max.x - kInset})
+        for (const double ez : {b.min.z + kInset, b.max.z - kInset})
+            for (const double y : heights)
+                if (seen({x, y, ez})) return true;
+    return false;
 }
 
 }  // namespace
