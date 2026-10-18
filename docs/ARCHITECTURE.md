@@ -327,13 +327,16 @@ R и M работают и в русской раскладке), автопов
 (`SDL_WINDOW_HIDDEN`); `App::restore_window` ставит его по записанному в
 `aim_trainer.ini` — место и размер обычного окна, развёрнуто ли, полный
 экран — и показывает. Записанное место проверяет `core::place_window` по
-рабочим областям мониторов (`SDL_GetDisplayUsableBounds`): верх окна не
-виден ни на одном — окно как при первом запуске; больше монитора — по
-нему. Обычное окно запоминается по `SDL_EVENT_WINDOW_MOVED` и
+рабочим областям мониторов (`SDL_GetDisplayUsableBounds`, главный —
+первым) и рамке окна (`SDL_GetWindowBordersSize`): верх окна не виден ни
+на одном — по центру главного, того же размера, развёрнутое и полный экран
+— как были; окно с рамкой больше монитора — по нему, заголовок — на
+мониторе (§10). Обычное окно запоминается по `SDL_EVENT_WINDOW_MOVED` и
 `SDL_EVENT_WINDOW_RESIZED`, если окно не развёрнуто и не во весь экран
-(`App::track_window`): после выхода из полного экрана окно — прежнее. При
-закрытии — `PlayerFiles::save_window`; последний профиль и папка в файле
-остаются.
+(`App::track_window`): после выхода из полного экрана окно — прежнее;
+развёрнуто ли — и по событиям (`App::maximized_`): у свёрнутого SDL флаг
+снимает. При закрытии — `PlayerFiles::save_window`; последний профиль и
+папка в файле остаются.
 Переходы и ввод экранам —
 `core/flow.h`, что на экранах — `app/screens.h`; текст — DejaVu Sans
 Condensed (по умолчанию) или Sans Mono, настройка «Шрифт», через SDL3_ttf
@@ -590,6 +593,8 @@ CSV» панели «История» копирует историю профи
 | режим relative и свой поток сырого ввода | `WIN_SetRawMouseEnabled` (`SDL_windowsrawinput.c`) регистрирует мышь (`RegisterRawInputDevices`) на окно своего потока, а выключаясь — `RIDEV_REMOVE`: регистрация мыши в процессе одна, так что relative снял бы её с нашего потока насовсем. Поэтому при своём потоке 3D-взгляд — из него, курсор только скрыт и заперт (курсор не переносится — эмуляция переноса не включается) (D-58) |
 | движение в режиме relative | Windows: `WIN_HandleRawMouseInput` шлёт `lLastX`/`lLastY` относительного движения как есть (`SDL_SendMouseMotion(..., true, dx, dy)`), движение пакета — раньше его кнопок. `SDL_PrivateSendMouseMotion`: масштаб системы — только с `SDL_HINT_MOUSE_RELATIVE_SYSTEM_SCALE` (по умолчанию нет), свой множитель — только с `SDL_HINT_MOUSE_RELATIVE_SPEED_SCALE`, целый режим (`integer_mode_flags`) по умолчанию выключен: `xrel`/`yrel` — отсчёты мыши. Linux X11 под Xvfb: `xdotool mousemove_relative` 8 × 25 — поворот на 4,4°, как 200 отсчётов × 0,022° (18 октября 2026) |
 | состояние клавиатуры (`SDL_GetKeyboardState`) | массив `keystate` по положению клавиши (`SDL_Scancode`); меняется, когда SDL ставит событие клавиши в очередь (`SDL_SendKeyboardKeyInternal`), то есть при разборе событий окна — после `SDL_PollEvent` кадра он текущий. Окно потеряло фокус (`SDL_SetKeyboardFocus(NULL)`) — `SDL_ResetKeyboard`: все нажатые клавиши отпущены, с событиями; ход WASD после `Alt+Tab` не «залипает» (D-60) |
+| флаги окна при сворачивании | `SDL_SendWindowEvent` (`SDL_windowevents.c`): `SDL_EVENT_WINDOW_MINIMIZED` снимает `SDL_WINDOW_MAXIMIZED`, `SDL_EVENT_WINDOW_RESTORED` — оба. Программа помнит «развёрнуто» по событиям (`App::maximized_`) и пишет его и для окна, закрытого свёрнутым (D-53) |
+| рамка окна (`SDL_GetWindowBordersSize`) | Windows — `WIN_GetWindowBordersSize`: разница `GetWindowRect` и `GetClientRect` окна, есть и у созданного скрытого окна; не вышло — нули. По ней `place_window` держит заголовок на мониторе (D-53) |
 | кнопки левши в сыром вводе | `WIN_SwapButtons`: переставляются только у события с устройством (`hDevice` не пуст); у сенсорной панели и `SendInput` — уже логические |
 | `SDL_OpenURL` | Windows — `ShellExecuteW(L"open", путь)`: ошибка, если вернул ≤ 32; путь папки открывает Проводник. Linux — сперва портал D-Bus `OpenURI`, иначе `xdg-open` в фоне: `true`, как только процесс запущен, — что файлового менеджера нет, программа не узнает |
 | `SDL_ShowOpenFolderDialog` | Windows — `IFileOpenDialog` с `FOS_PICKFOLDERS` в своём потоке; Linux — портал D-Bus, иначе `zenity --file-selection --directory`. Ответ — в обратный вызов из другого потока; отмена — пустой список, ошибка — `NULL` и `SDL_GetError` |

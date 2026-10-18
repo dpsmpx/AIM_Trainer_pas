@@ -286,6 +286,7 @@ private:
     core::FrameBudget budget_;  // работа кадров замера (D-41)
     bool measuring_ = false;
     core::Area windowed_;  // обычное окно: его место и размер пишутся при закрытии
+    bool maximized_ = false;  // развёрнуто ли до сворачивания (save_window)
     // Взгляд 3D-замера (D-58): на Windows — из своего потока сырого ввода
     // (курсор скрыт и заперт в окне), иначе — режим relative SDL.
     bool looking_ = false;
@@ -481,26 +482,42 @@ void App::track_window() {
 void App::restore_window() {
     track_window();  // окно как создано — на случай, если записанного нет
     if (const std::optional<core::WindowState>& saved = files_.window()) {
+        // Рабочие области мониторов, главный — первым: окно с отключённого
+        // монитора — по центру главного (D-53).
         std::vector<core::Area> displays;
+        const SDL_DisplayID primary = SDL_GetPrimaryDisplay();
         int count = 0;
         if (SDL_DisplayID* ids = SDL_GetDisplays(&count)) {
             for (int i = 0; i < count; ++i) {
                 SDL_Rect r{};
-                if (SDL_GetDisplayUsableBounds(ids[i], &r))
-                    displays.push_back({.x = r.x, .y = r.y, .w = r.w, .h = r.h});
+                if (!SDL_GetDisplayUsableBounds(ids[i], &r)) continue;
+                const core::Area area{.x = r.x, .y = r.y, .w = r.w, .h = r.h};
+                if (ids[i] == primary) {
+                    displays.insert(displays.begin(), area);
+                } else {
+                    displays.push_back(area);
+                }
             }
             SDL_free(ids);
         }
-        if (const std::optional<core::Area> at =
-                core::place_window(saved->window, displays, kMinWindowWidth, kMinWindowHeight)) {
+        // Рамка окна: заголовок должен остаться на мониторе. Окно уже
+        // создано (скрытым) — Windows знает рамку; без неё — 0.
+        core::Borders frame;
+        if (!SDL_GetWindowBordersSize(window_, &frame.top, &frame.left, &frame.bottom,
+                                      &frame.right))
+            frame = {};
+        if (const std::optional<core::Area> at = core::place_window(
+                saved->window, displays, kMinWindowWidth, kMinWindowHeight, frame)) {
+            if (*at != saved->window) SDL_Log("записанное окно не на месте — сдвинуто");
             SDL_SetWindowSize(window_, at->w, at->h);
             SDL_SetWindowPosition(window_, at->x, at->y);
             windowed_ = *at;
-            if (saved->maximized) SDL_MaximizeWindow(window_);
+            if (saved->maximized) {
+                SDL_MaximizeWindow(window_);
+                maximized_ = true;
+            }
             // Полный экран — на мониторе, где окно.
             if (saved->fullscreen) SDL_SetWindowFullscreen(window_, true);
-        } else {
-            SDL_Log("записанное окно вне мониторов — окно как при первом запуске");
         }
     }
     SDL_ShowWindow(window_);
@@ -508,10 +525,14 @@ void App::restore_window() {
 }
 
 void App::save_window() {
+    // Свёрнутое окно SDL «развёрнутым» не считает (SDL_windowevents.c снимает
+    // флаг при сворачивании): развёрнуто ли — по событиям до сворачивания.
     const SDL_WindowFlags flags = SDL_GetWindowFlags(window_);
-    const core::WindowState state{.window = windowed_,
-                                  .maximized = (flags & SDL_WINDOW_MAXIMIZED) != 0,
-                                  .fullscreen = (flags & SDL_WINDOW_FULLSCREEN) != 0};
+    const bool minimized = (flags & SDL_WINDOW_MINIMIZED) != 0;
+    const core::WindowState state{
+        .window = windowed_,
+        .maximized = minimized ? maximized_ : (flags & SDL_WINDOW_MAXIMIZED) != 0,
+        .fullscreen = (flags & SDL_WINDOW_FULLSCREEN) != 0};
     std::string error;
     if (!files_.save_window(state, error)) SDL_Log("окно не записано: %s", error.c_str());
 }
@@ -528,6 +549,9 @@ void App::poll_events() {
             case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED: on_resized(); break;
             case SDL_EVENT_WINDOW_MOVED:
             case SDL_EVENT_WINDOW_RESIZED: track_window(); break;
+            // Развёрнуто ли — помнится и на время сворачивания (save_window).
+            case SDL_EVENT_WINDOW_MAXIMIZED: maximized_ = true; break;
+            case SDL_EVENT_WINDOW_RESTORED: maximized_ = false; break;
             case SDL_EVENT_WINDOW_DISPLAY_CHANGED:
             case SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED:
                 // Другой монитор или режим — другая частота (D-41).

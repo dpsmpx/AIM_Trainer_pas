@@ -24,16 +24,31 @@ TEST(PlaceWindow, VisibleWindowStaysWhereItWas) {
     EXPECT_EQ(place_window(left, kDisplays, 400, 300), left) << "на втором мониторе";
 }
 
-TEST(PlaceWindow, WindowOffEveryDisplayIsDropped) {
-    // Второй монитор отключён: окно было на нём.
+TEST(PlaceWindow, WindowOffEveryDisplayGoesToTheMainCentre) {
+    // Второй монитор отключён: окно было на нём — по центру главного, того
+    // же размера (D-53).
     const std::array<Area, 1> one{kDisplays[0]};
-    EXPECT_EQ(place_window({.x = -1200, .y = 50, .w = 800, .h = 600}, one, 400, 300), std::nullopt);
-    // Верх ниже экрана — тянуть не за что.
-    EXPECT_EQ(place_window({.x = 100, .y = 1030, .w = 800, .h = 600}, kDisplays, 400, 300),
-              std::nullopt);
+    EXPECT_EQ(place_window({.x = -1200, .y = 50, .w = 800, .h = 600}, one, 400, 300),
+              (Area{.x = 560, .y = 220, .w = 800, .h = 600}));
+    // Верх ниже экрана — тянуть не за что: тоже по центру главного, размер —
+    // не больше рабочей области.
+    EXPECT_EQ(place_window({.x = 100, .y = 1030, .w = 2400, .h = 600}, kDisplays, 400, 300),
+              (Area{.x = 0, .y = 220, .w = 1920, .h = 600}));
+    // Записано пустое или мониторов нет — окно как при первом запуске.
     EXPECT_EQ(place_window({.x = 100, .y = 80, .w = 0, .h = 600}, kDisplays, 400, 300),
               std::nullopt);
     EXPECT_EQ(place_window({.x = 100, .y = 80, .w = 800, .h = 600}, {}, 400, 300), std::nullopt);
+}
+
+TEST(PlaceWindow, TitleBarStaysOnTheDisplay) {
+    // Окно выше рабочей области: с рамкой (заголовок 31, края 8) — по ней,
+    // заголовок не уходит за верх монитора.
+    const Borders frame{.top = 31, .left = 8, .bottom = 8, .right = 8};
+    EXPECT_EQ(place_window({.x = 50, .y = 30, .w = 1900, .h = 1050}, kDisplays, 400, 300, frame),
+              (Area{.x = 12, .y = 31, .w = 1900, .h = 1001}));
+    EXPECT_EQ(place_window({.x = 100, .y = 0, .w = 800, .h = 600}, kDisplays, 400, 300, frame),
+              (Area{.x = 100, .y = 31, .w = 800, .h = 600}))
+        << "заголовок над краем — окно ниже на высоту заголовка";
 }
 
 TEST(PlaceWindow, TooBigShrinksToDisplayAndMovesInside) {
