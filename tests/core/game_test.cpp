@@ -426,7 +426,7 @@ TEST(GameTargets, WrongButtonOnTopTargetIsMissNotHitBelow) {
     rng.ints({400, 300, 0});  // первая — синяя (ЛКМ)
     for (int i = 0; i < kSpawnAttempts; ++i)
         rng.ints({400, 300});  // вторая — там же: места не нашлось
-    rng.ints({1});  // красная (ПКМ)
+    rng.ints({1});             // красная (ПКМ)
     MeasureOptions o = preset(kTwoButtons);
     o.targets = 2;
     o.grows = false;
