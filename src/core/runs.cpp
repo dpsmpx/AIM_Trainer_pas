@@ -187,8 +187,10 @@ std::optional<RunRecord> parse_run_line(std::string_view line) {
                                  .range = range,
                                  .walking = walking};
     // Опции вне границ конструктора — испорченная строка: зажатые в
-    // границы, они попали бы в рекорды чужого набора (AUD-50).
+    // границы, они попали бы в рекорды чужого набора (AUD-50); у 3D
+    // противников — не больше kMaxEnemies (D-61).
     if (MeasureOptions bounds = written; reset_out_of_range(bounds) > 0) return std::nullopt;
+    if (written.stimulus == Stimulus::Peek && written.targets > kMaxEnemies) return std::nullopt;
     s.options = normalized(written);
     s.score = *score;
     s.hits = *hits;

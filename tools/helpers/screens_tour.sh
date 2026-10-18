@@ -100,10 +100,10 @@ for i in 0 1 2 3 4 5 6; do
             gui click 400 300
         done
     elif [ "$i" -ge 5 ]; then
-        # 3D: шаг вперёд (D-60) и выстрелы наугад.
-        DISPLAY=:96 xdotool keydown w
+        # 3D: шаг вперёд (D-60) и выстрелы наугад; дисплей — как у gui.sh.
+        DISPLAY="${AIM_PORT_DISPLAY:-:96}" xdotool keydown w
         sleep 0.8
-        DISPLAY=:96 xdotool keyup w
+        DISPLAY="${AIM_PORT_DISPLAY:-:96}" xdotool keyup w
         for _ in 1 2 3; do
             sleep 0.9
             gui click 400 300

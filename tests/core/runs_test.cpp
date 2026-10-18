@@ -106,6 +106,11 @@ TEST(Runs, PeekOptionsRoundTripOldLinesAreDoorwayWithWalking) {
     EXPECT_TRUE(old.walking);
     for (const std::string_view bad : {",room,mid,0", ",yard,close,0", ",yard,mid,2", ",yard,mid,"})
         EXPECT_FALSE(parse_run_line(v3 + std::string(bad))) << bad;
+    // Противников больше трёх у 3D не бывает: зажатая строка попала бы в
+    // чужой набор (AUD-50).
+    std::string four = line;
+    four.replace(four.find(",2,0,yard"), 9, ",4,0,yard");
+    EXPECT_FALSE(parse_run_line(four)) << four;
 }
 
 TEST(Runs, FieldIsWrittenAndOldLinesAre800x600) {
