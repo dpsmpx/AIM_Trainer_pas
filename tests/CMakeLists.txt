@@ -28,6 +28,7 @@ add_executable(aim_core_tests
     core/menu_test.cpp
     core/parse_fuzz_test.cpp
     core/particles_test.cpp
+    core/peek_test.cpp
     core/preset_run_test.cpp
     core/profile_file_test.cpp
     core/profile_test.cpp
