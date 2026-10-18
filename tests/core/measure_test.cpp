@@ -135,6 +135,36 @@ TEST(Constructor, FourButtonsKeyIsNewOthersKept) {
     EXPECT_FALSE(parse_buttons("color5"));
 }
 
+TEST(Constructor, TargetsAndSpeedup) {
+    // D-56, D-57: число целей — «−»/«+» от 1 до 5, ускорение — только по
+    // жизням; ключ прежних наборов не меняется.
+    MeasureOptions o;
+    const std::string plain = options_key(o);
+    EXPECT_EQ(plain.find("targets"), std::string::npos);
+    EXPECT_FALSE(option_toggles(OptionRow::Targets));
+    step_option(o, OptionRow::Targets, 10);
+    EXPECT_EQ(o.targets, kMaxTargets);
+    step_option(o, OptionRow::Targets, -10);
+    EXPECT_EQ(o.targets, kMinTargets);
+    o.targets = 3;
+    toggle_option(o, OptionRow::Speedup);
+    EXPECT_TRUE(o.speedup);
+    EXPECT_EQ(options_key(o), plain + ";targets=3;speedup");
+    EXPECT_FALSE(preset_index(o)) << "три цели — «Свой набор»";
+    EXPECT_TRUE(option_applies(o, OptionRow::Speedup));
+    o.ending = Ending::Time;
+    EXPECT_FALSE(option_applies(o, OptionRow::Speedup));
+    EXPECT_FALSE(normalized(o).speedup) << "по времени — без ускорения";
+    EXPECT_EQ(normalized(o).targets, 3);
+    o.stimulus = Stimulus::Screen;
+    EXPECT_FALSE(option_applies(o, OptionRow::Targets));
+    EXPECT_EQ(normalized(o).targets, 1);
+    MeasureOptions bad;
+    bad.targets = 9;
+    EXPECT_EQ(reset_out_of_range(bad), 1);
+    EXPECT_EQ(bad.targets, 1);
+}
+
 TEST(Constructor, OutOfRangeFromFileGoesToDefault) {
     MeasureOptions o;
     o.target_size = 7;

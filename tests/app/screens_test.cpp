@@ -160,17 +160,23 @@ public:
                 frame(kFrame, false);
                 continue;
             }
-            const core::Target& target = g.target();
-            const double r = target.radius_at(now_);
-            const Vec2 c = target.center();
-            if (g.options().action == core::Action::Hover) {
-                mouse_ = c;
-            } else if (!target.is_bomb() && r > 8 && target.shown_at() &&
-                       t % core::ms(240) < kFrame) {
-                const core::MouseButton button = core::button_of_color(target.color());
-                mouse_ = {c.x + r * 0.4, c.y};
-                inputs_.emplace_back(
-                    core::ClickInput{.button = button, .position = mouse_, .time = now_});
+            // Целей бывает несколько (D-56): бот берёт первую подходящую.
+            for (const core::Target& target : g.targets()) {
+                const double r = target.radius_at(now_);
+                const Vec2 c = target.center();
+                if (g.options().action == core::Action::Hover) {
+                    if (r <= 0) continue;
+                    mouse_ = c;
+                } else if (!target.is_bomb() && r > 8 && target.shown_at() &&
+                           t % core::ms(240) < kFrame) {
+                    const core::MouseButton button = core::button_of_color(target.color());
+                    mouse_ = {c.x + r * 0.4, c.y};
+                    inputs_.emplace_back(
+                        core::ClickInput{.button = button, .position = mouse_, .time = now_});
+                } else {
+                    continue;
+                }
+                break;
             }
             frame(kFrame, t % (kFrame * 6) == 0);
         }
@@ -391,6 +397,39 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         tour.key(core::Key::Escape);
         tour.wait(core::kResultButtonsDelay);
         tour.shot("custom_four_buttons_over");
+        tour.wait(core::kResultButtonsDelay);
+        tour.click(
+            center(core::result_button(core::ResultButton::Menu, tour.flow().replay_offered())));
+        ASSERT_EQ(tour.flow().screen(), core::Screen::Menu);
+
+        // Три цели сразу с ускорением (D-56, D-57): ступень — в панели замера.
+        tour.wait(core::ms(600));
+        tour.click(center(core::preset_button(core::kCustomItem, core::ms(10'000))));
+        tour.click(center(core::constructor_plus(static_cast<int>(core::OptionRow::Targets))));
+        tour.click(center(core::constructor_plus(static_cast<int>(core::OptionRow::Targets))));
+        tour.click(center(core::constructor_row(static_cast<int>(core::OptionRow::Speedup))));
+        // С движением — самая длинная строка опций: она помещается везде.
+        tour.click(center(core::constructor_row(static_cast<int>(core::OptionRow::Moving))));
+        ASSERT_EQ(tour.profile().custom.targets, 3);
+        ASSERT_TRUE(tour.profile().custom.speedup);
+        tour.shot("constructor_targets_speedup");
+        tour.click(center(core::constructor_start()));
+        tour.wait(core::kCountdown);
+        ASSERT_EQ(tour.flow().screen(), core::Screen::Game);
+        tour.play(core::ms(6'000));
+        EXPECT_EQ(tour.flow().game()->targets().size(), 3U);
+        tour.shot("custom_targets_speedup_game");
+        tour.key(core::Key::Escape);
+        tour.wait(core::kResultButtonsDelay);
+        tour.shot("custom_targets_speedup_over");
+        tour.wait(core::kResultButtonsDelay);
+        tour.click(
+            center(core::result_button(core::ResultButton::Menu, tour.flow().replay_offered())));
+        tour.wait(core::ms(600));
+        tour.shot("menu_custom_long");
+        tour.click(center(core::mini_button(core::MiniButton::Records)));
+        tour.shot("records_custom_long");
+        tour.key(core::Key::Escape);
 
         tour.screens().shutdown();
         EXPECT_EQ(tour.screens().clipped_texts(), 0U) << "надписи не поместились — журнал теста";

@@ -10,6 +10,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "app/draw_util.h"
 #include "core/lang.h"
@@ -41,8 +42,7 @@ void side_mark(Canvas& c, core::Rgba color, int x, int y, int r, int button) {
 
 // TCircle.Render.
 void render_target(Canvas& c, const core::Theme& theme, const core::Game& game,
-                   core::Nanoseconds now) {
-    const core::Target& t = game.target();
+                   const core::Target& t, core::Nanoseconds now) {
     const int r = round_int(t.radius_at(now));
     if (r <= 0) return;
     const int x = round_int(t.center().x);
@@ -119,7 +119,8 @@ void render_countdown(Canvas& c, const core::Theme& theme, const core::Flow& flo
     const int w = f.w;
     const int cy = f.h / 2;
     c.text_centered(0, cy - 154, w, cy - 120, core::combo_name(o), kTitle, theme.text);
-    c.text_centered(40, cy - 118, w - 40, cy - 96, core::describe_short(o), kText, theme.text);
+    // Опции — до двух строк: у «Своего набора» их бывает много.
+    c.text_centered(40, cy - 118, w - 40, cy - 74, core::describe_short(o), kText, theme.text);
     c.text_centered(0, cy - 100, w, cy + 100, std::to_string(flow.countdown_value(now)), kCountdown,
                     theme.text);
     c.text_centered(
@@ -138,7 +139,8 @@ struct HudCell {
     std::string_view widest;
 };
 
-std::array<HudCell, 5> hud_cells(const core::Game& game, int fps, core::Nanoseconds now) {
+// Ячейки панели: у ускорения — ещё ступень (D-57).
+std::vector<HudCell> hud_cells(const core::Game& game, int fps, core::Nanoseconds now) {
     const auto ms_text = [](double v) { return core::trf("{} мс", round_int(v)); };
     const core::MeasureOptions& o = game.options();
     HudCell ending =
@@ -150,48 +152,66 @@ std::array<HudCell, 5> hud_cells(const core::Game& game, int fps, core::Nanoseco
                       std::to_string(std::max(game.lives_left(), 0)), "30"};
     if (game.screen_stimulus()) {
         const double last = game.reactions().empty() ? 0.0 : core::to_ms(game.reactions().back());
-        return {{{"FPS", std::to_string(fps), "9999"},
-                 {std::string(core::tr("Реакция")), ms_text(last), core::tr("9999 мс")},
-                 {std::string(core::tr("Медиана")), ms_text(game.median_reaction_ms()),
-                  core::tr("9999 мс")},
-                 {std::string(core::tr("Фальстарты")), std::to_string(game.misses()), "999"},
-                 std::move(ending)}};
+        return {{"FPS", std::to_string(fps), "9999"},
+                {std::string(core::tr("Реакция")), ms_text(last), core::tr("9999 мс")},
+                {std::string(core::tr("Медиана")), ms_text(game.median_reaction_ms()),
+                 core::tr("9999 мс")},
+                {std::string(core::tr("Фальстарты")), std::to_string(game.misses()), "999"},
+                std::move(ending)};
     }
-    return {
-        {{"FPS", std::to_string(fps), "9999"},
-         {std::string(core::tr("Очки")), std::to_string(game.score()), "99999"},
-         {std::string(core::tr("Точность")), one_decimal(game.accuracy()) + "%", "100.0%"},
-         {std::string(core::tr("Средняя")), ms_text(game.avg_reaction_ms()), core::tr("9999 мс")},
-         std::move(ending)}};
+    std::vector<HudCell> cells{
+        {"FPS", std::to_string(fps), "9999"},
+        {std::string(core::tr("Очки")), std::to_string(game.score()), "99999"},
+        {std::string(core::tr("Точность")), one_decimal(game.accuracy()) + "%", "100.0%"},
+        {std::string(core::tr("Средняя")), ms_text(game.avg_reaction_ms()), core::tr("9999 мс")},
+        std::move(ending)};
+    if (o.speedup)
+        cells.push_back(
+            {std::string(core::tr("Ступень")), std::to_string(game.speed_step()), "99"});
+    return cells;
 }
 
 // Панель замера внизу поля f: ячейки по ширине текста, посередине.
 void render_hud(Canvas& c, const core::Theme& theme, core::Field f,
-                const std::array<HudCell, 5>& cells) {
-    constexpr int kPad = 10;   // от края ячейки до текста
-    constexpr int kGap = 8;    // между подписью и значением
-    constexpr int kSpace = 8;  // между ячейками
+                const std::vector<HudCell>& cells) {
+    int pad = 10;   // от края ячейки до текста
+    int gap = 8;    // между подписью и значением
+    int space = 8;  // между ячейками
     const int line_h = c.line_height(kText);
     const int h = line_h + 12;
     const int y = f.h - 16 - h;
-    std::array<int, 5> widths{};
-    int total = kSpace * (static_cast<int>(cells.size()) - 1);
+    std::vector<int> text_w(cells.size());
     for (std::size_t i = 0; i < cells.size(); ++i) {
         const HudCell& cell = cells.at(i);
         const int field =
             std::max(c.text_width(cell.widest, kText), c.text_width(cell.value, kText));
-        widths.at(i) = c.text_width(cell.label, kText) + kGap + field + 2 * kPad;
-        total += widths.at(i);
+        text_w.at(i) = c.text_width(cell.label, kText) + field;
     }
+    const auto total_width = [&] {
+        int sum = space * (static_cast<int>(cells.size()) - 1);
+        for (const int w : text_w)
+            sum += w + gap + 2 * pad;
+        return sum;
+    };
+    // Шесть ячеек (ступень ускорения, D-57) на поле 800 — теснее.
+    if (total_width() > f.w - 32) {
+        pad = 6;
+        gap = 6;
+        space = 4;
+    }
+    const int total = total_width();
+    std::vector<int> widths(cells.size());
+    for (std::size_t i = 0; i < cells.size(); ++i)
+        widths.at(i) = text_w.at(i) + gap + 2 * pad;
     int x = (f.w - total) / 2;
     for (std::size_t i = 0; i < cells.size(); ++i) {
         const HudCell& cell = cells.at(i);
         const int w = widths.at(i);
         c.fill_round_rect(x, y, x + w, y + h, 12, 12, theme.hud);
         const int ty = y + (h - line_h) / 2;
-        c.text(x + kPad, ty, cell.label, kText, theme.label);
-        c.text(x + w - kPad - c.text_width(cell.value, kText), ty, cell.value, kText, theme.text);
-        x += w + kSpace;
+        c.text(x + pad, ty, cell.label, kText, theme.label);
+        c.text(x + w - pad - c.text_width(cell.value, kText), ty, cell.value, kText, theme.text);
+        x += w + space;
     }
 }
 
@@ -202,7 +222,8 @@ void render_game(Canvas& c, const core::Theme& theme, const core::Game& game, Ef
     c.clear(screen && game.signal_lit(now) ? theme.signal : theme.background);
     if (!screen) {
         trail.render(c, theme);
-        render_target(c, theme, game, now);
+        for (const core::Target& t : game.targets())
+            render_target(c, theme, game, t, now);
     }
     effects.render(c, theme, now);
     if (!hud) return;  // интерфейс замера выключен (D-45)

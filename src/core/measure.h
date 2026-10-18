@@ -38,6 +38,9 @@ inline constexpr int kMaxLives = 30;
 inline constexpr int kMinDurationS = 10;
 inline constexpr int kMaxDurationS = 300;
 inline constexpr int kDurationStepS = 10;
+/// Целей на поле сразу (D-56).
+inline constexpr int kMinTargets = 1;
+inline constexpr int kMaxTargets = 5;
 
 /// Замер на цвет: пауза до смены цвета — случайная, в этих границах.
 inline constexpr Nanoseconds kScreenMinDelay = ms(1000);
@@ -57,6 +60,8 @@ struct MeasureOptions {
     Ending ending = Ending::Lives;
     int lives = 15;
     int duration_s = 60;
+    int targets = 1;  ///< целей на поле сразу (D-56)
+    bool speedup = false;  ///< ускорение по попаданиям, только по жизням (D-57)
 
     friend bool operator==(const MeasureOptions&, const MeasureOptions&) = default;
 };
@@ -64,11 +69,13 @@ struct MeasureOptions {
 /// Опции в границах, а те, что к замеру не относятся, — по умолчанию:
 /// одинаковые по сути замеры дают один набор. Смена цвета — без цели и её
 /// опций; наведение — без кнопок и бомб; окончание по жизням — без времени,
-/// по времени — без жизней.
+/// по времени — без жизней и ускорения.
 MeasureOptions normalized(const MeasureOptions& options);
 
 /// Ключ набора: одна строка из нормализованных опций — рекорд и среднее
-/// считаются по ней (D-38).
+/// считаются по ней (D-38). Число целей больше одной и ускорение — в конце
+/// ключа, только когда заданы: ключи прежних наборов не меняются (D-56,
+/// D-57).
 std::string options_key(const MeasureOptions& options);
 
 /// Параметры замера для игрока, по одному на строку: «Стимул: цель», …
@@ -102,7 +109,8 @@ struct PresetSettings {
 /// Опции набора index с общими настройками.
 MeasureOptions preset_options(int index, const PresetSettings& settings);
 /// Набор, к которому относится замер (по стимулу, действию, кнопкам,
-/// движению, появлению и бомбам); не набор — пусто.
+/// движению, появлению, бомбам, одной цели и без ускорения); не набор —
+/// пусто.
 std::optional<int> preset_index(const MeasureOptions& options);
 /// Имя такого набора; не набор — пусто.
 std::optional<std::string_view> preset_name(const MeasureOptions& options);
@@ -125,20 +133,23 @@ enum class OptionRow : std::uint8_t {
     Bombs,
     Size,
     Lifetime,
-    Ending,  ///< по жизням или по времени
-    Amount,  ///< жизни или секунды — по окончанию
+    Targets,  ///< целей сразу (D-56)
+    Ending,   ///< по жизням или по времени
+    Amount,   ///< жизни или секунды — по окончанию
+    Speedup,  ///< ускорение по попаданиям (D-57)
 };
-inline constexpr int kOptionRows = 10;
+inline constexpr int kOptionRows = 12;
 
 /// Строка влияет на замер (как в normalized): у смены цвета нет цели и её
-/// опций, у наведения — кнопок и бомб. Остальные не правятся.
+/// опций, у наведения — кнопок и бомб, у окончания по времени — ускорения.
+/// Остальные не правятся.
 bool option_applies(const MeasureOptions& options, OptionRow row);
 /// Строка — переключатель; иначе — «−»/«+».
 bool option_toggles(OptionRow row);
 /// Переключить строку-переключатель.
 void toggle_option(MeasureOptions& options, OptionRow row);
 /// Шаг строки «−»/«+» на delta ступеней в границах: размер, жизнь цели,
-/// жизни или секунды.
+/// число целей, жизни или секунды.
 void step_option(MeasureOptions& options, OptionRow row, int delta);
 /// Подпись строки и её значение для игрока.
 std::string_view option_label(const MeasureOptions& options, OptionRow row);
@@ -153,6 +164,7 @@ struct TargetRules {
     bool grows = false;
     int colors = 1;  ///< цветов цели по кнопкам: 1 — только ЛКМ, 2 или 4 (D-55)
     bool moves = false;
+    double speed = 1.0;  ///< множитель скорости движения: ускорение (D-57)
     bool hover = false;  ///< засчитывается наводкой, щелчки не читаются
     bool bombs = false;
     int top_reserve = 0;  ///< место сверху под подсказку кнопок, px

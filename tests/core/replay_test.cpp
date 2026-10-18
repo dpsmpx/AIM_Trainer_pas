@@ -25,10 +25,14 @@ constexpr Nanoseconds kFrame = 6'944'444;  // 144 Гц
 // Меню: щелчок запускает набор preset с настройками профиля.
 class PresetMenu final : public MenuInput {
 public:
-    PresetMenu(const Profile& p, int preset) : profile(p), preset_(preset) {}
+    PresetMenu(const Profile& p, int preset, int targets = 1, bool speedup = false)
+        : profile(p), preset_(preset), targets_(targets), speedup_(speedup) {}
 
     std::optional<MeasureOptions> click(const ClickInput& /*click*/) override {
-        return preset_options(preset_, profile.settings.preset);
+        MeasureOptions o = preset_options(preset_, profile.settings.preset);
+        o.targets = targets_;
+        o.speedup = speedup_;
+        return o;
     }
     void key(const KeyInput& /*key*/) override {}
     void wheel(const WheelInput& /*wheel*/) override {}
@@ -37,6 +41,8 @@ public:
 
 private:
     int preset_;
+    int targets_;
+    bool speedup_;
 };
 
 struct Played {
@@ -47,13 +53,14 @@ struct Played {
 // Игрок-бот: курсор тянется к цели, щелчок — когда цель показана, иногда
 // мимо и раньше времени; у замера на цвет — после показа сигнала, иногда
 // фальстарт. Замер идёт frames кадров, потом Esc, если ещё не кончился.
-Played play(int preset, Ending ending, int frames, std::uint32_t bot_seed, Field field = {}) {
+Played play(int preset, Ending ending, int frames, std::uint32_t bot_seed, Field field = {},
+            int targets = 1, bool speedup = false) {
     Profile profile;
     profile.settings.preset.ending = ending;
     profile.settings.preset.lives = 5;
     testing::ScriptedRandom seeds;
     seeds.ints({123456, 654321});
-    PresetMenu menu(profile, preset);
+    PresetMenu menu(profile, preset, targets, speedup);
     Flow flow(profile, seeds, menu);
     flow.set_field(field);
     std::mt19937 bot(bot_seed);
@@ -70,7 +77,9 @@ Played play(int preset, Ending ending, int frames, std::uint32_t bot_seed, Field
         std::vector<Input> in;
         if (const Game* g = flow.game(); g != nullptr && flow.screen() == Screen::Game) {
             ++game_frames;
-            const Target& t = g->target();
+            // Целей бывает несколько (D-56): бот тянется к одной из них.
+            const Target& t =
+                g->targets().at(static_cast<std::size_t>(game_frames / 40) % g->targets().size());
             cursor.x += (t.center().x - cursor.x) * 0.3 + jitter(bot) * 0.1;
             cursor.y += (t.center().y - cursor.y) * 0.3 + jitter(bot) * 0.1;
             const int roll = chance(bot);
@@ -81,7 +90,7 @@ Played play(int preset, Ending ending, int frames, std::uint32_t bot_seed, Field
                     in.emplace_back(ClickInput{.position = cursor, .time = when});
             } else if (t.shown_at() && roll < 12) {
                 const Vec2 aim{t.center().x + jitter(bot), t.center().y + jitter(bot)};
-                const MouseButton b = t.color() == 1 ? MouseButton::Right : MouseButton::Left;
+                const MouseButton b = button_of_color(t.color());
                 in.emplace_back(ClickInput{.button = b, .position = aim, .time = when});
             }
             if (game_frames == frames)
@@ -121,6 +130,21 @@ void expect_same(const GameSummary& a, const GameSummary& b) {
     EXPECT_EQ(a.precision, b.precision);
     EXPECT_EQ(a.duration_ms, b.duration_ms);
     EXPECT_EQ(a.end, b.end);
+}
+
+TEST(ReplayTargets, ManyTargetsWithSpeedupReplaySame) {
+    // Несколько целей и ускорение (D-56, D-57): реплей повторяет замер, файл
+    // версии 3 хранит их.
+    for (const int preset : {1, 3}) {
+        const Played p = play(preset, Ending::Lives, 3000, 11U, {}, 3, true);
+        ASSERT_NE(p.replay, nullptr);
+        EXPECT_EQ(p.summary.options.targets, 3);
+        EXPECT_TRUE(p.summary.options.speedup);
+        expect_same(replay_summary(p.replay, ms(90'000)), p.summary);
+        const std::optional<Replay> back = read_replay(write_replay(*p.replay));
+        ASSERT_TRUE(back.has_value());
+        EXPECT_EQ(back.value_or(Replay{}).run.summary.options, p.summary.options);
+    }
 }
 
 class ReplayOfPreset : public ::testing::TestWithParam<int> {};
@@ -166,14 +190,14 @@ TEST(ReplayField, VersionOneFileIsOn800x600) {
     ASSERT_NE(p.replay, nullptr);
     std::string text = write_replay(*p.replay);
     // Файл версии 1: своя первая строка, заголовок и строка замера без поля.
-    const std::string v2_head =
+    const std::string head =
         std::string(kReplayVersionLine) + "\n" + std::string(kRunsHeader) + "\n";
-    ASSERT_TRUE(text.starts_with(v2_head));
-    text.replace(0, v2_head.size(),
+    ASSERT_TRUE(text.starts_with(head));
+    text.replace(0, head.size(),
                  std::string(kReplayVersionLineV1) + "\n" + std::string(kRunsHeaderV1) + "\n");
-    const std::size_t field_at = text.find(",800,600\n");
+    const std::size_t field_at = text.find(",800,600,1,0\n");
     ASSERT_NE(field_at, std::string::npos);
-    text.erase(field_at, std::string_view(",800,600").size());
+    text.erase(field_at, std::string_view(",800,600,1,0").size());
     const std::optional<Replay> read = read_replay(text);
     ASSERT_TRUE(read.has_value());
     EXPECT_EQ(read.value_or(Replay{}).run.summary.field, Field{});

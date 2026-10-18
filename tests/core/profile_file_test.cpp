@@ -38,7 +38,9 @@ TEST(ProfileFile, WriteThenReadKeepsEverything) {
                 .lifetime_ms = 4200,
                 .ending = Ending::Time,
                 .lives = 3,
-                .duration_s = 120};
+                .duration_s = 120,
+                .targets = 4,
+                .speedup = true};
     const std::string text = write_profile(p, "\r\n");
     EXPECT_TRUE(text.starts_with(kProfileVersionLine));
     const LoadedProfile loaded = read_profile(text);

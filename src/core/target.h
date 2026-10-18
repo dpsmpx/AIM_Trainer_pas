@@ -11,6 +11,7 @@
 //     показанного кадра с ней (D-12).
 
 #include <optional>
+#include <span>
 
 #include "core/measure.h"
 #include "core/mouse.h"
@@ -45,18 +46,24 @@ constexpr MouseButton button_of_color(int color) {
 
 class Target {
 public:
-    /// Новая цель в момент now на поле rules.field. prev — центр прежней
-    /// цели: новая — не ближе
-    /// двух своих радиусов, до kSpawnAttempts попыток. allow_bomb — можно ли
-    /// этой цели быть бомбой (не первая цель замера; правила решают сами).
+    /// Новая цель в момент now на поле rules.field. avoid — центры прежней
+    /// цели и остальных целей на поле (D-56): новая — не ближе двух своих
+    /// радиусов к каждому, до kSpawnAttempts попыток. allow_bomb — можно ли
+    /// этой цели быть бомбой (не из первых целей замера; правила решают
+    /// сами).
     ///
     /// Порядок обращений к rng (для тестов): unit — масштаб; between x, y —
     /// место, по паре на попытку; between(0, цветов − 1) — цвет (кнопки по
-    /// цвету);
-    /// unit — бомба (если правила и allow_bomb разрешают); unit —
+    /// цвету); unit — бомба (если правила и allow_bomb разрешают); unit —
     /// направление и between — скорость (движение).
+    static Target spawn_apart(const TargetRules& rules, int max_radius, std::span<const Vec2> avoid,
+                              bool allow_bomb, Nanoseconds now, Random& rng);
+    /// То же с одной прежней целью prev.
     static Target spawn(const TargetRules& rules, int max_radius, Vec2 prev, bool allow_bomb,
-                        Nanoseconds now, Random& rng);
+                        Nanoseconds now, Random& rng) {
+        return spawn_apart(rules, max_radius, std::span<const Vec2>(&prev, 1), allow_bomb, now,
+                           rng);
+    }
 
     /// Радиус в момент t: растущей цели — треугольник 0 → пик → 0 за жизнь,
     /// остальным — пик; до появления и после жизни — 0.

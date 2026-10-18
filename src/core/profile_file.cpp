@@ -57,6 +57,8 @@ std::string write_profile(const Profile& p, std::string_view newline) {
     line(std::format("custom.ending={}", ending_word(c.ending)));
     line(std::format("custom.lives={}", c.lives));
     line(std::format("custom.duration_s={}", c.duration_s));
+    line(std::format("custom.targets={}", c.targets));
+    line(std::format("custom.speedup={}", c.speedup ? 1 : 0));
     for (std::size_t i = 0; i < kAchievements.size(); ++i)
         line(std::format("achievement.{}={}", kAchievements.at(i).key,
                          p.achievements.at(i) ? 1 : 0));
@@ -149,6 +151,8 @@ bool apply(std::string_view key, std::string_view value, Profile& p) {
     }
     if (key == "custom.lives") return as_int(c.lives);
     if (key == "custom.duration_s") return as_int(c.duration_s);
+    if (key == "custom.targets") return as_int(c.targets);
+    if (key == "custom.speedup") return as_bool(c.speedup);
     if (key.starts_with("achievement.")) {
         const std::string_view name = key.substr(12);
         for (std::size_t i = 0; i < kAchievements.size(); ++i)

@@ -40,6 +40,7 @@ Game::Game(const MeasureOptions& options, Random& rng, Nanoseconds start, Field 
       rules_(target_rules(options_)),
       max_lives_(options_.lives),
       rng_(rng),
+      targets_(static_cast<std::size_t>(options_.targets)),
       start_(start),
       last_update_(start) {
     rules_.field = field;
@@ -48,15 +49,40 @@ Game::Game(const MeasureOptions& options, Random& rng, Nanoseconds start, Field 
     if (screen_stimulus()) {
         next_signal(start);
     } else {
-        respawn(start);
+        // Цели — вразнобой: иначе все растут и истекают вместе (D-56).
+        const std::size_t n = targets_.size();
+        for (std::size_t i = 0; i < n; ++i)
+            respawn(i, start + rules_.lifetime * i / n);
     }
 }
 
-void Game::respawn(Nanoseconds now) {
-    // Первая цель замера бомбой не бывает.
-    target_ =
-        Target::spawn(rules_, options_.target_size, target_.center(), spawned_ > 0, now, rng_);
+void Game::respawn(std::size_t slot, Nanoseconds now) {
+    // Новая — не рядом с прежней на этом месте и с остальными целями (D-56);
+    // первые цели замера бомбами не бывают.
+    std::vector<Vec2> avoid;
+    avoid.reserve(targets_.size());
+    avoid.push_back(targets_.at(slot).center());
+    for (std::size_t i = 0; i < targets_.size(); ++i)
+        if (i != slot) avoid.push_back(targets_[i].center());
+    const bool allow_bomb = spawned_ >= static_cast<int>(targets_.size());
+    targets_.at(slot) =
+        Target::spawn_apart(rules_now(), options_.target_size, avoid, allow_bomb, now, rng_);
     ++spawned_;
+}
+
+int Game::speed_step() const {
+    return options_.speedup ? (hits_ + tracked_) / kSpeedupHits : 0;
+}
+
+TargetRules Game::rules_now() const {
+    TargetRules rules = rules_;
+    const int step = speed_step();
+    if (step == 0) return rules;
+    const double life = static_cast<double>(rules_.lifetime) * std::pow(kSpeedupLifetime, step);
+    rules.lifetime =
+        std::min(rules_.lifetime, std::max(kSpeedupMinLifetime, static_cast<Nanoseconds>(life)));
+    rules.speed = std::pow(kSpeedupSpeed, step);
+    return rules;
 }
 
 void Game::next_signal(Nanoseconds from) {
@@ -140,44 +166,55 @@ void Game::click_target(MouseButton button, Vec2 point, Nanoseconds t) {
     if (side ? rules_.colors < 4 : button != MouseButton::Left && button != MouseButton::Right)
         return;
     ++shots_;
-    const HitInfo info = target_.hit(point, button, t);
-    if (info.bomb) {
-        events_.push_back({.kind = GameEventKind::Bomb,
-                           .position = point,
-                           .color = target_.color(),
-                           .combo = combo_,
-                           .score = score_});
-        end(EndReason::Bomb, t);
-        return;
+    // Цель под щелчком — верхняя, то есть нарисованная последней (D-56).
+    std::size_t slot = targets_.size();
+    HitInfo info;
+    for (std::size_t i = targets_.size(); i-- > 0;) {
+        info = targets_[i].hit(point, button, t);
+        if (info.hit) {
+            slot = i;
+            break;
+        }
     }
-    if (!info.hit) {
+    if (slot == targets_.size()) {
+        // Мимо всех целей или не той кнопкой — промах.
         combo_ = 0;
         ++misses_;
         record_miss(point);
         events_.push_back({.kind = GameEventKind::Miss,
                            .position = point,
-                           .color = target_.color(),
+                           .color = targets_.front().color(),
                            .combo = combo_,
                            .score = score_});
         lose_life(t);
         return;
     }
+    const Target& target = targets_[slot];
+    if (info.bomb) {
+        events_.push_back({.kind = GameEventKind::Bomb,
+                           .position = point,
+                           .color = target.color(),
+                           .combo = combo_,
+                           .score = score_});
+        end(EndReason::Bomb, t);
+        return;
+    }
 
     // Попадание возможно только по показанной цели (Target::hit), так что
     // shown_at есть и не позже t.
-    hit(t - target_.shown_at().value_or(t));
-    const int points = target_.points(combo_multiplier(combo_));
+    hit(t - target.shown_at().value_or(t));
+    const int points = target.points(combo_multiplier(combo_));
     score_ += points;
     precision_sum_ += info.accuracy;
     events_.push_back({.kind = GameEventKind::Hit,
                        .position = point,
-                       .color = target_.color(),
+                       .color = target.color(),
                        .points = points,
                        .accuracy = info.accuracy,
                        .reaction = reactions_.back(),
                        .combo = combo_,
                        .score = score_});
-    respawn(t);
+    respawn(slot, t);
 }
 
 void Game::update(Nanoseconds now, Vec2 cursor) {
@@ -190,37 +227,43 @@ void Game::update(Nanoseconds now, Vec2 cursor) {
     last_update_ = std::max(last_update_, now);
     if (screen_stimulus()) return;
 
-    if (!target_.alive_at(now)) {
-        // Истёкшая бомба исчезает без штрафа; обычная цель — обрыв серии и,
-        // по жизням, минус жизнь (D-14).
-        if (!target_.is_bomb()) {
-            combo_ = 0;
-            ++expired_;
-            events_.push_back({.kind = GameEventKind::Expired,
-                               .position = target_.center(),
-                               .color = target_.color(),
+    for (std::size_t i = 0; i < targets_.size() && !over(); ++i) {
+        Target& target = targets_[i];
+        // Цель, которая ещё не появилась (D-56), не движется и не копит
+        // наводку.
+        if (now < target.spawned_at()) continue;
+        if (!target.alive_at(now)) {
+            // Истёкшая бомба исчезает без штрафа; обычная цель — обрыв серии
+            // и, по жизням, минус жизнь (D-14).
+            if (!target.is_bomb()) {
+                combo_ = 0;
+                ++expired_;
+                events_.push_back({.kind = GameEventKind::Expired,
+                                   .position = target.center(),
+                                   .color = target.color(),
+                                   .combo = combo_,
+                                   .score = score_});
+                lose_life(now);
+            }
+            if (!over()) respawn(i, now);
+            continue;
+        }
+
+        if (rules_.moves) target.move(dt);
+        if (rules_.hover && target.hover(cursor, dt)) {
+            // Наведение — без множителя серии; попадания и выстрелы не
+            // считаются: точность и реакция — меры щелчков.
+            const int points = target.points(1.0);
+            score_ += points;
+            ++tracked_;
+            events_.push_back({.kind = GameEventKind::Tracked,
+                               .position = target.center(),
+                               .color = target.color(),
+                               .points = points,
                                .combo = combo_,
                                .score = score_});
-            lose_life(now);
+            respawn(i, now);
         }
-        if (!over()) respawn(now);
-        return;
-    }
-
-    if (rules_.moves) target_.move(dt);
-    if (rules_.hover && target_.hover(cursor, dt)) {
-        // Наведение — без множителя серии; попадания и выстрелы не считаются:
-        // точность и реакция — меры щелчков.
-        const int points = target_.points(1.0);
-        score_ += points;
-        ++tracked_;
-        events_.push_back({.kind = GameEventKind::Tracked,
-                           .position = target_.center(),
-                           .color = target_.color(),
-                           .points = points,
-                           .combo = combo_,
-                           .score = score_});
-        respawn(now);
     }
 }
 
@@ -230,7 +273,8 @@ void Game::frame_presented(Nanoseconds frame_time, Nanoseconds presented_at) {
         if (!signal_shown_ && signal_lit(frame_time)) signal_shown_ = presented_at;
         return;
     }
-    target_.mark_shown(frame_time, presented_at);
+    for (Target& target : targets_)
+        target.mark_shown(frame_time, presented_at);
 }
 
 void Game::finish(EndReason why, Nanoseconds now) {

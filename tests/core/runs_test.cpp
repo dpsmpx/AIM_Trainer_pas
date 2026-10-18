@@ -43,7 +43,7 @@ TEST(Runs, LineRoundTrip) {
     const std::string line = run_line(r);
     EXPECT_EQ(line,
               "2026-10-16,09:05:07,1234567890123,target,click,color,0,grow,1,36,1200,lives,9,60,"
-              "345,30,33,3,4,0,12,90.91,71.25,412.50,398.75,54321,lives,800,600");
+              "345,30,33,3,4,0,12,90.91,71.25,412.50,398.75,54321,lives,800,600,1,0");
     const auto parsed = parse_run_line(line);
     ASSERT_TRUE(parsed.has_value());
     const RunRecord back = parsed.value_or(RunRecord{});
@@ -66,14 +66,36 @@ TEST(Runs, FourButtonsWordRoundTrip) {
     EXPECT_FALSE(parse_run_line(bad)) << "слово не то — испорченная строка";
 }
 
+TEST(Runs, TargetsAndSpeedupRoundTripOldLinesAreOneTarget) {
+    // Версия 3 (D-56, D-57): число целей и ускорение — в конце строки;
+    // строка версии 2 — одна цель без ускорения.
+    RunRecord r = sample();
+    r.summary.options.targets = 4;
+    r.summary.options.speedup = true;
+    const std::string line = run_line(r);
+    EXPECT_TRUE(line.ends_with(",800,600,4,1")) << line;
+    const RunRecord back = parse_run_line(line).value_or(RunRecord{});
+    EXPECT_EQ(back.summary.options.targets, 4);
+    EXPECT_TRUE(back.summary.options.speedup);
+    const std::string v2 = line.substr(0, line.size() - std::string_view(",4,1").size());
+    const RunRecord old = parse_run_line(v2).value_or(RunRecord{});
+    EXPECT_EQ(old.summary.options.targets, 1);
+    EXPECT_FALSE(old.summary.options.speedup);
+    // Целей вне 1…5, не число, ускорение не 0/1 — испорченная строка.
+    for (const std::string_view bad : {",0,1", ",6,1", ",x,1", ",2,2", ",2,"})
+        EXPECT_FALSE(parse_run_line(v2 + std::string(bad))) << bad;
+}
+
 TEST(Runs, FieldIsWrittenAndOldLinesAre800x600) {
     // Поле замера — в конце строки (D-52); строка версии 1 — без него.
     RunRecord r = sample();
     r.summary.field = {.w = 1920, .h = 1017};
     const std::string line = run_line(r);
-    EXPECT_TRUE(line.ends_with(",lives,1920,1017")) << line;
+    EXPECT_TRUE(line.ends_with(",lives,1920,1017,1,0")) << line;
     EXPECT_EQ(parse_run_line(line).value_or(RunRecord{}).summary.field, (Field{1920, 1017}));
-    const std::string v1 = line.substr(0, line.size() - std::string_view(",1920,1017").size());
+    const std::string v2 = line.substr(0, line.size() - std::string_view(",1,0").size());
+    EXPECT_EQ(parse_run_line(v2).value_or(RunRecord{}).summary.field, (Field{1920, 1017}));
+    const std::string v1 = v2.substr(0, v2.size() - std::string_view(",1920,1017").size());
     const auto old = parse_run_line(v1);
     ASSERT_TRUE(old.has_value());
     EXPECT_EQ(old.value_or(RunRecord{}).summary.field, Field{});
@@ -95,7 +117,14 @@ TEST(Runs, OldHeaderIsUpgradedLinesKept) {
     std::size_t skipped = 0;
     EXPECT_EQ(read_runs(up.value_or(""), &skipped).size(), 1U);
     EXPECT_EQ(skipped, 0U);
-    EXPECT_FALSE(upgrade_runs_header(runs_file_header("\n"), "\n")) << "уже версия 2";
+    const std::string v2 = std::string(kRunsVersionLineV2) + "\n" + std::string(kRunsHeaderV2) +
+                           "\n" + old_line + ",800,600\n";
+    const std::optional<std::string> up2 = upgrade_runs_header(v2, "\n");
+    ASSERT_TRUE(up2.has_value());
+    EXPECT_TRUE(up2.value_or("").starts_with(std::string(kRunsVersionLine) + "\n" +
+                                             std::string(kRunsHeader) + "\n"));
+    EXPECT_EQ(read_runs(up2.value_or("")).size(), 1U);
+    EXPECT_FALSE(upgrade_runs_header(runs_file_header("\n"), "\n")) << "уже версия 3";
     EXPECT_FALSE(upgrade_runs_header("", "\n"));
 }
 

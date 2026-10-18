@@ -17,8 +17,8 @@ double seconds(Nanoseconds value) {
 
 }  // namespace
 
-Target Target::spawn(const TargetRules& rules, int max_radius, Vec2 prev, bool allow_bomb,
-                     Nanoseconds now, Random& rng) {
+Target Target::spawn_apart(const TargetRules& rules, int max_radius, std::span<const Vec2> avoid,
+                           bool allow_bomb, Nanoseconds now, Random& rng) {
     Target target;
     target.rules_ = rules;
     target.size_factor_ = kMinSizeFactor + rng.unit() * (kMaxSizeFactor - kMinSizeFactor);
@@ -30,16 +30,20 @@ Target Target::spawn(const TargetRules& rules, int max_radius, Vec2 prev, bool a
         const int x = rng.between(r, rules.field.w - r);
         const int y = rng.between(r + rules.top_reserve, rules.field.h - r - kHudReserve);
         target.center_ = {static_cast<double>(x), static_cast<double>(y)};
-        const double dx = target.center_.x - prev.x;
-        const double dy = target.center_.y - prev.y;
-        if (dx * dx + dy * dy >= min_dist_sq || attempt >= kSpawnAttempts) break;
+        const bool apart = std::all_of(avoid.begin(), avoid.end(), [&](Vec2 other) {
+            const double dx = target.center_.x - other.x;
+            const double dy = target.center_.y - other.y;
+            return dx * dx + dy * dy >= min_dist_sq;
+        });
+        if (apart || attempt >= kSpawnAttempts) break;
     }
 
     target.color_ = rules.colors > 1 ? rng.between(0, rules.colors - 1) : 0;
     target.bomb_ = allow_bomb && rules.bombs && rng.unit() < kBombChance;
     if (rules.moves) {
         const double angle = rng.unit() * 2.0 * std::numbers::pi;
-        const auto speed = static_cast<double>(rng.between(kTrackingMinSpeed, kTrackingMaxSpeed));
+        const double speed =
+            static_cast<double>(rng.between(kTrackingMinSpeed, kTrackingMaxSpeed)) * rules.speed;
         target.velocity_ = {std::cos(angle) * speed, std::sin(angle) * speed};
     }
     target.spawned_at_ = now;

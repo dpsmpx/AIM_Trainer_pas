@@ -114,8 +114,8 @@ Rect help_track();
 
 // ---- Конструктор «Своего набора» (D-37) ----
 inline constexpr int kConstructorW = 680;
-inline constexpr int kConstructorH = 520;
-inline constexpr int kConstructorRowH = 32;  ///< шаг строк опций
+inline constexpr int kConstructorH = 560;
+inline constexpr int kConstructorRowH = 30;  ///< шаг строк опций
 Rect constructor_panel();
 /// Заготовка — набор i (два ряда: три и два): щелчок заполняет опции.
 Rect constructor_preset(int i);

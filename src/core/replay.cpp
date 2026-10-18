@@ -126,9 +126,10 @@ std::string write_replay(const Replay& replay, std::string_view newline) {
 std::optional<Replay> read_replay(std::string_view text) {
     const std::vector<std::string_view> lines = split_lines(text);
     if (lines.size() < 3) return std::nullopt;
-    const bool v2 = lines[0] == kReplayVersionLine && lines[1] == kRunsHeader;
+    const bool v3 = lines[0] == kReplayVersionLine && lines[1] == kRunsHeader;
+    const bool v2 = lines[0] == kReplayVersionLineV2 && lines[1] == kRunsHeaderV2;
     const bool v1 = lines[0] == kReplayVersionLineV1 && lines[1] == kRunsHeaderV1;
-    if (!v1 && !v2) return std::nullopt;
+    if (!v1 && !v2 && !v3) return std::nullopt;
     std::optional<RunRecord> run = parse_run_line(lines[2]);
     if (!run) return std::nullopt;
     Replay replay{.run = std::move(*run), .steps = {}};

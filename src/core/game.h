@@ -88,7 +88,8 @@ double median(std::vector<double> values);
 class Game {
 public:
     /// Замер с опциями options на поле field с момента start; первая цель —
-    /// сразу и не бомба, у замера на цвет — первая пауза.
+    /// сразу, остальные — вразнобой, i-я через i/N жизни цели (D-56); первые
+    /// цели — не бомбы; у замера на цвет — первая пауза.
     Game(const MeasureOptions& options, Random& rng, Nanoseconds start, Field field = {});
 
     /// Щелчок кнопкой в точку окна в момент t. По цели — ЛКМ и ПКМ, у целей
@@ -112,7 +113,13 @@ public:
     /// Поле замера в логических пикселях (D-52).
     [[nodiscard]] Field field() const { return rules_.field; }
     [[nodiscard]] bool screen_stimulus() const { return options_.stimulus == Stimulus::Screen; }
-    [[nodiscard]] const Target& target() const { return target_; }
+    /// Первая цель; все цели на поле — targets() (D-56).
+    [[nodiscard]] const Target& target() const { return targets_.front(); }
+    /// Цели на поле по порядку отрисовки: щелчок берёт верхнюю — последнюю.
+    [[nodiscard]] const std::vector<Target>& targets() const { return targets_; }
+    /// Ступень ускорения (D-57): попадания и засчитывания / kSpeedupHits; без
+    /// ускорения — 0.
+    [[nodiscard]] int speed_step() const;
     /// Замер на цвет: окно в момент t — уже другого цвета.
     [[nodiscard]] bool signal_lit(Nanoseconds t) const { return t >= signal_at_; }
 
@@ -143,7 +150,10 @@ public:
     [[nodiscard]] GameSummary summary() const;
 
 private:
-    void respawn(Nanoseconds now);
+    /// Новая цель на месте цели slot.
+    void respawn(std::size_t slot, Nanoseconds now);
+    /// Правила новых целей: с ускорением — короче и быстрее (D-57).
+    [[nodiscard]] TargetRules rules_now() const;
     void next_signal(Nanoseconds from);
     void lose_life(Nanoseconds at);
     void end(EndReason why, Nanoseconds at);
@@ -156,7 +166,7 @@ private:
     TargetRules rules_;
     int max_lives_;
     Random& rng_;
-    Target target_;
+    std::vector<Target> targets_;
     int spawned_ = 0;
     // Замер на цвет: когда окно сменит цвет и когда это показано.
     Nanoseconds signal_at_ = 0;

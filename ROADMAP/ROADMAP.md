@@ -184,7 +184,7 @@ TrueJointTileMaker с PascalABC.NET на C++
   тем переезжает с сохранениями (D-44) — `core/palette.h`, `core/theme.h`;
   тест `Theme`; сценарий 36 — `С`
 - [ ] Прогон на Windows у автора: сценарии 4, 7, 9, 10, 13, 18, 21–23,
-  25–45; тестовые EXE рядом со сборкой (AUD-30) — `М`
+  25–47; тестовые EXE рядом со сборкой (AUD-30) — `М`
 - [+] Запас кадра в замере: сводка работы кадров против половины периода
   монитора — журнал и `--debug-title` (D-41, `core/frame_budget.h`);
   запись профиля посреди замера — по его концу (AUD-40); меню — пункт
@@ -264,10 +264,14 @@ TrueJointTileMaker с PascalABC.NET на C++
 библиотеку вошёл в перенос (SDL3, шаг «Звук»); светлая тема — в темы
 игрока (D-44).
 
-- [ ] Несколько целей одновременно (задел оригинала — `Game.Circles`):
-  опция «Целей сразу» от 1 до 5 (D-56) — `С`
-- [ ] Бесконечный замер с ростом скорости — опция конструктора
-  «Ускорение» по попаданиям (D-57) — `С`
+- [+] Несколько целей одновременно (задел оригинала — `Game.Circles`):
+  опция «Целей сразу» от 1 до 5 (D-56) — `Game::targets`,
+  `Target::spawn_apart`; история и реплей v3; тесты `GameTargets`,
+  `ReplayTargets`, `Runs.TargetsAndSpeedupRoundTripOldLinesAreOneTarget`;
+  сценарий 46 — `С`
+- [+] Бесконечный замер с ростом скорости — опция конструктора
+  «Ускорение» по попаданиям (D-57) — `Game::speed_step`, `rules_now`;
+  тесты `GameSpeedup`, `Constructor.TargetsAndSpeedup`; сценарий 47 — `С`
 - [+] Мышь с более чем тремя кнопками: цели четырёх цветов, кнопки 4 и 5
   (D-55) — `core::Buttons`, `button_of_color`; тесты
   `Constructor.ButtonsCycleThroughFour`, `TargetHit.FourColorsEachByOwnButton`,

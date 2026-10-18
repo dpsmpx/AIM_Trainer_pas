@@ -6,6 +6,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include <vector>
 
 #include "core/rules.h"
@@ -389,6 +390,115 @@ TEST(Game, ScreenReactionFromShownSignal) {
     EXPECT_EQ(events[0].kind, GameEventKind::Hit);
     EXPECT_FALSE(g.signal_lit(kT0 + ms(1757))) << "после реакции — новая пауза";
     EXPECT_TRUE(g.signal_lit(kT0 + ms(3756)));
+}
+
+TEST(GameTargets, StaggeredStartAndClickTakesTopTarget) {
+    // Три цели (D-56): вразнобой через треть жизни; щелчок по цели — по ней,
+    // на её месте новая; мимо всех — промах.
+    ScriptedRandom rng;
+    rng.ints({100, 100, 400, 300, 700, 450, 200, 400});
+    MeasureOptions o = preset(kClassic);
+    o.targets = 3;
+    o.grows = false;
+    Game g(o, rng, kT0);
+    ASSERT_EQ(g.targets().size(), 3U);
+    EXPECT_EQ(g.targets()[0].spawned_at(), kT0);
+    EXPECT_EQ(g.targets()[1].spawned_at(), kT0 + ms(1000) / 3);
+    EXPECT_EQ(g.targets()[2].spawned_at(), kT0 + ms(1000) * 2 / 3);
+    const Nanoseconds t = kT0 + ms(700);
+    g.update(t, {});
+    show(g, t);
+    g.click(MouseButton::Left, {400, 300}, t + ms(10));
+    EXPECT_EQ(g.hits(), 1);
+    EXPECT_EQ(g.targets()[1].center(), (Vec2{200, 400})) << "новая — на месте средней";
+    EXPECT_EQ(g.targets()[0].center(), (Vec2{100, 100}));
+    g.click(MouseButton::Left, {550, 50}, t + ms(20));
+    EXPECT_EQ(g.misses(), 1);
+    EXPECT_EQ(g.lives_left(), 14);
+}
+
+TEST(GameTargets, FirstTargetsAreNeverBombs) {
+    // unit() = 0 — бомба всякий раз, когда можно: первые N целей — нет.
+    ScriptedRandom rng;
+    rng.units({0, 0, 0, 0, 0, 0}).ints({100, 100, 400, 300, 700, 450, 200, 400});
+    MeasureOptions o = preset(kClassic);
+    o.targets = 3;
+    o.grows = false;
+    Game g(o, rng, kT0);
+    for (const Target& t : g.targets())
+        EXPECT_FALSE(t.is_bomb());
+    const Nanoseconds t = kT0 + ms(700);
+    show(g, t);
+    g.click(MouseButton::Left, g.targets()[0].center(), t + ms(10));
+    EXPECT_TRUE(g.targets()[0].is_bomb()) << "четвёртая цель уже может быть бомбой";
+}
+
+TEST(GameTargets, TargetNotYetShownTakesNoHover) {
+    ScriptedRandom rng;
+    rng.ints({100, 100, 600, 400});
+    MeasureOptions o = preset(kTracking);
+    o.targets = 2;
+    o.moving = false;
+    Game g(o, rng, kT0);
+    const Nanoseconds second = g.targets()[1].spawned_at();
+    ASSERT_GT(second, kT0 + ms(500));
+    // Курсор на месте второй цели до её появления — наводки нет.
+    for (Nanoseconds t = kT0; t < second; t += ms(16))
+        g.update(t, {600, 400});
+    EXPECT_EQ(g.targets()[1].hover_progress(), 0U);
+    EXPECT_EQ(g.targets()[1].center(), (Vec2{600, 400})) << "и не сдвинулась";
+}
+
+TEST(GameSpeedup, LifetimeShrinksEveryTenHitsDownTo300) {
+    // Ускорение (D-57): ступень — каждые 10 попаданий; жизнь новых целей ×0,9,
+    // не меньше 300 мс; скорость ×1,1. Генератор пуст: цель всегда в одном
+    // месте, скорость — 60 px/с.
+    ScriptedRandom rng;
+    MeasureOptions o = preset(kClassic);
+    o.grows = false;
+    o.bombs = false;
+    o.moving = true;
+    o.speedup = true;
+    Game g(o, rng, kT0);
+    const auto life = [&] { return g.target().expires_at() - g.target().spawned_at(); };
+    const auto speed = [&] { return std::hypot(g.target().velocity().x, g.target().velocity().y); };
+    EXPECT_EQ(life(), ms(1000));
+    EXPECT_DOUBLE_EQ(speed(), 60.0);
+    Nanoseconds t = kT0;
+    const auto hit_once = [&] {
+        t += ms(20);
+        show(g, t);
+        g.click(MouseButton::Left, g.target().center(), t + ms(5));
+    };
+    for (int i = 0; i < 9; ++i)
+        hit_once();
+    EXPECT_EQ(g.speed_step(), 0);
+    EXPECT_EQ(life(), ms(1000));
+    hit_once();
+    EXPECT_EQ(g.speed_step(), 1);
+    EXPECT_EQ(life(), ms(900));
+    EXPECT_NEAR(speed(), 66.0, 1e-9);
+    for (int i = 0; i < 190; ++i)
+        hit_once();
+    EXPECT_EQ(g.speed_step(), 20);
+    EXPECT_EQ(life(), ms(300)) << "не меньше 300 мс";
+    EXPECT_EQ(g.hits(), 200);
+}
+
+TEST(GameSpeedup, OffKeepsLifetime) {
+    ScriptedRandom rng;
+    MeasureOptions o = preset(kClassic);
+    o.grows = false;
+    o.bombs = false;
+    Game g(o, rng, kT0);
+    Nanoseconds t = kT0;
+    for (int i = 0; i < 30; ++i) {
+        t += ms(20);
+        show(g, t);
+        g.click(MouseButton::Left, g.target().center(), t + ms(5));
+    }
+    EXPECT_EQ(g.speed_step(), 0);
+    EXPECT_EQ(g.target().expires_at() - g.target().spawned_at(), ms(1000));
 }
 
 TEST(Game, ScreenClickBeforeShownIsFalseStart) {

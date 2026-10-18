@@ -37,6 +37,14 @@ inline constexpr Nanoseconds kTrackingHold = ms(900);
 inline constexpr int kTrackingMinSpeed = 60;
 inline constexpr int kTrackingMaxSpeed = 119;
 
+/// Ускорение (D-57): каждые kSpeedupHits попаданий и засчитываний — ступень:
+/// жизнь новых целей ×kSpeedupLifetime, но не меньше kSpeedupMinLifetime,
+/// скорость движения ×kSpeedupSpeed.
+inline constexpr int kSpeedupHits = 10;
+inline constexpr double kSpeedupLifetime = 0.9;
+inline constexpr double kSpeedupSpeed = 1.1;
+inline constexpr Nanoseconds kSpeedupMinLifetime = ms(300);
+
 /// Тепловая карта промахов на экране Game Over: столбцы и строки.
 inline constexpr int kHeatmapCols = 20;
 inline constexpr int kHeatmapRows = 15;

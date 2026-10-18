@@ -145,11 +145,17 @@ void render_description(Canvas& c, const core::Theme& theme, const core::Measure
     // Описание набора.
     const Rect& d = core::kDescription;
     c.fill_round_rect(d, 8, 8, theme.row);
-    const std::string description =
+    const int width = d.x2 - 10 - (d.x1 + 12);
+    std::string description =
         preset == core::kCustomItem
             ? core::trf("Свои опции: {}. Щелчок — конструктор.", core::describe_short(options))
             : std::string(
                   core::tr(core::kPresets.at(static_cast<std::size_t>(preset)).description));
+    // Длинные опции «Своего набора» (D-56, D-57) — без подсказки про щелчок:
+    // опции важнее.
+    const int fit_lines = (d.y2 - d.y1 - 12) / c.line_height(kText);
+    if (preset == core::kCustomItem && c.text_lines(description, kText, width) > fit_lines)
+        description = core::trf("Свои опции: {}.", core::describe_short(options));
     // Перенос — по мере строк шрифта (D-43): у Condensed знаки разной ширины.
     c.text_left(d.x1 + 12, d.y1 + 6, d.x2 - 10, d.y2 - 6, description, kText, theme.text);
 }

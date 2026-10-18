@@ -332,10 +332,13 @@ void render_records(Canvas& c, const core::Theme& th, const core::Profile& profi
             const std::array<IntPoint, 3> play{{{cx - 4, cy - 7}, {cx + 7, cy}, {cx - 4, cy + 7}}};
             c.fill_polygon(play, th.good);
         }
-        c.text_centered(
-            p.x1 + 28, y + 2, p.x2 - 20, y + 21,
-            std::format("{}: {}", core::combo_name(st.options), core::describe_short(st.options)),
-            kText, th.text);
+        // Длинные опции «Своего набора» — с «…»: строка одна.
+        c.text_centered(p.x1 + 28, y + 2, p.x2 - 20, y + 21,
+                        fit_text(c,
+                                 std::format("{}: {}", core::combo_name(st.options),
+                                             core::describe_short(st.options)),
+                                 p.x2 - 20 - p.x1 - 28),
+                        kText, th.text);
         const std::string best =
             st.best
                 ? primary_text(st.options, core::primary_value(profile.runs.at(*st.best).summary))

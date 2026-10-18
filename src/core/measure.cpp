@@ -40,6 +40,7 @@ MeasureOptions normalized(const MeasureOptions& options) {
     o.lifetime_ms = std::clamp(o.lifetime_ms, kMinLifetimeMs, kMaxLifetimeMs);
     o.lives = std::clamp(o.lives, kMinLives, kMaxLives);
     o.duration_s = std::clamp(o.duration_s, kMinDurationS, kMaxDurationS);
+    o.targets = std::clamp(o.targets, kMinTargets, kMaxTargets);
     if (o.stimulus == Stimulus::Screen) {
         o.action = defaults.action;
         o.buttons = defaults.buttons;
@@ -48,6 +49,8 @@ MeasureOptions normalized(const MeasureOptions& options) {
         o.bombs = defaults.bombs;
         o.target_size = defaults.target_size;
         o.lifetime_ms = defaults.lifetime_ms;
+        o.targets = defaults.targets;
+        o.speedup = defaults.speedup;
     } else if (o.action == Action::Hover) {
         o.buttons = Buttons::Left;
         o.bombs = false;
@@ -56,6 +59,7 @@ MeasureOptions normalized(const MeasureOptions& options) {
         o.duration_s = defaults.duration_s;
     } else {
         o.lives = defaults.lives;
+        o.speedup = defaults.speedup;
     }
     return o;
 }
@@ -74,6 +78,8 @@ std::string options_key(const MeasureOptions& options) {
     } else {
         key += std::format(";time={}", o.duration_s);
     }
+    if (o.targets > 1) key += std::format(";targets={}", o.targets);
+    if (o.speedup) key += ";speedup";
     return key;
 }
 
@@ -94,9 +100,11 @@ std::vector<std::string> describe(const MeasureOptions& options) {
         if (o.action == Action::Click) lines.emplace_back(tr(o.bombs ? "Бомбы: да" : "Бомбы: нет"));
         lines.push_back(trf("Размер цели: {} px", o.target_size));
         lines.push_back(trf("Жизнь цели: {} мс", o.lifetime_ms));
+        if (o.targets > 1) lines.push_back(trf("Целей сразу: {}", o.targets));
     }
     lines.push_back(o.ending == Ending::Lives ? trf("Окончание: {} жизней", o.lives)
                                               : trf("Окончание: {} с", o.duration_s));
+    if (o.speedup) lines.emplace_back(tr("Ускорение: да"));
     return lines;
 }
 
@@ -113,8 +121,10 @@ std::string describe_short(const MeasureOptions& options) {
         text += tr(o.grows ? ", рост" : ", сразу");
         if (o.action == Action::Click && o.bombs) text += tr(", бомбы");
         text += trf(", {} px, {} мс", o.target_size, o.lifetime_ms);
+        if (o.targets > 1) text += trf(", целей: {}", o.targets);
     }
     text += o.ending == Ending::Lives ? trf(", {} жизней", o.lives) : trf(", {} с", o.duration_s);
+    if (o.speedup) text += tr(", ускорение");
     return text;
 }
 
@@ -137,7 +147,8 @@ std::optional<int> preset_index(const MeasureOptions& options) {
     for (int i = 0; i < kPresetCount; ++i) {
         const MeasureOptions p = normalized(kPresets.at(static_cast<std::size_t>(i)).options);
         if (o.stimulus == p.stimulus && o.action == p.action && o.buttons == p.buttons &&
-            o.moving == p.moving && o.grows == p.grows && o.bombs == p.bombs)
+            o.moving == p.moving && o.grows == p.grows && o.bombs == p.bombs &&
+            o.targets == p.targets && o.speedup == p.speedup)
             return i;
     }
     return std::nullopt;
@@ -170,15 +181,18 @@ bool option_applies(const MeasureOptions& o, OptionRow row) {
         case OptionRow::Moving:
         case OptionRow::Appear:
         case OptionRow::Size:
-        case OptionRow::Lifetime: return target;
+        case OptionRow::Lifetime:
+        case OptionRow::Targets: return target;
         case OptionRow::Buttons:
         case OptionRow::Bombs: return click;
+        case OptionRow::Speedup: return target && o.ending == Ending::Lives;
     }
     return false;
 }
 
 bool option_toggles(OptionRow row) {
-    return row != OptionRow::Size && row != OptionRow::Lifetime && row != OptionRow::Amount;
+    return row != OptionRow::Size && row != OptionRow::Lifetime && row != OptionRow::Targets &&
+           row != OptionRow::Amount;
 }
 
 void toggle_option(MeasureOptions& o, OptionRow row) {
@@ -200,8 +214,10 @@ void toggle_option(MeasureOptions& o, OptionRow row) {
         case OptionRow::Ending:
             o.ending = o.ending == Ending::Lives ? Ending::Time : Ending::Lives;
             break;
+        case OptionRow::Speedup: o.speedup = !o.speedup; break;
         case OptionRow::Size:
         case OptionRow::Lifetime:
+        case OptionRow::Targets:
         case OptionRow::Amount: break;
     }
 }
@@ -216,6 +232,9 @@ void step_option(MeasureOptions& o, OptionRow row, int delta) {
             o.lifetime_ms =
                 std::clamp(o.lifetime_ms + delta * kLifetimeStepMs, kMinLifetimeMs, kMaxLifetimeMs);
             break;
+        case OptionRow::Targets:
+            o.targets = std::clamp(o.targets + delta, kMinTargets, kMaxTargets);
+            break;
         case OptionRow::Amount:
             if (o.ending == Ending::Lives) {
                 o.lives = std::clamp(o.lives + delta, kMinLives, kMaxLives);
@@ -224,6 +243,7 @@ void step_option(MeasureOptions& o, OptionRow row, int delta) {
                     std::clamp(o.duration_s + delta * kDurationStepS, kMinDurationS, kMaxDurationS);
             }
             break;
+        case OptionRow::Speedup:
         case OptionRow::Stimulus:
         case OptionRow::Action:
         case OptionRow::Buttons:
@@ -244,8 +264,10 @@ std::string_view option_label(const MeasureOptions& o, OptionRow row) {
         case OptionRow::Bombs: return tr("Бомбы");
         case OptionRow::Size: return tr("Размер цели");
         case OptionRow::Lifetime: return tr("Жизнь цели");
+        case OptionRow::Targets: return tr("Целей сразу");
         case OptionRow::Ending: return tr("Окончание");
         case OptionRow::Amount: return tr(o.ending == Ending::Lives ? "Жизни" : "Время замера");
+        case OptionRow::Speedup: return tr("Ускорение");
     }
     return {};
 }
@@ -265,11 +287,13 @@ std::string option_value(const MeasureOptions& o, OptionRow row) {
         case OptionRow::Bombs: return std::string(tr(o.bombs ? "да" : "нет"));
         case OptionRow::Size: return std::format("{} px", o.target_size);
         case OptionRow::Lifetime: return trf("{} мс", o.lifetime_ms);
+        case OptionRow::Targets: return std::format("{}", o.targets);
         case OptionRow::Ending:
             return std::string(tr(o.ending == Ending::Lives ? "по жизням" : "по времени"));
         case OptionRow::Amount:
             return o.ending == Ending::Lives ? std::format("{}", o.lives)
                                              : trf("{} с", o.duration_s);
+        case OptionRow::Speedup: return std::string(tr(o.speedup ? "да" : "нет"));
     }
     return {};
 }
@@ -286,6 +310,7 @@ int reset_out_of_range(MeasureOptions& o) {
     check(o.lifetime_ms, kMinLifetimeMs, kMaxLifetimeMs, defaults.lifetime_ms);
     check(o.lives, kMinLives, kMaxLives, defaults.lives);
     check(o.duration_s, kMinDurationS, kMaxDurationS, defaults.duration_s);
+    check(o.targets, kMinTargets, kMaxTargets, defaults.targets);
     return reset;
 }
 
