@@ -5,6 +5,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <optional>
 #include <utility>
 #include <variant>
@@ -268,6 +269,9 @@ TEST_F(MenuTest, HelpScrollsByArrowsWheelAndBar) {
     for (int i = 0; i <= kHelpMaxScroll / kHelpVisibleLines + 1; ++i)
         menu_.key({.key = Key::PageDown, .time = kLater});
     EXPECT_EQ(menu_.help_scroll(), kHelpMaxScroll) << "ниже конца не листается";
+    menu_.key({.key = Key::PageUp, .time = kLater});
+    EXPECT_EQ(menu_.help_scroll(), std::max(0, kHelpMaxScroll - kHelpVisibleLines));
+    menu_.key({.key = Key::PageDown, .time = kLater});
     // Полоса: щелчок по верху — к началу, по низу — к концу.
     const Rect track = help_track();
     menu_.click(click_at({center(track).x, static_cast<double>(track.y1)}));
@@ -440,12 +444,28 @@ TEST_F(ThemeEditorMenuTest, KeysMoveSelectionEscapeDiscards) {
     EXPECT_EQ(editor().selected(), 1 + kEditorRows);
     menu_.key({.key = Key::Up, .time = kLater});
     EXPECT_EQ(editor().selected(), kEditorRows);
+    menu_.key({.key = Key::PageUp, .time = kLater});
+    EXPECT_EQ(editor().selected(), 0);
+    // Прочие клавиши редактор не закрывают и выбор не двигают.
+    for (const Key k : {Key::Space, Key::R, Key::M, Key::Enter})
+        menu_.key({.key = k, .time = kLater});
+    EXPECT_EQ(editor().selected(), 0);
+    EXPECT_EQ(menu_.panel(), Panel::ThemeEditor);
     menu_.click(click_at(center(theme_editor_slider(0))));
     menu_.click(click_at({5, 5}));
     EXPECT_EQ(menu_.panel(), Panel::ThemeEditor) << "щелчок мимо панели правки не теряет";
     menu_.key({.key = Key::Escape, .time = kLater});
     EXPECT_EQ(menu_.panel(), Panel::Settings);
     EXPECT_EQ(count<SaveTheme>(menu_.take_requests()), 0);
+}
+
+TEST_F(ThemeEditorMenuTest, TrackClickScrollsToTopAndBottom) {
+    const Rect track = theme_editor_track();
+    menu_.click(click_at({center(track).x, static_cast<double>(track.y2)}));
+    EXPECT_EQ(editor().scroll(), kEditorMaxScroll);
+    menu_.click(click_at({center(track).x, static_cast<double>(track.y1)}));
+    EXPECT_EQ(editor().scroll(), 0);
+    EXPECT_EQ(menu_.panel(), Panel::ThemeEditor);
 }
 
 TEST_F(ThemeEditorMenuTest, SaveAsksToWriteEditedTheme) {
@@ -539,6 +559,14 @@ TEST_F(MenuTest, ProfilesSwitchOnlyToAnother) {
     EXPECT_EQ(std::get<SwitchProfile>(r[0]).number, 3);
     EXPECT_EQ(menu_.panel(), Panel::Profiles) << "панель остаётся";
     menu_.key({.key = Key::Escape, .time = kLater});
+    EXPECT_EQ(menu_.panel(), Panel::None);
+    // Щелчок по панели мимо строк её не закрывает, вне панели — закрывает.
+    menu_.click(click_at(center(mini_button(MiniButton::Profile))));
+    const Rect panel = profiles_panel();
+    menu_.click(click_at({static_cast<double>(panel.x1 + 2), static_cast<double>(panel.y1 + 2)}));
+    EXPECT_EQ(menu_.panel(), Panel::Profiles);
+    EXPECT_TRUE(menu_.take_requests().empty());
+    menu_.click(click_at({5, 5}));
     EXPECT_EQ(menu_.panel(), Panel::None);
 }
 

@@ -502,6 +502,19 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         tour.wait(core::ms(900));  // кнопки меню на месте
         tour.shot("menu_custom_yard");
 
+        // Второй замер «Классики»: на графике меню — кривая, а не точка.
+        tour.click(center(core::preset_button(1, core::ms(10'000))));
+        tour.wait(core::kCountdown);
+        ASSERT_EQ(tour.flow().screen(), core::Screen::Game);
+        tour.play(core::ms(3'000));
+        tour.key(core::Key::Escape);
+        tour.wait(core::kResultButtonsDelay);
+        tour.click(
+            center(core::result_button(core::ResultButton::Menu, tour.flow().replay_offered())));
+        ASSERT_EQ(tour.flow().screen(), core::Screen::Menu);
+        tour.wait(core::ms(900));  // кнопки меню на месте
+        tour.shot("menu_graph_curve");
+
         tour.screens().shutdown();
         EXPECT_EQ(tour.screens().clipped_texts(), 0U) << "надписи не поместились — журнал теста";
         EXPECT_EQ(tour.screens().untranslated_texts(), 0U) << "надписи без перевода — журнал теста";

@@ -41,6 +41,21 @@ TEST(Settings, StepsAndBounds) {
     EXPECT_EQ(s.preset.lives, kMinLives);
 }
 
+TEST(Settings, SensitivityStepsInHundredthsWithinBounds) {
+    // Чувствительность 3D (D-58): шаг 0,05, сотые без накопленной ошибки.
+    Settings s;
+    s.sensitivity = 1.0;
+    for (int i = 0; i < 20; ++i)
+        step_setting(s, SettingRow::Sensitivity, 1);
+    EXPECT_EQ(s.sensitivity, 2.0) << "двадцать шагов — ровно 2,00";
+    step_setting(s, SettingRow::Sensitivity, -1);
+    EXPECT_EQ(s.sensitivity, 1.95);
+    step_setting(s, SettingRow::Sensitivity, -1000);
+    EXPECT_EQ(s.sensitivity, kMinSensitivity);
+    step_setting(s, SettingRow::Sensitivity, 1000);
+    EXPECT_EQ(s.sensitivity, kMaxSensitivity);
+}
+
 TEST(Settings, AverageRunsStepsThroughList) {
     Settings s;
     EXPECT_EQ(s.average_runs, 50);
