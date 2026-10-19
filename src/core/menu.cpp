@@ -54,13 +54,24 @@ void Menu::show_row(int index) {
 }
 
 void Menu::hover(Vec2 cursor, Nanoseconds now) {
+    // Наведение только подсвечивает строку: выбирает щелчок (D-70).
+    hovered_.reset();
     if (tutorial_ || panel_ != Panel::None || quit_asked_) return;
     const int rows = std::min(kMenuRows, list_rows() - list_scroll_);
     for (int i = 0; i < rows; ++i) {
         if (menu_row(i, since_entered(now)).contains(cursor)) {
-            selected_ = list_scroll_ + i;
+            hovered_ = list_scroll_ + i;
             return;
         }
+    }
+}
+
+void Menu::select(int index) {
+    selected_ = index;
+    // «Новый сценарий» — не сценарий профиля: в профиле — только сценарии.
+    if (index < static_cast<int>(profile_.scenarios.size()) && profile_.selected != index) {
+        profile_.selected = index;
+        requests_.emplace_back(SaveProfile{});
     }
 }
 
@@ -146,7 +157,9 @@ void Menu::delete_edited() {
     list.erase(list.begin() + gone);
     const auto size = static_cast<int>(list.size());
     // Выбранный — тот же сценарий; удалён он сам — следующий за ним.
-    const auto keep = [&](int i) { return std::clamp(i > gone ? i - 1 : i, 0, std::max(0, size - 1)); };
+    const auto keep = [&](int i) {
+        return std::clamp(i > gone ? i - 1 : i, 0, std::max(0, size - 1));
+    };
     selected_ = keep(selected_);
     profile_.selected = keep(profile_.selected);
     requests_.emplace_back(SaveProfile{});
@@ -288,11 +301,17 @@ std::optional<std::optional<MeasureOptions>> Menu::click_list(const ClickInput& 
     const int rows = std::min(kMenuRows, list_rows() - list_scroll_);
     for (int i = 0; i < rows; ++i) {
         if (!menu_row(i, since).contains(p)) continue;
-        selected_ = list_scroll_ + i;
-        // «✎» — редактор сценария; строка — замер, «Новый сценарий» —
-        // редактор нового (D-65).
-        if (selected_ < scenarios && menu_row_edit(i, since).contains(p)) {
-            open_editor(selected_);
+        const int at = list_scroll_ + i;
+        // «✎» — редактор сценария сразу (D-65); строка: невыбранная —
+        // выбрать, выбранная — замер, у «Нового сценария» — его редактор
+        // (D-70).
+        if (at < scenarios && menu_row_edit(i, since).contains(p)) {
+            select(at);
+            open_editor(at);
+            return std::optional<MeasureOptions>{};
+        }
+        if (at != selected()) {
+            select(at);
             return std::optional<MeasureOptions>{};
         }
         return start_selected();

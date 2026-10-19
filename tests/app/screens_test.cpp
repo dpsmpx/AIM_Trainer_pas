@@ -303,14 +303,24 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
             tour.click({400, 300});
         }
         tour.wait(core::ms(900));  // кнопки меню на месте
-        // Строки списка сценариев (D-65) — наведением; строки уже на месте;
-        // последняя — «Новый сценарий».
+        // Строки списка сценариев (D-65) — щелчком: он выбирает (D-70);
+        // строки уже на месте; последняя — «Новый сценарий».
         const auto row_at = [](int i) { return center(core::menu_row(i, core::ms(10'000))); };
         const int rows = static_cast<int>(tour.profile().scenarios.size()) + 1;
         for (int i = 0; i < rows; ++i) {
-            tour.move(row_at(i));
+            tour.click(row_at(i));
+            ASSERT_EQ(tour.menu().selected(), i);
             tour.shot(std::format("menu_item_{}", i));
         }
+        // Наведение только подсвечивает строку.
+        tour.move(row_at(3));
+        ASSERT_EQ(tour.menu().selected(), rows - 1);
+        tour.shot("menu_hover");
+        // Видимая строка i — замер: невыбранную щелчок сперва выбирает.
+        const auto start_row = [&](int i) {
+            if (tour.menu().selected() != tour.menu().list_scroll() + i) tour.click(row_at(i));
+            tour.click(row_at(i));
+        };
         // Панели.
         const std::vector<std::pair<core::MiniButton, std::string>> panels{
             {core::MiniButton::Help, "help"},       {core::MiniButton::Settings, "settings"},
@@ -335,14 +345,14 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
             EXPECT_TRUE(at.has_value()) << static_cast<int>(r);
             return at.value_or(0);
         };
-        // Строка «Новый сценарий» — видимая последняя строка списка.
+        // Строка «Новый сценарий» — видимая последняя строка списка; её
+        // редактор — щелчком по выбранной.
         const auto new_row = [&] {
-            return row_at(static_cast<int>(tour.profile().scenarios.size()) -
-                          tour.menu().list_scroll());
+            return static_cast<int>(tour.profile().scenarios.size()) - tour.menu().list_scroll();
         };
         // Редактор нового сценария: как есть, со сменой цвета окна и с 3D
         // (D-58), у 3D — и площадка (D-61).
-        tour.click(new_row());
+        start_row(new_row());
         ASSERT_EQ(tour.menu().panel(), core::Panel::Constructor);
         tour.shot("constructor");
         tour.click(center(core::constructor_row(row(core::OptionRow::Stimulus))));
@@ -369,7 +379,7 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         for (int i = 0; i < core::kPresetCount; ++i) {
             // Кнопки наборов появляются заново после входа в меню.
             tour.wait(core::ms(900));
-            tour.click(row_at(i));
+            start_row(i);
             tour.wait(core::ms(500));
             tour.shot(std::format("preset_{}_countdown", i));
             tour.wait(core::kCountdown);
@@ -452,7 +462,8 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
             tour.key(core::Key::Escape);
         ASSERT_EQ(tour.menu().panel(), core::Panel::None);
         tour.wait(core::ms(900));  // кнопки меню на месте
-        tour.click(new_row());
+        start_row(new_row());
+        ASSERT_EQ(tour.menu().panel(), core::Panel::Constructor);
         for (int i = 0; i < 20; ++i)
             tour.key(core::Key::Backspace);
         tour.type(language == core::Lang::En ? "Four buttons, three targets, speed-up"
@@ -550,7 +561,7 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         tour.wheel(3.0F);
 
         // Второй замер «Классики»: на графике меню — кривая, а не точка.
-        tour.click(row_at(1));
+        start_row(1);
         tour.wait(core::kCountdown);
         ASSERT_EQ(tour.flow().screen(), core::Screen::Game);
         tour.play(core::ms(3'000));

@@ -163,7 +163,8 @@ void render_preview(Canvas& c, const core::Theme& theme, int kind, int ax, int a
     }
 }
 
-// Список сценариев (D-65): строки появляются каскадом, выбранная — ярче;
+// Список сценариев (D-65): строки появляются каскадом; выбранная — плотнее
+// и в рамке, под курсором — чуть светлее, ни одна не сдвигается (D-70);
 // цвет — по виду замера (preset_like), у «Нового сценария» — свой; «✎» —
 // редактор сценария.
 void render_list(Canvas& c, const core::Theme& theme, const core::Menu& menu,
@@ -180,17 +181,21 @@ void render_list(Canvas& c, const core::Theme& theme, const core::Menu& menu,
         const int entry = round_int(255 * core::menu_row_entry(i, since));
         const Rect b = core::menu_row(i, since);
         const bool chosen = selected == at;
-        const int base = (chosen ? 255 : 120) * entry / 255;
+        const int base = (chosen ? 255 : menu.hovered() == at ? 170 : 120) * entry / 255;
         const core::Rgba button =
             add ? theme.custom
                 : theme.presets.at(static_cast<std::size_t>(core::preset_like(s->options)));
         c.fill_round_rect(b, 8, 8, with_alpha(button, base));
-        // Выбранная — заливка дважды, вдвое плотнее.
-        if (chosen) c.fill_round_rect(b, 8, 8, with_alpha(button, base));
+        // Выбранная — заливка дважды, вдвое плотнее, и рамка по краю
+        // строки: место строк прежнее.
+        if (chosen) {
+            c.fill_round_rect(b, 8, 8, with_alpha(button, base));
+            c.stroke_round_rect(b, 8, 8, {.color = with_alpha(theme.text, entry), .width = 2});
+        }
         // Имя — посередине строки, длинное — с «…»: справа — место «✎».
-        const std::string name = add ? core::trf("+ {}", core::tr("Новый сценарий"))
-                                     : fit_text(c, core::scenario_title(*s),
-                                                core::kButtonW - 64, kTextBold);
+        const std::string name =
+            add ? core::trf("+ {}", core::tr("Новый сценарий"))
+                : fit_text(c, core::scenario_title(*s), core::kButtonW - 64, kTextBold);
         const int tw = c.text_width(name, kTextBold);
         c.text(b.x1 + (core::kButtonW - tw) / 2, b.y1 + (core::kButtonH - 16) / 2, name, kTextBold,
                with_alpha(theme.text, entry));
@@ -442,8 +447,9 @@ void MenuView::render(Canvas& c, Toasts& toasts, const core::Theme& theme, const
     if (menu.tutorial_shown()) render_tutorial(c, theme, menu.tutorial_step());
     if (menu.quit_asked()) render_quit(c, theme);
     if (menu.delete_asked() && menu.editing())
-        render_delete(c, theme,
-                      core::scenario_title(profile.scenarios.at(static_cast<std::size_t>(*menu.editing()))));
+        render_delete(
+            c, theme,
+            core::scenario_title(profile.scenarios.at(static_cast<std::size_t>(*menu.editing()))));
     // Уведомления — поверх панелей: ответ на действие в панели виден (AUD-33).
     toasts.render(c, theme, now);
 }

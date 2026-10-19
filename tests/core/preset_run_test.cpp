@@ -55,8 +55,11 @@ Played play(int preset, Ending ending, Bot bot, Nanoseconds length) {
     menu.enter(0);
     Flow flow(profile, seeds, menu, engine_random, [] { return LocalTime{.year = 2026}; });
 
-    const std::vector<Input> start{
-        ClickInput{.position = center(menu_row(preset, ms(10'000))), .time = kT0}};
+    // Щелчок выбирает строку, второй — замер (D-70); выбранная уже —
+    // замер с первого, второй щелчок — уже не меню.
+    const Vec2 row = center(menu_row(preset, ms(10'000)));
+    const std::vector<Input> start{ClickInput{.position = row, .time = kT0},
+                                   ClickInput{.position = row, .time = kT0}};
     flow.input(start, kT0);
     EXPECT_EQ(flow.screen(), Screen::Countdown) << "кнопка набора " << preset;
     Nanoseconds now = kT0;

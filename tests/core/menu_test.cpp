@@ -120,17 +120,31 @@ TEST_F(MenuTest, QuitPlateClosesOnClickAndOnlyFromBareMenu) {
     EXPECT_FALSE(menu_.quit_asked());
 }
 
-TEST_F(MenuTest, RowStartsItsScenarioAndRemembersIt) {
-    const auto options = menu_.click(click_at(center(menu_row(3, kLater - kEntered))));
-    ASSERT_TRUE(options.has_value());
-    EXPECT_EQ(options.value_or(MeasureOptions{}).action, Action::Hover) << "«Слежение»";
+TEST_F(MenuTest, FirstClickSelectsSecondStartsAndRemembers) {
+    // D-70: щелчок по невыбранной строке — выбрать (и в профиль), по
+    // выбранной — замер.
+    const Rect row = menu_row(3, kLater - kEntered);
+    EXPECT_EQ(menu_.click(click_at(center(row))), std::nullopt);
     EXPECT_EQ(menu_.selected(), 3);
     EXPECT_EQ(profile_.selected, 3);
     EXPECT_EQ(count<SaveProfile>(menu_.take_requests()), 1) << "выбранный сценарий — в профиль";
+    const auto options = menu_.click(click_at(center(row)));
+    ASSERT_TRUE(options.has_value());
+    EXPECT_EQ(options.value_or(MeasureOptions{}).action, Action::Hover) << "«Слежение»";
+    EXPECT_TRUE(menu_.take_requests().empty()) << "тот же сценарий — писать нечего";
 }
 
-TEST_F(MenuTest, PlateStartsHoveredPresetFirstIsScreen) {
-    menu_.hover(center(menu_row(0, kLater - kEntered)), kLater);
+TEST_F(MenuTest, HoverHighlightsButDoesNotSelect) {
+    menu_.hover(center(menu_row(4, kLater)), kLater);
+    EXPECT_EQ(menu_.hovered(), 4);
+    EXPECT_EQ(menu_.selected(), 1) << "наведение не меняет выбранный (D-70)";
+    menu_.hover({5, 5}, kLater);
+    EXPECT_EQ(menu_.hovered(), std::nullopt);
+    EXPECT_TRUE(menu_.take_requests().empty());
+}
+
+TEST_F(MenuTest, PlateStartsSelectedFirstIsScreen) {
+    menu_.click(click_at(center(menu_row(0, kLater - kEntered))));
     EXPECT_EQ(menu_.selected(), 0);
     const auto options = menu_.click(click_at(center(kPlate)));
     ASSERT_TRUE(options.has_value());
@@ -149,6 +163,7 @@ TEST_F(MenuTest, ButtonIsHitWhereItIsDrawnDuringEntry) {
     menu.enter(kLater);
     EXPECT_EQ(menu.click(click_at({center(drawn).x, resting.y1 + 5.0}, kLater)), std::nullopt)
         << "место без сдвига — ещё не кнопка";
+    EXPECT_EQ(menu.selected(), 1) << "и не выбор строки";
 }
 
 TEST_F(MenuTest, EmptySpaceTogglesEffectsRightClickDoesNothing) {
@@ -242,6 +257,8 @@ TEST_F(MenuTest, StartRunsDraftWithoutSavingAndKeepsEditor) {
 
 TEST_F(MenuTest, SaveWritesSameScenarioEnterToo) {
     menu_.click(click_at(center(menu_row_edit(2, kLater))));
+    EXPECT_EQ(menu_.selected(), 2) << "«✎» и выбирает (D-70)";
+    menu_.take_requests();
     const int size = shown_row(menu_.draft(), OptionRow::Size).value_or(-1);
     menu_.click(click_at(center(constructor_plus(size))));
     menu_.click(click_at(center(editor_button(EditorButton::Save))));
@@ -279,8 +296,10 @@ TEST_F(MenuTest, SaveNewAppendsUniqueNameAndSelectsIt) {
 TEST_F(MenuTest, NewRowOpensEditorNameIsTypedEmptyCannotSave) {
     const int add = new_row(profile_);
     // Плашка при выбранном «Новом сценарии» — тоже редактор, не замер.
-    menu_.hover(center(menu_row(add, kLater)), kLater);
+    menu_.click(click_at(center(menu_row(add, kLater))));
     EXPECT_EQ(menu_.selected(), add);
+    EXPECT_EQ(profile_.selected, 1) << "«Новый сценарий» — не сценарий профиля";
+    EXPECT_EQ(menu_.panel(), Panel::None) << "первый щелчок только выбирает";
     EXPECT_EQ(menu_.click(click_at(center(kPlate))), std::nullopt);
     ASSERT_EQ(menu_.panel(), Panel::Constructor);
     EXPECT_EQ(menu_.editing(), std::nullopt);
@@ -309,6 +328,7 @@ TEST_F(MenuTest, NewRowOpensEditorNameIsTypedEmptyCannotSave) {
 
 TEST_F(MenuTest, NameIsCutAtMaxLength) {
     menu_.click(click_at(center(menu_row(new_row(profile_), kLater))));
+    menu_.click(click_at(center(menu_row(new_row(profile_), kLater))));
     menu_.text({.text = std::string(100, 'x'), .time = kLater});
     menu_.text({.text = "ёж", .time = kLater});
     EXPECT_EQ(utf8_length(menu_.draft_name()), kMaxScenarioName);
@@ -316,6 +336,7 @@ TEST_F(MenuTest, NameIsCutAtMaxLength) {
 
 TEST_F(MenuTest, DeleteAsksPlateEnterDeletesEscAndClickKeep) {
     menu_.click(click_at(center(menu_row_edit(4, kLater))));
+    menu_.take_requests();
     menu_.click(click_at(center(editor_button(EditorButton::Delete))));
     ASSERT_TRUE(menu_.delete_asked());
     EXPECT_FALSE(menu_.wants_text()) << "плашка — не ввод имени";
@@ -338,14 +359,14 @@ TEST_F(MenuTest, DeleteAsksPlateEnterDeletesEscAndClickKeep) {
     EXPECT_EQ(count<SaveProfile>(menu_.take_requests()), 1);
 }
 
-TEST_F(MenuTest, DeletingSelectedKeepsSelectionOnSameScenario) {
-    profile_.selected = 5;
-    menu_.set_profile_number(1);
-    menu_.click(click_at(center(menu_row_edit(0, kLater))));
+TEST_F(MenuTest, DeletingLastSelectsPrevious) {
+    const int last = new_row(profile_) - 1;  // «Дальность»
+    menu_.click(click_at(center(menu_row_edit(last, kLater))));
     menu_.click(click_at(center(editor_button(EditorButton::Delete))));
     menu_.key({.key = Key::Enter, .time = kLater});
-    EXPECT_EQ(profile_.selected, 4) << "тот же «Выглядывание»";
-    EXPECT_EQ(profile_.scenarios[4].name, "Выглядывание");
+    EXPECT_EQ(menu_.selected(), last - 1) << "не «Новый сценарий», а сценарий перед ним";
+    EXPECT_EQ(profile_.selected, last - 1);
+    EXPECT_EQ(profile_.scenarios.back().name, "Выглядывание");
 }
 
 TEST_F(MenuTest, EmptyListShowsOnlyNewRow) {
@@ -365,8 +386,10 @@ TEST_F(MenuTest, LongListScrollsByWheelKeysAndBar) {
     const int max = rows - kMenuRows;
     menu_.wheel({.y = -2, .time = kLater});
     EXPECT_EQ(menu_.list_scroll(), 2);
-    // Наведение — строка с учётом прокрутки.
+    // Наведение и выбор — строка с учётом прокрутки.
     menu_.hover(center(menu_row(0, kLater)), kLater);
+    EXPECT_EQ(menu_.hovered(), 2);
+    menu_.click(click_at(center(menu_row(0, kLater))));
     EXPECT_EQ(menu_.selected(), 2);
     menu_.key({.key = Key::PageDown, .time = kLater});
     EXPECT_EQ(menu_.list_scroll(), max);
@@ -381,7 +404,9 @@ TEST_F(MenuTest, LongListScrollsByWheelKeysAndBar) {
     EXPECT_EQ(menu_.list_scroll(), 0);
     menu_.click(click_at({center(track).x, static_cast<double>(track.y2)}));
     EXPECT_EQ(menu_.list_scroll(), max);
-    // Последняя видимая строка — «Новый сценарий».
+    // Последняя видимая строка — «Новый сценарий»: выбрать, затем редактор.
+    menu_.click(click_at(center(menu_row(kMenuRows - 1, kLater))));
+    EXPECT_EQ(menu_.selected(), rows - 1);
     menu_.click(click_at(center(menu_row(kMenuRows - 1, kLater))));
     EXPECT_EQ(menu_.panel(), Panel::Constructor);
     EXPECT_EQ(menu_.editing(), std::nullopt);
@@ -546,10 +571,11 @@ TEST_F(MenuTest, HistoryOpensClosesOutside) {
     EXPECT_EQ(menu_.panel(), Panel::None);
 }
 
-TEST_F(MenuTest, HoverDoesNotSelectUnderPanel) {
+TEST_F(MenuTest, HoverDoesNotHighlightUnderPanel) {
     menu_.click(click_at(center(mini_button(MiniButton::Help))));
     menu_.hover(center(menu_row(3, kLater)), kLater);
-    EXPECT_EQ(menu_.selected(), 1) << "под панелью — прежний сценарий профиля";
+    EXPECT_EQ(menu_.hovered(), std::nullopt) << "под панелью строки не подсвечиваются";
+    EXPECT_EQ(menu_.selected(), 1);
 }
 
 TEST_F(MenuTest, SettingsStepToggleResetAndClose) {

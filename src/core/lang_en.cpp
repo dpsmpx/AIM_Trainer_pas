@@ -92,10 +92,10 @@ constexpr auto kEnglish = std::to_array<Translation>({
     {"Зелёный", "Green"},
     {"Синий", "Blue"},
     {"Непрозрачность", "Opacity"},
-    {"Добро пожаловать в DP AIM Trainer! Выбери сценарий замера — замер начнётся через 3 "
-     "секунды. «✎» — изменить сценарий, «Новый сценарий» — свой.",
-     "Welcome to DP AIM Trainer! Pick a scenario — the run starts in 3 seconds. “✎” — edit a "
-     "scenario, “New scenario” — your own."},
+    {"Добро пожаловать в DP AIM Trainer! Щёлкни по сценарию — выбрать, ещё щелчок или плашка "
+     "— замер через 3 секунды. «✎» — изменить сценарий, «Новый сценарий» — свой.",
+     "Welcome to DP AIM Trainer! Click a scenario to select it, click it again or the plate to "
+     "start in 3 seconds. “✎” — edit a scenario, “New scenario” — your own."},
     {"«Реакция на цвет»: щёлкни, как только окно сменит цвет. Раньше — фальстарт.",
      "“Color reaction”: click as soon as the window changes color. Earlier is a false start."},
     {"С целями: чем ближе к центру — тем выше точность. Бомбы (белый крест) лучше не трогать!",
@@ -238,11 +238,13 @@ constexpr auto kEnglish = std::to_array<Translation>({
      "F11 — full screen; drag an edge to resize"},
     {"Поле замера — всё окно: больше окно — больше поле", "The run field fills the whole window"},
     {"Сценарии", "Scenarios"},
-    {"Щелчок по строке — замер; «✎» — редактор сценария:",
-     "Click a row to run it; “✎” opens the scenario editor:"},
-    {"имя и опции; «Сохранить» — в него же, «Сохранить",
-     "name and options; “Save” keeps it in place, “Save"},
-    {"новым» — копией, «Удалить» — после вопроса", "as new” makes a copy, “Delete” asks first"},
+    {"Щелчок по строке — выбрать, по выбранной и плашке — замер",
+     "Click a row to select; click it or the plate to run"},
+    {"«✎» — редактор сценария: имя и опции; «Сохранить» —",
+     "“✎” — the scenario editor: name and options; “Save”"},
+    {"в него же, «Сохранить новым» — копией, «Удалить» —",
+     "keeps it in place, “Save as new” makes a copy, “Delete”"},
+    {"после вопроса", "asks first"},
     {"«Новый сценарий» — свой, с любым именем и опциями;",
      "“New scenario” — your own, any name and options;"},
     {"заготовка в редакторе заполняет опции из встроенного",
