@@ -16,6 +16,7 @@
 | выбор библиотеки: замерщики ввода, как их прогнать и читать журналы | [`LIB_PROBES.md`](LIB_PROBES.md) |
 | зачем правила и откуда | [`PROCESS.md`](PROCESS.md) |
 | откуда код и на каком основании | [`PROVENANCE.md`](PROVENANCE.md) |
+| скорость реакции и здоровье: что замер может отражать, нормы, точность на ПК, предложенный метод «Здоровья» (D-71) | [`research/REACTION_HEALTH.md`](research/REACTION_HEALTH.md) |
 | вехи истории | [`CHANGELOG.md`](CHANGELOG.md) |
 | аудит и ревью 13 октября 2026 — Pascal-версия | [`audits/PROJECT_AUDIT.md`](audits/PROJECT_AUDIT.md) |
 | аудит 16 октября 2026 — C++-версия: интерфейс, производительность, смысл тренажёра, код | [`audits/CPP_AUDIT.md`](audits/CPP_AUDIT.md) |
