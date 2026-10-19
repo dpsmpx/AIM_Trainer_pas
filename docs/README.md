@@ -6,6 +6,7 @@
 | вопрос | документ |
 |---|---|
 | что решено и почему | [`direction/DECISIONS.md`](direction/DECISIONS.md) |
+| что и какими словами просил автор — дословно, файлом на сообщение | [`direction/messages/`](direction/messages/README.md) |
 | какие этапы и в каком состоянии | [`ROADMAP/ROADMAP.md`](../ROADMAP/ROADMAP.md) |
 | что не закончено, вопросы автору | [`TODO.md`](../TODO.md) |
 | как устроена программа: слои, логика замера, ввод, главный цикл, окно и поле замера, экраны, язык, темы, файлы | [`ARCHITECTURE.md`](ARCHITECTURE.md) |
