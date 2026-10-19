@@ -1,5 +1,6 @@
-// Файлы игрока — свой формат с версией (D-38): профиль profileN.ini,
-// aim_trainer.ini (D-30, D-33), имена файлов игрока для смены папки (D-35).
+// Файлы игрока — свой формат с версией (D-38): профиль profileN.ini со
+// списком сценариев (D-65), aim_trainer.ini (D-30, D-33), имена файлов
+// игрока для смены папки (D-35).
 
 #include "core/profile_file.h"
 
@@ -15,10 +16,7 @@ namespace {
 
 TEST(ProfileFile, WriteThenReadKeepsEverything) {
     Profile p;
-    p.preset = 4;
     p.tutorial_seen = true;
-    p.settings.preset = {
-        .target_size = 32, .lifetime_ms = 1500, .lives = 7, .ending = Ending::Time};
     p.settings.average_runs = 100;
     p.settings.sound = false;
     p.settings.menu_effects = false;
@@ -28,36 +26,171 @@ TEST(ProfileFile, WriteThenReadKeepsEverything) {
     p.settings.font = 1;
     p.achievements[1] = true;
     p.achievements[7] = true;
-    p.custom = {.stimulus = Stimulus::Screen,
-                .action = Action::Hover,
-                .buttons = Buttons::Four,
-                .moving = true,
-                .grows = false,
-                .bombs = false,
-                .target_size = 22,
-                .lifetime_ms = 4200,
-                .ending = Ending::Time,
-                .lives = 3,
-                .duration_s = 120,
-                .targets = 4,
-                .speedup = true,
-                .arena = Arena::Yard,
-                .range = Range::Far,
-                .walking = false};
+    // Список игрока (D-65): «Классика» переименована и изменена, «Флик»
+    // удалён, в конце — свой сценарий со всеми опциями.
+    p.scenarios[1].name = "Разминка = 1";
+    p.scenarios[1].options.target_size = 32;
+    p.scenarios.erase(p.scenarios.begin() + 4);
+    p.scenarios.push_back({.name = "Мой замер",
+                           .options = {.stimulus = Stimulus::Screen,
+                                       .action = Action::Hover,
+                                       .buttons = Buttons::Four,
+                                       .moving = true,
+                                       .grows = false,
+                                       .bombs = false,
+                                       .target_size = 22,
+                                       .lifetime_ms = 4200,
+                                       .ending = Ending::Time,
+                                       .lives = 3,
+                                       .duration_s = 120,
+                                       .targets = 4,
+                                       .speedup = true,
+                                       .arena = Arena::Yard,
+                                       .range = Range::Far,
+                                       .walking = false},
+                           .builtin = {}});
+    p.selected = 6;
     const std::string text = write_profile(p, "\r\n");
     EXPECT_TRUE(text.starts_with(kProfileVersionLine));
+    EXPECT_NE(text.find("scenario.2.name=Разминка = 1\r\n"), std::string::npos);
+    EXPECT_NE(text.find("scenario.2.builtin=classic\r\n"), std::string::npos);
+    EXPECT_NE(text.find("selected=7\r\n"), std::string::npos) << "номер в файле — с 1";
     const LoadedProfile loaded = read_profile(text);
     EXPECT_FALSE(loaded.corrupt);
     EXPECT_TRUE(loaded.reset_fields.empty());
     EXPECT_EQ(write_profile(loaded.profile, "\r\n"), text);
-    EXPECT_EQ(loaded.profile.preset, 4);
-    EXPECT_EQ(loaded.profile.settings.preset.ending, Ending::Time);
+    EXPECT_EQ(loaded.profile.scenarios, p.scenarios) << "опции — как оставлены, даже не к замеру";
+    EXPECT_EQ(loaded.profile.selected, 6);
     EXPECT_TRUE(loaded.profile.achievements[7]);
     EXPECT_FALSE(loaded.profile.achievements[0]);
-    EXPECT_EQ(loaded.profile.custom, p.custom) << "«Свой набор» — как оставлен, даже не к замеру";
     EXPECT_EQ(loaded.profile.settings.font, 1) << "Mono (D-43)";
     EXPECT_FALSE(loaded.profile.settings.hud);
     EXPECT_FALSE(loaded.profile.settings.replays);
+}
+
+TEST(ProfileFile, EmptyListStaysEmpty) {
+    Profile p;
+    p.scenarios.clear();
+    const LoadedProfile loaded = read_profile(write_profile(p, "\n"));
+    EXPECT_TRUE(loaded.profile.scenarios.empty()) << "удалённые встроенные не возвращаются";
+    EXPECT_EQ(loaded.profile.selected, 0);
+    EXPECT_TRUE(loaded.reset_fields.empty());
+}
+
+TEST(ProfileFile, BuiltinsUnknownToWriterAreAppended) {
+    // Файл программы, знавшей два встроенных: остальные — новые, в конец;
+    // «Реакцию на цвет» игрок удалил — она не возвращается.
+    const std::string text = std::string(kProfileVersionLine) +
+                             "\nbuiltins=color,classic\nscenarios=1\nselected=1\n"
+                             "scenario.1.name=Классика\nscenario.1.builtin=classic\n";
+    const LoadedProfile loaded = read_profile(text);
+    EXPECT_TRUE(loaded.reset_fields.empty());
+    const std::vector<Scenario>& list = loaded.profile.scenarios;
+    ASSERT_EQ(static_cast<int>(list.size()), kPresetCount - 1);
+    EXPECT_EQ(list[0].builtin, 1);
+    EXPECT_EQ(list[0].options, MeasureOptions{}) << "опции — из файла: тут их нет";
+    for (int i = 2; i < kPresetCount; ++i)
+        EXPECT_EQ(list.at(static_cast<std::size_t>(i - 1)), builtin_scenario(i));
+}
+
+TEST(ProfileFile, BadScenarioValuesAreReset) {
+    const std::string text = std::string(kProfileVersionLine) +
+                             "\nscenarios=3\nselected=9\n"
+                             "scenario.1.name=\nscenario.1.builtin=flick\n"
+                             "scenario.2.name=Мой\nscenario.2.builtin=laser\nscenario.2.size=500\n"
+                             "scenario.2.stimulus=sound\nscenario.2.lives=7\n"
+                             "scenario.4.name=Лишний\nscenario.0.name=Ноль\n";
+    const LoadedProfile loaded = read_profile(text);
+    const std::vector<Scenario>& list = loaded.profile.scenarios;
+    ASSERT_EQ(list.size(), 2U) << "третьего нет, четвёртый — сверх числа";
+    EXPECT_EQ(list[0].name, "Флик") << "пустое имя встроенного — его имя";
+    EXPECT_EQ(list[1].name, "Мой");
+    EXPECT_EQ(list[1].builtin, std::nullopt);
+    EXPECT_EQ(list[1].options.target_size, 40);
+    EXPECT_EQ(list[1].options.stimulus, Stimulus::Target);
+    EXPECT_EQ(list[1].options.lives, 7);
+    EXPECT_EQ(loaded.profile.selected, 0);
+    // selected, scenario.1.name, scenario.2.builtin, scenario.2.stimulus,
+    // scenario.2 (размер вне границ), scenario.3 (нет).
+    EXPECT_EQ(loaded.reset_fields.size(), 6U);
+}
+
+TEST(ProfileFile, ScenarioCountIsLimited) {
+    const std::string base = std::string(kProfileVersionLine) + "\n";
+    const LoadedProfile many = read_profile(base + "scenarios=500\n");
+    EXPECT_TRUE(many.profile.scenarios.empty()) << "сценариев в файле нет";
+    EXPECT_FALSE(many.reset_fields.empty());
+    const LoadedProfile bad = read_profile(base + "scenarios=abc\n");
+    EXPECT_EQ(bad.profile.scenarios, builtin_scenarios()) << "число не читается — как прежний";
+}
+
+// Профили прежних версий: общие настройки наборов — во встроенные,
+// «Свой набор» — «Своим сценарием» (D-65).
+TEST(ProfileFile, OldProfileMovesSettingsIntoBuiltins) {
+    const std::string text = std::string(kProfileVersionLine) +
+                             "\npreset=flick\ntarget_size=32\nlifetime_ms=1500\nlives=7\n"
+                             "ending=time\ncustom.stimulus=target\ncustom.moving=1\n";
+    const LoadedProfile loaded = read_profile(text);
+    EXPECT_TRUE(loaded.reset_fields.empty());
+    const Profile& p = loaded.profile;
+    const PresetSettings old{
+        .target_size = 32, .lifetime_ms = 1500, .lives = 7, .ending = Ending::Time};
+    ASSERT_EQ(p.scenarios.size(), builtin_scenarios().size() + 1);
+    for (int i = 0; i < kPresetCount; ++i)
+        EXPECT_EQ(p.scenarios.at(static_cast<std::size_t>(i)), builtin_scenario(i, old));
+    EXPECT_EQ(p.scenarios.back().name, kCustomScenarioName);
+    EXPECT_EQ(p.scenarios.back().builtin, std::nullopt);
+    EXPECT_TRUE(p.scenarios.back().options.moving);
+    EXPECT_EQ(p.selected, 4) << "«Флик» — тот же";
+    // Записанный заново — уже списком: прежних ключей нет.
+    const std::string again = write_profile(p, "\n");
+    EXPECT_EQ(again.find("preset="), std::string::npos);
+    EXPECT_EQ(again.find("custom."), std::string::npos);
+    EXPECT_EQ(again.find("\ntarget_size="), std::string::npos);
+}
+
+TEST(ProfileFile, OldCustomRepeatingBuiltinIsNotAdded) {
+    // «Свой набор» по умолчанию — те же параметры, что «Классика»: не
+    // повторяется; выбран был он — выбрана «Классика».
+    const LoadedProfile loaded =
+        read_profile(std::string(kProfileVersionLine) + "\npreset=custom\n");
+    EXPECT_EQ(loaded.profile.scenarios, builtin_scenarios());
+    EXPECT_EQ(loaded.profile.selected, 1);
+    EXPECT_TRUE(read_profile(std::string(kProfileVersionLine) + "\n").profile.scenarios ==
+                builtin_scenarios());
+}
+
+TEST(ProfileFile, OldCustomItemAndItsBadValues) {
+    // Номер 5 — «Свой набор» первых версий.
+    const std::string text = std::string(kProfileVersionLine) +
+                             "\npreset=5\ncustom.stimulus=laser\ncustom.buttons=color\n"
+                             "custom.size=500\ncustom.lives=7\n";
+    const LoadedProfile loaded = read_profile(text);
+    const Profile& p = loaded.profile;
+    ASSERT_EQ(p.scenarios.size(), builtin_scenarios().size() + 1);
+    const MeasureOptions& c = p.scenarios.back().options;
+    EXPECT_EQ(c.stimulus, Stimulus::Target) << "слово не то — по умолчанию";
+    EXPECT_EQ(c.buttons, Buttons::Two);
+    EXPECT_EQ(c.target_size, 40) << "вне границ — по умолчанию";
+    EXPECT_EQ(c.lives, 7);
+    EXPECT_EQ(p.selected, kPresetCount);
+    EXPECT_EQ(loaded.reset_fields.size(), 2U) << "custom.stimulus и custom";
+}
+
+TEST(ProfileFile, OldPeekOptionsBadWordsAreDefault) {
+    const std::string base = std::string(kProfileVersionLine) + "\n";
+    const LoadedProfile old = read_profile(base + "preset=range\n");
+    EXPECT_EQ(old.profile.selected, 6);
+    const LoadedProfile bad =
+        read_profile(base +
+                     "custom.stimulus=peek\ncustom.lives=3\ncustom.arena=room\ncustom.range=close\n"
+                     "custom.walking=2\n");
+    ASSERT_EQ(bad.profile.scenarios.back().name, kCustomScenarioName);
+    const MeasureOptions& c = bad.profile.scenarios.back().options;
+    EXPECT_EQ(c.arena, Arena::Doorway);
+    EXPECT_EQ(c.range, Range::Any);
+    EXPECT_TRUE(c.walking);
+    EXPECT_EQ(bad.reset_fields.size(), 3U);
 }
 
 TEST(ProfileFile, FontWordOrDefault) {
@@ -86,42 +219,6 @@ TEST(ProfileFile, ThemeNameWithPathOrControlCharsIsReset) {
     EXPECT_TRUE(ok.reset_fields.empty());
 }
 
-TEST(ProfileFile, CustomItemAndItsBadValues) {
-    const std::string text = std::string(kProfileVersionLine) +
-                             "\npreset=5\ncustom.stimulus=laser\ncustom.buttons=color\n"
-                             "custom.size=500\ncustom.lives=7\n";
-    const LoadedProfile loaded = read_profile(text);
-    EXPECT_EQ(loaded.profile.preset, kCustomItem);
-    EXPECT_EQ(loaded.profile.custom.stimulus, Stimulus::Target) << "слово не то — по умолчанию";
-    EXPECT_EQ(loaded.profile.custom.buttons, Buttons::Two);
-    EXPECT_EQ(loaded.profile.custom.target_size, 40) << "вне границ — по умолчанию";
-    EXPECT_EQ(loaded.profile.custom.lives, 7);
-    EXPECT_EQ(loaded.reset_fields.size(), 2U) << "custom.stimulus и custom";
-}
-
-TEST(ProfileFile, PeekOptionsAndRangeItem) {
-    // Опции 3D «Своего набора» и пункт «Дальность» — словами (D-61); в
-    // прежнем профиле их нет — по умолчанию; не то слово — по умолчанию.
-    Profile p;
-    p.preset = 6;
-    const std::string text = write_profile(p, "\n");
-    EXPECT_NE(text.find("preset=range"), std::string::npos);
-    EXPECT_NE(text.find("custom.arena=doorway"), std::string::npos);
-    EXPECT_NE(text.find("custom.range=any"), std::string::npos);
-    EXPECT_NE(text.find("custom.walking=1"), std::string::npos);
-    EXPECT_EQ(read_profile(text).profile.preset, 6);
-    const std::string base = std::string(kProfileVersionLine) + "\n";
-    const LoadedProfile old = read_profile(base + "preset=peek\n");
-    EXPECT_EQ(old.profile.custom.arena, Arena::Doorway);
-    EXPECT_TRUE(old.profile.custom.walking);
-    const LoadedProfile bad =
-        read_profile(base + "custom.arena=room\ncustom.range=close\ncustom.walking=2\n");
-    EXPECT_EQ(bad.profile.custom.arena, Arena::Doorway);
-    EXPECT_EQ(bad.profile.custom.range, Range::Any);
-    EXPECT_TRUE(bad.profile.custom.walking);
-    EXPECT_FALSE(bad.reset_fields.empty());
-}
-
 TEST(ProfileFile, ForeignFileIsCorrupt) {
     // Профиль Pascal-версии и прежний формат — не этой программы (D-38).
     EXPECT_TRUE(read_profile("[Stats]\nBestScore=10\n").corrupt);
@@ -137,10 +234,10 @@ TEST(ProfileFile, BadValuesResetOthersKept) {
     EXPECT_FALSE(loaded.corrupt);
     EXPECT_EQ(loaded.reset_fields.size(), 3U) << "preset, lives, sound";
     const Profile& p = loaded.profile;
-    EXPECT_EQ(p.preset, Profile{}.preset);
-    EXPECT_EQ(p.settings.preset.lives, 15);
+    EXPECT_EQ(p.selected, Profile{}.selected);
+    EXPECT_EQ(p.scenarios.at(1).options.lives, 15);
     EXPECT_TRUE(p.settings.sound);
-    EXPECT_EQ(p.settings.preset.target_size, 50);
+    EXPECT_EQ(p.scenarios.at(1).options.target_size, 50);
     EXPECT_EQ(p.settings.theme, "neon") << "номер первых сборок — встроенная тема";
     EXPECT_TRUE(p.achievements[5]);
 }
@@ -149,16 +246,16 @@ TEST(ProfileFile, SettingsOutOfRangeGoToDefault) {
     const std::string text =
         std::string(kProfileVersionLine) + "\nlifetime_ms=100\naverage_runs=9000\n";
     const LoadedProfile loaded = read_profile(text);
-    EXPECT_EQ(loaded.profile.settings.preset.lifetime_ms, 1000);
+    EXPECT_EQ(loaded.profile.scenarios.at(1).options.lifetime_ms, 1000);
     EXPECT_EQ(loaded.profile.settings.average_runs, 50);
-    EXPECT_EQ(loaded.reset_fields.size(), 1U);
+    EXPECT_EQ(loaded.reset_fields.size(), 2U) << "общие настройки наборов и свои";
 }
 
 TEST(ProfileFile, ToleratesBomAndLineEndings) {
     const std::string text = "\xEF\xBB\xBF" + std::string(kProfileVersionLine) + "\r\npreset=0\r\n";
     const LoadedProfile loaded = read_profile(text);
     EXPECT_FALSE(loaded.corrupt);
-    EXPECT_EQ(loaded.profile.preset, 0);
+    EXPECT_EQ(loaded.profile.selected, 0);
 }
 
 TEST(ProfileFile, NamesAndAppState) {

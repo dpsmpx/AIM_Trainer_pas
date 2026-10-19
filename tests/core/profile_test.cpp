@@ -1,5 +1,5 @@
-// Профиль: настройки, выбранный набор, итог замера — история, рекорд набора
-// и достижения (D-13, D-37, D-38).
+// Профиль: настройки, список сценариев и выбранный, итог замера — история,
+// рекорд набора параметров и достижения (D-13, D-37, D-38, D-65).
 
 #include "core/profile.h"
 
@@ -23,22 +23,17 @@ RunRecord run_of(const MeasureOptions& options, int score, int shots = 30, int h
     return r;
 }
 
-TEST(Settings, StepsAndBounds) {
-    Settings s;
-    for (int i = 0; i < 25; ++i)
-        step_setting(s, SettingRow::TargetSize, -1);
-    EXPECT_EQ(s.preset.target_size, kMinTargetSize);
-    for (int i = 0; i < 25; ++i)
-        step_setting(s, SettingRow::TargetSize, 1);
-    EXPECT_EQ(s.preset.target_size, kMaxTargetSize);
-    step_setting(s, SettingRow::Lifetime, -12);
-    EXPECT_EQ(s.preset.lifetime_ms, kMinBaseLifetimeMs);
-    step_setting(s, SettingRow::Lifetime, 3);
-    EXPECT_EQ(s.preset.lifetime_ms, 800);
-    step_setting(s, SettingRow::Lives, 100);
-    EXPECT_EQ(s.preset.lives, kMaxLives);
-    step_setting(s, SettingRow::Lives, -100);
-    EXPECT_EQ(s.preset.lives, kMinLives);
+TEST(Settings, OldPresetSettingsOutOfRangeGoToDefault) {
+    // Общие настройки наборов прежнего профиля — только для перехода в
+    // список сценариев (D-65).
+    PresetSettings old{.target_size = 7, .lifetime_ms = 9000, .lives = 0, .ending = Ending::Time};
+    EXPECT_EQ(reset_out_of_range(old), 3);
+    EXPECT_EQ(old.target_size, 40);
+    EXPECT_EQ(old.lifetime_ms, 1000);
+    EXPECT_EQ(old.lives, 15);
+    EXPECT_EQ(old.ending, Ending::Time);
+    old.lifetime_ms = kMinBaseLifetimeMs;
+    EXPECT_EQ(reset_out_of_range(old), 0);
 }
 
 TEST(Settings, SensitivityStepsInHundredthsWithinBounds) {
@@ -72,7 +67,6 @@ TEST(Settings, AverageRunsStepsThroughList) {
 
 TEST(Settings, ResetKeepsThemeAndEffects) {
     Settings s;
-    s.preset = {.target_size = 60, .lifetime_ms = 2000, .lives = 30, .ending = Ending::Time};
     s.average_runs = 200;
     s.sound = false;
     s.menu_effects = false;
@@ -81,10 +75,6 @@ TEST(Settings, ResetKeepsThemeAndEffects) {
     s.replays = false;
     s.font = 1;
     reset_settings(s);
-    EXPECT_EQ(s.preset.target_size, 40);
-    EXPECT_EQ(s.preset.lifetime_ms, 1000);
-    EXPECT_EQ(s.preset.lives, 15);
-    EXPECT_EQ(s.preset.ending, Ending::Lives);
     EXPECT_EQ(s.average_runs, 50);
     EXPECT_TRUE(s.sound);
     EXPECT_TRUE(s.hud) << "интерфейс замера — снова включён (D-45)";
@@ -96,27 +86,35 @@ TEST(Settings, ResetKeepsThemeAndEffects) {
 
 TEST(Settings, OutOfRangeFromFileGoesToDefault) {
     Settings s;
-    s.preset.target_size = 7;
-    s.preset.lifetime_ms = 9000;
     s.average_runs = 0;
     s.theme.clear();
-    EXPECT_EQ(reset_out_of_range(s), 4);
-    EXPECT_EQ(s.preset.target_size, 40);
-    EXPECT_EQ(s.preset.lifetime_ms, 1000);
+    EXPECT_EQ(reset_out_of_range(s), 2);
     EXPECT_EQ(s.average_runs, 50);
     EXPECT_EQ(s.theme, "dark");
     EXPECT_EQ(reset_out_of_range(s), 0);
 }
 
-TEST(Profile, SelectedOptionsArePresetWithSettings) {
-    Profile p;
-    p.preset = 4;  // «Флик»
-    p.settings.preset.lifetime_ms = 2000;
-    p.settings.preset.target_size = 30;
+TEST(Profile, NewProfileHasBuiltinsAndClassicSelected) {
+    const Profile p;
+    EXPECT_EQ(p.scenarios, builtin_scenarios());
     const MeasureOptions o = selected_options(p);
+    EXPECT_EQ(o, normalized(preset_options(1, {}))) << "«Классика»";
+}
+
+TEST(Profile, SelectedOptionsAreScenarioOptionsNormalized) {
+    Profile p;
+    p.scenarios = builtin_scenarios({.target_size = 30, .lifetime_ms = 2000});
+    p.selected = 4;  // «Флик»
+    MeasureOptions o = selected_options(p);
     EXPECT_EQ(o.lifetime_ms, 1400) << "жизнь цели Флика — ×0,7 (D-21)";
     EXPECT_EQ(o.target_size, 30);
     EXPECT_FALSE(o.grows);
+    // Пустой список и номер вне его — «Классика» по умолчанию.
+    p.scenarios.clear();
+    EXPECT_EQ(selected_options(p), normalized(preset_options(1, {})));
+    p.scenarios = builtin_scenarios();
+    EXPECT_EQ(scenario_options(p, 99), normalized(preset_options(1, {})));
+    EXPECT_EQ(scenario_options(p, -1), normalized(preset_options(1, {})));
 }
 
 TEST(FinishGame, AppendsRunAndFindsNewBestPerCombo) {

@@ -332,9 +332,7 @@ void render_editor(Canvas& c, const core::Theme& th, const core::Menu& menu) {
         button(core::EditorButton::SaveNew, "Сохранить новым", th.control, menu.can_save(true));
         button(core::EditorButton::Delete, "Удалить", th.warn, true);
     }
-    panel_footer(c, th, p,
-                 "Заготовка заполняет опции · «Начать» — без записи · Enter — сохранить · "
-                 "Esc — закрыть");
+    panel_footer(c, th, p, "«Начать» — без записи · Enter — сохранить · Esc — закрыть");
 }
 
 // Свежие наборы первыми; у строки с реплеем — «▶»: щелчок проигрывает его
@@ -368,13 +366,13 @@ void render_records(Canvas& c, const core::Theme& th, const core::Profile& profi
         }
         // Имя — сценария списка с теми же параметрами (D-65); длинные опции
         // — с «…»: строка одна.
-        c.text_centered(p.x1 + 28, y + 2, p.x2 - 20, y + 21,
-                        fit_text(c,
-                                 std::format("{}: {}",
-                                             core::run_title(profile.scenarios, st.options),
-                                             core::describe_short(st.options)),
-                                 p.x2 - 20 - p.x1 - 28),
-                        kText, th.text);
+        c.text_centered(
+            p.x1 + 28, y + 2, p.x2 - 20, y + 21,
+            fit_text(c,
+                     std::format("{}: {}", core::run_title(profile.scenarios, st.options),
+                                 core::describe_short(st.options)),
+                     p.x2 - 20 - p.x1 - 28),
+            kText, th.text);
         const std::string best =
             st.best
                 ? primary_text(st.options, core::primary_value(profile.runs.at(*st.best).summary))
@@ -428,9 +426,9 @@ void render_history(Canvas& c, const core::Theme& th, const core::Profile& profi
         const core::RunRecord& r = runs.at(static_cast<std::size_t>(at));
         const core::GameSummary& g = r.summary;
         const Rect row = core::history_row(i);
-        std::string text = std::format("{:02}.{:02} {:02}:{:02}  {}  ", r.when.day, r.when.month,
-                                       r.when.hour, r.when.minute,
-                                       core::run_title(profile.scenarios, g.options));
+        std::string text =
+            std::format("{:02}.{:02} {:02}:{:02}  {}  ", r.when.day, r.when.month, r.when.hour,
+                        r.when.minute, core::run_title(profile.scenarios, g.options));
         // У 3D промахи — и фальстарты, и выстрелы мимо: подпись — как в
         // панели замера.
         if (g.options.stimulus == core::Stimulus::Peek) {
@@ -487,8 +485,8 @@ void render_delete(Canvas& c, const core::Theme& th, std::string_view name) {
     const Rect plate{kW / 2 - kHalfW, kH / 2 - kHalfH, kW / 2 + kHalfW, kH / 2 + kHalfH};
     panel_back(c, th, plate);
     // Имя — как ввёл игрок, длинное — с «…» внутри кавычек.
-    const int room = plate.x2 - plate.x1 - 24 -
-                     c.text_width(core::trf("Удалить сценарий «{}»?", ""), kTitle);
+    const int room =
+        plate.x2 - plate.x1 - 24 - c.text_width(core::trf("Удалить сценарий «{}»?", ""), kTitle);
     c.text_centered(plate.x1 + 12, plate.y1 + 18, plate.x2 - 12, plate.y1 + 52,
                     core::trf("Удалить сценарий «{}»?", fit_text(c, name, room, kTitle)), kTitle,
                     th.text);

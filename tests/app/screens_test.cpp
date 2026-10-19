@@ -121,6 +121,16 @@ public:
         inputs_.emplace_back(core::KeyInput{.key = k, .time = now_ + 1});
         frame();
     }
+    /// Колёсико: notches > 0 — от себя.
+    void wheel(float notches) {
+        inputs_.emplace_back(core::WheelInput{.y = notches, .time = now_ + 1});
+        frame();
+    }
+    /// Набранный текст: имя сценария в редакторе (D-65).
+    void type(const std::string& text) {
+        inputs_.emplace_back(core::TextInput{.text = text, .time = now_ + 1});
+        frame();
+    }
     void move(Vec2 p) {
         mouse_ = p;
         frame();
@@ -293,9 +303,12 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
             tour.click({400, 300});
         }
         tour.wait(core::ms(900));  // кнопки меню на месте
-        // Пункты меню — наведением; кнопки уже на месте.
-        for (int i = 0; i < core::kMenuItems; ++i) {
-            tour.move(center(core::preset_button(i, core::ms(10'000))));
+        // Строки списка сценариев (D-65) — наведением; строки уже на месте;
+        // последняя — «Новый сценарий».
+        const auto row_at = [](int i) { return center(core::menu_row(i, core::ms(10'000))); };
+        const int rows = static_cast<int>(tour.profile().scenarios.size()) + 1;
+        for (int i = 0; i < rows; ++i) {
+            tour.move(row_at(i));
             tour.shot(std::format("menu_item_{}", i));
         }
         // Панели.
@@ -318,31 +331,45 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         }
         // Строка конструктора с опцией r: только действующие, подряд (D-61).
         const auto row = [&](core::OptionRow r) {
-            const std::optional<int> at = core::shown_row(tour.profile().custom, r);
+            const std::optional<int> at = core::shown_row(tour.menu().draft(), r);
             EXPECT_TRUE(at.has_value()) << static_cast<int>(r);
             return at.value_or(0);
         };
-        // Конструктор: как есть, со сменой цвета окна и с 3D (D-58), у 3D —
-        // и площадка (D-61).
-        tour.click(center(core::preset_button(core::kCustomItem, core::ms(10'000))));
+        // Строка «Новый сценарий» — видимая последняя строка списка.
+        const auto new_row = [&] {
+            return row_at(static_cast<int>(tour.profile().scenarios.size()) -
+                          tour.menu().list_scroll());
+        };
+        // Редактор нового сценария: как есть, со сменой цвета окна и с 3D
+        // (D-58), у 3D — и площадка (D-61).
+        tour.click(new_row());
+        ASSERT_EQ(tour.menu().panel(), core::Panel::Constructor);
         tour.shot("constructor");
         tour.click(center(core::constructor_row(row(core::OptionRow::Stimulus))));
         tour.shot("constructor_screen");
         tour.click(center(core::constructor_row(row(core::OptionRow::Stimulus))));
         tour.shot("constructor_peek");
         tour.click(center(core::constructor_row(row(core::OptionRow::Arena))));
-        ASSERT_EQ(tour.profile().custom.arena, core::Arena::Yard);
+        ASSERT_EQ(tour.menu().draft().arena, core::Arena::Yard);
         tour.shot("constructor_yard");
-        tour.click(center(core::constructor_row(row(core::OptionRow::Arena))));
-        tour.click(center(core::constructor_row(row(core::OptionRow::Stimulus))));
-        ASSERT_EQ(tour.profile().custom.stimulus, core::Stimulus::Target);
         tour.key(core::Key::Escape);
+        // «✎» у «Классики» — её редактор; «Удалить» — плашка, Esc — оставить.
+        tour.click(center(core::menu_row_edit(1, core::ms(10'000))));
+        ASSERT_EQ(tour.menu().editing(), 1);
+        tour.shot("editor_classic");
+        tour.click(center(core::editor_button(core::EditorButton::Delete)));
+        ASSERT_TRUE(tour.menu().delete_asked());
+        tour.shot("delete_plate");
+        tour.key(core::Key::Escape);
+        tour.key(core::Key::Escape);
+        ASSERT_EQ(tour.menu().panel(), core::Panel::None);
+        ASSERT_EQ(tour.profile().scenarios.size(), core::builtin_scenarios().size());
 
         // Наборы: отсчёт, замер ботом, итог; у «Классики» — реплей с итога.
         for (int i = 0; i < core::kPresetCount; ++i) {
             // Кнопки наборов появляются заново после входа в меню.
             tour.wait(core::ms(900));
-            tour.click(center(core::preset_button(i, core::ms(10'000))));
+            tour.click(row_at(i));
             tour.wait(core::ms(500));
             tour.shot(std::format("preset_{}_countdown", i));
             tour.wait(core::kCountdown);
@@ -419,17 +446,23 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         EXPECT_TRUE(platform::Storage(dir + "themes/").exists(custom + ".ini"));
         tour.key(core::Key::Escape);
 
-        // «Свой набор» с четырьмя кнопками (D-55): подсказка — четыре кружка.
+        // Свой сценарий с четырьмя кнопками (D-55): подсказка — четыре
+        // кружка; имя — набранное (D-65), длинное.
         for (int i = 0; i < 3 && tour.menu().panel() != core::Panel::None; ++i)
             tour.key(core::Key::Escape);
         ASSERT_EQ(tour.menu().panel(), core::Panel::None);
         tour.wait(core::ms(900));  // кнопки меню на месте
-        tour.click(center(core::preset_button(core::kCustomItem, core::ms(10'000))));
+        tour.click(new_row());
+        for (int i = 0; i < 20; ++i)
+            tour.key(core::Key::Backspace);
+        tour.type(language == core::Lang::En ? "Four buttons, three targets, speed-up"
+                                             : "Четыре кнопки, три цели, ускорение");
         tour.click(center(core::constructor_row(row(core::OptionRow::Buttons))));
         tour.click(center(core::constructor_row(row(core::OptionRow::Buttons))));
-        ASSERT_EQ(tour.profile().custom.buttons, core::Buttons::Four);
+        ASSERT_EQ(tour.menu().draft().buttons, core::Buttons::Four);
         tour.shot("constructor_four_buttons");
-        tour.click(center(core::constructor_start()));
+        // «Начать» — без записи; после замера редактор открыт с правками.
+        tour.click(center(core::editor_button(core::EditorButton::Start)));
         tour.wait(core::kCountdown);
         ASSERT_EQ(tour.flow().screen(), core::Screen::Game);
         tour.play(core::ms(3'000));
@@ -444,16 +477,16 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
 
         // Три цели сразу с ускорением (D-56, D-57): ступень — в панели замера.
         tour.wait(core::ms(900));  // кнопки меню на месте
-        tour.click(center(core::preset_button(core::kCustomItem, core::ms(10'000))));
+        ASSERT_EQ(tour.menu().panel(), core::Panel::Constructor);
         tour.click(center(core::constructor_plus(row(core::OptionRow::Targets))));
         tour.click(center(core::constructor_plus(row(core::OptionRow::Targets))));
         tour.click(center(core::constructor_row(row(core::OptionRow::Speedup))));
         // С движением — самая длинная строка опций: она помещается везде.
         tour.click(center(core::constructor_row(row(core::OptionRow::Moving))));
-        ASSERT_EQ(tour.profile().custom.targets, 3);
-        ASSERT_TRUE(tour.profile().custom.speedup);
+        ASSERT_EQ(tour.menu().draft().targets, 3);
+        ASSERT_TRUE(tour.menu().draft().speedup);
         tour.shot("constructor_targets_speedup");
-        tour.click(center(core::constructor_start()));
+        tour.click(center(core::editor_button(core::EditorButton::Start)));
         tour.wait(core::kCountdown);
         ASSERT_EQ(tour.flow().screen(), core::Screen::Game);
         tour.play(core::ms(6'000));
@@ -465,6 +498,10 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         tour.wait(core::kResultButtonsDelay);
         tour.click(
             center(core::result_button(core::ResultButton::Menu, tour.flow().replay_offered())));
+        // «Сохранить» — новый сценарий в конце списка, он выбран; список
+        // длиннее экрана — с полосой прокрутки.
+        tour.click(center(core::editor_button(core::EditorButton::Save)));
+        ASSERT_EQ(tour.profile().scenarios.size(), core::builtin_scenarios().size() + 1);
         tour.wait(core::ms(900));  // кнопки меню на месте
         tour.shot("menu_custom_long");
         tour.click(center(core::mini_button(core::MiniButton::Records)));
@@ -474,19 +511,22 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         // 3D на площадке: далеко, три противника, без ходьбы (D-61) — опций
         // 3D больше всего; бот всё равно жмёт W.
         tour.wait(core::ms(900));  // кнопки меню на месте
-        tour.click(center(core::preset_button(core::kCustomItem, core::ms(10'000))));
+        const int saved = static_cast<int>(tour.profile().scenarios.size()) - 1;
+        tour.click(
+            center(core::menu_row_edit(saved - tour.menu().list_scroll(), core::ms(10'000))));
+        ASSERT_EQ(tour.menu().editing(), saved);
         tour.click(center(core::constructor_row(row(core::OptionRow::Stimulus))));
         tour.click(center(core::constructor_row(row(core::OptionRow::Stimulus))));
-        ASSERT_EQ(tour.profile().custom.stimulus, core::Stimulus::Peek);
+        ASSERT_EQ(tour.menu().draft().stimulus, core::Stimulus::Peek);
         tour.click(center(core::constructor_row(row(core::OptionRow::Arena))));
         for (int i = 0; i < 3; ++i)
             tour.click(center(core::constructor_row(row(core::OptionRow::Range))));
         tour.click(center(core::constructor_row(row(core::OptionRow::Walking))));
-        ASSERT_EQ(tour.profile().custom.range, core::Range::Far);
-        ASSERT_FALSE(tour.profile().custom.walking);
-        ASSERT_EQ(tour.profile().custom.targets, 3) << "три цели — три противника";
+        ASSERT_EQ(tour.menu().draft().range, core::Range::Far);
+        ASSERT_FALSE(tour.menu().draft().walking);
+        ASSERT_EQ(tour.menu().draft().targets, 3) << "три цели — три противника";
         tour.shot("constructor_yard_far");
-        tour.click(center(core::constructor_start()));
+        tour.click(center(core::editor_button(core::EditorButton::Start)));
         tour.wait(core::kCountdown);
         ASSERT_EQ(tour.flow().screen(), core::Screen::Game);
         tour.play(core::ms(6'000));
@@ -499,11 +539,18 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         tour.wait(core::kResultButtonsDelay);
         tour.click(
             center(core::result_button(core::ResultButton::Menu, tour.flow().replay_offered())));
+        tour.click(center(core::editor_button(core::EditorButton::Save)));
+        ASSERT_EQ(tour.menu().panel(), core::Panel::None);
         tour.wait(core::ms(900));  // кнопки меню на месте
         tour.shot("menu_custom_yard");
+        // Список листается колёсиком (D-65).
+        tour.wheel(-3.0F);
+        ASSERT_GT(tour.menu().list_scroll(), 0);
+        tour.shot("menu_list_scrolled");
+        tour.wheel(3.0F);
 
         // Второй замер «Классики»: на графике меню — кривая, а не точка.
-        tour.click(center(core::preset_button(1, core::ms(10'000))));
+        tour.click(row_at(1));
         tour.wait(core::kCountdown);
         ASSERT_EQ(tour.flow().screen(), core::Screen::Game);
         tour.play(core::ms(3'000));

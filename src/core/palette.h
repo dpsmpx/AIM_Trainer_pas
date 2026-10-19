@@ -61,12 +61,12 @@ struct Theme {
     Rgba toast;    ///< фон уведомления
     Rgba toast_text;  ///< текст уведомления
     // Меню.
-    Rgba plate;                              ///< плашка-превью набора
+    Rgba plate;                              ///< плашка-превью сценария
     Rgba graph;                              ///< фон графика
     Rgba grid;                               ///< сетка графика
     Rgba particles;                          ///< частицы фона меню
-    std::array<Rgba, kPresetCount> presets;  ///< кнопки наборов по порядку kPresets
-    Rgba custom;                             ///< кнопка «Своего набора»
+    std::array<Rgba, kPresetCount> presets;  ///< строки сценариев по виду (preset_like, D-65)
+    Rgba custom;  ///< строка «Новый сценарий» (D-65)
 
     /// Цель цвета color: 0 — для ЛКМ, 1 — для ПКМ, 2 — для кнопки 4, 3 — для
     /// кнопки 5.

@@ -164,7 +164,6 @@ TEST(Constructor, PresetLikeForPreview) {
     o.moving = true;  // движение со щелчком — не набор
     EXPECT_FALSE(preset_index(o));
     EXPECT_EQ(preset_like(o), 1);
-    EXPECT_EQ(combo_name(o), "Свой набор");
     o.buttons = Buttons::Two;
     EXPECT_EQ(preset_like(o), 2);
     o.buttons = Buttons::Four;

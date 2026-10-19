@@ -43,21 +43,20 @@ Vec2 center(const Rect& r) {
     return {(r.x1 + r.x2) / 2.0, (r.y1 + r.y2) / 2.0};
 }
 
-// Набор preset с окончанием ending: щелчок по его кнопке в меню, замер не
-// дольше length, затем Esc.
+// Встроенный сценарий preset с окончанием ending: щелчок по его строке в
+// меню, замер не дольше length, затем Esc.
 Played play(int preset, Ending ending, Bot bot, Nanoseconds length) {
     Played run;
     Profile& profile = run.profile;
     profile.tutorial_seen = true;
-    profile.settings.preset.ending = ending;
-    profile.settings.preset.lives = 5;
+    profile.scenarios = builtin_scenarios({.lives = 5, .ending = ending});
     EngineRandom seeds(20261017U + static_cast<unsigned>(preset));
     Menu menu(profile, 1, false);
     menu.enter(0);
     Flow flow(profile, seeds, menu, engine_random, [] { return LocalTime{.year = 2026}; });
 
     const std::vector<Input> start{
-        ClickInput{.position = center(preset_button(preset, ms(10'000))), .time = kT0}};
+        ClickInput{.position = center(menu_row(preset, ms(10'000))), .time = kT0}};
     flow.input(start, kT0);
     EXPECT_EQ(flow.screen(), Screen::Countdown) << "кнопка набора " << preset;
     Nanoseconds now = kT0;

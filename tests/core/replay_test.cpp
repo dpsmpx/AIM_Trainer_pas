@@ -25,25 +25,26 @@ namespace {
 constexpr Nanoseconds kT0 = ms(2'000);
 constexpr Nanoseconds kFrame = 6'944'444;  // 144 Гц
 
-// Меню: щелчок запускает набор preset с настройками профиля.
+// Меню: щелчок запускает набор preset с общими настройками settings.
 class PresetMenu final : public MenuInput {
 public:
-    PresetMenu(const Profile& p, int preset, int targets = 1, bool speedup = false)
-        : profile(p), preset_(preset), targets_(targets), speedup_(speedup) {}
+    explicit PresetMenu(int preset, PresetSettings settings = {}, int targets = 1,
+                        bool speedup = false)
+        : preset_(preset), settings_(settings), targets_(targets), speedup_(speedup) {}
 
     std::optional<MeasureOptions> click(const ClickInput& /*click*/) override {
-        MeasureOptions o = preset_options(preset_, profile.settings.preset);
+        MeasureOptions o = preset_options(preset_, settings_);
         o.targets = targets_;
         o.speedup = speedup_;
         return o;
     }
     void key(const KeyInput& /*key*/) override {}
     void wheel(const WheelInput& /*wheel*/) override {}
-
-    const Profile& profile;
+    void text(const TextInput& /*text*/) override {}
 
 private:
     int preset_;
+    PresetSettings settings_;
     int targets_;
     bool speedup_;
 };
@@ -59,11 +60,9 @@ struct Played {
 Played play(int preset, Ending ending, int frames, std::uint32_t bot_seed, Field field = {},
             int targets = 1, bool speedup = false) {
     Profile profile;
-    profile.settings.preset.ending = ending;
-    profile.settings.preset.lives = 5;
     testing::ScriptedRandom seeds;
     seeds.ints({123456, 654321});
-    PresetMenu menu(profile, preset, targets, speedup);
+    PresetMenu menu(preset, {.lives = 5, .ending = ending}, targets, speedup);
     Flow flow(profile, seeds, menu);
     flow.set_field(field);
     std::mt19937 bot(bot_seed);
@@ -358,7 +357,7 @@ TEST(ReplayScreen, PlaysWithoutRecordingAndEscGoesBack) {
     ASSERT_NE(p.replay, nullptr);
     Profile profile;
     testing::ScriptedRandom seeds;
-    PresetMenu menu(profile, 1);
+    PresetMenu menu(1);
     Flow flow(profile, seeds, menu);
     flow.start_replay(p.replay, kT0);
     ASSERT_EQ(flow.screen(), Screen::Replay);
@@ -389,7 +388,7 @@ TEST(ReplayScreen, OnlyFromMenu) {
     const Played p = play(0, Ending::Time, 300, 5U);
     Profile profile;
     testing::ScriptedRandom seeds;
-    PresetMenu menu(profile, 1);
+    PresetMenu menu(1);
     Flow flow(profile, seeds, menu);
     const std::vector<Input> start{ClickInput{.position = {500, 50}, .time = kT0}};
     flow.input(start, kT0);
@@ -402,7 +401,7 @@ TEST(ReplayRecording, OffInSettingsMeansNoReplay) {
     Profile profile;
     profile.settings.replays = false;  // D-45
     testing::ScriptedRandom seeds;
-    PresetMenu menu(profile, 1);
+    PresetMenu menu(1);
     Flow flow(profile, seeds, menu);
     const std::vector<Input> start{ClickInput{.position = {500, 50}, .time = kT0}};
     flow.input(start, kT0);
@@ -422,7 +421,7 @@ TEST(ReplayRecording, OffInSettingsMeansNoReplay) {
 TEST(ReplayRecording, RestartDropsRecording) {
     Profile profile;
     testing::ScriptedRandom seeds;
-    PresetMenu menu(profile, 1);
+    PresetMenu menu(1);
     Flow flow(profile, seeds, menu);
     const std::vector<Input> start{ClickInput{.position = {500, 50}, .time = kT0}};
     flow.input(start, kT0);

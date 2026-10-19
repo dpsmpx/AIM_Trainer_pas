@@ -20,24 +20,23 @@ using testing::ScriptedRandom;
 constexpr Nanoseconds kT0 = ms(1'000);
 
 // Меню для тестов: щелчок правее x = 400 запускает «Классику» с общими
-// настройками профиля.
+// настройками settings.
 class FakeMenu final : public MenuInput {
 public:
-    explicit FakeMenu(const Profile& p) : profile(p) {}
-
     std::optional<MeasureOptions> click(const ClickInput& c) override {
         clicks.push_back(c);
-        if (c.position.x > 400 && c.button == MouseButton::Left)
-            return preset_options(1, profile.settings.preset);
+        if (c.position.x > 400 && c.button == MouseButton::Left) return preset_options(1, settings);
         return std::nullopt;
     }
     void key(const KeyInput& k) override { keys.push_back(k); }
     void wheel(const WheelInput& w) override { wheels.push_back(w); }
+    void text(const TextInput& t) override { texts.push_back(t); }
 
-    const Profile& profile;
+    PresetSettings settings;
     std::vector<ClickInput> clicks;
     std::vector<KeyInput> keys;
     std::vector<WheelInput> wheels;
+    std::vector<TextInput> texts;
 };
 
 ClickInput click_at(double x, double y, Nanoseconds t, MouseButton b = MouseButton::Left) {
@@ -70,7 +69,7 @@ struct Fixture {
 
     Profile profile;
     ScriptedRandom seeds;
-    FakeMenu menu{profile};
+    FakeMenu menu;
     Flow flow{profile, seeds, menu, scripted_spots, [] { return LocalTime{.year = 2026}; }};
 };
 
@@ -183,7 +182,7 @@ TEST(Flow, ResultButtonsWorkAfterDelay) {
     EXPECT_EQ(f.flow.screen(), Screen::GameOver);
     f.send({click_at(again.x, again.y, later), key(Key::M, later)}, later);
     EXPECT_EQ(f.flow.screen(), Screen::Countdown) << "«Ещё раз» — тот же набор";
-    EXPECT_EQ(f.flow.options(), preset_options(1, f.profile.settings.preset));
+    EXPECT_EQ(f.flow.options(), preset_options(1, f.menu.settings));
     EXPECT_EQ(f.profile.runs.size(), 1U);
 }
 
@@ -247,7 +246,7 @@ TEST(Flow, EscEndsAttemptAndRecordsIt) {
     const GameSummary& s = f.profile.runs.back().summary;
     EXPECT_EQ(s.end, EndReason::GaveUp);
     EXPECT_EQ(s.duration_ms, 1500);
-    EXPECT_EQ(s.options, preset_options(1, f.profile.settings.preset));
+    EXPECT_EQ(s.options, preset_options(1, f.menu.settings));
     ASSERT_TRUE(f.flow.last_run().has_value());
     EXPECT_EQ(f.flow.last_run().value_or(RunFinished{}).record.when.year, 2026);
 }
@@ -278,7 +277,7 @@ TEST(Flow, MenuKeyRecordsRunOnce) {
 
 TEST(Flow, LivesRunOutGoesToGameOverAndRecords) {
     Fixture f;
-    f.profile.settings.preset.lives = 5;
+    f.menu.settings.lives = 5;
     const Nanoseconds start = f.start_game(kT0);
     std::vector<Input> misses;
     misses.reserve(6);
