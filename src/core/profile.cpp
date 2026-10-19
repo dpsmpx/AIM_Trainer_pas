@@ -50,17 +50,7 @@ int step_average(int value, int delta) {
 }  // namespace
 
 void step_setting(Settings& settings, SettingRow row, int delta) {
-    PresetSettings& p = settings.preset;
     switch (row) {
-        case SettingRow::TargetSize:
-            p.target_size =
-                std::clamp(p.target_size + delta * kTargetSizeStep, kMinTargetSize, kMaxTargetSize);
-            break;
-        case SettingRow::Lifetime:
-            p.lifetime_ms = std::clamp(p.lifetime_ms + delta * kLifetimeStepMs, kMinBaseLifetimeMs,
-                                       kMaxBaseLifetimeMs);
-            break;
-        case SettingRow::Lives: p.lives = std::clamp(p.lives + delta, kMinLives, kMaxLives); break;
         case SettingRow::AverageRuns:
             settings.average_runs = step_average(settings.average_runs, delta);
             break;
@@ -76,7 +66,6 @@ void step_setting(Settings& settings, SettingRow row, int delta) {
 
 void reset_settings(Settings& settings) {
     const Settings defaults;
-    settings.preset = defaults.preset;
     settings.average_runs = defaults.average_runs;
     settings.sound = defaults.sound;
     settings.hud = defaults.hud;
@@ -92,10 +81,6 @@ int reset_out_of_range(Settings& settings) {
             ++reset;
         }
     };
-    PresetSettings& p = settings.preset;
-    check(p.target_size, kMinTargetSize, kMaxTargetSize, defaults.preset.target_size);
-    check(p.lifetime_ms, kMinBaseLifetimeMs, kMaxBaseLifetimeMs, defaults.preset.lifetime_ms);
-    check(p.lives, kMinLives, kMaxLives, defaults.preset.lives);
     check(settings.average_runs, kMinAverageRuns, kMaxAverageRuns, defaults.average_runs);
     if (settings.theme.empty()) {
         settings.theme = defaults.theme;
@@ -110,13 +95,29 @@ int reset_out_of_range(Settings& settings) {
     return reset;
 }
 
-MeasureOptions item_options(const Profile& profile, int item) {
-    if (item == kCustomItem) return normalized(profile.custom);
-    return preset_options(item, profile.settings.preset);
+int reset_out_of_range(PresetSettings& settings) {
+    const PresetSettings defaults;
+    int reset = 0;
+    const auto check = [&](int& value, int low, int high, int fallback) {
+        if (value < low || value > high) {
+            value = fallback;
+            ++reset;
+        }
+    };
+    check(settings.target_size, kMinTargetSize, kMaxTargetSize, defaults.target_size);
+    check(settings.lifetime_ms, kMinBaseLifetimeMs, kMaxBaseLifetimeMs, defaults.lifetime_ms);
+    check(settings.lives, kMinLives, kMaxLives, defaults.lives);
+    return reset;
+}
+
+MeasureOptions scenario_options(const Profile& profile, int index) {
+    if (index < 0 || index >= static_cast<int>(profile.scenarios.size()))
+        return builtin_scenario(1).options;
+    return normalized(profile.scenarios.at(static_cast<std::size_t>(index)).options);
 }
 
 MeasureOptions selected_options(const Profile& profile) {
-    return item_options(profile, profile.preset);
+    return scenario_options(profile, profile.selected);
 }
 
 bool unlock(Profile& profile, int achievement) {

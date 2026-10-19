@@ -29,21 +29,26 @@ inline constexpr int kW = kWindowWidth;
 inline constexpr int kH = kWindowHeight;
 
 // ---- Меню ----
-inline constexpr Rect kPlate{50, 40, 50 + 330, 40 + 240};  ///< плашка-превью набора
-// Кнопки восьми пунктов: семь наборов и «Свой набор» (D-58, D-61).
+inline constexpr Rect kPlate{50, 40, 50 + 330, 40 + 240};  ///< плашка-превью сценария
+// Список сценариев (D-65): kMenuRows строк сразу — сценарии и последней
+// «Новый сценарий»; длиннее — листается.
 inline constexpr int kButtonsX = 420;
 inline constexpr int kButtonsY = 34;
 inline constexpr int kButtonW = 330;
 inline constexpr int kButtonH = 22;
 inline constexpr int kButtonGap = 3;
+inline constexpr int kMenuRows = 8;
 inline constexpr Rect kDescription{420, 234, 420 + 330, 234 + 90};
 
-/// Кнопка пункта i (наборы, затем «Свой набор») через since_enter после
-/// входа в меню: появляется
-/// каскадом — через i·80 мс, за 400 мс, снизу на 20 px.
-Rect preset_button(int i, Nanoseconds since_enter);
-/// Доля появления кнопки i, 0…1.
-double preset_button_entry(int i, Nanoseconds since_enter);
+/// Видимая строка i списка (0…kMenuRows − 1) через since_enter после входа
+/// в меню: появляется каскадом — через i·80 мс, за 400 мс, снизу на 20 px.
+Rect menu_row(int i, Nanoseconds since_enter);
+/// Доля появления строки i, 0…1.
+double menu_row_entry(int i, Nanoseconds since_enter);
+/// Значок «✎» у правого края строки i: щелчок — редактор сценария (D-65).
+Rect menu_row_edit(int i, Nanoseconds since_enter);
+/// Полоса прокрутки списка — справа от строк.
+Rect menu_track();
 
 /// Кнопки внизу меню: Справка, Настройки, Рекорды, Награды, История,
 /// Профиль.
@@ -73,26 +78,23 @@ inline constexpr Nanoseconds kResultButtonsDelay = ms(500);
 
 // ---- Настройки ----
 inline constexpr int kSettingsW = 480;
-inline constexpr int kSettingsH = 590;
+inline constexpr int kSettingsH = 490;
 inline constexpr int kSettingsRowH = 30;
 inline constexpr int kSettingsButton = 28;
 // Ряды настроек по порядку.
-inline constexpr int kSettingsSizeRow = 0;      ///< размер цели, «−»/«+»
-inline constexpr int kSettingsLifetimeRow = 1;  ///< жизнь цели, «−»/«+»
-inline constexpr int kSettingsLivesRow = 2;     ///< жизни, «−»/«+»
-inline constexpr int kSettingsEndingRow = 3;   ///< окончание: жизни или время
-inline constexpr int kSettingsAverageRow = 4;  ///< среднее за N, «−»/«+» (D-38)
-inline constexpr int kSettingsSensitivityRow = 5;  ///< чувствительность 3D, «−»/«+» (D-58)
-inline constexpr int kSettingsSoundRow = 6;
-inline constexpr int kSettingsThemeRow = 7;
-inline constexpr int kSettingsFontRow = 8;          ///< шрифт (D-43)
-inline constexpr int kSettingsLanguageRow = 9;      ///< язык интерфейса (D-54)
-inline constexpr int kSettingsMenuEffectsRow = 10;  ///< эффекты меню (D-47)
-inline constexpr int kSettingsHudRow = 11;          ///< интерфейс замера (D-45)
-inline constexpr int kSettingsReplaysRow = 12;      ///< запись реплеев (D-45)
-inline constexpr int kSettingsOpenFolderRow = 13;  ///< открыть папку сохранений (D-33)
-inline constexpr int kSettingsChooseFolderRow = 14;  ///< выбрать её (D-33)
-inline constexpr int kSettingsResetRow = 15;
+inline constexpr int kSettingsAverageRow = 0;      ///< среднее за N, «−»/«+» (D-38)
+inline constexpr int kSettingsSensitivityRow = 1;  ///< чувствительность 3D, «−»/«+» (D-58)
+inline constexpr int kSettingsSoundRow = 2;
+inline constexpr int kSettingsThemeRow = 3;
+inline constexpr int kSettingsFontRow = 4;          ///< шрифт (D-43)
+inline constexpr int kSettingsLanguageRow = 5;      ///< язык интерфейса (D-54)
+inline constexpr int kSettingsMenuEffectsRow = 6;   ///< эффекты меню (D-47)
+inline constexpr int kSettingsHudRow = 7;           ///< интерфейс замера (D-45)
+inline constexpr int kSettingsReplaysRow = 8;       ///< запись реплеев (D-45)
+inline constexpr int kSettingsOpenFolderRow = 9;    ///< открыть папку сохранений (D-33)
+inline constexpr int kSettingsChooseFolderRow = 10;  ///< выбрать её (D-33)
+inline constexpr int kSettingsBuiltinsRow = 11;  ///< «Вернуть встроенные» сценарии (D-65)
+inline constexpr int kSettingsResetRow = 12;
 Rect settings_panel();
 int settings_row_y(int row);
 Rect settings_minus(int row);
@@ -114,18 +116,25 @@ Rect help_panel();
 /// Полоса прокрутки справки: щелчок по ней — прокрутка к месту.
 Rect help_track();
 
-// ---- Конструктор «Своего набора» (D-37) ----
+// ---- Редактор сценария (D-65): имя и конструктор опций (D-37) ----
 inline constexpr int kConstructorW = 680;
 inline constexpr int kConstructorH = 560;
 inline constexpr int kConstructorRowH = 30;  ///< шаг строк опций
 Rect constructor_panel();
-/// Заготовка — набор i (два ряда по четыре): щелчок заполняет опции.
+/// Поле имени сценария вверху панели.
+Rect editor_name();
+/// Заготовка — встроенный сценарий i (два ряда по четыре): щелчок
+/// заполняет опции.
 Rect constructor_preset(int i);
 /// Строка r на экране — r-я из shown_rows: щелчок переключает.
 Rect constructor_row(int row);
 Rect constructor_minus(int row);
 Rect constructor_plus(int row);
-Rect constructor_start();
+/// Кнопки внизу редактора: «Начать» — замер с опциями редактора без
+/// записи, «Сохранить» — в тот же сценарий (новый — в конец списка),
+/// «Сохранить новым», «Удалить» — после плашки.
+enum class EditorButton : unsigned char { Start, Save, SaveNew, Delete };
+Rect editor_button(EditorButton b);
 
 // ---- Редактор темы (D-51): список ролей слева, цвет роли справа ----
 inline constexpr int kEditorW = 760;
@@ -150,15 +159,15 @@ Rect theme_editor_reset();
 Rect theme_editor_save();
 Rect theme_editor_cancel();
 
-// ---- Рекорды наборов ----
+// ---- Рекорды сценариев: по наборам параметров (D-38, D-65) ----
 inline constexpr int kRecordsW = 760;
 inline constexpr int kRecordsH = 540;
 inline constexpr int kRecordsRows = 10;  ///< строк наборов на панели сразу
 Rect records_panel();
-/// Видимая строка набора i (0…kRecordsRows − 1), свежие сверху: щелчок —
-/// реплей лучшего замера набора (D-39). Наборов больше — листаются.
+/// Видимая строка набора параметров i (0…kRecordsRows − 1), свежие сверху:
+/// щелчок — реплей его лучшего замера (D-39). Наборов больше — листаются.
 Rect records_row(int i);
-/// Полоса прокрутки списка наборов — справа от строк.
+/// Полоса прокрутки списка — справа от строк.
 Rect records_track();
 
 // ---- История и профили ----

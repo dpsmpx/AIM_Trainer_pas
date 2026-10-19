@@ -207,17 +207,17 @@ std::optional<core::Replay> PlayerFiles::load_replay(const core::MeasureOptions&
                                                      std::string& error) const {
     const std::string name = core::replay_file_name(number_, options);
     if (!storage_ || !replays_.contains(name)) {
-        error = core::tr("Реплея нет: он пишется при новом рекорде набора");
+        error = core::tr("Реплея нет: он пишется при новом рекорде сценария");
         return std::nullopt;
     }
     const platform::Storage folder(storage_->path(core::kReplayFolder) + "/");
     const std::optional<std::string> text = folder.read(name);
     if (!text) {
-        error = core::tr("Реплей набора не читается");
+        error = core::tr("Реплей сценария не читается");
         return std::nullopt;
     }
     std::optional<core::Replay> replay = core::read_replay(*text);
-    if (!replay) error = core::tr("Реплей набора повреждён");
+    if (!replay) error = core::tr("Реплей сценария повреждён");
     return replay;
 }
 

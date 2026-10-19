@@ -28,6 +28,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <string>
 #include <variant>
 #include <vector>
 
@@ -46,7 +47,18 @@ namespace aim::core {
 enum class Screen : std::uint8_t { Menu, Countdown, Game, GameOver, Replay };
 
 /// Клавиши, которые читают экраны; остальные программа не передаёт.
-enum class Key : std::uint8_t { Escape, Space, R, M, Up, Down, PageUp, PageDown, Enter };
+enum class Key : std::uint8_t {
+    Escape,
+    Space,
+    R,
+    M,
+    Up,
+    Down,
+    PageUp,
+    PageDown,
+    Enter,
+    Backspace,  ///< поле имени сценария (D-65)
+};
 
 struct ClickInput {
     MouseButton button = MouseButton::Left;
@@ -65,7 +77,14 @@ struct WheelInput {
     Nanoseconds time = 0;
 };
 
-using Input = std::variant<ClickInput, KeyInput, WheelInput>;
+/// Набранный текст, UTF-8: имя сценария в редакторе (D-65). Клавиши —
+/// и событиями KeyInput: экраны, которым текст не нужен, читают их.
+struct TextInput {
+    std::string text;
+    Nanoseconds time = 0;
+};
+
+using Input = std::variant<ClickInput, KeyInput, WheelInput, TextInput>;
 
 /// Меню: что делает щелчок или клавиша. Переходам нужно знать только,
 /// начат ли замер и с какими опциями.
@@ -82,8 +101,10 @@ public:
     virtual std::optional<MeasureOptions> click(const ClickInput& click) = 0;
     /// Клавиша в меню (Esc закрывает панели, стрелки листают справку).
     virtual void key(const KeyInput& key) = 0;
-    /// Колёсико в меню (листает справку).
+    /// Колёсико в меню (листает справку и списки).
     virtual void wheel(const WheelInput& wheel) = 0;
+    /// Набранный текст: имя в редакторе сценария (D-65).
+    virtual void text(const TextInput& text) = 0;
 };
 
 /// Длительность отсчёта перед игрой.

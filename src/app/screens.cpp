@@ -278,6 +278,15 @@ void Screens::after_update(core::Flow& flow, core::Vec2 mouse, core::Nanoseconds
     // запись файлов — не в кадре замера (AUD-40, D-41). На Linux диалог не
     // модальный — замер можно начать, пока он открыт.
     if (!in_run_) take_folder_choice();
+    // Ввод текста системы — только пока открыт редактор сценария (D-65): с
+    // ним SDL шлёт набранный текст, а на Windows включает IME (§10).
+    const bool text_wanted = flow.screen() == core::Screen::Menu && menu_.wants_text();
+    if (text_wanted != SDL_TextInputActive(window_)) {
+        if (text_wanted)
+            SDL_StartTextInput(window_);
+        else
+            SDL_StopTextInput(window_);
+    }
     switch (flow.screen()) {
         case core::Screen::Menu: menu_view_.update(now); break;
         case core::Screen::Game:
@@ -305,7 +314,10 @@ void Screens::render(const core::Flow& flow, core::Vec2 mouse, int fps, core::Na
         case core::Screen::Menu:
             menu_view_.render(canvas_, toasts_, th, menu_, profile_, files_, mouse, now);
             break;
-        case core::Screen::Countdown: render_countdown(canvas_, th, flow, now); break;
+        case core::Screen::Countdown:
+            render_countdown(canvas_, th, flow, core::run_title(profile_.scenarios, flow.options()),
+                             now);
+            break;
         case core::Screen::Game:
             if (const core::Game* g = flow.game()) {
                 const bool hud = profile_.settings.hud;
@@ -321,7 +333,9 @@ void Screens::render(const core::Flow& flow, core::Vec2 mouse, int fps, core::Na
             break;
         case core::Screen::Replay:
             if (const core::ReplayPlayer* r = flow.replay()) {
-                render_replay(canvas_, th, *r, flow.replay_back(), effects_, trail_, fps, now);
+                render_replay(canvas_, th, *r,
+                              core::run_title(profile_.scenarios, r->replay().run.summary.options),
+                              flow.replay_back(), effects_, trail_, fps, now);
                 toasts_.render(canvas_, th, now, field.w);
             }
             break;

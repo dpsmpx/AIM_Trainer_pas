@@ -163,59 +163,65 @@ void render_preview(Canvas& c, const core::Theme& theme, int kind, int ax, int a
     }
 }
 
-// Название пункта меню: набор или «Свой набор».
-std::string_view item_name(int i) {
-    return core::tr(i == core::kCustomItem ? std::string_view("Свой набор")
-                                           : core::kPresets.at(static_cast<std::size_t>(i)).name);
-}
-
-void render_preset_buttons(Canvas& c, const core::Theme& theme, int preset,
-                           core::Nanoseconds since) {
-    // Кнопки наборов и «Своего набора»: появление каскадом; выбранная — ярче.
-    for (int i = 0; i < core::kMenuItems; ++i) {
-        const int entry = round_int(255 * core::preset_button_entry(i, since));
-        const Rect b = core::preset_button(i, since);
-        const bool selected = preset == i;
-        const int base = (selected ? 255 : 120) * entry / 255;
+// Список сценариев (D-65): строки появляются каскадом, выбранная — ярче;
+// цвет — по виду замера (preset_like), у «Нового сценария» — свой; «✎» —
+// редактор сценария.
+void render_list(Canvas& c, const core::Theme& theme, const core::Menu& menu,
+                 const core::Profile& profile, core::Nanoseconds since) {
+    const auto& list = profile.scenarios;
+    const auto scenarios = static_cast<int>(list.size());
+    const int first = menu.list_scroll();
+    const int selected = menu.selected();
+    const int rows = std::min(core::kMenuRows, scenarios + 1 - first);
+    for (int i = 0; i < rows; ++i) {
+        const int at = first + i;
+        const bool add = at == scenarios;
+        const core::Scenario* s = add ? nullptr : &list.at(static_cast<std::size_t>(at));
+        const int entry = round_int(255 * core::menu_row_entry(i, since));
+        const Rect b = core::menu_row(i, since);
+        const bool chosen = selected == at;
+        const int base = (chosen ? 255 : 120) * entry / 255;
         const core::Rgba button =
-            i == core::kCustomItem ? theme.custom : theme.presets.at(static_cast<std::size_t>(i));
+            add ? theme.custom
+                : theme.presets.at(static_cast<std::size_t>(core::preset_like(s->options)));
         c.fill_round_rect(b, 8, 8, with_alpha(button, base));
         // Выбранная — заливка дважды, вдвое плотнее.
-        if (selected) c.fill_round_rect(b, 8, 8, with_alpha(button, base));
-        const std::string_view name = item_name(i);
+        if (chosen) c.fill_round_rect(b, 8, 8, with_alpha(button, base));
+        // Имя — посередине строки, длинное — с «…»: справа — место «✎».
+        const std::string name = add ? core::trf("+ {}", core::tr("Новый сценарий"))
+                                     : fit_text(c, core::scenario_title(*s),
+                                                core::kButtonW - 64, kTextBold);
         const int tw = c.text_width(name, kTextBold);
         c.text(b.x1 + (core::kButtonW - tw) / 2, b.y1 + (core::kButtonH - 16) / 2, name, kTextBold,
                with_alpha(theme.text, entry));
+        if (!add)
+            c.text_centered(core::menu_row_edit(i, since), "✎", kText,
+                            with_alpha(theme.text, chosen ? entry : entry / 2));
     }
+    list_bar(c, theme, core::menu_track(), first, core::kMenuRows, scenarios + 1);
 }
 
-void render_description(Canvas& c, const core::Theme& theme, const core::MeasureOptions& options,
-                        int preset) {
-    // Описание набора.
+// Описание выбранного: сценария или «Нового сценария».
+void render_description(Canvas& c, const core::Theme& theme, const core::Menu& menu,
+                        const core::Profile& profile) {
     const Rect& d = core::kDescription;
     c.fill_round_rect(d, 8, 8, theme.row);
-    const int width = d.x2 - 10 - (d.x1 + 12);
-    std::string description =
-        preset == core::kCustomItem
-            ? core::trf("Свои опции: {}. Щелчок — конструктор.", core::describe_short(options))
-            : std::string(
-                  core::tr(core::kPresets.at(static_cast<std::size_t>(preset)).description));
-    // Длинные опции «Своего набора» (D-56, D-57) — без подсказки про щелчок:
-    // опции важнее.
-    const int fit_lines = (d.y2 - d.y1 - 12) / c.line_height(kText);
-    if (preset == core::kCustomItem && c.text_lines(description, kText, width) > fit_lines)
-        description = core::trf("Свои опции: {}.", core::describe_short(options));
+    const int i = menu.selected();
+    const std::string description =
+        i < static_cast<int>(profile.scenarios.size())
+            ? core::scenario_description(profile.scenarios.at(static_cast<std::size_t>(i)))
+            : std::string(core::tr("Свой сценарий: имя и любые опции замера. Щелчок — редактор."));
     // Перенос — по мере строк шрифта (D-43): у Condensed знаки разной ширины.
     c.text_left(d.x1 + 12, d.y1 + 6, d.x2 - 10, d.y2 - 6, description, kText, theme.text);
 }
 
 void render_graph(Canvas& c, const core::Theme& theme, const core::Profile& profile,
                   const core::MeasureOptions& options) {
-    // График: главная мера последних замеров выбранного набора (D-38).
+    // График: главная мера последних замеров выбранного сценария (D-38).
     const std::vector<double> recent = core::recent_primary(
         profile.runs, options, static_cast<std::size_t>(profile.settings.average_runs));
     constexpr int kGraphX = 50;
-    constexpr int kGraphY = core::kDescription.y2 + 8;  // под описанием набора
+    constexpr int kGraphY = core::kDescription.y2 + 8;  // под описанием сценария
     constexpr int kGraphW = kW - 100;
     constexpr int kGraphH = kH - 110 - kGraphY;
     const bool by_reaction = core::lower_is_better(options);
@@ -238,7 +244,7 @@ void render_graph(Canvas& c, const core::Theme& theme, const core::Profile& prof
     }
     if (recent.empty()) {
         c.text_centered(kGraphX, kGraphY, kGraphX + kGraphW, kGraphY + kGraphH,
-                        core::tr("Пока нет замеров этого набора"), kText, theme.text_dim);
+                        core::tr("Пока нет замеров этого сценария"), kText, theme.text_dim);
     } else {
         const auto count = static_cast<int>(recent.size());
         std::vector<IntPoint> pts;
@@ -256,10 +262,10 @@ void render_graph(Canvas& c, const core::Theme& theme, const core::Profile& prof
     }
 }
 
-// Рекорд и среднее за N выбранного набора, кнопки внизу, «Эффекты».
+// Рекорд и среднее за N выбранного сценария, кнопки внизу, «Эффекты».
 void render_bottom(Canvas& c, const core::Theme& theme, const core::Profile& profile,
                    const core::MeasureOptions& options, int profile_number) {
-    // Рекорд и среднее за N выбранного набора (D-38).
+    // Рекорд и среднее за N выбранного сценария — по его параметрам (D-38).
     const int n = profile.settings.average_runs;
     const core::ComboStats st = core::combo_stats(profile.runs, options, n);
     const bool by_reaction = core::lower_is_better(options);
@@ -275,7 +281,7 @@ void render_bottom(Canvas& c, const core::Theme& theme, const core::Profile& pro
     const std::array<std::string, 3> stats{
         core::trf("Рекорд ({}): {}", measure, best),
         core::trf("Среднее за {}: {}", average_runs, average),
-        core::trf("Замеров набора: {}", st.runs),
+        core::trf("Замеров сценария: {}", st.runs),
     };
     for (int i = 0; i < 3; ++i)
         c.pair_centered(kCol * i, kBottomY - 11, i == 2 ? kW : kCol * (i + 1), kBottomY + 11,
@@ -389,7 +395,9 @@ void MenuView::render_plate(Canvas& c, const core::Theme& theme, std::string_vie
     // 5/3 её (faded плотнее темы не делает).
     c.fill_round_rect(plate, 12, 12,
                       with_alpha(theme.plate, round_int(theme.plate.a * bg_alpha / 45.0)));
-    c.text(x + (w - c.text_width(title, kTitleBold)) / 2, y + 14, title, kTitleBold, theme.text);
+    // Имя игрока бывает длинным — с «…».
+    const std::string shown = fit_text(c, title, w - 24, kTitleBold);
+    c.text(x + (w - c.text_width(shown, kTitleBold)) / 2, y + 14, shown, kTitleBold, theme.text);
 
     render_preview(c, theme, kind, x + w / 2, y + h / 2 + 12, static_cast<long long>(anim_ms_));
 
@@ -402,21 +410,22 @@ void MenuView::render(Canvas& c, Toasts& toasts, const core::Theme& theme, const
                       core::Nanoseconds now) const {
     c.clear(theme.background);
     render_particles(c, theme, profile, mouse);
-    const int preset = menu.selected_preset();
-    const bool custom = preset == core::kCustomItem;
-    // Опции выбранного пункта: набор с общими настройками или «Свой набор».
-    const core::MeasureOptions options = core::item_options(profile, preset);
-    render_plate(c, theme, item_name(preset), custom ? core::preset_like(options) : preset, mouse);
-    render_preset_buttons(c, theme, preset, now - std::min(now, menu.entered_at()));
-    render_description(c, theme, options, preset);
+    // Выбранный сценарий или «Новый сценарий» — его опции по умолчанию.
+    const int selected = menu.selected();
+    const core::MeasureOptions options = menu.selected_options();
+    const std::string title =
+        selected < static_cast<int>(profile.scenarios.size())
+            ? core::scenario_title(profile.scenarios.at(static_cast<std::size_t>(selected)))
+            : std::string(core::tr("Новый сценарий"));
+    render_plate(c, theme, title, core::preset_like(options), mouse);
+    render_list(c, theme, menu, profile, now - std::min(now, menu.entered_at()));
+    render_description(c, theme, menu, profile);
     render_graph(c, theme, profile, options);
     render_bottom(c, theme, profile, options, menu.profile_number());
 
     switch (menu.panel()) {
         case core::Panel::Help: render_help(c, theme, menu.help_scroll()); break;
-        case core::Panel::Settings:
-            render_settings(c, theme, profile.settings, files.folder());
-            break;
+        case core::Panel::Settings: render_settings(c, theme, profile, files.folder()); break;
         case core::Panel::Records:
             render_records(c, theme, profile, files, menu.records_scroll());
             break;
@@ -426,12 +435,15 @@ void MenuView::render(Canvas& c, Toasts& toasts, const core::Theme& theme, const
                            menu.history_scroll());
             break;
         case core::Panel::Profiles: render_profiles(c, theme, menu.profile_number()); break;
-        case core::Panel::Constructor: render_constructor(c, theme, profile); break;
+        case core::Panel::Constructor: render_editor(c, theme, menu); break;
         case core::Panel::ThemeEditor: render_theme_editor(c, theme, menu.theme_editor()); break;
         case core::Panel::None: break;
     }
     if (menu.tutorial_shown()) render_tutorial(c, theme, menu.tutorial_step());
     if (menu.quit_asked()) render_quit(c, theme);
+    if (menu.delete_asked() && menu.editing())
+        render_delete(c, theme,
+                      core::scenario_title(profile.scenarios.at(static_cast<std::size_t>(*menu.editing()))));
     // Уведомления — поверх панелей: ответ на действие в панели виден (AUD-33).
     toasts.render(c, theme, now);
 }

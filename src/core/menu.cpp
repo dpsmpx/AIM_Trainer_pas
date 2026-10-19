@@ -8,27 +8,57 @@
 #include <vector>
 
 #include "core/help.h"
+#include "core/lang.h"
 #include "core/profile_file.h"
 #include "core/records.h"
 
 namespace aim::core {
 
 Menu::Menu(Profile& profile, int profile_number, bool show_tutorial)
-    : profile_(profile),
-      profile_number_(profile_number),
-      tutorial_(show_tutorial),
-      selected_(std::clamp(profile.preset, 0, kMenuItems - 1)) {}
+    : profile_(profile), profile_number_(profile_number), tutorial_(show_tutorial) {
+    set_profile_number(profile_number);
+}
 
 void Menu::enter(Nanoseconds now) {
     entered_at_ = now;
     quit_asked_ = false;
 }
 
+int Menu::list_rows() const {
+    // Сценарии и строка «Новый сценарий».
+    return static_cast<int>(profile_.scenarios.size()) + 1;
+}
+
+int Menu::selected() const {
+    return std::clamp(selected_, 0, list_rows() - 1);
+}
+
+MeasureOptions Menu::selected_options() const {
+    const int i = selected();
+    if (i >= static_cast<int>(profile_.scenarios.size())) return {};
+    return scenario_options(profile_, i);
+}
+
+bool Menu::wants_text() const {
+    return panel_ == Panel::Constructor && !tutorial_ && !delete_asked_;
+}
+
+void Menu::scroll_menu(int rows) {
+    list_scroll_ = std::clamp(list_scroll_ + rows, 0, std::max(0, list_rows() - kMenuRows));
+}
+
+void Menu::show_row(int index) {
+    if (index < list_scroll_) list_scroll_ = index;
+    if (index >= list_scroll_ + kMenuRows) list_scroll_ = index - kMenuRows + 1;
+    scroll_menu(0);
+}
+
 void Menu::hover(Vec2 cursor, Nanoseconds now) {
     if (tutorial_ || panel_ != Panel::None || quit_asked_) return;
-    for (int i = 0; i < kMenuItems; ++i) {
-        if (preset_button(i, since_entered(now)).contains(cursor)) {
-            selected_ = i;
+    const int rows = std::min(kMenuRows, list_rows() - list_scroll_);
+    for (int i = 0; i < rows; ++i) {
+        if (menu_row(i, since_entered(now)).contains(cursor)) {
+            selected_ = list_scroll_ + i;
             return;
         }
     }
@@ -44,7 +74,8 @@ void Menu::theme_saved() {
 
 void Menu::set_profile_number(int number) {
     profile_number_ = number;
-    selected_ = std::clamp(profile_.preset, 0, kMenuItems - 1);
+    selected_ = std::clamp(profile_.selected, 0, list_rows() - 1);
+    show_row(selected_);
 }
 
 void Menu::close_tutorial() {
@@ -53,19 +84,79 @@ void Menu::close_tutorial() {
     requests_.emplace_back(SaveProfile{});
 }
 
-MeasureOptions Menu::start_selected() {
-    if (profile_.preset != selected_) {
-        profile_.preset = selected_;
+std::optional<MeasureOptions> Menu::start_selected() {
+    const int i = selected();
+    if (i >= static_cast<int>(profile_.scenarios.size())) {
+        open_editor(std::nullopt);
+        return std::nullopt;
+    }
+    if (profile_.selected != i) {
+        profile_.selected = i;
         requests_.emplace_back(SaveProfile{});
     }
-    return selected_options(profile_);
+    return scenario_options(profile_, i);
+}
+
+void Menu::open_editor(std::optional<int> index) {
+    editing_ = index;
+    delete_asked_ = false;
+    if (index) {
+        const Scenario& s = profile_.scenarios.at(static_cast<std::size_t>(*index));
+        draft_ = s.options;
+        name_ = scenario_title(s);
+    } else {
+        draft_ = MeasureOptions{};
+        name_ = unique_name(profile_.scenarios, tr("Новый сценарий"));
+    }
+    panel_ = Panel::Constructor;
+}
+
+bool Menu::can_save(bool as_new) const {
+    if (clean_name(name_).empty()) return false;
+    const bool adds = as_new || !editing_;
+    return !adds || static_cast<int>(profile_.scenarios.size()) < kMaxScenarios;
+}
+
+void Menu::save_draft(bool as_new) {
+    if (!can_save(as_new)) return;
+    std::vector<Scenario>& list = profile_.scenarios;
+    const std::string name = clean_name(name_);
+    if (editing_ && !as_new) {
+        Scenario& s = list.at(static_cast<std::size_t>(*editing_));
+        // Имя не правилось — прежнее: имя встроенного остаётся на языке
+        // интерфейса.
+        if (name != scenario_title(s)) s.name = unique_name(list, name, *editing_);
+        s.options = draft_;
+        selected_ = *editing_;
+    } else {
+        list.push_back({.name = unique_name(list, name), .options = draft_, .builtin = {}});
+        selected_ = static_cast<int>(list.size()) - 1;
+    }
+    profile_.selected = selected_;
+    requests_.emplace_back(SaveProfile{});
+    panel_ = Panel::None;
+    editing_.reset();
+    show_row(selected_);
+}
+
+void Menu::delete_edited() {
+    if (!editing_) return;
+    std::vector<Scenario>& list = profile_.scenarios;
+    const int gone = *editing_;
+    list.erase(list.begin() + gone);
+    const auto size = static_cast<int>(list.size());
+    // Выбранный — тот же сценарий; удалён он сам — следующий за ним.
+    const auto keep = [&](int i) { return std::clamp(i > gone ? i - 1 : i, 0, std::max(0, size - 1)); };
+    selected_ = keep(selected_);
+    profile_.selected = keep(profile_.selected);
+    requests_.emplace_back(SaveProfile{});
+    panel_ = Panel::None;
+    editing_.reset();
+    show_row(selected_);
 }
 
 void Menu::click_settings(Vec2 p) {
-    constexpr std::array<std::pair<int, SettingRow>, 5> kSteppers{{
-        {kSettingsSizeRow, SettingRow::TargetSize},
-        {kSettingsLifetimeRow, SettingRow::Lifetime},
-        {kSettingsLivesRow, SettingRow::Lives},
+    constexpr std::array<std::pair<int, SettingRow>, 2> kSteppers{{
         {kSettingsAverageRow, SettingRow::AverageRuns},
         {kSettingsSensitivityRow, SettingRow::Sensitivity},
     }};
@@ -82,10 +173,7 @@ void Menu::click_settings(Vec2 p) {
         }
     }
     Settings& s = profile_.settings;
-    if (settings_toggle(kSettingsEndingRow).contains(p)) {
-        s.preset.ending = s.preset.ending == Ending::Lives ? Ending::Time : Ending::Lives;
-        requests_.emplace_back(SaveProfile{});
-    } else if (settings_toggle(kSettingsSoundRow).contains(p)) {
+    if (settings_toggle(kSettingsSoundRow).contains(p)) {
         s.sound = !s.sound;
         requests_.emplace_back(SaveProfile{});
     } else if (settings_theme_edit().contains(p)) {
@@ -110,6 +198,9 @@ void Menu::click_settings(Vec2 p) {
         requests_.emplace_back(OpenDataFolder{});
     } else if (settings_toggle(kSettingsChooseFolderRow).contains(p)) {
         requests_.emplace_back(ChooseDataFolder{});
+    } else if (settings_toggle(kSettingsBuiltinsRow).contains(p)) {
+        // Встроенные, которых в списке нет, — в конец (D-65).
+        if (restore_builtins(profile_.scenarios) > 0) requests_.emplace_back(SaveProfile{});
     } else if (settings_reset().contains(p)) {
         reset_settings(profile_.settings);
         requests_.emplace_back(SaveProfile{});
@@ -119,10 +210,11 @@ void Menu::click_settings(Vec2 p) {
 }
 
 std::optional<MeasureOptions> Menu::click(const ClickInput& click) {
-    // Плашка «Выйти?» (D-62): щелчок любой кнопкой — обратно в меню, дальше
-    // не идёт.
-    if (quit_asked_) {
+    // Плашки «Выйти?» (D-62) и «Удалить сценарий?» (D-65): щелчок любой
+    // кнопкой — обратно, дальше не идёт.
+    if (quit_asked_ || delete_asked_) {
         quit_asked_ = false;
+        delete_asked_ = false;
         return std::nullopt;
     }
     // Меню читает только ЛКМ, как образец.
@@ -180,22 +272,38 @@ std::optional<MeasureOptions> Menu::click(const ClickInput& click) {
             return std::nullopt;
         }
     }
-    for (int i = 0; i < kMenuItems; ++i) {
-        if (preset_button(i, since_entered(click.time)).contains(p)) {
-            selected_ = i;
-            // «Свой набор» сперва открывает конструктор; набор — сразу замер.
-            if (i == kCustomItem) {
-                panel_ = Panel::Constructor;
-                return std::nullopt;
-            }
-            return start_selected();
-        }
-    }
+    if (auto started = click_list(click)) return *started;
     if (kPlate.contains(p)) return start_selected();
     // Щелчок по пустому месту — эффекты меню вкл./выкл., как строка
     // настроек (D-47).
     profile_.settings.menu_effects = !profile_.settings.menu_effects;
     requests_.emplace_back(SaveProfile{});
+    return std::nullopt;
+}
+
+std::optional<std::optional<MeasureOptions>> Menu::click_list(const ClickInput& click) {
+    const Vec2 p = click.position;
+    const Nanoseconds since = since_entered(click.time);
+    const auto scenarios = static_cast<int>(profile_.scenarios.size());
+    const int rows = std::min(kMenuRows, list_rows() - list_scroll_);
+    for (int i = 0; i < rows; ++i) {
+        if (!menu_row(i, since).contains(p)) continue;
+        selected_ = list_scroll_ + i;
+        // «✎» — редактор сценария; строка — замер, «Новый сценарий» —
+        // редактор нового (D-65).
+        if (selected_ < scenarios && menu_row_edit(i, since).contains(p)) {
+            open_editor(selected_);
+            return std::optional<MeasureOptions>{};
+        }
+        return start_selected();
+    }
+    const Rect track = menu_track();
+    if (list_rows() > kMenuRows && track.contains(p)) {
+        const double share = (p.y - track.y1) / (track.y2 - track.y1);
+        const int top = static_cast<int>(std::lround(share * (list_rows() - kMenuRows)));
+        scroll_menu(top - list_scroll_);
+        return std::optional<MeasureOptions>{};
+    }
     return std::nullopt;
 }
 
@@ -215,12 +323,11 @@ void Menu::scroll_list(int rows) {
 }
 
 std::optional<MeasureOptions> Menu::click_constructor(Vec2 p) {
-    MeasureOptions& o = profile_.custom;
-    // Заготовка — набор с общими настройками: только заполняет опции.
+    MeasureOptions& o = draft_;
+    // Заготовка — встроенный сценарий: только заполняет опции.
     for (int i = 0; i < kPresetCount; ++i) {
         if (constructor_preset(i).contains(p)) {
-            o = preset_options(i, profile_.settings.preset);
-            requests_.emplace_back(SaveProfile{});
+            o = builtin_scenario(i).options;
             return std::nullopt;
         }
     }
@@ -235,18 +342,20 @@ std::optional<MeasureOptions> Menu::click_constructor(Vec2 p) {
             step_option(o, row, -1);
         } else if (constructor_plus(r).contains(p)) {
             step_option(o, row, 1);
-        } else {
-            return std::nullopt;
         }
-        requests_.emplace_back(SaveProfile{});
         return std::nullopt;
     }
-    if (constructor_start().contains(p)) {
-        panel_ = Panel::None;
-        selected_ = kCustomItem;
-        return start_selected();
+    // «Начать» — замер с опциями редактора без записи; редактор остаётся
+    // открытым: после замера правки на месте.
+    if (editor_button(EditorButton::Start).contains(p)) return draft_;
+    if (editor_button(EditorButton::Save).contains(p)) {
+        save_draft(false);
+    } else if (editing_ && editor_button(EditorButton::SaveNew).contains(p)) {
+        save_draft(true);
+    } else if (editing_ && editor_button(EditorButton::Delete).contains(p)) {
+        delete_asked_ = true;
     }
-    if (!constructor_panel().contains(p)) panel_ = Panel::None;
+    // Мимо панели — ничего: правки не теряются от случайного щелчка.
     return std::nullopt;
 }
 
@@ -360,7 +469,7 @@ void Menu::wheel_theme_editor(int notches) {
 }
 
 void Menu::wheel(const WheelInput& wheel) {
-    if (tutorial_) return;
+    if (tutorial_ || quit_asked_ || delete_asked_) return;
     // От себя — вверх и больше.
     const auto notches = static_cast<int>(std::lround(wheel.y));
     if (panel_ == Panel::ThemeEditor) {
@@ -370,6 +479,11 @@ void Menu::wheel(const WheelInput& wheel) {
     // Списки — по набору и замеру на щелчок колёсика.
     if (panel_ == Panel::Records || panel_ == Panel::History) {
         scroll_list(-notches);
+        return;
+    }
+    // Список сценариев — по строке на щелчок колёсика (D-65).
+    if (panel_ == Panel::None) {
+        scroll_menu(-notches);
         return;
     }
     if (panel_ != Panel::Help) return;
@@ -389,11 +503,48 @@ void Menu::key_theme_editor(Key key) {
         case Key::Space:
         case Key::R:
         case Key::M:
-        case Key::Enter: return;
+        case Key::Enter:
+        case Key::Backspace: return;
     }
 }
 
+void Menu::key_editor(Key key) {
+    switch (key) {
+        // Esc — к меню без записи.
+        case Key::Escape:
+            panel_ = Panel::None;
+            editing_.reset();
+            return;
+        case Key::Enter: save_draft(false); return;
+        case Key::Backspace: name_ = drop_last_char(name_); return;
+        // Буквы и пробел — текстом (text), не клавишами.
+        case Key::Space:
+        case Key::R:
+        case Key::M:
+        case Key::Up:
+        case Key::Down:
+        case Key::PageUp:
+        case Key::PageDown: return;
+    }
+}
+
+void Menu::text(const TextInput& input) {
+    if (!wants_text()) return;
+    name_ = append_name(name_, input.text);
+}
+
 void Menu::key(const KeyInput& key) {
+    // Плашка «Удалить сценарий?» (D-65): Enter — удалить, Esc — оставить,
+    // прочие клавиши — ничего.
+    if (delete_asked_) {
+        if (key.key == Key::Enter) delete_edited();
+        if (key.key == Key::Enter || key.key == Key::Escape) delete_asked_ = false;
+        return;
+    }
+    if (panel_ == Panel::Constructor && !tutorial_) {
+        key_editor(key.key);
+        return;
+    }
     if (panel_ == Panel::ThemeEditor && !tutorial_) {
         key_theme_editor(key.key);
         return;
@@ -408,7 +559,8 @@ void Menu::key(const KeyInput& key) {
             case Key::Space:
             case Key::R:
             case Key::M:
-            case Key::Enter: break;
+            case Key::Enter:
+            case Key::Backspace: break;
         }
     }
     if ((panel_ == Panel::Records || panel_ == Panel::History) && !tutorial_) {
@@ -422,7 +574,8 @@ void Menu::key(const KeyInput& key) {
             case Key::Space:
             case Key::R:
             case Key::M:
-            case Key::Enter: break;
+            case Key::Enter:
+            case Key::Backspace: break;
         }
     }
     // Плашка «Выйти?» (D-62): Enter — выход, Esc — обратно в меню, прочие
@@ -431,6 +584,21 @@ void Menu::key(const KeyInput& key) {
         if (key.key == Key::Enter) requests_.emplace_back(Quit{});
         if (key.key == Key::Enter || key.key == Key::Escape) quit_asked_ = false;
         return;
+    }
+    // Список сценариев листается, как «Рекорды» (D-65).
+    if (panel_ == Panel::None && !tutorial_) {
+        switch (key.key) {
+            case Key::Up: scroll_menu(-1); return;
+            case Key::Down: scroll_menu(1); return;
+            case Key::PageUp: scroll_menu(-kMenuRows); return;
+            case Key::PageDown: scroll_menu(kMenuRows); return;
+            case Key::Escape:
+            case Key::Space:
+            case Key::R:
+            case Key::M:
+            case Key::Enter:
+            case Key::Backspace: break;
+        }
     }
     if (key.key != Key::Escape) return;
     // Esc в меню без панелей и туториала — спросить о выходе (D-62).

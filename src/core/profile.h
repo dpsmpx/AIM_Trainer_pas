@@ -1,9 +1,9 @@
 #pragma once
 
-// Профиль игрока в памяти: настройки, выбранный набор, достижения и история
-// замеров (D-37, D-38). Рекорды и средние выводятся из истории
-// (core/records.h). Текст файла профиля — core/profile_file.h, истории —
-// core/runs.h.
+// Профиль игрока в памяти: настройки, список сценариев и выбранный,
+// достижения и история замеров (D-37, D-38, D-65). Рекорды и средние
+// выводятся из истории (core/records.h). Текст файла профиля —
+// core/profile_file.h, истории — core/runs.h.
 
 #include <array>
 #include <cstdint>
@@ -15,12 +15,14 @@
 #include "core/measure.h"
 #include "core/records.h"
 #include "core/runs.h"
+#include "core/scenarios.h"
 
 namespace aim::core {
 
 // ---- Настройки ----
-/// Общие размер, жизнь цели и жизни наборов — до правки опций в
-/// конструкторе (D-37); жизнь цели — до множителя набора (D-21).
+/// Общая жизнь цели наборов прежних профилей — до множителя набора (D-21);
+/// в настройках её больше нет, она переходит во встроенные сценарии
+/// (D-65).
 inline constexpr int kMinBaseLifetimeMs = 500;
 inline constexpr int kMaxBaseLifetimeMs = 2000;
 /// Шрифт (D-43): 0 — DejaVu Sans Condensed, 1 — DejaVu Sans Mono.
@@ -29,7 +31,6 @@ inline constexpr int kFontCount = 2;
 inline constexpr std::array<int, 8> kAverageRunSteps{5, 10, 20, 30, 50, 100, 200, 500};
 
 struct Settings {
-    PresetSettings preset;
     int average_runs = kDefaultAverageRuns;  ///< N у «среднего за N» (D-38)
     bool sound = true;
     bool menu_effects = true;  ///< частицы фона меню, связи и линии к курсору (D-47)
@@ -44,17 +45,18 @@ struct Settings {
 };
 
 /// Ряд панели настроек со ступенями «−»/«+».
-enum class SettingRow : std::uint8_t { TargetSize, Lifetime, Lives, AverageRuns, Sensitivity };
+enum class SettingRow : std::uint8_t { AverageRuns, Sensitivity };
 
 /// Шаг ряда на delta ступеней с границами.
 void step_setting(Settings& settings, SettingRow row, int delta);
-/// «Сбросить по умолчанию»: размер, жизнь цели, жизни, окончание, N, звук,
-/// интерфейс замера и запись реплеев; тему, шрифт, эффекты и
-/// чувствительность не трогает.
+/// «Сбросить по умолчанию»: N, звук, интерфейс замера и запись реплеев;
+/// тему, шрифт, эффекты и чувствительность не трогает.
 void reset_settings(Settings& settings);
 /// Значение вне границ — к умолчанию; для настроек, прочитанных из файла.
 /// Возвращает, сколько полей сброшено.
 int reset_out_of_range(Settings& settings);
+/// То же для общих настроек наборов прежнего профиля (D-65).
+int reset_out_of_range(PresetSettings& settings);
 
 // ---- Достижения ----
 inline constexpr int kAchievementCount = 8;
@@ -74,24 +76,20 @@ inline constexpr int kScoreAchievement = 1000;
 inline constexpr double kFastReactionMs = 150.0;
 
 // ---- Профиль ----
-/// Пункт меню «Свой набор» — после наборов kPresets (D-37).
-inline constexpr int kCustomItem = kPresetCount;
-inline constexpr int kMenuItems = kPresetCount + 1;
 
 struct Profile {
     Settings settings;
-    int preset = 1;  ///< выбранный пункт меню: набор (kPresets) или kCustomItem
-    /// Опции «Своего набора», как их оставил игрок: опции, которые к замеру
-    /// не относятся, хранятся и вернутся вместе со своим стимулом.
-    MeasureOptions custom;
+    /// Сценарии меню по порядку (D-65); новый профиль — встроенные.
+    std::vector<Scenario> scenarios = builtin_scenarios();
+    int selected = 1;  ///< выбранный сценарий; список пуст — 0
     bool tutorial_seen = false;
     std::array<bool, kAchievementCount> achievements{};
     std::vector<RunRecord> runs;  ///< история замеров, по порядку
 };
 
-/// Опции пункта меню item: набор с общими настройками или «Свой набор».
-MeasureOptions item_options(const Profile& profile, int item);
-/// Опции выбранного пункта меню.
+/// Опции сценария index; нет такого (список пуст) — встроенная «Классика».
+MeasureOptions scenario_options(const Profile& profile, int index);
+/// Опции выбранного сценария.
 MeasureOptions selected_options(const Profile& profile);
 
 /// Открыть достижение; true — открыто сейчас, а не раньше.

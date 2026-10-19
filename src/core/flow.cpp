@@ -110,6 +110,10 @@ bool Flow::handle_menu(const Input& event) {
                                [&](const WheelInput& w) {
                                    menu_.wheel(w);
                                    return true;
+                               },
+                               [&](const TextInput& t) {
+                                   menu_.text(t);
+                                   return true;
                                }},
                       event);
 }
@@ -127,7 +131,7 @@ bool Flow::handle_game(const Input& event) {
         return false;
     }
     const auto* key = std::get_if<KeyInput>(&event);
-    if (key == nullptr) return true;  // колёсико замер не читает
+    if (key == nullptr) return true;  // колёсико и текст замер не читает
     switch (key->key) {
         case Key::R:  // заново, замер не записывается
             start_countdown(now_);
@@ -148,7 +152,8 @@ bool Flow::handle_game(const Input& event) {
         case Key::Down:
         case Key::PageUp:
         case Key::PageDown:
-        case Key::Enter: return true;
+        case Key::Enter:
+        case Key::Backspace: return true;
     }
     return true;
 }

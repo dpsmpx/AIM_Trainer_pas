@@ -110,8 +110,9 @@ inline constexpr int kPresetCount = 7;
 /// Наборы по порядку списка: первым — замер на цвет (D-37).
 extern const std::array<Preset, kPresetCount> kPresets;
 
-/// Общие настройки, которые пока задают размер, жизнь цели, жизни и
-/// окончание всех наборов — до правки опций в конструкторе.
+/// Общие размер, жизнь цели, жизни и окончание наборов: по умолчанию — у
+/// встроенных сценариев, из прежнего профиля — при переходе его в список
+/// сценариев (D-65).
 struct PresetSettings {
     int target_size = 40;
     int lifetime_ms = 1000;
@@ -119,22 +120,18 @@ struct PresetSettings {
     Ending ending = Ending::Lives;
 };
 
-/// Опции набора index с общими настройками.
+/// Опции набора index с общими настройками settings.
 MeasureOptions preset_options(int index, const PresetSettings& settings);
 /// Набор, к которому относится замер (по стимулу, действию, кнопкам,
 /// движению, появлению, бомбам, одной цели и без ускорения); не набор —
 /// пусто.
 std::optional<int> preset_index(const MeasureOptions& options);
-/// Имя такого набора; не набор — пусто.
-std::optional<std::string_view> preset_name(const MeasureOptions& options);
 /// Набор того же вида, а не того — ближайший по главной опции: смена цвета,
-/// наведение, кнопки по цвету, сразу полная цель; иначе «Классика». Для
-/// плашки-превью «Своего набора».
+/// 3D, наведение, кнопки по цвету, сразу полная цель; иначе «Классика».
+/// Цвет строки сценария и превью на плашке (D-65).
 int preset_like(const MeasureOptions& options);
-/// Имя набора для игрока: набор или «Свой набор».
-std::string_view combo_name(const MeasureOptions& options);
 
-// ---- Конструктор «Своего набора» (D-37) ----
+// ---- Конструктор опций в редакторе сценария (D-37, D-65) ----
 
 /// Строки конструктора по порядку.
 enum class OptionRow : std::uint8_t {

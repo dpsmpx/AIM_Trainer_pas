@@ -218,12 +218,6 @@ std::optional<int> preset_index(const MeasureOptions& options) {
     return std::nullopt;
 }
 
-std::optional<std::string_view> preset_name(const MeasureOptions& options) {
-    if (const std::optional<int> i = preset_index(options))
-        return kPresets.at(static_cast<std::size_t>(*i)).name;
-    return std::nullopt;
-}
-
 int preset_like(const MeasureOptions& options) {
     if (const std::optional<int> i = preset_index(options)) return *i;
     const MeasureOptions o = normalized(options);
@@ -427,10 +421,6 @@ int reset_out_of_range(MeasureOptions& o) {
     check(o.duration_s, kMinDurationS, kMaxDurationS, defaults.duration_s);
     check(o.targets, kMinTargets, kMaxTargets, defaults.targets);
     return reset;
-}
-
-std::string_view combo_name(const MeasureOptions& options) {
-    return tr(preset_name(options).value_or("Свой набор"));
 }
 
 TargetRules target_rules(const MeasureOptions& options) {

@@ -46,26 +46,7 @@ void panel_footer(Canvas& c, const core::Theme& th, const Rect& panel, std::stri
                     th.text_dim);
 }
 
-// Строка не шире width шрифтом kText: конец — «…».
-std::string fit_text(Canvas& c, std::string_view s, int width) {
-    return core::fit_right(s, width,
-                           [&](std::string_view line) { return c.text_width(line, kText); });
-}
-
 // Образец цвета на шахматке цветов текста и фона: непрозрачность видна.
-// Полоса прокрутки списка: first — первый видимый из total, visible —
-// сколько видно. Всё видно — полосы нет.
-void list_bar(Canvas& c, const core::Theme& th, const Rect& track, int first, int visible,
-              int total) {
-    if (total <= visible) return;
-    c.fill_round_rect(track, 3, 3, th.row);
-    const int track_h = track.y2 - track.y1;
-    const int thumb_h = std::max(16, round_int(static_cast<double>(track_h) * visible / total));
-    const int thumb_y =
-        track.y1 + round_int(static_cast<double>(track_h - thumb_h) * first / (total - visible));
-    c.fill_round_rect(track.x1, thumb_y, track.x2, thumb_y + thumb_h, 3, 3, th.accent);
-}
-
 void color_sample(Canvas& c, const core::Theme& th, const Rect& r, core::Rgba color) {
     constexpr int kCell = 6;
     c.fill_rect(r.x1, r.y1, r.x2, r.y2, th.text);
@@ -91,15 +72,31 @@ void steppers(Canvas& c, const core::Theme& th, const Rect& minus, const Rect& p
 
 // Тексты туториала: по одному на шаг.
 constexpr auto kTutorial = std::to_array<std::string_view>({
-    "Добро пожаловать в DP AIM Trainer! Выбери набор замера — замер начнётся через 3 секунды. "
-    "«Свой набор» — любые опции.",
+    "Добро пожаловать в DP AIM Trainer! Выбери сценарий замера — замер начнётся через 3 "
+    "секунды. «✎» — изменить сценарий, «Новый сценарий» — свой.",
     "«Реакция на цвет»: щёлкни, как только окно сменит цвет. Раньше — фальстарт.",
     "С целями: чем ближе к центру — тем выше точность. Бомбы (белый крест) лучше не трогать!",
-    "Esc — закончить замер, R — заново, M — в меню. Рекорд — у каждого набора свой. Удачи!",
+    "Esc — закончить замер, R — заново, M — в меню. Рекорд — у каждого сценария свой. Удачи!",
 });
 static_assert(kTutorial.size() == core::kTutorialSteps);
 
 }  // namespace
+
+std::string fit_text(Canvas& c, std::string_view s, int width, Font font) {
+    return core::fit_right(s, width,
+                           [&](std::string_view line) { return c.text_width(line, font); });
+}
+
+void list_bar(Canvas& c, const core::Theme& th, const Rect& track, int first, int visible,
+              int total) {
+    if (total <= visible) return;
+    c.fill_round_rect(track, 3, 3, th.row);
+    const int track_h = track.y2 - track.y1;
+    const int thumb_h = std::max(16, round_int(static_cast<double>(track_h) * visible / total));
+    const int thumb_y =
+        track.y1 + round_int(static_cast<double>(track_h - thumb_h) * first / (total - visible));
+    c.fill_round_rect(track.x1, thumb_y, track.x2, thumb_y + thumb_h, 3, 3, th.accent);
+}
 
 void render_help(Canvas& c, const core::Theme& th, int scroll) {
     const Rect p = core::help_panel();
@@ -139,8 +136,9 @@ std::string fit_path(Canvas& c, std::string_view prefix, std::string_view path, 
                           [&](std::string_view line) { return c.text_width(line, kText); });
 }
 
-void render_settings(Canvas& c, const core::Theme& th, const core::Settings& s,
+void render_settings(Canvas& c, const core::Theme& th, const core::Profile& profile,
                      std::string_view folder) {
+    const core::Settings& s = profile.settings;
     const Rect p = core::settings_panel();
     panel_back(c, th, p);
     panel_title(c, th, p, 12, "Настройки");
@@ -159,17 +157,6 @@ void render_settings(Canvas& c, const core::Theme& th, const core::Settings& s,
         c.pair_centered(r, text, kText, th.label, th.text);
     };
     const auto on_off = [](bool on) { return on ? "ON" : "OFF"; };
-    const core::PresetSettings& ps = s.preset;
-    stepper(core::kSettingsSizeRow, core::trf("Размер цели: {} px", ps.target_size),
-            core::trf("Размер цели: {} px", core::kMaxTargetSize));
-    stepper(core::kSettingsLifetimeRow, core::trf("Жизнь цели: {} мс", ps.lifetime_ms),
-            core::trf("Жизнь цели: {} мс", core::kMaxBaseLifetimeMs));
-    stepper(core::kSettingsLivesRow, core::trf("Жизни: {}", ps.lives),
-            core::trf("Жизни: {}", core::kMaxLives));
-    toggle(core::kSettingsEndingRow,
-           ps.ending == core::Ending::Lives
-               ? std::string(core::tr("Окончание: по жизням"))
-               : core::trf("Окончание: {} с", core::MeasureOptions{}.duration_s));
     stepper(core::kSettingsAverageRow, core::trf("Среднее за N замеров: {}", s.average_runs),
             core::trf("Среднее за N замеров: {}", core::kMaxAverageRuns));
     stepper(core::kSettingsSensitivityRow, core::trf("Чувствительность 3D: {:.2f}", s.sensitivity),
@@ -199,14 +186,16 @@ void render_settings(Canvas& c, const core::Theme& th, const core::Settings& s,
     const Rect folder_row = core::settings_toggle(core::kSettingsChooseFolderRow);
     toggle(core::kSettingsChooseFolderRow,
            fit_path(c, core::tr("Папка: "), folder, folder_row.x2 - folder_row.x1 - 16));
+    // Каких встроенных в списке нет — их и вернёт щелчок (D-65).
+    const int missing = core::missing_builtins(profile.scenarios);
+    toggle(core::kSettingsBuiltinsRow,
+           missing > 0 ? core::trf("Вернуть встроенные сценарии: нет {}", missing)
+                       : std::string(core::tr("Вернуть встроенные сценарии: все в списке")));
 
     const Rect reset = core::settings_reset();
     c.fill_round_rect(reset, 8, 8, th.control);
     c.text_centered(reset, core::tr("Сбросить"), kText, th.text);
-    c.text_centered(p.x1 + 10, p.y2 - 44, p.x2 - 10, p.y2 - 6,
-                    core::tr("Размер, жизнь цели, жизни и окончание — для всех наборов. Клик "
-                             "вне панели — закрыть."),
-                    kText, th.text_dim);
+    panel_footer(c, th, p, "Клик вне панели — закрыть");
 }
 
 void render_theme_editor(Canvas& c, const core::Theme& th, const core::ThemeEditor& e) {
@@ -285,13 +274,25 @@ void render_theme_editor(Canvas& c, const core::Theme& th, const core::ThemeEdit
     c.text_centered(cancel, core::tr("Отмена"), kText, th.text);
 }
 
-// Опция, которая к замеру не относится, — бледная и с прочерком.
-void render_constructor(Canvas& c, const core::Theme& th, const core::Profile& profile) {
+// Строки — только те, что относятся к замеру (shown_rows).
+void render_editor(Canvas& c, const core::Theme& th, const core::Menu& menu) {
     const Rect p = core::constructor_panel();
     panel_back(c, th, p);
-    panel_title(c, th, p, 10, "Свой набор");
-    const core::MeasureOptions& o = profile.custom;
-    // Заготовки: набор того же вида — ярче.
+    // Имя — поле вверху: набирается сразу, курсор — за последним знаком.
+    const Rect field = core::editor_name();
+    c.fill_round_rect(field, 8, 8, th.row);
+    c.stroke_round_rect(field, 8, 8, {.color = th.accent});
+    const std::string_view label = core::tr("Сценарий: ");
+    const int ty = field.y1 + (field.y2 - field.y1 - c.line_height(kText)) / 2;
+    c.text(field.x1 + 12, ty, label, kText, th.label);
+    const int name_x = field.x1 + 12 + c.text_width(label, kText);
+    const std::string& name = menu.draft_name();
+    c.text(name_x, ty, name, kTextBold, th.text);
+    const int caret = name_x + c.text_width(name, kTextBold) + 1;
+    c.fill_rect(caret, field.y1 + 6, caret + 2, field.y2 - 6, th.accent);
+
+    const core::MeasureOptions& o = menu.draft();
+    // Заготовки: встроенный того же вида — ярче.
     const std::optional<int> same = core::preset_index(o);
     for (int i = 0; i < core::kPresetCount; ++i) {
         const Rect r = core::constructor_preset(i);
@@ -300,17 +301,16 @@ void render_constructor(Canvas& c, const core::Theme& th, const core::Profile& p
         c.text_centered(r, core::tr(core::kPresets.at(static_cast<std::size_t>(i)).name), kText,
                         th.text);
     }
-    // Строки — только те, что относятся к замеру (shown_rows).
     const std::vector<core::OptionRow> rows = core::shown_rows(o);
     for (int r = 0; r < static_cast<int>(rows.size()); ++r) {
         const core::OptionRow row = rows.at(static_cast<std::size_t>(r));
         const Rect box = core::constructor_row(r);
         c.fill_round_rect(box, 8, 8, th.row);
-        const int ty = box.y1 + (box.y2 - box.y1 - c.line_height(kText)) / 2;
-        c.text(box.x1 + 12, ty, core::option_label(o, row), kText, th.text);
+        const int row_y = box.y1 + (box.y2 - box.y1 - c.line_height(kText)) / 2;
+        c.text(box.x1 + 12, row_y, core::option_label(o, row), kText, th.text);
         const std::string value = core::option_value(o, row);
         if (core::option_toggles(row)) {
-            c.text(box.x2 - 12 - c.text_width(value, kText), ty, value, kText, th.accent);
+            c.text(box.x2 - 12 - c.text_width(value, kText), row_y, value, kText, th.accent);
             continue;
         }
         const Rect minus = core::constructor_minus(r);
@@ -318,10 +318,23 @@ void render_constructor(Canvas& c, const core::Theme& th, const core::Profile& p
         steppers(c, th, minus, plus);
         c.text_centered(minus.x2, box.y1, plus.x1, box.y2, value, kText, th.text);
     }
-    const Rect start = core::constructor_start();
-    c.fill_round_rect(start, 10, 10, th.good);
-    c.text_centered(start, core::tr("Начать замер"), kTextBold, th.text);
-    panel_footer(c, th, p, "Заготовка заполняет опции · Esc или клик вне панели — закрыть");
+    // Кнопки: «Начать» — без записи; записать нельзя — бледнее. У нового
+    // сценария — только «Начать» и «Сохранить».
+    const auto button = [&](core::EditorButton b, std::string_view text, core::Rgba color,
+                            bool active) {
+        const Rect r = core::editor_button(b);
+        c.fill_round_rect(r, 10, 10, active ? color : faded(color, 0.4));
+        c.text_centered(r, core::tr(text), kTextBold, th.text);
+    };
+    button(core::EditorButton::Start, "Начать", th.good, true);
+    button(core::EditorButton::Save, "Сохранить", th.control, menu.can_save(false));
+    if (menu.editing()) {
+        button(core::EditorButton::SaveNew, "Сохранить новым", th.control, menu.can_save(true));
+        button(core::EditorButton::Delete, "Удалить", th.warn, true);
+    }
+    panel_footer(c, th, p,
+                 "Заготовка заполняет опции · «Начать» — без записи · Enter — сохранить · "
+                 "Esc — закрыть");
 }
 
 // Свежие наборы первыми; у строки с реплеем — «▶»: щелчок проигрывает его
@@ -330,7 +343,7 @@ void render_records(Canvas& c, const core::Theme& th, const core::Profile& profi
                     const PlayerFiles& files, int scroll) {
     const Rect p = core::records_panel();
     panel_back(c, th, p);
-    panel_title(c, th, p, 12, "Рекорды наборов");
+    panel_title(c, th, p, 12, "Рекорды сценариев");
     const int n = profile.settings.average_runs;
     const std::vector<core::ComboStats> all = core::all_combo_stats(profile.runs, n);
     if (all.empty())
@@ -353,10 +366,12 @@ void render_records(Canvas& c, const core::Theme& th, const core::Profile& profi
             const std::array<IntPoint, 3> play{{{cx - 4, cy - 7}, {cx + 7, cy}, {cx - 4, cy + 7}}};
             c.fill_polygon(play, th.good);
         }
-        // Длинные опции «Своего набора» — с «…»: строка одна.
+        // Имя — сценария списка с теми же параметрами (D-65); длинные опции
+        // — с «…»: строка одна.
         c.text_centered(p.x1 + 28, y + 2, p.x2 - 20, y + 21,
                         fit_text(c,
-                                 std::format("{}: {}", core::combo_name(st.options),
+                                 std::format("{}: {}",
+                                             core::run_title(profile.scenarios, st.options),
                                              core::describe_short(st.options)),
                                  p.x2 - 20 - p.x1 - 28),
                         kText, th.text);
@@ -414,7 +429,8 @@ void render_history(Canvas& c, const core::Theme& th, const core::Profile& profi
         const core::GameSummary& g = r.summary;
         const Rect row = core::history_row(i);
         std::string text = std::format("{:02}.{:02} {:02}:{:02}  {}  ", r.when.day, r.when.month,
-                                       r.when.hour, r.when.minute, core::combo_name(g.options));
+                                       r.when.hour, r.when.minute,
+                                       core::run_title(profile.scenarios, g.options));
         // У 3D промахи — и фальстарты, и выстрелы мимо: подпись — как в
         // панели замера.
         if (g.options.stimulus == core::Stimulus::Peek) {
@@ -463,6 +479,20 @@ void render_quit(Canvas& c, const core::Theme& th) {
     panel_back(c, th, plate);
     panel_title(c, th, plate, 18, "Выйти из программы?");
     panel_footer(c, th, plate, "Enter — выйти · Esc — остаться");
+}
+
+void render_delete(Canvas& c, const core::Theme& th, std::string_view name) {
+    constexpr int kHalfW = 260;
+    constexpr int kHalfH = 52;
+    const Rect plate{kW / 2 - kHalfW, kH / 2 - kHalfH, kW / 2 + kHalfW, kH / 2 + kHalfH};
+    panel_back(c, th, plate);
+    // Имя — как ввёл игрок, длинное — с «…» внутри кавычек.
+    const int room = plate.x2 - plate.x1 - 24 -
+                     c.text_width(core::trf("Удалить сценарий «{}»?", ""), kTitle);
+    c.text_centered(plate.x1 + 12, plate.y1 + 18, plate.x2 - 12, plate.y1 + 52,
+                    core::trf("Удалить сценарий «{}»?", fit_text(c, name, room, kTitle)), kTitle,
+                    th.text);
+    panel_footer(c, th, plate, "Enter — удалить · Esc — оставить");
 }
 
 void render_tutorial(Canvas& c, const core::Theme& th, int step) {

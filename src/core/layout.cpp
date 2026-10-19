@@ -8,14 +8,24 @@
 
 namespace aim::core {
 
-double preset_button_entry(int i, Nanoseconds since_enter) {
+double menu_row_entry(int i, Nanoseconds since_enter) {
     return std::clamp((to_ms(since_enter) - i * 80.0) / 400.0, 0.0, 1.0);
 }
 
-Rect preset_button(int i, Nanoseconds since_enter) {
-    const int offset = round_half_even((1 - preset_button_entry(i, since_enter)) * 20);
+Rect menu_row(int i, Nanoseconds since_enter) {
+    const int offset = round_half_even((1 - menu_row_entry(i, since_enter)) * 20);
     const int y = kButtonsY + i * (kButtonH + kButtonGap) + offset;
     return {kButtonsX, y, kButtonsX + kButtonW, y + kButtonH};
+}
+
+Rect menu_row_edit(int i, Nanoseconds since_enter) {
+    const Rect r = menu_row(i, since_enter);
+    return {r.x2 - 28, r.y1, r.x2, r.y2};
+}
+
+Rect menu_track() {
+    const int y2 = kButtonsY + kMenuRows * (kButtonH + kButtonGap) - kButtonGap;
+    return {kButtonsX + kButtonW + 3, kButtonsY, kButtonsX + kButtonW + 9, y2};
 }
 
 Rect mini_button(MiniButton b) {
@@ -94,6 +104,11 @@ Rect constructor_panel() {
     return {x, y, x + kConstructorW, y + kConstructorH};
 }
 
+Rect editor_name() {
+    const Rect p = constructor_panel();
+    return {p.x1 + 16, p.y1 + 12, p.x2 - 16, p.y1 + 40};
+}
+
 Rect constructor_preset(int i) {
     const Rect p = constructor_panel();
     constexpr int kGap = 6;
@@ -120,11 +135,13 @@ Rect constructor_plus(int row) {
     return {r.x2 - 28, r.y1, r.x2, r.y2};
 }
 
-Rect constructor_start() {
+Rect editor_button(EditorButton b) {
     const Rect p = constructor_panel();
-    const int x = (p.x1 + p.x2) / 2 - 90;
+    constexpr int kGap = 16;
+    constexpr int kButton = (kConstructorW - 32 - 3 * kGap) / 4;
+    const int x = p.x1 + 16 + static_cast<int>(b) * (kButton + kGap);
     const int y = p.y1 + 124 + kShownRowsMax * kConstructorRowH + 6;
-    return {x, y, x + 180, y + 34};
+    return {x, y, x + kButton, y + 34};
 }
 
 Rect theme_editor_panel() {

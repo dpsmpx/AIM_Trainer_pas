@@ -111,15 +111,15 @@ void render_heatmap(Canvas& c, const core::Theme& theme, const core::Game& game)
 }  // namespace
 
 void render_countdown(Canvas& c, const core::Theme& theme, const core::Flow& flow,
-                      core::Nanoseconds now) {
+                      std::string_view title, core::Nanoseconds now) {
     c.clear(theme.background);
     const core::MeasureOptions& o = flow.options();
     // Посередине поля замера (D-52).
     const core::Field f = flow.field().value_or(core::Field{});
     const int w = f.w;
     const int cy = f.h / 2;
-    c.text_centered(0, cy - 154, w, cy - 120, core::combo_name(o), kTitle, theme.text);
-    // Опции — до двух строк: у «Своего набора» их бывает много.
+    c.text_centered(0, cy - 154, w, cy - 120, title, kTitle, theme.text);
+    // Опции — до двух строк: у своего сценария их бывает много.
     c.text_centered(40, cy - 118, w - 40, cy - 74, core::describe_short(o), kText, theme.text);
     c.text_centered(0, cy - 100, w, cy + 100, std::to_string(flow.countdown_value(now)), kCountdown,
                     theme.text);
@@ -345,12 +345,12 @@ void render_measures(Canvas& c, const core::Theme& theme, const core::Game& game
     const auto primary = [&](double v) { return primary_text(o, v); };
     y += 10;
     if (run && run->new_best) {
-        c.text_centered(kM1, y, kM2, y + 24, core::tr("Новый рекорд набора!"), kTextBold,
+        c.text_centered(kM1, y, kM2, y + 24, core::tr("Новый рекорд сценария!"), kTextBold,
                         theme.gold);
         y += 30;
     }
     if (st.best)
-        row(core::trf("Рекорд набора: {}",
+        row(core::trf("Рекорд сценария: {}",
                       primary(core::primary_value(profile.runs.at(*st.best).summary))),
             theme.gold);
     if (st.average.runs > 0)
@@ -403,7 +403,7 @@ void render_game_over(Canvas& c, const core::Theme& theme, const core::Game& gam
     }
     // Верх окна (20–60) — место уведомлений: заголовок ниже.
     c.text_centered(0, 60, kW, 114, core::tr(title), kHeadline, theme.text);
-    c.text_centered(0, 112, kW, 132, core::combo_name(o), kText, theme.text_dim);
+    c.text_centered(0, 112, kW, 132, core::run_title(profile.scenarios, o), kText, theme.text_dim);
 
     render_params(c, theme, o, game.field());
     render_measures(c, theme, game, flow.last_run(), profile);
@@ -412,8 +412,8 @@ void render_game_over(Canvas& c, const core::Theme& theme, const core::Game& gam
 }
 
 void render_replay(Canvas& c, const core::Theme& theme, const core::ReplayPlayer& replay,
-                   core::Screen back, Effects& effects, const CursorTrail& trail, int fps,
-                   core::Nanoseconds now) {
+                   std::string_view title, core::Screen back, Effects& effects,
+                   const CursorTrail& trail, int fps, core::Nanoseconds now) {
     const core::Game& game = replay.game();
     render_game(c, theme, game, effects, trail, fps, now);
     // Курсор игрока из записи: кольцо с крестом — свой курсор зрителя другой.
@@ -438,8 +438,8 @@ void render_replay(Canvas& c, const core::Theme& theme, const core::ReplayPlayer
     c.fill_round_rect(x1, 6, x2, 56, 8, 8, theme.overlay);
     c.text_centered(
         x1, 8, x2, 30,
-        core::trf("РЕПЛЕЙ · {} · {:02}.{:02}.{:04} {:02}:{:02}",
-                  core::combo_name(run.summary.options), w.day, w.month, w.year, w.hour, w.minute),
+        core::trf("РЕПЛЕЙ · {} · {:02}.{:02}.{:04} {:02}:{:02}", title, w.day, w.month, w.year,
+                  w.hour, w.minute),
         kText, theme.good);
     const std::string_view exit =
         core::tr(back == core::Screen::GameOver ? "Esc, Space или M — к итогу"

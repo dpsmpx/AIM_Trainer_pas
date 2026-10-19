@@ -1,8 +1,9 @@
 #pragma once
 
-// Главное меню без окна: выбор набора замера наведением, запуск щелчком по
-// кнопке набора или плашке (D-37), «Свой набор» — конструктор со всеми
-// опциями замера, кнопки внизу и панели поверх меню, туториал первого
+// Главное меню без окна: список сценариев игрока с прокруткой (D-65) —
+// выбор наведением, замер щелчком по строке или плашке, «✎» — редактор
+// сценария: имя и все опции замера (конструктор, D-37), сохранить, новым
+// или удалить; кнопки внизу и панели поверх меню, туториал первого
 // запуска, переключатель эффектов — щелчок по пустому месту и строка
 // настроек (D-47), редактор темы (D-51). Геометрия — core/layout.h.
 //
@@ -30,11 +31,11 @@ enum class Panel : std::uint8_t {
     Achievements,
     History,
     Profiles,
-    Constructor,  ///< «Свой набор» (D-37)
+    Constructor,  ///< редактор сценария: имя и конструктор опций (D-37, D-65)
     ThemeEditor,  ///< редактор темы (D-51)
 };
 
-/// Записать профиль: изменились настройки, тема, туториал, набор.
+/// Записать профиль: изменились настройки, тема, туториал, сценарии.
 struct SaveProfile {};
 /// Открыть другой профиль (1…4).
 struct SwitchProfile {
@@ -54,8 +55,8 @@ struct NextTheme {};
 struct NextLanguage {};
 /// Выход из программы: Esc в меню и Enter на плашке «Выйти?» (D-62).
 struct Quit {};
-/// Реплей лучшего замера набора — щелчок по строке «Рекордов наборов»
-/// (D-39); есть ли он — знает программа.
+/// Реплей лучшего замера набора параметров — щелчок по строке «Рекордов
+/// сценариев» (D-39); есть ли он — знает программа.
 struct PlayReplay {
     MeasureOptions options;
 };
@@ -82,10 +83,10 @@ public:
     /// show_tutorial — туториал при запуске: профиль его ещё не видел.
     Menu(Profile& profile, int profile_number, bool show_tutorial);
 
-    /// Меню показано в момент now: кнопки наборов появляются заново.
+    /// Меню показано в момент now: строки списка появляются заново.
     void enter(Nanoseconds now);
-    /// Курсор над меню: кнопка набора под ним — выбранный набор, если
-    /// панелей и туториала нет.
+    /// Курсор над меню: строка списка под ним — выбранная, если панелей и
+    /// туториала нет.
     void hover(Vec2 cursor, Nanoseconds now);
     /// Ползунок справки и ползунок цвета в редакторе темы тянутся, пока
     /// зажата ЛКМ, нажатая на них; left_held — состояние ЛКМ в кадре.
@@ -94,9 +95,10 @@ public:
     std::optional<MeasureOptions> click(const ClickInput& click) override;
     void key(const KeyInput& key) override;
     void wheel(const WheelInput& wheel) override;
+    void text(const TextInput& text) override;
 
     /// Профиль сменился (программа открыла другой файл): номер и выбранный
-    /// пункт — его.
+    /// сценарий — его.
     void set_profile_number(int number);
     /// Редактор темы — на месте настроек (ответ на EditTheme): правится
     /// theme с основой base, запишется темой name; new_file — файла ещё нет.
@@ -106,9 +108,26 @@ public:
     /// редактор открыт с правками.
     void theme_saved();
 
-    /// Пункт под курсором или выбранный последним: набор (kPresets) или
-    /// kCustomItem.
-    [[nodiscard]] int selected_preset() const { return selected_; }
+    /// Строка списка под курсором или выбранная последней: сценарий
+    /// profile.scenarios или, равная их числу, — «Новый сценарий».
+    [[nodiscard]] int selected() const;
+    /// Опции выбранной строки: сценария или нового — по умолчанию.
+    [[nodiscard]] MeasureOptions selected_options() const;
+    /// Первая видимая строка списка (D-65).
+    [[nodiscard]] int list_scroll() const { return list_scroll_; }
+    /// Редактор сценария: какой правится — номер в списке; новый — пусто.
+    [[nodiscard]] std::optional<int> editing() const { return editing_; }
+    /// Опции и имя в редакторе — до записи.
+    [[nodiscard]] const MeasureOptions& draft() const { return draft_; }
+    [[nodiscard]] const std::string& draft_name() const { return name_; }
+    /// Записать можно: имя не пустое, «новым» — и место в списке есть.
+    [[nodiscard]] bool can_save(bool as_new) const;
+    /// Плашка «Удалить сценарий?» (D-65): Enter — удалить, Esc или щелчок —
+    /// оставить.
+    [[nodiscard]] bool delete_asked() const { return delete_asked_; }
+    /// Меню ждёт набора текста — открыт редактор сценария: программа
+    /// включает ввод текста системы.
+    [[nodiscard]] bool wants_text() const;
     [[nodiscard]] Panel panel() const { return panel_; }
     [[nodiscard]] bool tutorial_shown() const { return tutorial_; }
     /// Плашка «Выйти из программы?» (D-62): Esc в меню без панелей и
@@ -139,15 +158,29 @@ private:
     /// канал на notches.
     void wheel_theme_editor(int notches);
     void key_theme_editor(Key key);
-    /// Щелчок в конструкторе; «Начать» — опции «Своего набора».
+    /// Щелчок в редакторе сценария; «Начать» — опции редактора.
     std::optional<MeasureOptions> click_constructor(Vec2 p);
+    void key_editor(Key key);
+    /// Редактор сценария index; новый — index пусто, опции по умолчанию.
+    void open_editor(std::optional<int> index);
+    /// Записать редактор в его сценарий или новым в конец списка.
+    void save_draft(bool as_new);
+    /// Удалить сценарий редактора (Enter на плашке).
+    void delete_edited();
+    /// Щелчок по списку сценариев; щелчок мимо — пусто.
+    std::optional<std::optional<MeasureOptions>> click_list(const ClickInput& click);
+    /// Листать список меню на rows; строка index — на виду.
+    void scroll_menu(int rows);
+    void show_row(int index);
+    [[nodiscard]] int list_rows() const;
     void scroll_help(int lines);
     /// Листать открытый список — «Рекорды» или «Историю» — на rows.
     void scroll_list(int rows);
     /// Прокрутка по высоте курсора на полосе: верх — начало, низ — конец.
     void scroll_help_to(double y);
-    /// Начать выбранный набор: он же — набор профиля.
-    MeasureOptions start_selected();
+    /// Начать выбранный сценарий: он же — сценарий профиля; «Новый
+    /// сценарий» — редактор.
+    std::optional<MeasureOptions> start_selected();
 
     Profile& profile_;
     int profile_number_;
@@ -156,6 +189,11 @@ private:
     bool quit_asked_ = false;
     Panel panel_ = Panel::None;
     int selected_ = 0;
+    int list_scroll_ = 0;
+    std::optional<int> editing_;
+    MeasureOptions draft_;
+    std::string name_;
+    bool delete_asked_ = false;
     int help_scroll_ = 0;
     int records_scroll_ = 0;
     int history_scroll_ = 0;

@@ -84,6 +84,7 @@ std::optional<core::Key> to_key(SDL_Scancode scancode) {
         case SDL_SCANCODE_PAGEDOWN: return core::Key::PageDown;
         case SDL_SCANCODE_RETURN:
         case SDL_SCANCODE_KP_ENTER: return core::Key::Enter;
+        case SDL_SCANCODE_BACKSPACE: return core::Key::Backspace;
         default: return std::nullopt;
     }
 }
@@ -591,10 +592,12 @@ void App::poll_events() {
                 break;
             }
             case SDL_EVENT_KEY_DOWN: {
-                // Автоповтор — только у стрелок: справка листается удержанием.
-                const bool arrows = event.key.scancode == SDL_SCANCODE_UP ||
-                                    event.key.scancode == SDL_SCANCODE_DOWN;
-                if (event.key.repeat && !arrows) break;
+                // Автоповтор — только у стрелок и Backspace: справка
+                // листается, имя сценария стирается удержанием.
+                const bool repeats = event.key.scancode == SDL_SCANCODE_UP ||
+                                     event.key.scancode == SDL_SCANCODE_DOWN ||
+                                     event.key.scancode == SDL_SCANCODE_BACKSPACE;
+                if (event.key.repeat && !repeats) break;
                 // F11 — окну, а не экранам: работает везде, и в замере.
                 if (event.key.scancode == SDL_SCANCODE_F11) {
                     toggle_fullscreen();
@@ -604,6 +607,12 @@ void App::poll_events() {
                     inputs_.emplace_back(core::KeyInput{.key = *key, .time = event.key.timestamp});
                 break;
             }
+            // Текст — только при включённом вводе текста: редактор
+            // сценария (D-65, §10).
+            case SDL_EVENT_TEXT_INPUT:
+                inputs_.emplace_back(
+                    core::TextInput{.text = event.text.text, .time = event.text.timestamp});
+                break;
             case SDL_EVENT_MOUSE_BUTTON_DOWN: on_mouse_down(event); break;
             // Видеокарта сброшена (драйвер, TDR; Direct3D — §10): текстуры, и
             // знаки шрифта, пусты — текст заново; не вышло — как потеря.

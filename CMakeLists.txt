@@ -118,6 +118,7 @@ add_library(aim_core STATIC
     src/core/records.cpp
     src/core/replay.cpp
     src/core/runs.cpp
+    src/core/scenarios.cpp
     src/core/target.cpp
     src/core/text.cpp
     src/core/theme.cpp
