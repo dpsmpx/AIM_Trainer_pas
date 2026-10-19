@@ -14,12 +14,14 @@ namespace {
 
 // Полей в строке: версия 1 — без поля замера, версия 2 — с ним (D-52),
 // версия 3 — ещё число целей и ускорение (D-56, D-57), версия 4 — ещё
-// опции 3D (D-60, D-61), версия 5 — ещё чистая реакция и вычет (D-75).
+// опции 3D (D-60, D-61), версия 5 — ещё чистая реакция и вычет (D-75),
+// версия 6 — ещё пустые пробы (D-83).
 constexpr std::size_t kRunFieldsV1 = 27;
 constexpr std::size_t kRunFieldsV2 = 29;
 constexpr std::size_t kRunFieldsV3 = 31;
 constexpr std::size_t kRunFieldsV4 = 34;
-constexpr std::size_t kRunFields = 39;
+constexpr std::size_t kRunFieldsV5 = 39;
+constexpr std::size_t kRunFields = 42;
 // Вычет вывода кадра у реакции — не больше этого: дольше — испорченная
 // строка (D-75; вывод — несколько обновлений монитора).
 constexpr double kMaxDeductionMs = 1000.0;
@@ -88,7 +90,7 @@ std::string run_line(const RunRecord& run) {
     return std::format(
         "{:04}-{:02}-{:02},{:02}:{:02}:{:02},{},{},{},{},{},{},{},{},{},{},{},{},"
         "{},{},{},{},{},{},{},{:.2f},{:.2f},{:.2f},{:.2f},{},{},{},{},{},{},{},{},{},"
-        "{:.2f},{:.2f},{},{:.2f},{:.4f}",
+        "{:.2f},{:.2f},{},{:.2f},{:.4f},{},{},{}",
         w.year, w.month, w.day, w.hour, w.minute, w.second, s.seed, stimulus_word(o.stimulus),
         action_word(o.action), buttons_word(o.buttons), o.moving ? 1 : 0, o.grows ? "grow" : "full",
         o.bombs ? 1 : 0, o.target_size, o.lifetime_ms, ending_word(o.ending), o.lives, o.duration_s,
@@ -96,13 +98,13 @@ std::string run_line(const RunRecord& run) {
         s.precision, s.avg_reaction_ms, s.median_reaction_ms, s.duration_ms, end_word(s.end),
         s.field.w, s.field.h, o.targets, o.speedup ? 1 : 0, arena_word(o.arena),
         range_word(o.range), o.walking ? 1 : 0, s.avg_net_ms, s.median_net_ms, s.display_hits,
-        s.display_ms, s.input_ms);
+        s.display_ms, s.input_ms, o.catch_trials ? 1 : 0, s.catch_trials, s.catch_clicks);
 }
 
 std::optional<RunRecord> parse_run_line(std::string_view line) {
     const std::vector<std::string_view> f = split(line, ',');
-    if (f.size() != kRunFields && f.size() != kRunFieldsV4 && f.size() != kRunFieldsV3 &&
-        f.size() != kRunFieldsV2 && f.size() != kRunFieldsV1)
+    if (f.size() != kRunFields && f.size() != kRunFieldsV5 && f.size() != kRunFieldsV4 &&
+        f.size() != kRunFieldsV3 && f.size() != kRunFieldsV2 && f.size() != kRunFieldsV1)
         return std::nullopt;
     Field field;
     if (f.size() >= kRunFieldsV2) {
@@ -136,6 +138,19 @@ std::optional<RunRecord> parse_run_line(std::string_view line) {
         arena = *a;
         range = *r;
         walking = *walk;
+    }
+    // До версии 6 — без пустых проб (D-83).
+    bool catch_trials = false;
+    int catch_count = 0;
+    int catch_clicks = 0;
+    if (f.size() >= kRunFields) {
+        const auto flag = parse_flag(f[39], "1", "0");
+        const auto count = parse_int(f[40]);
+        const auto clicks = parse_int(f[41]);
+        if (!flag || !count || !clicks) return std::nullopt;
+        catch_trials = *flag;
+        catch_count = *count;
+        catch_clicks = *clicks;
     }
     RunRecord run;
     const auto when = parse_when(f[0], f[1]);
@@ -195,12 +210,19 @@ std::optional<RunRecord> parse_run_line(std::string_view line) {
                                  .speedup = speedup,
                                  .arena = arena,
                                  .range = range,
-                                 .walking = walking};
+                                 .walking = walking,
+                                 .catch_trials = catch_trials};
     // Опции вне границ конструктора — испорченная строка: зажатые в
     // границы, они попали бы в рекорды чужого набора (AUD-50); у 3D
     // противников — не больше kMaxEnemies (D-61).
     if (MeasureOptions bounds = written; reset_out_of_range(bounds) > 0) return std::nullopt;
     if (written.stimulus == Stimulus::Peek && written.targets > kMaxEnemies) return std::nullopt;
+    // Пустые пробы — только у смены цвета и с опцией; щелчки в них —
+    // фальстарты (D-83).
+    if (catch_trials && written.stimulus != Stimulus::Screen) return std::nullopt;
+    if (catch_count < 0 || catch_clicks < 0 || catch_clicks > *misses ||
+        (!catch_trials && (catch_count > 0 || catch_clicks > 0)))
+        return std::nullopt;
     s.options = normalized(written);
     s.score = *score;
     s.hits = *hits;
@@ -219,7 +241,9 @@ std::optional<RunRecord> parse_run_line(std::string_view line) {
     // До версии 5 — без вычета: чистая — как измеренная (D-75).
     s.avg_net_ms = *avg;
     s.median_net_ms = *med;
-    if (f.size() == kRunFields) {
+    s.catch_trials = catch_count;
+    s.catch_clicks = catch_clicks;
+    if (f.size() >= kRunFieldsV5) {
         const auto net_avg = parse_real(f[34]);
         const auto net_med = parse_real(f[35]);
         const auto display_hits = parse_int(f[36]);
@@ -244,8 +268,9 @@ std::vector<RunRecord> read_runs(std::string_view csv, std::size_t* skipped) {
     std::vector<RunRecord> runs;
     std::size_t bad = 0;
     for (const std::string_view line : split_lines(csv)) {
-        if (line.empty() || line.starts_with('#') || line == kRunsHeader || line == kRunsHeaderV4 ||
-            line == kRunsHeaderV3 || line == kRunsHeaderV2 || line == kRunsHeaderV1)
+        if (line.empty() || line.starts_with('#') || line == kRunsHeader || line == kRunsHeaderV5 ||
+            line == kRunsHeaderV4 || line == kRunsHeaderV3 || line == kRunsHeaderV2 ||
+            line == kRunsHeaderV1)
             continue;
         if (auto run = parse_run_line(line)) {
             runs.push_back(std::move(*run));
@@ -274,7 +299,8 @@ std::optional<std::string> upgrade_runs_header(std::string_view csv, std::string
     const bool v2 = first == kRunsVersionLineV2 && second == kRunsHeaderV2;
     const bool v3 = first == kRunsVersionLineV3 && second == kRunsHeaderV3;
     const bool v4 = first == kRunsVersionLineV4 && second == kRunsHeaderV4;
-    if (!v1 && !v2 && !v3 && !v4) return std::nullopt;
+    const bool v5 = first == kRunsVersionLineV5 && second == kRunsHeaderV5;
+    if (!v1 && !v2 && !v3 && !v4 && !v5) return std::nullopt;
     return std::format("{}{}{}{}{}", kRunsVersionLine, newline, kRunsHeader, newline, rest);
 }
 

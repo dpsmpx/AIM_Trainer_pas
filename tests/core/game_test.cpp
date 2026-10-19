@@ -394,6 +394,120 @@ TEST(Game, ScreenReactionFromShownSignal) {
     EXPECT_TRUE(g.signal_lit(kT0 + ms(3756)));
 }
 
+// ---- Пустые пробы (D-83) ----
+
+MeasureOptions with_catch() {
+    MeasureOptions o = preset(kScreen);
+    o.catch_trials = true;
+    o.ending = Ending::Lives;
+    o.lives = 5;
+    return o;
+}
+
+TEST(GameCatch, EmptyTrialNeverLightsClickInItIsFalseStart) {
+    ScriptedRandom rng;
+    rng.ints({1500, 2000});  // паузы
+    rng.units({0.05, 0.5});  // первая проба — пустая (< 10 %), вторая — нет
+    Game g(with_catch(), rng, kT0);
+    EXPECT_FALSE(g.signal_lit(kT0 + ms(1600))) << "сигнал пустой пробы не загорается";
+    g.frame_presented(kT0 + ms(1600), kT0 + ms(1601));
+    g.update(kT0 + ms(1600), {});
+    EXPECT_EQ(g.catch_trials(), 1) << "дошёл до несостоявшегося сигнала — проба в счёт";
+    g.click(MouseButton::Left, {10, 10}, kT0 + ms(1700));
+    EXPECT_EQ(g.misses(), 1);
+    EXPECT_EQ(g.catch_clicks(), 1);
+    EXPECT_EQ(g.lives_left(), 4) << "щелчок в пустой пробе — фальстарт";
+    EXPECT_EQ(g.take_events().at(0).kind, GameEventKind::FalseStart);
+    // После фальстарта — обычная проба.
+    EXPECT_FALSE(g.signal_lit(kT0 + ms(3699)));
+    EXPECT_TRUE(g.signal_lit(kT0 + ms(3700)));
+    g.frame_presented(kT0 + ms(3700), kT0 + ms(3702));
+    g.click(MouseButton::Left, {10, 10}, kT0 + ms(3952));
+    EXPECT_EQ(g.hits(), 1);
+    EXPECT_EQ(g.reactions().back(), ms(250));
+    const GameSummary s = g.summary();
+    EXPECT_EQ(s.catch_trials, 1);
+    EXPECT_EQ(s.catch_clicks, 1);
+}
+
+TEST(GameCatch, WindowEndsThenNewTrialClickBeforeSignalIsPlainFalseStart) {
+    ScriptedRandom rng;
+    rng.ints({1500, 1000});
+    rng.units({0.0, 0.9});
+    Game g(with_catch(), rng, kT0);
+    g.update(kT0 + ms(2999), {});
+    EXPECT_FALSE(g.signal_lit(kT0 + ms(4000))) << "окно пустой пробы — 1,5 с";
+    g.update(kT0 + ms(3000), {});
+    EXPECT_FALSE(g.signal_lit(kT0 + ms(3999))) << "новая проба — с новой паузой от конца окна";
+    EXPECT_TRUE(g.signal_lit(kT0 + ms(4000)));
+    g.click(MouseButton::Left, {10, 10}, kT0 + ms(3500));
+    EXPECT_EQ(g.misses(), 1);
+    EXPECT_EQ(g.catch_clicks(), 0) << "щелчок в паузе следующей пробы — просто фальстарт";
+    EXPECT_EQ(g.catch_trials(), 1);
+}
+
+TEST(GameCatch, ClickAfterWindowBeforeUpdateBelongsToNextTrial) {
+    // Щелчки кадра разбираются до update: окно, кончившееся раньше щелчка,
+    // закрывается по времени щелчка.
+    ScriptedRandom rng;
+    rng.ints({1500, 1000});
+    rng.units({0.0, 0.9});
+    Game g(with_catch(), rng, kT0);
+    g.click(MouseButton::Left, {10, 10}, kT0 + ms(3100));
+    EXPECT_EQ(g.catch_trials(), 1);
+    EXPECT_EQ(g.catch_clicks(), 0);
+    EXPECT_EQ(g.misses(), 1);
+}
+
+// Считает обращения к unit(): шаг генератора «пустая ли» — только с опцией.
+class CountingRandom final : public Random {
+public:
+    double unit() override {
+        ++units;
+        return 0.5;
+    }
+    int between(int lo, int /*hi*/) override { return lo; }
+    int units = 0;
+};
+
+TEST(GameCatch, WithoutOptionRandomStepsAreTheSame) {
+    // Без опции генератор идёт прежними шагами: прежние реплеи повторяются.
+    for (const bool with : {false, true}) {
+        CountingRandom rng;
+        MeasureOptions o = with_catch();
+        o.catch_trials = with;
+        Game g(o, rng, kT0);
+        g.frame_presented(kT0 + ms(1000), kT0 + ms(1001));
+        g.click(MouseButton::Left, {10, 10}, kT0 + ms(1300));
+        EXPECT_EQ(g.hits(), 1);
+        EXPECT_EQ(rng.units, with ? 2 : 0) << (with ? "с опцией" : "без опции");
+    }
+}
+
+TEST(GameCatch, AboutOneTrialInTen) {
+    // Доля пустых проб — 10 %: на 2000 пробах с заданным началом — 8–12 %.
+    EngineRandom rng(20261019);
+    MeasureOptions o = with_catch();
+    o.lives = kMaxLives;
+    Game g(o, rng, kT0);
+    Nanoseconds t = kT0;
+    int trials = 0;
+    while (trials < 2000 && !g.over()) {
+        t += ms(10);
+        g.update(t, {});
+        g.frame_presented(t, t);
+        if (g.signal_lit(t)) {
+            g.click(MouseButton::Left, {10, 10}, t + ms(200));
+            t += ms(200);
+        }
+        trials = g.hits() + g.catch_trials();
+    }
+    EXPECT_FALSE(g.over());
+    EXPECT_EQ(g.misses(), 0);
+    EXPECT_GE(g.catch_trials(), 160);
+    EXPECT_LE(g.catch_trials(), 240);
+}
+
 // ---- Вычет задержек оборудования (D-75) ----
 
 TEST(GameNet, ScreenNetIsMeasuredMinusDisplayAndPolling) {

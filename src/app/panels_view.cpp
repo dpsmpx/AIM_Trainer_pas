@@ -437,6 +437,9 @@ void render_history(Canvas& c, const core::Theme& th, const core::Profile& profi
             text += core::trf("{:.0f} мс, промахов {}", g.median_net_ms, g.misses);
         } else if (core::lower_is_better(g.options)) {
             text += core::trf("{:.0f} мс, фальстартов {}", g.median_net_ms, g.misses);
+            // Пустые пробы (D-83): сколько их было и щелчков в них.
+            if (g.options.catch_trials)
+                text += core::trf(", пустых {} (щелчков {})", g.catch_trials, g.catch_clicks);
         } else {
             text += core::trf("{} очков, {}%, {:.0f} мс", g.score, one_decimal(g.accuracy),
                               g.avg_net_ms);

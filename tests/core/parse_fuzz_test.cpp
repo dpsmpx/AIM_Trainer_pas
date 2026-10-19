@@ -147,6 +147,13 @@ TEST(ParseFuzz, Runs) {
     r.summary.options.walking = false;
     r.summary.options.targets = 3;
     csv += run_line(r) + "\n";
+    // Смена цвета с пустыми пробами (D-83).
+    r.summary.options = preset_options(0, PresetSettings{});
+    r.summary.options.catch_trials = true;
+    r.summary.misses = 2;
+    r.summary.catch_trials = 3;
+    r.summary.catch_clicks = 1;
+    csv += run_line(r) + "\n";
     Mutator mutate(3);
     for (int i = 0; i < kRounds; ++i) {
         std::size_t skipped = 0;

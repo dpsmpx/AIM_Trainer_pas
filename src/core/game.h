@@ -88,6 +88,8 @@ struct GameSummary {
     double display_ms = 0.0;  ///< средний вычет вывода кадра у них, мс
     double input_ms = 0.0;  ///< вычет опроса мыши у каждой реакции, мс
     double precision = 0.0;  ///< средняя точность попаданий, %
+    int catch_trials = 0;    ///< пустых проб (D-83): сигнал так и не загорелся
+    int catch_clicks = 0;    ///< щелчков в окне пустой пробы — тоже фальстарты
     int duration_ms = 0;     ///< от начала до конца замера
     EndReason end = EndReason::None;
     std::vector<double> reactions_ms;  ///< все реакции замера, по порядку
@@ -156,8 +158,12 @@ public:
     /// Ступень ускорения (D-57): попадания и засчитывания / kSpeedupHits; без
     /// ускорения — 0.
     [[nodiscard]] int speed_step() const;
-    /// Замер на цвет: окно в момент t — уже другого цвета.
-    [[nodiscard]] bool signal_lit(Nanoseconds t) const { return t >= signal_at_; }
+    /// Замер на цвет: окно в момент t — уже другого цвета; в пустой пробе
+    /// (D-83) — нет.
+    [[nodiscard]] bool signal_lit(Nanoseconds t) const { return !catch_ && t >= signal_at_; }
+    /// Пустых проб (D-83), до которых дошёл замер, и щелчков в них.
+    [[nodiscard]] int catch_trials() const { return catch_trials_; }
+    [[nodiscard]] int catch_clicks() const { return catch_clicks_; }
 
     [[nodiscard]] int score() const { return score_; }
     [[nodiscard]] int hits() const { return hits_; }
@@ -200,6 +206,9 @@ private:
     /// противника (kScreenMinDelay…kScreenMaxDelay).
     Nanoseconds after_pause(Nanoseconds from);
     void next_signal(Nanoseconds from);
+    /// Пустая проба (D-83) к моменту t: дошёл до несостоявшегося сигнала —
+    /// проба в счёт, кончилось её окно — новая проба.
+    void advance_catch(Nanoseconds t);
     void lose_life(Nanoseconds at);
     void end(EndReason why, Nanoseconds at);
     void record_miss(Vec2 point);
@@ -232,6 +241,11 @@ private:
     // Замер на цвет: когда окно сменит цвет и когда это показано.
     Nanoseconds signal_at_ = 0;
     std::optional<Nanoseconds> signal_shown_;
+    // Пустая проба (D-83): сигнала не будет; в счёт ли она уже.
+    bool catch_ = false;
+    bool catch_counted_ = false;
+    int catch_trials_ = 0;
+    int catch_clicks_ = 0;
     // 3D (D-58, D-60, D-61): противники, взгляд и место игрока.
     std::vector<Enemy3D> enemies_;
     View view_;

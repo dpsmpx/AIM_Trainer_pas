@@ -123,6 +123,22 @@ Nanoseconds Game::after_pause(Nanoseconds from) {
 void Game::next_signal(Nanoseconds from) {
     signal_at_ = after_pause(from);
     signal_shown_.reset();
+    // Пустая ли проба (D-83) — шаг генератора только с опцией: без неё
+    // прежние реплеи идут прежними шагами.
+    catch_ = options_.catch_trials && rng_.unit() < kCatchShare;
+    catch_counted_ = false;
+}
+
+void Game::advance_catch(Nanoseconds t) {
+    while (catch_ && t >= signal_at_) {
+        if (!catch_counted_) {
+            ++catch_trials_;
+            catch_counted_ = true;
+        }
+        const Nanoseconds closes = signal_at_ + kCatchWindow;
+        if (t < closes) return;
+        next_signal(closes);
+    }
 }
 
 void Game::next_peek(std::size_t slot, Nanoseconds from) {
@@ -293,8 +309,11 @@ void Game::click_screen(MouseButton button, Vec2 point, Nanoseconds t) {
         button != MouseButton::Middle)
         return;
     ++shots_;
+    advance_catch(t);
     if (!signal_shown_ || t < *signal_shown_) {
-        // Фальстарт: щелчок раньше, чем смена цвета показана (D-12).
+        // Фальстарт: щелчок раньше, чем смена цвета показана (D-12); в окне
+        // пустой пробы — ещё и щелчок в ней (D-83).
+        if (catch_ && t >= signal_at_) ++catch_clicks_;
         combo_ = 0;
         ++misses_;
         events_.push_back({.kind = GameEventKind::FalseStart,
@@ -385,7 +404,10 @@ void Game::update(Nanoseconds now, Vec2 cursor, std::uint8_t walk) {
     }
     const Nanoseconds dt = now > last_update_ ? now - last_update_ : 0;
     last_update_ = std::max(last_update_, now);
-    if (screen_stimulus()) return;
+    if (screen_stimulus()) {
+        advance_catch(now);
+        return;
+    }
     if (peek_stimulus()) {
         view_ = {.yaw = cursor.x, .pitch = cursor.y};
         // Ходьба — за время кадра с клавишами кадра (D-60).
@@ -549,6 +571,8 @@ GameSummary Game::summary() const {
     s.display_ms = mean_ms(display);
     s.input_ms = to_ms(input_delay_);
     s.precision = precision();
+    s.catch_trials = catch_trials_;
+    s.catch_clicks = catch_clicks_;
     s.end = end_;
     const Nanoseconds until = over() ? ended_at_ : last_update_;
     s.duration_ms = static_cast<int>((until > start_ ? until - start_ : 0) / ms(1));

@@ -171,12 +171,13 @@ std::string write_replay(const Replay& replay, std::string_view newline) {
 std::optional<Replay> read_replay(std::string_view text) {
     const std::vector<std::string_view> lines = split_lines(text);
     if (lines.size() < 3) return std::nullopt;
-    const bool v5 = lines[0] == kReplayVersionLine && lines[1] == kRunsHeader;
+    const bool v6 = lines[0] == kReplayVersionLine && lines[1] == kRunsHeader;
+    const bool v5 = lines[0] == kReplayVersionLineV5 && lines[1] == kRunsHeaderV5;
     const bool v4 = lines[0] == kReplayVersionLineV4 && lines[1] == kRunsHeaderV4;
     const bool v3 = lines[0] == kReplayVersionLineV3 && lines[1] == kRunsHeaderV3;
     const bool v2 = lines[0] == kReplayVersionLineV2 && lines[1] == kRunsHeaderV2;
     const bool v1 = lines[0] == kReplayVersionLineV1 && lines[1] == kRunsHeaderV1;
-    if (!v1 && !v2 && !v3 && !v4 && !v5) return std::nullopt;
+    if (!v1 && !v2 && !v3 && !v4 && !v5 && !v6) return std::nullopt;
     std::optional<RunRecord> run = parse_run_line(lines[2]);
     if (!run) return std::nullopt;
     Replay replay{.run = std::move(*run), .steps = {}, .displays = {}};
@@ -184,11 +185,11 @@ std::optional<Replay> read_replay(std::string_view text) {
     for (std::size_t i = 3; i < lines.size(); ++i) {
         if (lines[i].empty()) continue;
         if (lines[i].starts_with("d,")) {
-            // Вывод кадра — только с версии 5 (D-75).
+            // Вывод кадра — с версии 5 (D-75).
             const std::vector<std::string_view> f = split(lines[i], ',');
             const std::optional<ReplayDisplay> d = parse_display(f);
             const std::optional<std::int64_t> at = parse_i64(f.size() > 1 ? f[1] : "");
-            if (!v5 || !d || !at) return std::nullopt;
+            if ((!v5 && !v6) || !d || !at) return std::nullopt;
             replay.steps.push_back(
                 {.kind = ReplayStepKind::Displayed, .at = *at, .time = d->presented, .point = {}});
             replay.displays.push_back(*d);

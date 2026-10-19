@@ -99,6 +99,7 @@ MeasureOptions normalized(const MeasureOptions& options) {
         o.range = defaults.range;
         o.walking = defaults.walking;
     }
+    if (o.stimulus != Stimulus::Screen) o.catch_trials = defaults.catch_trials;
     return o;
 }
 
@@ -125,6 +126,7 @@ std::string options_key(const MeasureOptions& options) {
     }
     if (o.targets > 1) key += std::format(";targets={}", o.targets);
     if (o.speedup) key += ";speedup";
+    if (o.catch_trials) key += ";catch";
     return key;
 }
 
@@ -134,6 +136,7 @@ std::vector<std::string> describe(const MeasureOptions& options) {
     lines.emplace_back(tr(o.stimulus == Stimulus::Screen ? "Стимул: смена цвета окна"
                           : o.stimulus == Stimulus::Peek ? "Стимул: 3D"
                                                          : "Стимул: цель"));
+    if (o.catch_trials) lines.emplace_back(tr("Пустые пробы: да"));
     if (o.stimulus == Stimulus::Peek) {
         lines.emplace_back(
             tr(o.arena == Arena::Yard ? "Сцена: площадка с ящиками" : "Сцена: проход"));
@@ -168,6 +171,7 @@ std::string describe_short(const MeasureOptions& options) {
     std::string text;
     if (o.stimulus == Stimulus::Screen) {
         text = tr("цвет окна");
+        if (o.catch_trials) text += tr(", пустые пробы");
     } else if (o.stimulus == Stimulus::Peek) {
         text = tr(o.arena == Arena::Yard ? "3D, площадка" : "3D, проход");
         if (o.arena == Arena::Yard && o.range != Range::Any)
@@ -212,7 +216,7 @@ std::optional<int> preset_index(const MeasureOptions& options) {
         if (o.stimulus == p.stimulus && o.action == p.action && o.buttons == p.buttons &&
             o.moving == p.moving && o.grows == p.grows && o.bombs == p.bombs &&
             o.targets == p.targets && o.speedup == p.speedup && o.arena == p.arena &&
-            o.range == p.range && o.walking == p.walking)
+            o.range == p.range && o.walking == p.walking && o.catch_trials == p.catch_trials)
             return i;
     }
     return std::nullopt;
@@ -249,6 +253,7 @@ bool option_applies(const MeasureOptions& o, OptionRow row) {
         case OptionRow::Buttons:
         case OptionRow::Bombs: return click;
         case OptionRow::Speedup: return (target || peek) && o.ending == Ending::Lives;
+        case OptionRow::Catch: return o.stimulus == Stimulus::Screen;
     }
     return false;
 }
@@ -305,6 +310,7 @@ void toggle_option(MeasureOptions& o, OptionRow row) {
                                                : Range::Any;
             break;
         case OptionRow::Walking: o.walking = !o.walking; break;
+        case OptionRow::Catch: o.catch_trials = !o.catch_trials; break;
         case OptionRow::Size:
         case OptionRow::Lifetime:
         case OptionRow::Targets:
@@ -340,6 +346,7 @@ void step_option(MeasureOptions& o, OptionRow row, int delta) {
         case OptionRow::Arena:
         case OptionRow::Range:
         case OptionRow::Walking:
+        case OptionRow::Catch:
         case OptionRow::Stimulus:
         case OptionRow::Action:
         case OptionRow::Buttons:
@@ -366,6 +373,7 @@ std::string_view option_label(const MeasureOptions& o, OptionRow row) {
         case OptionRow::Arena: return tr("Сцена");
         case OptionRow::Range: return tr("Дальность");
         case OptionRow::Walking: return tr("Ходьба");
+        case OptionRow::Catch: return tr("Пустые пробы");
         case OptionRow::Ending: return tr("Окончание");
         case OptionRow::Amount: return tr(o.ending == Ending::Lives ? "Жизни" : "Время замера");
         case OptionRow::Speedup: return tr("Ускорение");
@@ -383,6 +391,7 @@ std::string option_value(const MeasureOptions& o, OptionRow row) {
             return std::string(tr(o.arena == Arena::Yard ? "площадка с ящиками" : "проход"));
         case OptionRow::Range: return std::string(tr(range_text(o.range)));
         case OptionRow::Walking: return std::string(tr(o.walking ? "да" : "нет"));
+        case OptionRow::Catch: return std::string(tr(o.catch_trials ? "да" : "нет"));
         case OptionRow::Action:
             return std::string(tr(o.action == Action::Hover ? "наведение" : "щелчок"));
         case OptionRow::Buttons:

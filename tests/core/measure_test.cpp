@@ -18,7 +18,9 @@ TEST(Constructor, RowsApplyLikeNormalized) {
         const auto row = static_cast<OptionRow>(r);
         const bool only_3d =
             row == OptionRow::Arena || row == OptionRow::Range || row == OptionRow::Walking;
-        EXPECT_EQ(option_applies(o, row), !only_3d) << "у цели со щелчком — все, кроме 3D";
+        const bool only_screen = row == OptionRow::Catch;
+        EXPECT_EQ(option_applies(o, row), !only_3d && !only_screen)
+            << "у цели со щелчком — все, кроме 3D и смены цвета";
     }
     o.action = Action::Hover;
     EXPECT_FALSE(option_applies(o, OptionRow::Buttons)) << "наведение — без кнопок";
@@ -31,6 +33,33 @@ TEST(Constructor, RowsApplyLikeNormalized) {
         EXPECT_FALSE(option_applies(o, row)) << "смена цвета — без цели";
     EXPECT_TRUE(option_applies(o, OptionRow::Ending));
     EXPECT_TRUE(option_applies(o, OptionRow::Amount));
+}
+
+TEST(Constructor, CatchTrialsOnlyOnScreenKeyOnlyWhenOn) {
+    // Пустые пробы (D-83): строка — только у смены цвета, сразу под
+    // стимулом; в ключе — только когда включены: ключи прежних наборов те же.
+    MeasureOptions o = preset_options(0, {});
+    const std::string plain = options_key(o);
+    EXPECT_EQ(shown_rows(o), (std::vector<OptionRow>{OptionRow::Stimulus, OptionRow::Catch,
+                                                     OptionRow::Ending, OptionRow::Amount}));
+    EXPECT_TRUE(option_toggles(OptionRow::Catch));
+    EXPECT_EQ(option_value(o, OptionRow::Catch), "нет");
+    toggle_option(o, OptionRow::Catch);
+    EXPECT_TRUE(o.catch_trials);
+    EXPECT_EQ(options_key(o), plain + ";catch");
+    EXPECT_FALSE(preset_index(o).has_value()) << "не «Реакция на цвет» — свой набор";
+    EXPECT_EQ(preset_like(o), 0);
+    EXPECT_EQ(describe(o).at(1), "Пустые пробы: да");
+    EXPECT_NE(describe_short(o).find("пустые пробы"), std::string::npos);
+    // У цели и 3D пустых проб нет: опция сбрасывается, ключ прежний.
+    for (const int preset : {1, 5}) {
+        MeasureOptions other = preset_options(preset, {});
+        const std::string key = options_key(other);
+        other.catch_trials = true;
+        EXPECT_FALSE(normalized(other).catch_trials);
+        EXPECT_EQ(options_key(other), key);
+        EXPECT_FALSE(option_applies(other, OptionRow::Catch));
+    }
 }
 
 TEST(Constructor, PeekRowsAndShownOrder) {

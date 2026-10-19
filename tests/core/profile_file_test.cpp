@@ -47,7 +47,8 @@ TEST(ProfileFile, WriteThenReadKeepsEverything) {
                                        .speedup = true,
                                        .arena = Arena::Yard,
                                        .range = Range::Far,
-                                       .walking = false},
+                                       .walking = false,
+                                       .catch_trials = true},
                            .builtin = {}});
     p.selected = 6;
     const std::string text = write_profile(p, "\r\n");

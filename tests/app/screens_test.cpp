@@ -369,6 +369,24 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         tour.shot("constructor");
         tour.click(center(core::constructor_row(row(core::OptionRow::Stimulus))));
         tour.shot("constructor_screen");
+        // Пустые пробы (D-83): строка у смены цвета; замер и итог со строкой
+        // пустых проб; после замера редактор открыт с теми же опциями.
+        tour.click(center(core::constructor_row(row(core::OptionRow::Catch))));
+        ASSERT_TRUE(tour.menu().draft().catch_trials);
+        tour.shot("constructor_screen_catch");
+        tour.click(center(core::editor_button(core::EditorButton::Start)));
+        tour.wait(core::kCountdown);
+        ASSERT_EQ(tour.flow().screen(), core::Screen::Game);
+        tour.play(core::ms(8'000));
+        tour.key(core::Key::Escape);
+        tour.wait(core::kResultButtonsDelay);
+        tour.shot("custom_catch_over");
+        tour.wait(core::kResultButtonsDelay);
+        tour.click(
+            center(core::result_button(core::ResultButton::Menu, tour.flow().replay_offered())));
+        ASSERT_EQ(tour.menu().panel(), core::Panel::Constructor);
+        tour.click(center(core::constructor_row(row(core::OptionRow::Catch))));
+        ASSERT_FALSE(tour.menu().draft().catch_trials);
         tour.click(center(core::constructor_row(row(core::OptionRow::Stimulus))));
         tour.shot("constructor_peek");
         tour.click(center(core::constructor_row(row(core::OptionRow::Arena))));
@@ -376,6 +394,7 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         tour.shot("constructor_yard");
         tour.key(core::Key::Escape);
         // «✎» у «Классики» — её редактор; «Удалить» — плашка, Esc — оставить.
+        tour.wait(core::ms(900));  // после замера меню въезжает заново
         tour.click(center(core::menu_row_edit(1, core::ms(10'000))));
         ASSERT_EQ(tour.menu().editing(), 1);
         tour.shot("editor_classic");

@@ -344,6 +344,9 @@ void render_measures(Canvas& c, const core::Theme& theme, const core::Game& game
         deduction(true);
         row(core::trf("Реакций: {}", s.hits));
         row(core::trf("Фальстартов: {}", s.misses));
+        // Пустые пробы (D-83): щелчки в них — из числа фальстартов.
+        if (o.catch_trials)
+            row(core::trf("Пустых проб: {}, щелчков в них: {}", s.catch_trials, s.catch_clicks));
     } else {
         row(core::trf("Очки: {}", s.score));
         row(core::trf("Точность: {}%", one_decimal(s.accuracy)));
