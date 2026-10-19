@@ -56,6 +56,19 @@ std::optional<Storage> Storage::open(std::string dir, std::string& problem) {
     return Storage(std::move(dir));
 }
 
+std::optional<Storage> Storage::existing(std::string dir, std::string& problem) {
+    SDL_PathInfo info{};
+    if (!dir.empty() && !SDL_GetPathInfo(dir.c_str(), &info)) {
+        problem = core::tr("папки нет");
+        return std::nullopt;
+    }
+    if (!dir.empty() && info.type != SDL_PATHTYPE_DIRECTORY) {
+        problem = core::tr("это не папка");
+        return std::nullopt;
+    }
+    return open(std::move(dir), problem);
+}
+
 std::optional<Storage> Storage::default_folder(std::string& problem) {
     if (const char* forced = SDL_getenv("AIM_TRAINER_DATA_DIR");
         forced != nullptr && *forced != '\0')
@@ -72,6 +85,21 @@ std::optional<Storage> Storage::default_folder(std::string& problem) {
 }
 
 Storage::Storage(std::string dir) : dir_(std::move(dir)) {}
+
+bool Storage::same_dir(const Storage& other) const {
+    const auto norm = [](std::string s) {
+        for (char& c : s) {
+            if (c == '\\') c = '/';
+#ifdef _WIN32
+            if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+#endif
+        }
+        while (s.size() > 1 && s.ends_with('/'))
+            s.pop_back();
+        return s;
+    };
+    return norm(dir_) == norm(other.dir_);
+}
 
 std::string Storage::path(std::string_view name) const {
     return dir_ + std::string(name);
@@ -100,6 +128,15 @@ bool Storage::write(std::string_view name, std::string_view data, std::string& e
 
 bool Storage::append(std::string_view name, std::string_view data, std::string& error) const {
     return write_io(path(name), name, "ab", data, error);
+}
+
+bool Storage::ends_with_newline(std::string_view name) const {
+    SDL_IOStream* io = SDL_IOFromFile(path(name).c_str(), "rb");
+    if (io == nullptr) return true;  // нет файла — строка начнётся с начала
+    char last = '\n';
+    if (SDL_GetIOSize(io) > 0 && SDL_SeekIO(io, -1, SDL_IO_SEEK_END) >= 0) SDL_ReadIO(io, &last, 1);
+    SDL_CloseIO(io);
+    return last == '\n';
 }
 
 bool Storage::exists(std::string_view name) const {

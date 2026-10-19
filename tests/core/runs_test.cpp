@@ -214,6 +214,18 @@ TEST(Runs, OutOfBoundsLineIsBroken) {
     EXPECT_FALSE(parse_run_line(with_field(14, "-5")).has_value()) << "счёт";
 }
 
+TEST(Runs, LongWaitForSignalIsKept) {
+    // Реакция — в пределах замера: ожидание сигнала по жизням дольше
+    // 16 минут — замер, а не порча; реакция дольше замера — порча.
+    RunRecord r = sample();
+    r.summary.avg_reaction_ms = 1'500'000;
+    r.summary.median_reaction_ms = 1'500'000;
+    r.summary.duration_ms = 1'600'000;
+    EXPECT_TRUE(parse_run_line(run_line(r)).has_value()) << "игрок отошёл на 25 минут";
+    r.summary.duration_ms = 1'000;
+    EXPECT_FALSE(parse_run_line(run_line(r)).has_value()) << "реакция дольше замера";
+}
+
 TEST(Runs, EndWordsAndExportName) {
     for (const EndReason e : {EndReason::None, EndReason::Lives, EndReason::Time, EndReason::Bomb,
                               EndReason::GaveUp, EndReason::ToMenu})

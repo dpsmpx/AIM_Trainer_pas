@@ -1,5 +1,6 @@
 #include "core/runs.h"
 
+#include <algorithm>
 #include <charconv>
 #include <format>
 #include <system_error>
@@ -162,10 +163,12 @@ std::optional<RunRecord> parse_run_line(std::string_view line) {
     if (!score || !hits || !shots || !misses || !expired || !tracked || !max_combo || !accuracy ||
         !precision || !avg || !med || !run_ms || !end)
         return std::nullopt;
-    // Меры вне смысла — испорченная строка, а не замер (AUD-50).
+    // Меры вне смысла — испорченная строка, а не замер (AUD-50). Реакция —
+    // в пределах замера: ожидание сигнала по жизням не ограничено.
+    const double max_reaction = std::max(1e6, static_cast<double>(*run_ms) + 1.0);
     if (*score < 0 || *hits < 0 || *shots < 0 || *misses < 0 || *expired < 0 || *tracked < 0 ||
         *max_combo < 0 || *run_ms < 0 || *accuracy < 0 || *accuracy > 100 || *precision < 0 ||
-        *precision > 100 || *avg < 0 || *avg > 1e6 || *med < 0 || *med > 1e6)
+        *precision > 100 || *avg < 0 || *avg > max_reaction || *med < 0 || *med > max_reaction)
         return std::nullopt;
     run.when = *when;
     GameSummary& s = run.summary;

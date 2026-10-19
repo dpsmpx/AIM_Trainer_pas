@@ -394,6 +394,19 @@ TEST_F(PlayerFilesTest, SameFolderIsNotAChange) {
     EXPECT_EQ(messages_.size(), 1U) << "игрок видит, что папка та же";
 }
 
+TEST_F(PlayerFilesTest, UnreadableFileOfNewFolderKeepsOldFolder) {
+    // Файл новой папки не читается — без его копии в backup_… заменять его
+    // нельзя (D-35): папка прежняя.
+    PlayerFiles f = files();
+    f.load(messages_);
+    const std::string other = dir_ + "other/";
+    ASSERT_TRUE(SDL_CreateDirectory((other + "profile1.ini").c_str()));
+    messages_.clear();
+    EXPECT_FALSE(f.change_folder(other, kWhen, messages_).has_value());
+    EXPECT_EQ(f.folder(), dir_);
+    ASSERT_EQ(messages_.size(), 1U);
+}
+
 TEST_F(PlayerFilesTest, BackToDefaultFolderForgetsTheChoice) {
     PlayerFiles f = files();
     f.load(messages_);
@@ -416,6 +429,95 @@ TEST_F(PlayerFilesTest, UnavailableChosenFolderFallsBackToDefault) {
     f.load(messages_);
     EXPECT_EQ(f.folder(), dir_);
     ASSERT_EQ(messages_.size(), 1U);
+}
+
+TEST_F(PlayerFilesTest, MissingChosenFolderIsNotRecreatedAndChoiceStays) {
+    // Флешка вынута: папка по умолчанию с уведомлением, пустая папка заново
+    // не создаётся, выбор в aim_trainer.ini остаётся — со вставленной
+    // флешкой следующий запуск снова в ней (D-33).
+    const std::string chosen = dir_ + "usb/saves/";
+    ASSERT_TRUE(disk_.write(
+        "aim_trainer.ini",
+        core::write_app_state({.last_profile = 1, .data_dir = chosen, .window = {}, .language = {}},
+                              platform::kNewline),
+        error_));
+    {
+        PlayerFiles f = files();
+        f.load(messages_);
+        EXPECT_EQ(f.folder(), dir_);
+        ASSERT_EQ(messages_.size(), 1U);
+        EXPECT_FALSE(disk_.exists("usb")) << "пропавшая папка не создана";
+        EXPECT_EQ(core::read_app_state(disk_.read("aim_trainer.ini").value_or("")).data_dir,
+                  chosen);
+    }
+    ASSERT_TRUE(SDL_CreateDirectory(chosen.c_str()));
+    messages_.clear();
+    PlayerFiles back = files();
+    back.load(messages_);
+    EXPECT_EQ(back.folder(), chosen);
+    EXPECT_TRUE(messages_.empty());
+}
+
+TEST_F(PlayerFilesTest, SameFolderWithOrWithoutTrailingSeparator) {
+    // Диалог отдаёт путь без разделителя на конце, SDL_GetPrefPath — с ним
+    // (§10): та же папка — уведомление, а не копирование в саму себя.
+    PlayerFiles f = files();
+    f.load(messages_);
+    messages_.clear();
+    std::string bare = dir_;
+    bare.pop_back();
+    EXPECT_FALSE(f.change_folder(bare, kWhen, messages_).has_value());
+    ASSERT_EQ(messages_.size(), 1U);
+    EXPECT_EQ(messages_[0], core::tr("Эта папка уже — папка сохранений"));
+}
+
+TEST_F(PlayerFilesTest, UnreadableProfileIsNotOverwritten) {
+    // Файл профиля есть, но не читается (здесь — каталог с его именем;
+    // права файла тесту под root не помеха): умолчания поверх не пишутся.
+    ASSERT_TRUE(SDL_CreateDirectory((dir_ + "profile1.ini").c_str()));
+    PlayerFiles f = files();
+    const core::Profile p = f.load(messages_);
+    ASSERT_EQ(messages_.size(), 1U);
+    EXPECT_FALSE(f.save(p, error_));
+    EXPECT_EQ(error_, core::tr("файл профиля не прочитан"));
+    // Другой профиль пишется как обычно.
+    messages_.clear();
+    const core::Profile other = f.open(2, messages_);
+    EXPECT_TRUE(messages_.empty());
+    EXPECT_TRUE(f.save(other, error_)) << error_;
+}
+
+TEST_F(PlayerFilesTest, UnreadableHistoryStopsRunsAndReplays) {
+    // Без истории рекорды не известны: замер стал бы «новым рекордом» и
+    // затёр реплей набора — ни строк, ни реплеев.
+    ASSERT_TRUE(SDL_CreateDirectory((dir_ + "profile1_runs.csv").c_str()));
+    PlayerFiles f = files();
+    f.load(messages_);
+    ASSERT_EQ(messages_.size(), 1U);
+    EXPECT_FALSE(f.log_run({}, error_));
+    EXPECT_EQ(error_, core::tr("история не прочитана"));
+    error_.clear();
+    EXPECT_FALSE(f.save_replay(replay_of(1, 10), error_));
+    EXPECT_FALSE(error_.empty());
+}
+
+TEST_F(PlayerFilesTest, RunAfterCutLineStartsOnNewLine) {
+    // Прошлое дописывание оборвалось на полуслове: новый замер — с новой
+    // строки, а не в хвост испорченной.
+    PlayerFiles f = files();
+    f.load(messages_);
+    core::RunRecord run;
+    run.summary.score = 9;
+    ASSERT_TRUE(f.log_run(run, error_)) << error_;
+    std::string csv = disk_.read("profile1_runs.csv").value_or("");
+    csv.resize(csv.size() - 5);  // хвост строки и перевод строки
+    ASSERT_TRUE(disk_.write("profile1_runs.csv", csv, error_)) << error_;
+    ASSERT_TRUE(f.log_run(run, error_)) << error_;
+    std::size_t skipped = 0;
+    const std::vector<core::RunRecord> runs =
+        core::read_runs(disk_.read("profile1_runs.csv").value_or(""), &skipped);
+    EXPECT_EQ(runs.size(), 1U);
+    EXPECT_EQ(skipped, 1U) << "оборванная строка — одна, новая цела";
 }
 
 TEST_F(PlayerFilesTest, NoFolderSaysSoAndKeepsProfileInMemory) {

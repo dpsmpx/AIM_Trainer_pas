@@ -44,7 +44,10 @@ public:
     core::Profile load(std::vector<std::string>& messages);
     /// Профиль number (1…kProfileCount) с историей замеров: он же —
     /// последний открытый. Нет файла — профиль по умолчанию и записать его;
-    /// файл не этого формата — копия profileN_corrupt_backup.txt и то же;
+    /// файл есть, но не читается, — по умолчанию, файл не перезаписывается;
+    /// история не читается — замеры и реплеи не пишутся;
+    /// файл не этого формата — копия profileN_corrupt_backup.txt и то же
+    /// (копия не записалась — файл не перезаписывается);
     /// поля вне смысла — сброшены и записаны (AUD-07); испорченные строки
     /// истории — пропущены. messages — что сказать игроку.
     core::Profile open(int number, std::vector<std::string>& messages);
@@ -130,6 +133,8 @@ private:
     core::AppState remembered_;  ///< что записано в aim_trainer.ini
     bool state_read_ = false;    ///< aim_trainer.ini прочитан
     std::string data_dir_;  ///< выбранная папка; пусто — по умолчанию
+    bool profile_locked_ = false;  ///< файл профиля есть, но не прочитан: не писать
+    bool history_locked_ = false;  ///< история есть, но не прочитана: ни замеров, ни реплеев
     std::set<std::string, std::less<>> replays_;  ///< файлы папки реплеев
     std::vector<std::string> themes_;
 };

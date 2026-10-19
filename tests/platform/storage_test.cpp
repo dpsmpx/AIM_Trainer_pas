@@ -101,6 +101,32 @@ TEST_F(StorageTest, OpenCreatesNestedFolder) {
     EXPECT_TRUE(opened.writable(error_)) << error_;
 }
 
+TEST_F(StorageTest, ExistingDoesNotCreateFolder) {
+    std::string problem;
+    EXPECT_FALSE(Storage::existing(dir_ + "/gone/", problem).has_value());
+    EXPECT_FALSE(problem.empty());
+    EXPECT_FALSE(storage_.exists("gone"));
+    ASSERT_TRUE(storage_.write("file", "x", error_)) << error_;
+    EXPECT_FALSE(Storage::existing(dir_ + "/file", problem).has_value()) << "файл — не папка";
+    EXPECT_EQ(Storage::existing(dir_, problem).value_or(Storage("")).dir(), dir_ + "/");
+}
+
+TEST_F(StorageTest, SameDirIgnoresTrailingAndBackslash) {
+    EXPECT_TRUE(Storage("/a/b/").same_dir(Storage("/a/b")));
+    EXPECT_TRUE(Storage("C:\\x\\AimTrainer\\").same_dir(Storage("C:\\x\\AimTrainer/")));
+    EXPECT_FALSE(Storage("/a/b/").same_dir(Storage("/a/bc/")));
+}
+
+TEST_F(StorageTest, EndsWithNewlineSeesTheLastByte) {
+    EXPECT_TRUE(storage_.ends_with_newline("none")) << "нет файла";
+    ASSERT_TRUE(storage_.write("empty", "", error_)) << error_;
+    EXPECT_TRUE(storage_.ends_with_newline("empty"));
+    ASSERT_TRUE(storage_.write("cut", "a,b\nc,", error_)) << error_;
+    EXPECT_FALSE(storage_.ends_with_newline("cut"));
+    ASSERT_TRUE(storage_.write("whole", "a,b\r\n", error_)) << error_;
+    EXPECT_TRUE(storage_.ends_with_newline("whole"));
+}
+
 TEST_F(StorageTest, ForcedFolderIsCreated) {
     const std::string dir = dir_ + "/data/player";
     ASSERT_EQ(SDL_setenv_unsafe("AIM_TRAINER_DATA_DIR", dir.c_str(), 1), 0);

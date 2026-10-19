@@ -163,7 +163,14 @@ constexpr auto kEnglish = std::to_array<Translation>({
     {"Нет папки игрока, профиль не сохраняется: {}",
      "No player folder, the profile is not saved: {}"},
     {"Профиль не записан: {}", "Profile not saved: {}"},
-    {"Копия повреждённого профиля не записана: {}", "Copy of the damaged profile not saved: {}"},
+    {"Копия повреждённого профиля не записана: {} — он не перезаписывается",
+     "Copy of the damaged profile not saved: {} — the profile is not overwritten"},
+    {"Файл профиля {} не читается — он не перезаписывается",
+     "Profile file {} cannot be read — it is not overwritten"},
+    {"История профиля {} не читается — замеры и реплеи не записываются",
+     "History of profile {} cannot be read — runs and replays are not saved"},
+    {"файл профиля не прочитан", "profile file was not read"},
+    {"история не прочитана", "history was not read"},
     {"Профиль {} не читается: сброшен, копия сохранена",
      "Profile {} is unreadable: reset, a copy is kept"},
     {"Профиль {}: неверных значений сброшено — {}", "Profile {}: invalid values reset — {}"},
@@ -182,6 +189,8 @@ constexpr auto kEnglish = std::to_array<Translation>({
     {"Папка сохранений не читается: {} — папка прежняя",
      "The saves folder cannot be read: {} — folder unchanged"},
     {"Файл {} не читается — папка прежняя", "File {} cannot be read — folder unchanged"},
+    {"Файл {} новой папки не читается — папка прежняя",
+     "File {} in the new folder cannot be read — folder unchanged"},
     {"Копия файла {} новой папки не записана: {} — папка прежняя",
      "Copy of file {} of the new folder not saved: {} — folder unchanged"},
     {"Файл {} не скопирован: {} — папка прежняя", "File {} not copied: {} — folder unchanged"},
@@ -457,6 +466,8 @@ constexpr auto kEnglish = std::to_array<Translation>({
     {"кнопка «Свой набор»", "“Custom set” button"},
     {"Своя {}", "Custom {}"},
     {"пустой путь папки", "empty folder path"},
+    {"папки нет", "the folder does not exist"},
+    {"это не папка", "not a folder"},
 });
 
 }  // namespace
