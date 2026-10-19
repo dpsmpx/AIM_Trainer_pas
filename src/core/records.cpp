@@ -117,6 +117,17 @@ std::vector<ComboStats> all_combo_stats(const std::vector<RunRecord>& runs, int 
     return all;
 }
 
+std::optional<double> decision_ms(const std::vector<RunRecord>& runs, const GameSummary& summary) {
+    const MeasureOptions& o = summary.options;
+    if (o.stimulus != Stimulus::Screen || o.choice == Buttons::Left || !has_primary(summary))
+        return std::nullopt;
+    MeasureOptions simple = o;
+    simple.choice = Buttons::Left;
+    const ComboStats st = combo_stats(runs, simple, kMinAverageRuns);
+    if (!st.best) return std::nullopt;
+    return primary_value(summary) - primary_value(runs.at(*st.best).summary);
+}
+
 std::vector<double> recent_primary(const std::vector<RunRecord>& runs,
                                    const MeasureOptions& options, std::size_t count) {
     const std::string key = options_key(options);

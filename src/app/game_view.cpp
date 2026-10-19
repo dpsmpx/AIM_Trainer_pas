@@ -159,7 +159,10 @@ std::vector<HudCell> hud_cells(const core::Game& game, int fps, core::Nanosecond
             {"FPS", std::to_string(fps), "9999"},
             {std::string(core::tr("Реакция")), ms_text(last), core::tr("9999 мс")},
             {std::string(core::tr("Медиана")), ms_text(game.median_net_ms()), core::tr("9999 мс")},
-            {std::string(core::tr(game.peek_stimulus() ? "Промахи" : "Фальстарты")),
+            // У 3D и выбора кнопки (D-84) промахи — не только фальстарты.
+            {std::string(core::tr(game.peek_stimulus() || o.choice != core::Buttons::Left
+                                      ? "Промахи"
+                                      : "Фальстарты")),
              std::to_string(game.misses()), "999"},
             std::move(ending)};
         if (o.speedup)
@@ -230,8 +233,19 @@ void render_game(Canvas& c, const core::Theme& theme, const core::Game& game, Ef
         // 3D-сцена и прицел (D-58).
         render_peek(c, theme, game, now);
     } else {
-        // Замер на цвет: окно целиком — фон или сигнал (D-37).
-        c.clear(screen && game.signal_lit(now) ? theme.signal : theme.background);
+        // Замер на цвет: окно целиком — фон или сигнал (D-37); у выбора
+        // кнопки (D-84) — цветом цели нужной кнопки и с её меткой стороны
+        // (D-48) во всё поле.
+        const bool lit = screen && game.signal_lit(now);
+        const bool choice = screen && game.options().choice != core::Buttons::Left;
+        c.clear(!lit     ? theme.background
+                : choice ? theme.target(game.signal_color())
+                         : theme.signal);
+        if (lit && choice) {
+            const core::Field f = game.field();
+            side_mark(c, theme.target_mark, f.w / 2, f.h / 2, std::min(f.w, f.h) / 2,
+                      game.signal_color());
+        }
         if (screen && game.cue_lit(now)) {
             // Подсказка (D-86): рамка по краю поля перед сигналом.
             const core::Field f = game.field();
@@ -254,9 +268,12 @@ void render_game(Canvas& c, const core::Theme& theme, const core::Game& game, Ef
     const core::Field f = game.field();
     render_hud(c, theme, f, hud_cells(game, fps, now));
 
-    if (!screen && o.action == core::Action::Click && o.buttons != core::Buttons::Left) {
+    const core::Buttons colored = screen ? o.choice : o.buttons;
+    if (!game.peek_stimulus() && o.action == core::Action::Click &&
+        colored != core::Buttons::Left) {
         // Подсказка «какой цвет какой кнопкой» — с теми же метками стороны
-        // (D-48, D-55); цели под ней не появляются.
+        // (D-48, D-55); цели под ней не появляются; у выбора кнопки (D-84) —
+        // так же.
         struct Slot {
             int x;  // центр кружка
             int label_w;
@@ -268,7 +285,7 @@ void render_game(Canvas& c, const core::Theme& theme, const core::Game& game, Ef
             {190, 24, "4"},
             {238, 24, "5"},
         }};
-        const int colors = o.buttons == core::Buttons::Four ? 4 : 2;
+        const int colors = colored == core::Buttons::Four ? 4 : 2;
         c.fill_round_rect(10, 8, colors == 4 ? 268 : 190, 44, 8, 8, theme.overlay);
         constexpr int kHintR = 10;
         for (int i = 0; i < colors; ++i) {
@@ -352,7 +369,15 @@ void render_measures(Canvas& c, const core::Theme& theme, const core::Game& game
         row(core::trf("Средняя реакция: {:.0f} мс", s.avg_net_ms));
         deduction(true);
         row(core::trf("Реакций: {}", s.hits));
-        row(core::trf("Фальстартов: {}", s.misses));
+        row(core::trf("Фальстартов: {}", s.misses - s.choice_errors));
+        if (o.choice != core::Buttons::Left) {
+            // Выбор кнопки (D-84): ошибки и время решения против простой
+            // реакции с теми же опциями.
+            row(core::trf("Ошибок выбора: {}", s.choice_errors));
+            const std::optional<double> decision = core::decision_ms(profile.runs, s);
+            row(decision ? core::trf("Решение: {:+.0f} мс", *decision)
+                         : std::string(core::tr("Решение: —")));
+        }
         // Пустые пробы (D-83) и ложные подсказки (D-86): щелчки в них — из
         // числа фальстартов.
         if (o.catch_trials)

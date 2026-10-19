@@ -60,6 +60,11 @@ ComboStats combo_stats(const std::vector<RunRecord>& runs, const MeasureOptions&
 /// Рекорды всех наборов истории, свежие первыми.
 std::vector<ComboStats> all_combo_stats(const std::vector<RunRecord>& runs, int average_runs);
 
+/// Выбор кнопки (D-84): время решения — главная мера замера (медиана
+/// чистой реакции) минус рекорд замера на цвет с теми же опциями, но
+/// кнопкой «любая». Не выбор, нет реакций или нет рекорда — пусто.
+std::optional<double> decision_ms(const std::vector<RunRecord>& runs, const GameSummary& summary);
+
 /// Главные меры последних count замеров набора с ними (has_primary), старые
 /// первыми, — график.
 std::vector<double> recent_primary(const std::vector<RunRecord>& runs,

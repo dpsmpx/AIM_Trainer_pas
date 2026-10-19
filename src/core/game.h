@@ -92,6 +92,7 @@ struct GameSummary {
     int catch_clicks = 0;  ///< щелчков в окне пустой пробы — тоже фальстарты
     int cue_false = 0;  ///< ложных подсказок (D-86): рамка была, сигнала нет
     int cue_false_clicks = 0;  ///< щелчков после ложной подсказки — фальстарты
+    int choice_errors = 0;  ///< не той кнопкой по сигналу (D-84) — промахи
     int duration_ms = 0;  ///< от начала до конца замера
     EndReason end = EndReason::None;
     std::vector<double> reactions_ms;  ///< все реакции замера, по порядку
@@ -174,6 +175,10 @@ public:
     /// Ложных подсказок (D-86), до которых дошёл замер, и щелчков после них.
     [[nodiscard]] int cue_false() const { return cue_false_; }
     [[nodiscard]] int cue_false_clicks() const { return cue_false_clicks_; }
+    /// Выбор кнопки (D-84): цвет сигнала этой пробы (как у целей: 0 — ЛКМ,
+    /// 1 — ПКМ, 2, 3 — кнопки 4 и 5) и ошибок выбора.
+    [[nodiscard]] int signal_color() const { return signal_color_; }
+    [[nodiscard]] int choice_errors() const { return choice_errors_; }
 
     [[nodiscard]] int score() const { return score_; }
     [[nodiscard]] int hits() const { return hits_; }
@@ -264,6 +269,9 @@ private:
     int catch_clicks_ = 0;
     int cue_false_ = 0;
     int cue_false_clicks_ = 0;
+    // Выбор кнопки (D-84): цвет сигнала пробы и ошибок выбора.
+    int signal_color_ = 0;
+    int choice_errors_ = 0;
     // 3D (D-58, D-60, D-61, D-68): противники, взгляд, место и тело игрока.
     std::vector<Enemy3D> enemies_;
     View view_;

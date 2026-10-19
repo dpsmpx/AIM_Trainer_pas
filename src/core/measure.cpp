@@ -102,6 +102,7 @@ MeasureOptions normalized(const MeasureOptions& options) {
     if (o.stimulus != Stimulus::Screen) {
         o.catch_trials = defaults.catch_trials;
         o.cue = defaults.cue;
+        o.choice = defaults.choice;
     }
     return o;
 }
@@ -131,6 +132,7 @@ std::string options_key(const MeasureOptions& options) {
     if (o.speedup) key += ";speedup";
     if (o.catch_trials) key += ";catch";
     if (o.cue) key += ";cue";
+    if (o.choice != Buttons::Left) key += std::format(";choice={}", buttons_word(o.choice));
     return key;
 }
 
@@ -140,6 +142,9 @@ std::vector<std::string> describe(const MeasureOptions& options) {
     lines.emplace_back(tr(o.stimulus == Stimulus::Screen ? "Стимул: смена цвета окна"
                           : o.stimulus == Stimulus::Peek ? "Стимул: 3D"
                                                          : "Стимул: цель"));
+    if (o.choice != Buttons::Left)
+        lines.emplace_back(tr(o.choice == Buttons::Four ? "Кнопки: 4 по цвету сигнала"
+                                                        : "Кнопки: по цвету сигнала"));
     if (o.catch_trials) lines.emplace_back(tr("Пустые пробы: да"));
     if (o.cue) lines.emplace_back(tr("Подсказка: да"));
     if (o.stimulus == Stimulus::Peek) {
@@ -176,6 +181,8 @@ std::string describe_short(const MeasureOptions& options) {
     std::string text;
     if (o.stimulus == Stimulus::Screen) {
         text = tr("цвет окна");
+        if (o.choice == Buttons::Two) text += tr(", по цвету");
+        if (o.choice == Buttons::Four) text += tr(", 4 по цвету");
         if (o.catch_trials) text += tr(", пустые пробы");
         if (o.cue) text += tr(", подсказка");
     } else if (o.stimulus == Stimulus::Peek) {
@@ -223,7 +230,7 @@ std::optional<int> preset_index(const MeasureOptions& options) {
             o.moving == p.moving && o.grows == p.grows && o.bombs == p.bombs &&
             o.targets == p.targets && o.speedup == p.speedup && o.arena == p.arena &&
             o.range == p.range && o.walking == p.walking && o.catch_trials == p.catch_trials &&
-            o.cue == p.cue)
+            o.cue == p.cue && o.choice == p.choice)
             return i;
     }
     return std::nullopt;
@@ -257,7 +264,7 @@ bool option_applies(const MeasureOptions& o, OptionRow row) {
         case OptionRow::Action:
         case OptionRow::Appear:
         case OptionRow::Size: return target;
-        case OptionRow::Buttons:
+        case OptionRow::Buttons: return click || o.stimulus == Stimulus::Screen;
         case OptionRow::Bombs: return click;
         case OptionRow::Speedup: return (target || peek) && o.ending == Ending::Lives;
         case OptionRow::Catch:
@@ -296,11 +303,14 @@ void toggle_option(MeasureOptions& o, OptionRow row) {
         case OptionRow::Action:
             o.action = o.action == Action::Click ? Action::Hover : Action::Click;
             break;
-        case OptionRow::Buttons:
-            o.buttons = o.buttons == Buttons::Left  ? Buttons::Two
-                        : o.buttons == Buttons::Two ? Buttons::Four
-                                                    : Buttons::Left;
+        case OptionRow::Buttons: {
+            // У смены цвета — выбор по цвету сигнала (D-84).
+            Buttons& b = o.stimulus == Stimulus::Screen ? o.choice : o.buttons;
+            b = b == Buttons::Left  ? Buttons::Two
+                : b == Buttons::Two ? Buttons::Four
+                                    : Buttons::Left;
             break;
+        }
         case OptionRow::Moving: o.moving = !o.moving; break;
         case OptionRow::Appear: o.grows = !o.grows; break;
         case OptionRow::Bombs: o.bombs = !o.bombs; break;
@@ -407,6 +417,10 @@ std::string option_value(const MeasureOptions& o, OptionRow row) {
         case OptionRow::Action:
             return std::string(tr(o.action == Action::Hover ? "наведение" : "щелчок"));
         case OptionRow::Buttons:
+            if (o.stimulus == Stimulus::Screen)
+                return std::string(tr(o.choice == Buttons::Four ? "4 по цвету сигнала"
+                                      : o.choice == Buttons::Two ? "по цвету сигнала"
+                                                                 : "любая"));
             return std::string(tr(o.buttons == Buttons::Four  ? "4 по цвету цели"
                                   : o.buttons == Buttons::Two ? "по цвету цели"
                                                               : "ЛКМ"));
@@ -449,8 +463,10 @@ TargetRules target_rules(const MeasureOptions& options) {
     TargetRules rules;
     rules.lifetime = ms(static_cast<std::uint64_t>(o.lifetime_ms));
     rules.grows = o.grows;
+    // У смены цвета — цвета сигнала по выбору кнопки (D-84).
+    const Buttons b = o.stimulus == Stimulus::Screen ? o.choice : o.buttons;
     if (o.action == Action::Click)
-        rules.colors = o.buttons == Buttons::Four ? 4 : o.buttons == Buttons::Two ? 2 : 1;
+        rules.colors = b == Buttons::Four ? 4 : b == Buttons::Two ? 2 : 1;
     rules.moves = o.moving;
     rules.hover = o.action == Action::Hover;
     rules.bombs = o.action == Action::Click && o.bombs;

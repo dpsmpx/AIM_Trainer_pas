@@ -135,6 +135,9 @@ void Game::next_signal(Nanoseconds from) {
         cue_at_ = signal_at_ - ms(static_cast<std::uint64_t>(lead));
         false_cue_ = rng_.unit() < kCueFalseShare;
     }
+    // Цвет сигнала — у выбора кнопки (D-84), тоже шагом только с опцией.
+    signal_color_ = 0;
+    if (rules_.colors > 1 && !no_signal()) signal_color_ = rng_.between(0, rules_.colors - 1);
     empty_counted_ = false;
 }
 
@@ -323,8 +326,10 @@ void Game::click_peek(MouseButton button, View view, Nanoseconds t) {
 }
 
 void Game::click_screen(MouseButton button, Vec2 point, Nanoseconds t) {
-    if (button != MouseButton::Left && button != MouseButton::Right &&
-        button != MouseButton::Middle)
+    // Любой кнопкой — ЛКМ, ПКМ и средней; у выбора по цвету (D-84) — как у
+    // целей: ЛКМ и ПКМ, кнопки 4 и 5 — у четырёх цветов.
+    const bool side = button == MouseButton::X1 || button == MouseButton::X2;
+    if (rules_.colors > 1 ? (side ? rules_.colors < 4 : button == MouseButton::Middle) : side)
         return;
     ++shots_;
     advance_catch(t);
@@ -338,6 +343,20 @@ void Game::click_screen(MouseButton button, Vec2 point, Nanoseconds t) {
         ++misses_;
         events_.push_back({.kind = GameEventKind::FalseStart,
                            .position = point,
+                           .combo = combo_,
+                           .score = score_});
+        lose_life(t);
+        next_signal(t);
+        return;
+    }
+    if (rules_.colors > 1 && button != button_of_color(signal_color_)) {
+        // Не та кнопка — ошибка выбора (D-84): промах, жизнь, новая пауза.
+        combo_ = 0;
+        ++misses_;
+        ++choice_errors_;
+        events_.push_back({.kind = GameEventKind::Miss,
+                           .position = point,
+                           .color = signal_color_,
                            .combo = combo_,
                            .score = score_});
         lose_life(t);
@@ -601,6 +620,7 @@ GameSummary Game::summary() const {
     s.catch_clicks = catch_clicks_;
     s.cue_false = cue_false_;
     s.cue_false_clicks = cue_false_clicks_;
+    s.choice_errors = choice_errors_;
     s.end = end_;
     const Nanoseconds until = over() ? ended_at_ : last_update_;
     s.duration_ms = static_cast<int>((until > start_ ? until - start_ : 0) / ms(1));

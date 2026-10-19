@@ -649,6 +649,89 @@ TEST(GameCue, AboutOneFalseCueInFive) {
     EXPECT_LE(g.cue_false(), 460);
 }
 
+// ---- Реакция выбора (D-84) ----
+
+MeasureOptions with_choice(Buttons b) {
+    MeasureOptions o = preset(kScreen);
+    o.choice = b;
+    o.ending = Ending::Lives;
+    o.lives = 5;
+    return o;
+}
+
+TEST(GameChoice, SignalColorChoosesTheButton) {
+    ScriptedRandom rng;
+    rng.ints({1500, 1});  // пауза, цвет — красный: ПКМ
+    Game g(with_choice(Buttons::Two), rng, kT0);
+    EXPECT_EQ(g.signal_color(), 1);
+    g.frame_presented(kT0 + ms(1500), kT0 + ms(1502));
+    g.click(MouseButton::Right, {10, 10}, kT0 + ms(1802));
+    EXPECT_EQ(g.hits(), 1);
+    EXPECT_EQ(g.reactions().back(), ms(300));
+    EXPECT_EQ(g.choice_errors(), 0);
+}
+
+TEST(GameChoice, WrongButtonIsChoiceErrorMiddleIsNoShot) {
+    ScriptedRandom rng;
+    rng.ints({1500, 0, 2000, 1});  // синий: ЛКМ; затем красный
+    Game g(with_choice(Buttons::Two), rng, kT0);
+    g.frame_presented(kT0 + ms(1500), kT0 + ms(1502));
+    g.click(MouseButton::Middle, {10, 10}, kT0 + ms(1700));
+    EXPECT_EQ(g.shots(), 0) << "средняя у выбора — не выстрел";
+    g.click(MouseButton::Right, {10, 10}, kT0 + ms(1800));
+    EXPECT_EQ(g.hits(), 0);
+    EXPECT_EQ(g.misses(), 1);
+    EXPECT_EQ(g.choice_errors(), 1);
+    EXPECT_EQ(g.lives_left(), 4) << "не та кнопка — минус жизнь";
+    const std::vector<GameEvent> events = g.take_events();
+    ASSERT_EQ(events.size(), 1U);
+    EXPECT_EQ(events[0].kind, GameEventKind::Miss);
+    EXPECT_EQ(events[0].color, 0);
+    // Новая пауза — и новый цвет.
+    EXPECT_FALSE(g.signal_lit(kT0 + ms(3799)));
+    EXPECT_TRUE(g.signal_lit(kT0 + ms(3800)));
+    EXPECT_EQ(g.signal_color(), 1);
+    // До сигнала — фальстарт, а не ошибка выбора.
+    g.click(MouseButton::Left, {10, 10}, kT0 + ms(3000));
+    EXPECT_EQ(g.misses(), 2);
+    EXPECT_EQ(g.choice_errors(), 1);
+    EXPECT_EQ(g.summary().choice_errors, 1);
+}
+
+TEST(GameChoice, SideButtonsOnlyWithFourColors) {
+    ScriptedRandom rng;
+    rng.ints({1500, 2, 1500, 3});  // зелёный: кнопка 4; затем жёлтый
+    Game four(with_choice(Buttons::Four), rng, kT0);
+    four.frame_presented(kT0 + ms(1500), kT0 + ms(1502));
+    four.click(MouseButton::X1, {10, 10}, kT0 + ms(1752));
+    EXPECT_EQ(four.hits(), 1);
+    EXPECT_EQ(four.signal_color(), 3);
+    ScriptedRandom two_rng;
+    two_rng.ints({1500, 0});
+    Game two(with_choice(Buttons::Two), two_rng, kT0);
+    two.frame_presented(kT0 + ms(1500), kT0 + ms(1502));
+    two.click(MouseButton::X1, {10, 10}, kT0 + ms(1752));
+    EXPECT_EQ(two.shots(), 0) << "кнопка 4 у двух цветов — не выстрел";
+}
+
+TEST(GameChoice, WithoutOptionRandomStepsAreTheSame) {
+    // Без выбора генератор идёт прежними шагами: прежние реплеи повторяются;
+    // любой кнопкой — по-прежнему ЛКМ, ПКМ и средней.
+    for (const bool with : {false, true}) {
+        CountingRandom rng;
+        Game g(with_choice(with ? Buttons::Two : Buttons::Left), rng, kT0);
+        g.frame_presented(kT0 + ms(1000), kT0 + ms(1001));
+        g.click(MouseButton::Left, {10, 10}, kT0 + ms(1300));
+        EXPECT_EQ(g.hits(), 1);
+        EXPECT_EQ(rng.betweens, with ? 4 : 2) << (with ? "с опцией" : "без опции");
+    }
+    ScriptedRandom rng;
+    Game any(with_choice(Buttons::Left), rng, kT0);
+    any.frame_presented(kT0 + ms(1000), kT0 + ms(1001));
+    any.click(MouseButton::Middle, {10, 10}, kT0 + ms(1300));
+    EXPECT_EQ(any.hits(), 1);
+}
+
 // ---- Вычет задержек оборудования (D-75) ----
 
 TEST(GameNet, ScreenNetIsMeasuredMinusDisplayAndPolling) {

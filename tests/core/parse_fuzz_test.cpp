@@ -159,6 +159,11 @@ TEST(ParseFuzz, Runs) {
     r.summary.cue_false = 2;
     r.summary.cue_false_clicks = 1;
     csv += run_line(r) + "\n";
+    // И с выбором кнопки (D-84).
+    r.summary.options.choice = Buttons::Two;
+    r.summary.misses = 3;
+    r.summary.choice_errors = 1;
+    csv += run_line(r) + "\n";
     Mutator mutate(3);
     for (int i = 0; i < kRounds; ++i) {
         std::size_t skipped = 0;

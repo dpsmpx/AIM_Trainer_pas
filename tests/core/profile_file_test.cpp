@@ -49,7 +49,8 @@ TEST(ProfileFile, WriteThenReadKeepsEverything) {
                                        .range = Range::Far,
                                        .walking = false,
                                        .catch_trials = true,
-                                       .cue = true},
+                                       .cue = true,
+                                       .choice = Buttons::Four},
                            .builtin = {}});
     p.selected = 6;
     const std::string text = write_profile(p, "\r\n");

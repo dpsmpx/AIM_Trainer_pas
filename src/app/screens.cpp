@@ -178,7 +178,13 @@ void Screens::game_event(const core::GameEvent& g, core::Stimulus stimulus, core
             effects_.hit(x, y, color, th.text, g.points, rng_, now);
             play(core::kHitBeep);
             break;
-        case core::GameEventKind::Miss: play(core::kMissBeep); break;
+        case core::GameEventKind::Miss:
+            play(core::kMissBeep);
+            // У замера на цвет промах — не та кнопка (D-84).
+            if (stimulus == core::Stimulus::Screen)
+                effects_.label(field.w / 2, label_y, std::string(core::tr("Не та кнопка")), th.warn,
+                               now);
+            break;
         // Подрыв — итогом «ПОДРЫВ!» и звуком конца (D-48).
         case core::GameEventKind::Bomb:
         case core::GameEventKind::Expired: break;

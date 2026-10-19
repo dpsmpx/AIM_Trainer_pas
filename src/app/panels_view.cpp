@@ -436,7 +436,11 @@ void render_history(Canvas& c, const core::Theme& th, const core::Profile& profi
         if (g.options.stimulus == core::Stimulus::Peek) {
             text += core::trf("{:.0f} мс, промахов {}", g.median_net_ms, g.misses);
         } else if (core::lower_is_better(g.options)) {
-            text += core::trf("{:.0f} мс, фальстартов {}", g.median_net_ms, g.misses);
+            text +=
+                core::trf("{:.0f} мс, фальстартов {}", g.median_net_ms, g.misses - g.choice_errors);
+            // Ошибки выбора кнопки (D-84).
+            if (g.options.choice != core::Buttons::Left)
+                text += core::trf(", ошибок выбора {}", g.choice_errors);
             // Пустые пробы (D-83): сколько их было и щелчков в них.
             if (g.options.catch_trials)
                 text += core::trf(", пустых {} (щелчков {})", g.catch_trials, g.catch_clicks);

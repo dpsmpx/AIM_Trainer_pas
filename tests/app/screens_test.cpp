@@ -380,6 +380,9 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         ASSERT_TRUE(tour.menu().draft().catch_trials);
         tour.click(center(core::constructor_row(row(core::OptionRow::Cue))));
         ASSERT_TRUE(tour.menu().draft().cue);
+        // И выбор кнопки (D-84): «Кнопки» — по цвету сигнала.
+        tour.click(center(core::constructor_row(row(core::OptionRow::Buttons))));
+        ASSERT_EQ(tour.menu().draft().choice, core::Buttons::Two);
         tour.shot("constructor_screen_catch");
         tour.click(center(core::editor_button(core::EditorButton::Start)));
         tour.wait(core::kCountdown);
@@ -389,6 +392,11 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
             tour.frame();
         ASSERT_TRUE(tour.flow().game()->cue_lit(tour.now()));
         tour.shot("custom_cue_game");
+        // Сигнал выбора — цветом кнопки и с её меткой.
+        for (int i = 0; i < 600 && !tour.flow().game()->signal_lit(tour.now()); ++i)
+            tour.frame();
+        ASSERT_TRUE(tour.flow().game()->signal_lit(tour.now()));
+        tour.shot("custom_choice_game");
         tour.play(core::ms(8'000));
         tour.key(core::Key::Escape);
         tour.wait(core::kResultButtonsDelay);
@@ -401,6 +409,9 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         ASSERT_FALSE(tour.menu().draft().catch_trials);
         tour.click(center(core::constructor_row(row(core::OptionRow::Cue))));
         ASSERT_FALSE(tour.menu().draft().cue);
+        tour.click(center(core::constructor_row(row(core::OptionRow::Buttons))));
+        tour.click(center(core::constructor_row(row(core::OptionRow::Buttons))));
+        ASSERT_EQ(tour.menu().draft().choice, core::Buttons::Left);
         tour.click(center(core::constructor_row(row(core::OptionRow::Stimulus))));
         tour.shot("constructor_peek");
         tour.click(center(core::constructor_row(row(core::OptionRow::Arena))));

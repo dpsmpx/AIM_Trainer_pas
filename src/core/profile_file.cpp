@@ -66,6 +66,7 @@ void write_options(std::string& out, std::string_view prefix, const MeasureOptio
     line("walking", o.walking ? 1 : 0);
     line("catch", o.catch_trials ? 1 : 0);
     line("cue", o.cue ? 1 : 0);
+    line("choice", buttons_word(o.choice));
 }
 
 // Значение опции key; не опция — пусто, значение вне смысла — false.
@@ -107,6 +108,7 @@ std::optional<bool> apply_option(std::string_view key, std::string_view value, M
     if (key == "walking") return as_bool(o.walking);
     if (key == "catch") return as_bool(o.catch_trials);
     if (key == "cue") return as_bool(o.cue);
+    if (key == "choice") return as(o.choice, parse_buttons);
     return std::nullopt;
 }
 

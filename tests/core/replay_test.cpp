@@ -171,10 +171,10 @@ void drop_tail(std::string& text, int fields) {
     text.erase(cut, text.find('\n', from) - cut);
 }
 
-// Строка замера без концов версий 6 (D-83, D-86) и 5 (D-75) — как у
-// версии 4.
+// Строка замера без концов версий 6 (D-83, D-86, D-84) и 5 (D-75) — как
+// у версии 4.
 void drop_net_tail(std::string& text) {
-    drop_tail(text, 6 + 5);
+    drop_tail(text, 8 + 5);
 }
 
 void expect_same(const GameSummary& a, const GameSummary& b) {
@@ -250,7 +250,7 @@ TEST(ReplayWalk, CrouchAndJumpReplaySame) {
     std::string v5 = text;
     v5.replace(0, kReplayVersionLine.size() + 1 + kRunsHeader.size(),
                std::string(kReplayVersionLineV5) + "\n" + std::string(kRunsHeaderV5));
-    drop_tail(v5, 6);
+    drop_tail(v5, 8);
     EXPECT_FALSE(read_replay(v5));
 }
 
@@ -410,7 +410,7 @@ TEST(ReplayFile, RoundTrip) {
     std::string v5 = text;
     v5.replace(0, kReplayVersionLine.size() + 2 + kRunsHeader.size(),
                std::string(kReplayVersionLineV5) + "\r\n" + std::string(kRunsHeaderV5));
-    drop_tail(v5, 6);
+    drop_tail(v5, 8);
     const std::optional<Replay> five = read_replay(v5);
     ASSERT_TRUE(five.has_value());
     EXPECT_EQ(five.value_or(Replay{}).displays, r.displays);
