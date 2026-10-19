@@ -163,9 +163,9 @@ void Screens::game_event(const core::GameEvent& g, core::Stimulus stimulus, core
         case core::GameEventKind::Hit:
             play(core::kHitBeep);
             if (stimulus != core::Stimulus::Target) {
-                // Реакция — надписью.
-                effects_.label(field.w / 2, label_y,
-                               core::trf("{:.0f} мс", core::to_ms(g.reaction)), th.text, now);
+                // Реакция — надписью, чистая (D-75).
+                effects_.label(field.w / 2, label_y, core::trf("{:.0f} мс", core::to_ms(g.net)),
+                               th.text, now);
                 break;
             }
             effects_.hit(x, y, color, th.text, g.points, rng_, now);

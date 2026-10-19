@@ -99,6 +99,9 @@ public:
         if (const char* out = std::getenv("AIM_SNAPSHOT_DIR")) snapshots_ = out;
         screens_.check_text(true);
         screens_.start(now_);
+        // Вычет задержек (D-75) — как на Windows: опрос 1000 Гц, вывод кадра
+        // каждого кадра — в следующем; итог — со строками вычета.
+        flow_.set_input_delay(core::polling_delay(core::ms(1)));
     }
 
     /// Кадр через dt: ввод, логика, отрисовка (draw — рисовать ли), показ.
@@ -111,6 +114,14 @@ public:
         screens_.after_update(flow_, mouse_, now_);
         if (draw) screens_.render(flow_, mouse_, 60, now_);
         flow_.frame_presented(now_, now_ + core::ms(1));
+        if (presented_)
+            flow_.frame_displayed(now_, {.presented_at = *presented_,
+                                         .out_at = *presented_ + core::ms(4),
+                                         .scan = {.vblank = core::ms(1'000),
+                                                  .period = kFrame,
+                                                  .total_rows = 1125,
+                                                  .active_rows = 1080}});
+        presented_ = now_ + core::ms(1);
     }
     void click(Vec2 p, core::MouseButton b = core::MouseButton::Left) {
         mouse_ = p;
@@ -247,6 +258,7 @@ private:
     Nanoseconds now_ = core::ms(1'000);
     Vec2 mouse_{700, 560};
     std::uint8_t walk_ = 0;  // клавиши хода 3D (D-60)
+    std::optional<Nanoseconds> presented_;  // прошлый показ: его вывод — в следующем кадре
     std::vector<core::Input> inputs_;
     std::string snapshots_;
     int shots_ = 0;

@@ -24,6 +24,7 @@
 #include "core/flow.h"
 #include "core/frame_budget.h"
 #include "core/lang.h"
+#include "core/latency.h"
 #include "core/menu.h"
 #include "core/peek.h"
 #include "core/profile.h"
@@ -31,6 +32,7 @@
 #include "core/screen.h"
 #include "core/time.h"
 #include "core/window_state.h"
+#include "platform/display_timing.h"
 #include "platform/raw_mouse.h"
 #include "platform/single_instance.h"
 #include "platform/sound.h"
@@ -260,8 +262,16 @@ private:
     void frame();
     /// Запас кадра в замере (D-41): работа кадра — от разбора событий до
     /// показа; по концу замера — сводка в журнал и, с --debug-title, в
-    /// заголовок.
+    /// заголовок, с ней — вычет задержек замера (D-75).
     void track_budget(Nanoseconds frame_begin);
+    /// Кадр показан в presented_at: его строки поля — в ожидание вывода, а
+    /// вывод прежних кадров — замеру (D-75).
+    void track_display(Nanoseconds frame_time, Nanoseconds presented_at);
+    /// Вычет опроса мыши сейчас: полпериода по сырому вводу; нет — ноль
+    /// (D-75).
+    [[nodiscard]] Nanoseconds input_delay() const;
+    /// В журнал — что программа видит из вывода кадра (D-75).
+    void log_display() const;
     /// Следующий кадр — через период монитора от прошлого (D-41); отстали
     /// больше чем на кадр — не догонять пачкой.
     void pace();
@@ -271,6 +281,7 @@ private:
     SDL_Renderer* renderer_;
     Text& text_;
     platform::RawMouse raw_mouse_;
+    platform::DisplayTiming display_;  // вывод кадра на экран (D-75)
     float hz_ = 0;
     Nanoseconds period_ = 0;
     std::vector<std::string> messages_;  // для игрока при запуске
@@ -307,6 +318,7 @@ App::App(const Options& options, SDL_Window* window, SDL_Renderer* renderer, Tex
       window_(window),
       renderer_(renderer),
       text_(text),
+      display_(window, renderer),
       period_(frame_period(window, hz_)),
       files_(open_files()),
       profile_(load_in_language(files_, messages_)),
@@ -324,8 +336,10 @@ App::App(const Options& options, SDL_Window* window, SDL_Renderer* renderer, Tex
             raw_state.c_str(), static_cast<double>(scale), static_cast<double>(hz_));
     // Отладочный заголовок — не переводится.
     if (options.debug_title)
-        SDL_SetWindowTitle(
-            window, std::format("{} — C++: сырой ввод мыши {}", kWindowTitle, raw_state).c_str());
+        SDL_SetWindowTitle(window,
+                           std::format("{} — C++: сырой ввод мыши {}; вывод кадра {}", kWindowTitle,
+                                       raw_state, display_.active() ? "есть" : "нет")
+                               .c_str());
     if (files_.available()) SDL_Log("папка сохранений: %s", files_.folder().c_str());
     if (!sound_.active()) SDL_Log("звука нет: %s", sound_.problem().c_str());
     // Язык — из aim_trainer.ini; первый запуск — язык системы, и он
@@ -340,6 +354,9 @@ App::App(const Options& options, SDL_Window* window, SDL_Renderer* renderer, Tex
     SDL_Log("язык интерфейса: %.*s%s", static_cast<int>(core::lang_word(core::lang()).size()),
             core::lang_word(core::lang()).data(), saved ? "" : " (язык системы)");
     restore_window();
+    // Окно — на записанном мониторе: его строки развёртки (D-75).
+    display_.update_display();
+    log_display();
     screens_.start(SDL_GetTicksNS());
     screens_.check_text(options.text_check);
     for (std::string& m : messages_)
@@ -570,9 +587,12 @@ void App::poll_events() {
             case SDL_EVENT_WINDOW_RESTORED: maximized_ = false; break;
             case SDL_EVENT_WINDOW_DISPLAY_CHANGED:
             case SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED:
-                // Другой монитор или режим — другая частота (D-41).
+                // Другой монитор или режим — другая частота (D-41) и строки
+                // развёртки (D-75).
                 period_ = frame_period(window_, hz_);
                 SDL_Log("монитор %.1f Гц", static_cast<double>(hz_));
+                display_.update_display();
+                log_display();
                 break;
             case SDL_EVENT_MOUSE_MOTION:
                 // Режим relative (без своего потока): xrel — отсчёты мыши без
@@ -640,6 +660,8 @@ void App::frame() {
     const core::Vec2 mouse{mx, my};
     update_look();
     screens_.before_input(flow_, mouse, (held & SDL_BUTTON_LMASK) != 0, now);
+    // Вычет опроса — по сырому вводу к началу замера (D-75).
+    if (flow_.screen() == core::Screen::Countdown) flow_.set_input_delay(input_delay());
     flow_.input(inputs_, now);
     // У 3D-замера «курсор» кадра — взгляд (D-58), а клавиши хода — WASD по
     // положению (D-60): состояние SDL — после событий кадра, при потере
@@ -664,7 +686,9 @@ void App::frame() {
     SDL_RenderPresent(renderer_);
     // Кадр нарисован на момент now и показан сейчас: отсюда реакция (D-12).
     // Метка — сразу за показом, уборка кэша надписей — после неё.
-    flow_.frame_presented(now, SDL_GetTicksNS());
+    const Nanoseconds presented_at = SDL_GetTicksNS();
+    flow_.frame_presented(now, presented_at);
+    track_display(now, presented_at);
     text_.end_frame();
     fps_.frame(now);
     // Выход из меню, подтверждённый Enter (D-62), — как по крестику окна:
@@ -677,12 +701,47 @@ void App::track_budget(Nanoseconds frame_begin) {
     if (in_run && !measuring_) budget_.start(period_);
     if (in_run) budget_.add(SDL_GetTicksNS() - frame_begin);
     if (!in_run && measuring_ && !budget_.empty()) {
-        const std::string report = core::describe(budget_.report());
+        std::string report = core::describe(budget_.report());
+        if (const auto& run = flow_.last_run()) {
+            const core::GameSummary& s = run->record.summary;
+            report +=
+                "; " + core::describe_deduction(s.display_ms, s.display_hits, s.hits, s.input_ms);
+        }
         SDL_Log("%s", report.c_str());
         if (options_.debug_title)
             SDL_SetWindowTitle(window_, std::format("{} — {}", kWindowTitle, report).c_str());
     }
     measuring_ = in_run;
+}
+
+void App::track_display(Nanoseconds frame_time, Nanoseconds presented_at) {
+    // Строка поля замера в пикселях окна: рендер — в логических пикселях
+    // поля (D-52), окно — в своих единицах, пиксели — по плотности.
+    float x = 0;
+    float top = 0;
+    float below = 0;
+    SDL_RenderCoordinatesToWindow(renderer_, 0, 0, &x, &top);
+    SDL_RenderCoordinatesToWindow(renderer_, 0, 1, &x, &below);
+    const double density = SDL_GetWindowPixelDensity(window_);
+    display_.presented(presented_at, top * density, (below - top) * density);
+    for (const core::FrameDisplay& d : display_.poll())
+        flow_.frame_displayed(frame_time, d);
+}
+
+Nanoseconds App::input_delay() const {
+    if (!raw_mouse_.active()) return 0;
+    const std::optional<Nanoseconds> period = raw_mouse_.polling_period();
+    return period ? core::polling_delay(*period) : 0;
+}
+
+void App::log_display() const {
+    const core::Scanout scan = display_.scanout();
+    const std::string problem = display_.problem();
+    // Журнал — не переводится.
+    SDL_Log("вывод кадра: %s; развёртка: %d строк, видимых %d, период %.3f мс%s%s",
+            display_.active() ? "статистика DXGI" : "не меряется", scan.total_rows,
+            scan.active_rows, core::to_ms(scan.period), problem.empty() ? "" : " — ",
+            problem.c_str());
 }
 
 void App::pace() {

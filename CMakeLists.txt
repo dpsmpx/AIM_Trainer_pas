@@ -130,11 +130,14 @@ add_library(aim_core STATIC
 target_include_directories(aim_core PUBLIC src)
 aim_own_code(aim_core)
 
-# SDL3 и системные вызовы (D-25); свой поток сырого ввода — только Windows (D-24).
+# SDL3 и системные вызовы (D-25); свой поток сырого ввода (D-24) и статистика
+# кадров (D-75) — только Windows.
 if(WIN32)
-    add_library(aim_platform STATIC src/platform/raw_mouse_win.cpp)
+    add_library(aim_platform STATIC src/platform/raw_mouse_win.cpp
+                src/platform/display_timing_win.cpp)
 else()
-    add_library(aim_platform STATIC src/platform/raw_mouse_none.cpp)
+    add_library(aim_platform STATIC src/platform/raw_mouse_none.cpp
+                src/platform/display_timing_none.cpp)
 endif()
 target_sources(aim_platform PRIVATE
     src/platform/folders.cpp src/platform/single_instance.cpp src/platform/sound.cpp

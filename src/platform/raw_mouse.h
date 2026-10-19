@@ -3,6 +3,7 @@
 // Свой поток сырого ввода мыши (D-24): время нажатия для замера реакции.
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -54,6 +55,11 @@ public:
     /// Движение мыши с запуска потока, отсчёты сырого ввода (lLastX, lLastY):
     /// без ускорения указателя Windows.
     [[nodiscard]] core::RawMotion motion() const;
+
+    /// Период опроса мыши (D-75): по промежуткам между отчётами движения
+    /// одной мыши (core::polling_period); мало отчётов или потока нет —
+    /// пусто.
+    [[nodiscard]] std::optional<core::Nanoseconds> polling_period() const;
 
     /// Ждать нажатия не дольше timeout, нс: true — есть нажатия для drain.
     /// Поток будит ожидание сразу, как поставил метку. Без потока — сразу false.

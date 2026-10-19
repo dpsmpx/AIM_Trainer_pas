@@ -28,6 +28,10 @@ core::RawMotion RawMouse::motion() const {
     return {};
 }
 
+std::optional<core::Nanoseconds> RawMouse::polling_period() const {
+    return std::nullopt;
+}
+
 bool RawMouse::wait_for_press(core::Nanoseconds /*timeout*/) {
     return false;
 }

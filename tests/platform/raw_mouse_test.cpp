@@ -25,6 +25,8 @@ TEST_F(RawMouseTest, StartsAndRegistersMouse) {
     EXPECT_TRUE(mouse.problem().empty());
     std::vector<core::RawPress> presses;
     mouse.drain(presses);  // без нажатий — пусто, но и не падает
+    // Отчётов движения нет — периода опроса тоже (D-75).
+    EXPECT_FALSE(mouse.polling_period());
 }
 
 TEST_F(RawMouseTest, WaitWithoutPressesTimesOut) {
@@ -79,6 +81,7 @@ TEST_F(RawMouseTest, NotAvailableOutsideWindows) {
     const Uint64 start = SDL_GetTicksNS();
     EXPECT_FALSE(mouse.wait_for_press(1'000'000'000));
     EXPECT_LT(SDL_GetTicksNS() - start, 100'000'000U);  // без потока — сразу, а не через секунду
+    EXPECT_FALSE(mouse.polling_period()) << "без потока — вычета опроса нет (D-75)";
 }
 
 #endif

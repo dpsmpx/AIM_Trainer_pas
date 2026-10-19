@@ -151,13 +151,14 @@ std::vector<HudCell> hud_cells(const core::Game& game, int fps, core::Nanosecond
             : HudCell{std::string(core::tr("Жизни")),
                       std::to_string(std::max(game.lives_left(), 0)), "30"};
     if (game.screen_stimulus() || game.peek_stimulus()) {
-        // Замеры реакции: на цвет и 3D-выглядывание (D-58).
-        const double last = game.reactions().empty() ? 0.0 : core::to_ms(game.reactions().back());
+        // Замеры реакции: на цвет и 3D-выглядывание (D-58); реакция — чистая
+        // (D-75).
+        const std::vector<core::Nanoseconds> net = game.net_reactions();
+        const double last = net.empty() ? 0.0 : core::to_ms(net.back());
         std::vector<HudCell> cells{
             {"FPS", std::to_string(fps), "9999"},
             {std::string(core::tr("Реакция")), ms_text(last), core::tr("9999 мс")},
-            {std::string(core::tr("Медиана")), ms_text(game.median_reaction_ms()),
-             core::tr("9999 мс")},
+            {std::string(core::tr("Медиана")), ms_text(game.median_net_ms()), core::tr("9999 мс")},
             {std::string(core::tr(game.peek_stimulus() ? "Промахи" : "Фальстарты")),
              std::to_string(game.misses()), "999"},
             std::move(ending)};
@@ -170,7 +171,7 @@ std::vector<HudCell> hud_cells(const core::Game& game, int fps, core::Nanosecond
         {"FPS", std::to_string(fps), "9999"},
         {std::string(core::tr("Очки")), std::to_string(game.score()), "99999"},
         {std::string(core::tr("Точность")), one_decimal(game.accuracy()) + "%", "100.0%"},
-        {std::string(core::tr("Средняя")), ms_text(game.avg_reaction_ms()), core::tr("9999 мс")},
+        {std::string(core::tr("Средняя")), ms_text(game.avg_net_ms()), core::tr("9999 мс")},
         std::move(ending)};
     if (o.speedup)
         cells.push_back(
@@ -312,28 +313,44 @@ void render_measures(Canvas& c, const core::Theme& theme, const core::Game& game
         c.pair_centered(kM1, y, kM2, y + 20, text, kText, theme.label, value.value_or(theme.text));
         y += 22;
     };
+    // Реакция — чистая (D-75); что вычтено — приглушённо, по строке.
+    const auto deduction = [&](bool with_measured) {
+        if (!core::deducted(s)) {
+            row(std::string(core::tr("Без вычета задержек оборудования")), theme.text_dim);
+            return;
+        }
+        if (with_measured)
+            row(core::trf("Измерено (медиана): {:.0f} мс", s.median_reaction_ms), theme.text_dim);
+        if (s.display_hits > 0)
+            row(core::trf("Вывод кадра: −{} мс", one_decimal(s.display_ms)), theme.text_dim);
+        if (s.input_ms > 0.0)
+            row(core::trf("Опрос мыши: −{} мс", one_decimal(s.input_ms)), theme.text_dim);
+    };
     if (o.stimulus == core::Stimulus::Target && o.action == core::Action::Hover) {
         row(core::trf("Очки: {}", s.score));
         row(core::trf("Засчитано целей: {}", s.tracked));
         row(core::trf("Пропущено целей: {}", s.expired));
     } else if (game.peek_stimulus()) {
-        row(core::trf("Медиана реакции: {:.0f} мс", s.median_reaction_ms));
-        row(core::trf("Средняя реакция: {:.0f} мс", s.avg_reaction_ms));
+        row(core::trf("Медиана реакции: {:.0f} мс", s.median_net_ms));
+        row(core::trf("Средняя реакция: {:.0f} мс", s.avg_net_ms));
+        deduction(true);
         row(core::trf("Попаданий: {}, промахов: {}", s.hits, s.misses));
         row(core::trf("Точность: {}%", one_decimal(s.accuracy)));
         row(core::trf("Точность попадания: {}%", one_decimal(s.precision)));
         row(core::trf("Пропущено противников: {}", s.expired));
     } else if (game.screen_stimulus()) {
-        row(core::trf("Медиана реакции: {:.0f} мс", s.median_reaction_ms));
-        row(core::trf("Средняя реакция: {:.0f} мс", s.avg_reaction_ms));
+        row(core::trf("Медиана реакции: {:.0f} мс", s.median_net_ms));
+        row(core::trf("Средняя реакция: {:.0f} мс", s.avg_net_ms));
+        deduction(true);
         row(core::trf("Реакций: {}", s.hits));
         row(core::trf("Фальстартов: {}", s.misses));
     } else {
         row(core::trf("Очки: {}", s.score));
         row(core::trf("Точность: {}%", one_decimal(s.accuracy)));
         row(core::trf("Точность попадания: {}%", one_decimal(s.precision)));
-        row(core::trf("Реакция средняя: {:.0f} мс", s.avg_reaction_ms));
-        row(core::trf("Реакция медиана: {:.0f} мс", s.median_reaction_ms));
+        row(core::trf("Реакция средняя: {:.0f} мс", s.avg_net_ms));
+        row(core::trf("Реакция медиана: {:.0f} мс", s.median_net_ms));
+        deduction(false);
         row(core::trf("Попаданий: {}, промахов: {}", s.hits, s.misses));
         row(core::trf("Пропущено целей: {}", s.expired));
         row(core::trf("Лучшая серия: x{}", s.max_combo));

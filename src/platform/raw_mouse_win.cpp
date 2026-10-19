@@ -12,6 +12,8 @@
 #include <SDL3/SDL_timer.h>
 #include <windows.h>
 
+#include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -23,6 +25,7 @@
 #include <utility>
 #include <vector>
 
+#include "core/latency.h"
 #include "platform/raw_mouse.h"
 
 namespace aim::platform {
@@ -36,6 +39,9 @@ constexpr wchar_t kWindowClass[] = L"AimTrainerRawMouse";
 // Сколько нажатий ждут drain; главный цикл забирает их каждый кадр, так что
 // предел нужен, только если цикл стоит.
 constexpr std::size_t kMaxQueued = 256;
+
+// Промежутков между отчётами движения для периода опроса (D-75): последние.
+constexpr std::size_t kPollingGaps = 1024;
 
 // Сырой ввод мыши в процессе получает один приёмник (RegisterRawInputDevices
 // для одного вида устройств — одна запись на процесс).
@@ -63,9 +69,16 @@ struct RawMouse::Impl {
     std::condition_variable started_cv;
     bool started = false;  // под mutex
     std::atomic<bool> active{false};
-    std::string problem;                 // под mutex
-    std::vector<core::RawPress> queue;   // под mutex
-    core::RawMotion motion;              // под mutex: движение с запуска (D-58)
+    std::string problem;                // под mutex
+    std::vector<core::RawPress> queue;  // под mutex
+    core::RawMotion motion;             // под mutex: движение с запуска (D-58)
+    // Под mutex: промежутки между отчётами движения одной мыши — кольцом, и
+    // последний отчёт (D-75).
+    std::array<core::Nanoseconds, kPollingGaps> gaps{};
+    std::size_t gap_count = 0;
+    std::size_t gap_next = 0;
+    HANDLE last_device = nullptr;
+    core::Nanoseconds last_motion = 0;
     std::condition_variable pressed_cv;  // в queue новые нажатия
 
     void run();
@@ -188,6 +201,15 @@ void RawMouse::Impl::handle(HRAWINPUT input, core::Nanoseconds time) {
         if (moved) {
             motion.x += mouse.lLastX;
             motion.y += mouse.lLastY;
+            // Отчёты одной мыши идут по её опросу; другая мышь или сенсорная
+            // панель — свой ряд.
+            if (data.header.hDevice == last_device && last_motion != 0 && time > last_motion) {
+                gaps.at(gap_next) = time - last_motion;
+                gap_next = (gap_next + 1) % kPollingGaps;
+                gap_count = std::min(gap_count + 1, kPollingGaps);
+            }
+            last_device = data.header.hDevice;
+            last_motion = time;
         }
         if (!pressed) return;
         const auto push = [&](MouseButton button) {
@@ -255,6 +277,16 @@ void RawMouse::drain(std::vector<core::RawPress>& out) {
     const std::lock_guard lock(impl_->mutex);
     out.insert(out.end(), impl_->queue.begin(), impl_->queue.end());
     impl_->queue.clear();
+}
+
+std::optional<core::Nanoseconds> RawMouse::polling_period() const {
+    std::vector<core::Nanoseconds> gaps;
+    {
+        const std::lock_guard lock(impl_->mutex);
+        gaps.assign(impl_->gaps.begin(),
+                    impl_->gaps.begin() + static_cast<std::ptrdiff_t>(impl_->gap_count));
+    }
+    return core::polling_period(gaps);
 }
 
 core::RawMotion RawMouse::motion() const {

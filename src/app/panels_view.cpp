@@ -431,14 +431,17 @@ void render_history(Canvas& c, const core::Theme& th, const core::Profile& profi
                         r.when.minute, core::run_title(profile.scenarios, g.options));
         // У 3D промахи — и фальстарты, и выстрелы мимо: подпись — как в
         // панели замера.
+        // Реакция — чистая (D-75); замер, где вычесть было нечего, —
+        // с пометкой.
         if (g.options.stimulus == core::Stimulus::Peek) {
-            text += core::trf("{:.0f} мс, промахов {}", g.median_reaction_ms, g.misses);
+            text += core::trf("{:.0f} мс, промахов {}", g.median_net_ms, g.misses);
         } else if (core::lower_is_better(g.options)) {
-            text += core::trf("{:.0f} мс, фальстартов {}", g.median_reaction_ms, g.misses);
+            text += core::trf("{:.0f} мс, фальстартов {}", g.median_net_ms, g.misses);
         } else {
             text += core::trf("{} очков, {}%, {:.0f} мс", g.score, one_decimal(g.accuracy),
-                              g.avg_reaction_ms);
+                              g.avg_net_ms);
         }
+        if (g.hits > 0 && !core::deducted(g)) text += core::tr(" · без вычета");
         // Поле замера — если не 800×600 (D-52).
         if (g.field != core::Field{}) text += core::trf(" · поле {}×{}", g.field.w, g.field.h);
         c.text_centered(row.x1, row.y1, row.x2, row.y1 + 19, fit_text(c, text, row.x2 - row.x1),
