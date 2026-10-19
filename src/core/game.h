@@ -88,9 +88,9 @@ struct GameSummary {
     double display_ms = 0.0;  ///< средний вычет вывода кадра у них, мс
     double input_ms = 0.0;  ///< вычет опроса мыши у каждой реакции, мс
     double precision = 0.0;  ///< средняя точность попаданий, %
-    int catch_trials = 0;    ///< пустых проб (D-83): сигнал так и не загорелся
-    int catch_clicks = 0;    ///< щелчков в окне пустой пробы — тоже фальстарты
-    int duration_ms = 0;     ///< от начала до конца замера
+    int catch_trials = 0;  ///< пустых проб (D-83): сигнал так и не загорелся
+    int catch_clicks = 0;  ///< щелчков в окне пустой пробы — тоже фальстарты
+    int duration_ms = 0;  ///< от начала до конца замера
     EndReason end = EndReason::None;
     std::vector<double> reactions_ms;  ///< все реакции замера, по порядку
 };

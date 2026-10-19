@@ -242,7 +242,8 @@ TEST(Runs, OldHeaderIsUpgradedLinesKept) {
                                              std::string(kRunsHeader) + "\n"));
     EXPECT_EQ(read_runs(up4.value_or("")).size(), 1U);
     const std::string v5 = std::string(kRunsVersionLineV5) + "\n" + std::string(kRunsHeaderV5) +
-                           "\n" + old_line + ",800,600,1,0,doorway,any,1,300.00,300.00,0,0.00,0.0000\n";
+                           "\n" + old_line +
+                           ",800,600,1,0,doorway,any,1,300.00,300.00,0,0.00,0.0000\n";
     const std::optional<std::string> up5 = upgrade_runs_header(v5, "\n");
     ASSERT_TRUE(up5.has_value());
     EXPECT_TRUE(up5.value_or("").starts_with(std::string(kRunsVersionLine) + "\n" +
