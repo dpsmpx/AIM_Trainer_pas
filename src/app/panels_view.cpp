@@ -339,7 +339,8 @@ void render_records(Canvas& c, const core::Theme& th, const core::Profile& profi
     bool any_replay = false;
     const auto total = static_cast<int>(all.size());
     for (int i = 0; i < std::min(core::kRecordsRows, total - scroll); ++i) {
-        const core::ComboStats& st = all.at(static_cast<std::size_t>(scroll + i));
+        const int at = scroll + i;
+        const core::ComboStats& st = all.at(static_cast<std::size_t>(at));
         const Rect row = core::records_row(i);
         const int y = row.y1;
         const bool replay = files.has_replay(st.options);
@@ -408,7 +409,8 @@ void render_history(Canvas& c, const core::Theme& th, const core::Profile& profi
     const auto& runs = profile.runs;
     const auto total = static_cast<int>(runs.size());
     for (int i = 0; i < std::min(core::kHistoryRows, total - scroll); ++i) {
-        const core::RunRecord& r = runs.at(static_cast<std::size_t>(total - 1 - scroll - i));
+        const int at = total - 1 - scroll - i;
+        const core::RunRecord& r = runs.at(static_cast<std::size_t>(at));
         const core::GameSummary& g = r.summary;
         const Rect row = core::history_row(i);
         std::string text = std::format("{:02}.{:02} {:02}:{:02}  {}  ", r.when.day, r.when.month,

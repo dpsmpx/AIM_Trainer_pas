@@ -30,36 +30,65 @@ SDL_FColor to_fcolor(core::Rgba c, float coverage = 1.0F) {
             static_cast<float>(c.a) / 255.0F * std::clamp(coverage, 0.0F, 1.0F)};
 }
 
-// Сборщик треугольников одного вызова SDL_RenderGeometry.
+// Буферы фигур — одни на все кадры: после первых кадров фигура не
+// выделяет памяти (AUD-39, D-69). Рисует один поток — главный.
+struct Scratch {
+    std::vector<SDL_Vertex> vertices;
+    std::vector<int> indices;
+    std::vector<Pt> points;  // контур фигуры
+    std::vector<int> inner;
+    std::vector<int> outer;
+    std::vector<std::array<int, 4>> ring;
+    bool batching = false;  // Canvas::begin_batch: фигуры копятся до end_batch
+};
+
+Scratch& scratch() {
+    static Scratch s;
+    return s;
+}
+
+// Сборщик треугольников одного вызова SDL_RenderGeometry; в пакете —
+// треугольники копятся к прежним и рисуются в Canvas::end_batch.
 class Mesh {
 public:
-    int vertex(Pt p, SDL_FColor c) {
-        vertices_.push_back({{p.x, p.y}, c, {0, 0}});
-        return static_cast<int>(vertices_.size()) - 1;
+    Mesh() : s_(scratch()) {
+        if (s_.batching) return;
+        s_.vertices.clear();
+        s_.indices.clear();
     }
-    void triangle(int a, int b, int c) { indices_.insert(indices_.end(), {a, b, c}); }
+    int vertex(Pt p, SDL_FColor c) {
+        s_.vertices.push_back({{p.x, p.y}, c, {0, 0}});
+        return static_cast<int>(s_.vertices.size()) - 1;
+    }
+    void triangle(int a, int b, int c) { s_.indices.insert(s_.indices.end(), {a, b, c}); }
     void quad(int a, int b, int c, int d) {  // a-b — одна сторона, d-c — другая
         triangle(a, b, c);
         triangle(a, c, d);
     }
     void draw(SDL_Renderer* r) const {
-        if (indices_.empty()) return;
-        SDL_RenderGeometry(r, nullptr, vertices_.data(), static_cast<int>(vertices_.size()),
-                           indices_.data(), static_cast<int>(indices_.size()));
+        if (!s_.batching) flush(r);
+    }
+    /// Нарисовать накопленное одним вызовом и начать с чистого.
+    static void flush(SDL_Renderer* r) {
+        Scratch& s = scratch();
+        if (!s.indices.empty())
+            SDL_RenderGeometry(r, nullptr, s.vertices.data(), static_cast<int>(s.vertices.size()),
+                               s.indices.data(), static_cast<int>(s.indices.size()));
+        s.vertices.clear();
+        s.indices.clear();
     }
 
 private:
-    std::vector<SDL_Vertex> vertices_;
-    std::vector<int> indices_;
+    Scratch& s_;
 };
 
 // Точки эллипса с центром (cx, cy) и полуосями rx, ry — по часовой стрелке
-// в координатах окна.
-std::vector<Pt> ellipse_points(float cx, float cy, float rx, float ry) {
+// в координатах окна; в общем буфере контура.
+const std::vector<Pt>& ellipse_points(float cx, float cy, float rx, float ry) {
     const float r = std::max(rx, ry);
     const int n = std::clamp(static_cast<int>(r * 1.5F), 16, 128);
-    std::vector<Pt> pts;
-    pts.reserve(static_cast<std::size_t>(n));
+    std::vector<Pt>& pts = scratch().points;
+    pts.clear();
     for (int i = 0; i < n; ++i) {
         const double a = 2.0 * std::numbers::pi * i / n;
         pts.push_back(
@@ -69,8 +98,9 @@ std::vector<Pt> ellipse_points(float cx, float cy, float rx, float ry) {
 }
 
 // Контур скруглённого прямоугольника, как CreatePathForDrawRoundRect
-// GraphABC: стороны x1…x2−1 и y1…y2−1, углы — четверти эллипса w×h.
-std::vector<Pt> round_rect_points(int x1, int y1, int x2, int y2, int w, int h) {
+// GraphABC: стороны x1…x2−1 и y1…y2−1, углы — четверти эллипса w×h; в
+// общем буфере контура.
+const std::vector<Pt>& round_rect_points(int x1, int y1, int x2, int y2, int w, int h) {
     if (x1 > x2) std::swap(x1, x2);
     if (y1 > y2) std::swap(y1, y2);
     const float left = static_cast<float>(x1) + kPixelCenter;
@@ -79,8 +109,12 @@ std::vector<Pt> round_rect_points(int x1, int y1, int x2, int y2, int w, int h) 
     const float bottom = static_cast<float>(y2 - 1) + kPixelCenter;
     const float rx = std::min(static_cast<float>(w) / 2.0F, (right - left) / 2.0F);
     const float ry = std::min(static_cast<float>(h) / 2.0F, (bottom - top) / 2.0F);
-    std::vector<Pt> pts;
-    if (rx <= 0 || ry <= 0) return {{left, top}, {right, top}, {right, bottom}, {left, bottom}};
+    std::vector<Pt>& pts = scratch().points;
+    pts.clear();
+    if (rx <= 0 || ry <= 0) {
+        pts.insert(pts.end(), {{left, top}, {right, top}, {right, bottom}, {left, bottom}});
+        return pts;
+    }
     const int steps = std::clamp(static_cast<int>(std::max(rx, ry)), 2, 16);
     const auto corner = [&](float cx, float cy, double from_deg) {
         for (int i = 0; i <= steps; ++i) {
@@ -134,8 +168,10 @@ void fill_convex(SDL_Renderer* r, const std::vector<Pt>& p, core::Rgba color) {
     center = {center.x / static_cast<float>(p.size()), center.y / static_cast<float>(p.size())};
     const int c = mesh.vertex(center, solid);
     const std::size_t n = p.size();
-    std::vector<int> inner(n);
-    std::vector<int> outer(n);
+    std::vector<int>& inner = scratch().inner;
+    std::vector<int>& outer = scratch().outer;
+    inner.resize(n);
+    outer.resize(n);
     for (std::size_t i = 0; i < n; ++i) {
         const Pt o = outward(p, i);
         Pt in{p[i].x - o.x * kFeather, p[i].y - o.y * kFeather};
@@ -165,7 +201,8 @@ void stroke_closed(SDL_Renderer* r, const std::vector<Pt>& p, float width, core:
     const SDL_FColor clear = to_fcolor(color, 0);
     Mesh mesh;
     const std::size_t n = p.size();
-    std::vector<std::array<int, 4>> ring(n);
+    std::vector<std::array<int, 4>>& ring = scratch().ring;
+    ring.resize(n);
     for (std::size_t i = 0; i < n; ++i) {
         const Pt o = outward(p, i);
         const auto at = [&](float d) { return Pt{p[i].x + o.x * d, p[i].y + o.y * d}; };
@@ -278,8 +315,8 @@ void Canvas::fill_circle(int x, int y, int r, core::Rgba color) {
 }
 
 void Canvas::fill_polygon(std::span<const IntPoint> points, core::Rgba color) {
-    std::vector<Pt> pts;
-    pts.reserve(points.size());
+    std::vector<Pt>& pts = scratch().points;
+    pts.clear();
     for (const IntPoint& p : points)
         pts.push_back(gdi(p.x, p.y));
     fill_convex(renderer_, pts, color);
@@ -289,8 +326,8 @@ void Canvas::fill_polygon_sharp(std::span<const IntPoint> points, core::Rgba col
     if (points.size() < 3 || color.a == 0) return;
     Mesh mesh;
     const SDL_FColor solid = to_fcolor(color);
-    std::vector<int> v;
-    v.reserve(points.size());
+    std::vector<int>& v = scratch().inner;
+    v.clear();
     for (const IntPoint& p : points)
         v.push_back(mesh.vertex(gdi(p.x, p.y), solid));
     for (std::size_t i = 1; i + 1 < v.size(); ++i)
@@ -324,6 +361,16 @@ void Canvas::polyline(std::span<const IntPoint> points, Pen pen) {
         stroke_segment(mesh, gdi(points[i].x, points[i].y), gdi(points[i + 1].x, points[i + 1].y),
                        static_cast<float>(pen.width), pen.color);
     mesh.draw(renderer_);
+}
+
+void Canvas::begin_batch() {
+    Mesh::flush(renderer_);
+    scratch().batching = true;
+}
+
+void Canvas::end_batch() {
+    scratch().batching = false;
+    Mesh::flush(renderer_);
 }
 
 void Canvas::note_language(std::string_view s) {

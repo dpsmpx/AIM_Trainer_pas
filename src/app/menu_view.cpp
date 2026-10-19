@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <format>
 #include <numbers>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -304,6 +305,8 @@ void draw_smooth_curve(Canvas& c, std::span<const IntPoint> pts, Pen pen) {
         c.line(pts[0].x, pts[0].y, pts[1].x, pts[1].y, pen);
         return;
     }
+    // Кривые всех отрезков — одним вызовом отрисовки (D-69).
+    c.begin_batch();
     for (std::size_t i = 0; i + 1 < n; ++i) {
         const IntPoint p0 = pts[i];
         const IntPoint p1 = pts[i + 1];
@@ -317,6 +320,7 @@ void draw_smooth_curve(Canvas& c, std::span<const IntPoint> pts, Pen pen) {
         bezier(c, p0, {p0.x + t0.x / 3, p0.y + t0.y / 3}, {p1.x - t1.x / 3, p1.y - t1.y / 3}, p1,
                pen);
     }
+    c.end_batch();
 }
 
 void MenuView::enter(core::Random& rng, core::Nanoseconds now) {
@@ -339,22 +343,30 @@ void MenuView::render_particles(Canvas& c, const core::Theme& theme, const core:
     // Эффекты меню выключены — ни частиц, ни связей, ни линий к курсору (D-47).
     if (!profile.settings.menu_effects) return;
     const auto& items = particles_.items();
+    // Связь — только ближе limit: дальние отсеиваются без корня; ближним —
+    // то же расстояние, что и прежде (hypot), и та же прозрачность (D-69).
+    const auto link = [](double dx, double dy, double limit) -> std::optional<int> {
+        if (dx * dx + dy * dy > limit * limit * (1.0 + 1e-9)) return std::nullopt;
+        return core::link_alpha(std::hypot(dx, dy), limit);
+    };
+    // Связи и точки — одним вызовом отрисовки, в прежнем порядке (AUD-39).
+    c.begin_batch();
     for (const core::Particle& p : items) {
-        const double dist = std::hypot(p.x - mouse.x, p.y - mouse.y);
-        if (const auto alpha = core::link_alpha(dist, core::kCursorLink))
+        if (const auto alpha = link(p.x - mouse.x, p.y - mouse.y, core::kCursorLink))
             c.line(round_int(p.x), round_int(p.y), round_int(mouse.x), round_int(mouse.y),
                    {.color = with_alpha(theme.particles, *alpha)});
     }
     for (std::size_t i = 0; i + 1 < items.size(); ++i) {
         for (std::size_t j = i + 1; j < items.size(); ++j) {
-            const double dist = std::hypot(items[i].x - items[j].x, items[i].y - items[j].y);
-            if (const auto alpha = core::link_alpha(dist, core::kParticleLink))
+            if (const auto alpha =
+                    link(items[i].x - items[j].x, items[i].y - items[j].y, core::kParticleLink))
                 c.line(round_int(items[i].x), round_int(items[i].y), round_int(items[j].x),
                        round_int(items[j].y), {.color = with_alpha(theme.particles, *alpha)});
         }
     }
     for (const core::Particle& p : items)
         c.fill_circle(round_int(p.x), round_int(p.y), 3, faded(theme.particles, 60.0 / 255));
+    c.end_batch();
 }
 
 void MenuView::render_plate(Canvas& c, const core::Theme& theme, std::string_view title, int kind,

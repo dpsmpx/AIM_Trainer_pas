@@ -257,8 +257,8 @@ void Menu::click_records(Vec2 p) {
     const int rows = std::min(kRecordsRows, static_cast<int>(all.size()) - records_scroll_);
     for (int i = 0; i < rows; ++i) {
         if (records_row(i).contains(p)) {
-            const auto at = static_cast<std::size_t>(records_scroll_ + i);
-            requests_.emplace_back(PlayReplay{all.at(at).options});
+            const int at = records_scroll_ + i;
+            requests_.emplace_back(PlayReplay{all.at(static_cast<std::size_t>(at)).options});
             return;
         }
     }
