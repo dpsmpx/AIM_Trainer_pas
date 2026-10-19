@@ -2,13 +2,15 @@
 # Проверка C++-версии одной командой (D-19, D-25) — перед каждым коммитом с
 # кодом C++; итог в конце — в описание PR (D-07).
 #
-#   tools/check_cpp.sh              документы, оформление, слои, скрипты;
+#   tools/check_cpp.sh              документы, перевод, оформление, слои, скрипты;
 #                                   сборка и тесты всех пресетов сессии
 #   tools/check_cpp.sh --fix        то же, но оформление clang-format правится
 #   tools/check_cpp.sh ПРЕСЕТ…      только эти пресеты (остальные проверки — всегда)
 #
 # Пресеты сессии: linux-gcc, linux-clang, linux-asan, linux-tidy (clang-tidy
-# при сборке, замечание — ошибка), windows-cross (llvm-mingw, тесты под Wine).
+# при сборке, замечание — ошибка), linux-tsan (ThreadSanitizer: поток звука,
+# диалог папки), windows-cross (llvm-mingw, тесты под Wine). Покрытие —
+# отдельно: tools/helpers/coverage.sh.
 # Инструменты ставит tools/setup_env.sh; его env.sh подключается сам.
 # Журналы — build/check/. Код возврата: 0 — всё зелёное, 1 — есть провал.
 set -uo pipefail
@@ -20,13 +22,13 @@ ENV_FILE="${AIM_TOOLS_DIR:-$HOME/.local/share/aim-trainer-tools}/env.sh"
 # shellcheck source=/dev/null
 [ -f "$ENV_FILE" ] && source "$ENV_FILE"
 
-ALL_PRESETS=(linux-gcc linux-clang linux-asan linux-tidy windows-cross)
+ALL_PRESETS=(linux-gcc linux-clang linux-asan linux-tidy linux-tsan windows-cross)
 FIX=0
 PRESETS=()
 for arg in "$@"; do
     case "$arg" in
         --fix) FIX=1 ;;
-        -h|--help) sed -n '2,15p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,17p' "$0"; exit 0 ;;
         -*) echo "неизвестный ключ: $arg" >&2; exit 2 ;;
         *)
             if [[ " ${ALL_PRESETS[*]} " != *" $arg "* ]]; then
@@ -65,6 +67,14 @@ if python3 tools/check_docs.py >"$LOGS/docs.log" 2>&1; then
 else
     cat "$LOGS/docs.log"
     result "документы (tools/check_docs.py)" "есть находки"
+fi
+
+# ---- Перевод интерфейса (D-54) ----
+if python3 tools/check_lang.py >"$LOGS/lang.log" 2>&1; then
+    result "перевод (tools/check_lang.py)" "зелёное"
+else
+    cat "$LOGS/lang.log"
+    result "перевод (tools/check_lang.py)" "есть находки"
 fi
 
 # ---- Оформление ----

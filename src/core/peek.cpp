@@ -1,0 +1,454 @@
+#include "core/peek.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <limits>
+#include <numbers>
+
+namespace aim::core {
+
+namespace {
+
+double radians(double degrees) {
+    return degrees * std::numbers::pi / 180.0;
+}
+
+double seconds(Nanoseconds value) {
+    return static_cast<double>(value) / 1e9;
+}
+
+Nanoseconds after(double s) {
+    return static_cast<Nanoseconds>(std::llround(std::max(s, 0.0) * 1e9));
+}
+
+double length(Vec3 a) {
+    return std::sqrt(a.x * a.x + a.y * a.y + a.z * a.z);
+}
+
+// Точка на глубине z на прямой из from через (x, cz) — луч взгляда игрока
+// мимо угла укрытия; from — перед углом (from.z < cz).
+double past_corner(Spot from, double x, double cz, double z) {
+    return from.x + (x - from.x) * (z - from.z) / (cz - from.z);
+}
+
+// Видимый из from край прохода на глубине z справа (side > 0) или слева:
+// ближний к середине из лучей мимо переднего и заднего угла стены. Из
+// начала замера — луч через задний угол, kGapHalf · z / kWallFar.
+double gap_edge(int side, double z, Spot from) {
+    const double x = side > 0 ? kGapHalf : -kGapHalf;
+    const double front = past_corner(from, x, kWallNear, z);
+    const double back = past_corner(from, x, kWallFar, z);
+    return side > 0 ? std::min(front, back) : std::max(front, back);
+}
+
+// Тень ящика c из from на глубине противника z (его тело — от
+// z − kBodyHalfDepth до z + kBodyHalfDepth): левый и правый край.
+struct Shade {
+    double left = 0.0;
+    double right = 0.0;
+};
+Shade crate_shade(const Crate& c, double z, Spot from) {
+    Shade shade{std::numeric_limits<double>::infinity(), -std::numeric_limits<double>::infinity()};
+    for (const double cx : {c.x - kCrateHalfWidth, c.x + kCrateHalfWidth})
+        for (const double cz : {c.z - kCrateHalfDepth, c.z + kCrateHalfDepth})
+            for (const double ez : {z - kBodyHalfDepth, z + kBodyHalfDepth}) {
+                shade.left = std::min(shade.left, past_corner(from, cx, cz, ez));
+                shade.right = std::max(shade.right, past_corner(from, cx, cz, ez));
+            }
+    return shade;
+}
+
+// Ящики — от ближних к дальним: ящики одной дальности идут подряд.
+constexpr bool crates_by_depth() {
+    for (std::size_t i = 1; i < kCrates.size(); ++i)
+        if (kCrates.at(i).z < kCrates.at(i - 1).z) return false;
+    return true;
+}
+static_assert(crates_by_depth());
+
+bool inside(const Box& b, Vec3 p) {
+    return p.x >= b.min.x && p.x <= b.max.x && p.y >= b.min.y && p.y <= b.max.y && p.z >= b.min.z &&
+           p.z <= b.max.z;
+}
+
+Box crate_box(const Crate& c) {
+    return {{c.x - kCrateHalfWidth, 0.0, c.z - kCrateHalfDepth},
+            {c.x + kCrateHalfWidth, kCrateHeight, c.z + kCrateHalfDepth}};
+}
+
+// Стены вокруг сцены: слева, справа, спереди и сзади, толщиной 1 м.
+std::vector<Box> walls_around(double half_width, double back_z, double far_z, double height) {
+    const double w = half_width;
+    return {
+        {{-w - 1, 0.0, back_z - 1}, {-w, height, far_z + 1}},
+        {{w, 0.0, back_z - 1}, {w + 1, height, far_z + 1}},
+        {{-w - 1, 0.0, far_z}, {w + 1, height, far_z + 1}},
+        {{-w - 1, 0.0, back_z - 1}, {w + 1, height, back_z}},
+    };
+}
+
+Scene doorway_scene() {
+    Scene s;
+    constexpr double kBack = -4.0;
+    constexpr double kFar = 12.4;
+    s.floor = {{-kWallHalfWidth, -0.1, kBack}, {kWallHalfWidth, 0.0, kFar}};
+    s.bounds = walls_around(kWallHalfWidth, kBack, kFar, 4.0);
+    s.obstacles = {
+        {{-kWallHalfWidth, 0.0, kWallNear}, {-kGapHalf, kWallHeight, kWallFar}},
+        {{kGapHalf, 0.0, kWallNear}, {kWallHalfWidth, kWallHeight, kWallFar}},
+    };
+    return s;
+}
+
+Scene yard_scene() {
+    Scene s;
+    constexpr double kHalf = 15.0;
+    constexpr double kBack = -5.0;
+    constexpr double kFar = 55.0;
+    s.floor = {{-kHalf, -0.1, kBack}, {kHalf, 0.0, kFar}};
+    s.bounds = walls_around(kHalf, kBack, kFar, 4.0);
+    for (const Crate& c : kCrates)
+        s.obstacles.push_back(crate_box(c));
+    return s;
+}
+
+// Круг игрока в at задевает коробку b в плане.
+bool touches(Spot at, const Box& b) {
+    const Vec3 n = nearest_on(b, {at.x, b.min.y, at.z});
+    return std::hypot(at.x - n.x, at.z - n.z) < kPlayerRadius;
+}
+
+bool blocked(Spot at, const Scene& s) {
+    const auto hit = [&](const Box& b) { return touches(at, b); };
+    return std::any_of(s.bounds.begin(), s.bounds.end(), hit) ||
+           std::any_of(s.obstacles.begin(), s.obstacles.end(), hit);
+}
+
+// Ближняя коробка сцены на луче: расстояние; нет — бесконечность.
+double scene_hit(const Scene& s, Vec3 from, Vec3 dir) {
+    double nearest = std::numeric_limits<double>::infinity();
+    const auto check = [&](const Box& b) {
+        if (const std::optional<double> d = ray_box(from, dir, b)) nearest = std::min(nearest, *d);
+    };
+    check(s.floor);
+    for (const Box& b : s.bounds)
+        check(b);
+    for (const Box& b : s.obstacles)
+        check(b);
+    return nearest;
+}
+
+// Из глаз игрока в at точку p не закрывает сцена s.
+bool clear_line(const Scene& s, Spot at, Vec3 p) {
+    const Vec3 from = eye(at);
+    const Vec3 to{p.x - from.x, p.y - from.y, p.z - from.z};
+    const double d = length(to);
+    return scene_hit(s, from, {to.x / d, to.y / d, to.z / d}) >= d - 1e-6;
+}
+
+// Хоть одна точка противника e видна из at сквозь сцену s и проходит
+// on_screen: точки передней грани тела (передняя — та, что к игроку),
+// середина головы и четыре вертикальных ребра тела. Из-за угла первой
+// выходит боковая грань, её дальнее ребро — раньше передней грани: без рёбер
+// показ запаздывал на кадры (D-12). Видна точка коробки сквозь сцену — видна
+// и коробка: луч к точке входит в неё через грань к игроку.
+template <typename OnScreen>
+bool any_seen(const Enemy& e, const Scene& s, Spot at, OnScreen on_screen) {
+    const auto seen = [&](Vec3 p) { return on_screen(p) && clear_line(s, at, p); };
+    constexpr double kInset = 0.02;
+    const Box& b = e.body;
+    const double z = eye(at).z <= b.min.z ? b.min.z : b.max.z;
+    const std::array<double, 3> heights{0.1, 0.7, kBodyHeight - 0.05};
+    for (const double x : {b.min.x + kInset, (b.min.x + b.max.x) / 2, b.max.x - kInset})
+        for (const double y : heights)
+            if (seen({x, y, z})) return true;
+    if (seen(head_center(e))) return true;
+    for (const double x : {b.min.x + kInset, b.max.x - kInset})
+        for (const double ez : {b.min.z + kInset, b.max.z - kInset})
+            for (const double y : heights)
+                if (seen({x, y, ez})) return true;
+    return false;
+}
+
+}  // namespace
+
+View turned(View v, double dx, double dy, double sensitivity) {
+    const double k = sensitivity * kDegreesPerCount;
+    v.pitch = std::clamp(v.pitch - dy * k, -kMaxPitch, kMaxPitch);
+    v.yaw = std::remainder(v.yaw + dx * k, 360.0);
+    if (v.yaw <= -180.0) v.yaw += 360.0;
+    return v;
+}
+
+Vec3 eye(Spot at) {
+    return {at.x, kEyeHeight, at.z};
+}
+
+Vec3 direction(View v) {
+    const double yaw = radians(v.yaw);
+    const double pitch = radians(v.pitch);
+    return {std::sin(yaw) * std::cos(pitch), std::sin(pitch), std::cos(yaw) * std::cos(pitch)};
+}
+
+View view_at(Vec3 p, Spot at) {
+    const Vec3 e = eye(at);
+    const double dx = p.x - e.x;
+    const double dy = p.y - e.y;
+    const double dz = p.z - e.z;
+    constexpr double kDegrees = 180.0 / std::numbers::pi;
+    return {std::atan2(dx, dz) * kDegrees, std::atan2(dy, std::hypot(dx, dz)) * kDegrees};
+}
+
+Vec3 to_view(Vec3 p, View v, Spot at) {
+    const Vec3 e = eye(at);
+    const Vec3 q{p.x - e.x, p.y - e.y, p.z - e.z};
+    const double yaw = radians(v.yaw);
+    const double pitch = radians(v.pitch);
+    // Сначала рыскание (вокруг y), потом тангаж (вокруг новой оси x).
+    const double x1 = q.x * std::cos(yaw) - q.z * std::sin(yaw);
+    const double z1 = q.x * std::sin(yaw) + q.z * std::cos(yaw);
+    const double y2 = q.y * std::cos(pitch) - z1 * std::sin(pitch);
+    const double z2 = q.y * std::sin(pitch) + z1 * std::cos(pitch);
+    return {x1, y2, z2};
+}
+
+std::optional<Vec2> project_view(Vec3 c, Field f) {
+    if (c.z < kNearPlane) return std::nullopt;
+    const double focal = (f.h / 2.0) / kHalfFovTan;
+    return Vec2{f.w / 2.0 + focal * c.x / c.z, f.h / 2.0 - focal * c.y / c.z};
+}
+
+std::optional<Vec2> project(Vec3 p, View v, Field f, Spot at) {
+    return project_view(to_view(p, v, at), f);
+}
+
+Vec3 nearest_on(const Box& b, Vec3 p) {
+    return {std::clamp(p.x, b.min.x, b.max.x), std::clamp(p.y, b.min.y, b.max.y),
+            std::clamp(p.z, b.min.z, b.max.z)};
+}
+
+std::optional<double> ray_box(Vec3 origin, Vec3 dir, const Box& b) {
+    double near = 0.0;
+    double far = std::numeric_limits<double>::infinity();
+    const auto slab = [&](double o, double d, double lo, double hi) {
+        if (std::abs(d) < 1e-12) return o >= lo && o <= hi;
+        double t1 = (lo - o) / d;
+        double t2 = (hi - o) / d;
+        if (t1 > t2) std::swap(t1, t2);
+        near = std::max(near, t1);
+        far = std::min(far, t2);
+        return near <= far;
+    };
+    if (!slab(origin.x, dir.x, b.min.x, b.max.x) || !slab(origin.y, dir.y, b.min.y, b.max.y) ||
+        !slab(origin.z, dir.z, b.min.z, b.max.z))
+        return std::nullopt;
+    return near;
+}
+
+const Scene& scene_of(Arena a) {
+    static const Scene doorway = doorway_scene();
+    static const Scene yard = yard_scene();
+    return a == Arena::Yard ? yard : doorway;
+}
+
+CrateSpan crates_of(Range r) {
+    double from = kNearFrom;
+    double to = kFarTo;
+    switch (r) {
+        case Range::Near: to = kMidFrom; break;
+        case Range::Mid:
+            from = kMidFrom;
+            to = kFarFrom;
+            break;
+        case Range::Far: from = kFarFrom; break;
+        case Range::Any: break;
+    }
+    // Ящики — по глубине противника за ними; одной дальности — подряд.
+    CrateSpan span{-1, -1};
+    for (int i = 0; i < static_cast<int>(kCrates.size()); ++i) {
+        const double z = enemy_depth(kCrates.at(static_cast<std::size_t>(i)));
+        if (z < from || z >= to) continue;
+        if (span.first < 0) span.first = i;
+        span.end = i + 1;
+    }
+    return span;
+}
+
+Spot walked(Spot at, std::uint8_t keys, double yaw, Nanoseconds dt, const Scene& s) {
+    double forward = 0.0;
+    double right = 0.0;
+    if ((keys & kWalkForward) != 0) forward += 1.0;
+    if ((keys & kWalkBack) != 0) forward -= 1.0;
+    if ((keys & kWalkRight) != 0) right += 1.0;
+    if ((keys & kWalkLeft) != 0) right -= 1.0;
+    const double norm = std::hypot(forward, right);
+    if (norm == 0.0 || dt == 0) return at;
+    // Вперёд — (sin, cos) рыскания, вправо — (cos, −sin).
+    const double r = radians(yaw);
+    const double dx = (right * std::cos(r) + forward * std::sin(r)) / norm;
+    const double dz = (-right * std::sin(r) + forward * std::cos(r)) / norm;
+    // Мелкими шагами, по осям отдельно: сквозь тонкую стену не проскочить,
+    // вдоль стены — скользить.
+    constexpr double kStep = 0.05;
+    const double distance = kWalkSpeed * seconds(dt);
+    const int steps = std::max(1, static_cast<int>(std::ceil(distance / kStep)));
+    const double step = distance / steps;
+    for (int i = 0; i < steps; ++i) {
+        const Spot along_x{at.x + dx * step, at.z};
+        if (!blocked(along_x, s)) at = along_x;
+        const Spot along_z{at.x, at.z + dz * step};
+        if (!blocked(along_z, s)) at = along_z;
+    }
+    return at;
+}
+
+Enemy enemy_at(double x, double z) {
+    return {.body = {{x - kBodyHalfWidth, 0.0, z - kBodyHalfDepth},
+                     {x + kBodyHalfWidth, kBodyHeight, z + kBodyHalfDepth}},
+            .head = {{x - kHeadHalf, kBodyHeight, z - kHeadHalf},
+                     {x + kHeadHalf, kHeadTop, z + kHeadHalf}}};
+}
+
+Vec3 head_center(const Enemy& e) {
+    return {(e.head.min.x + e.head.max.x) / 2, (e.head.min.y + e.head.max.y) / 2,
+            (e.head.min.z + e.head.max.z) / 2};
+}
+
+Peek Peek::start(Arena arena, Range range, Nanoseconds start, Nanoseconds exposure, bool moving,
+                 Random& rng, Spot from) {
+    Peek p;
+    p.arena_ = arena;
+    p.side_ = rng.between(0, 1) == 0 ? -1 : 1;
+    const double side = p.side_;
+    if (arena == Arena::Doorway) {
+        // Края — с места игрока перед стеной; из прохода и из-за стены — из
+        // начала замера: оттуда выход не честен, Game возьмёт другой.
+        const Spot at = from.z < kWallNear - kPlayerRadius ? from : Spot{};
+        p.z_ = kEnemyNearZ + rng.unit() * (kEnemyFarZ - kEnemyNearZ);
+        const double right = gap_edge(1, p.z_, at);
+        const double left = gap_edge(-1, p.z_, at);
+        // За стеной — целиком; на виду — целиком, на случайном шаге от края;
+        // ходит по проходу от края до края.
+        const double step = rng.unit() * 0.6;
+        const double inner_right = right - kBodyHalfWidth - 0.1;
+        const double inner_left = left + kBodyHalfWidth + 0.1;
+        if (side > 0) {
+            p.hidden_x_ = right + kBodyHalfWidth + 0.3;
+            p.out_x_ = inner_right - step;
+            p.near_x_ = inner_right;
+            p.far_x_ = inner_left;
+        } else {
+            p.hidden_x_ = left - kBodyHalfWidth - 0.3;
+            p.out_x_ = inner_left + step;
+            p.near_x_ = inner_left;
+            p.far_x_ = inner_right;
+        }
+    } else {
+        // За ящиком дальности — в его тени с места игрока (игрок за ящиком
+        // или вровень — тень из начала замера); выходит вбок из тени
+        // целиком, на случайном шаге от края; ходит дальше от ящика и
+        // обратно.
+        const CrateSpan span = crates_of(range);
+        p.crate_ = rng.between(span.first, span.end - 1);
+        const Crate& crate = kCrates.at(static_cast<std::size_t>(p.crate_));
+        p.z_ = enemy_depth(crate);
+        const Spot at = from.z < crate.z - kCrateHalfDepth - kPlayerRadius ? from : Spot{};
+        const Shade shade = crate_shade(crate, p.z_, at);
+        p.hidden_x_ = (shade.left + shade.right) / 2;
+        const double edge = side < 0 ? shade.left : shade.right;
+        p.out_x_ = edge + side * (kBodyHalfWidth + 0.1 + rng.unit() * 0.5);
+        p.near_x_ = p.out_x_;
+        p.far_x_ = p.out_x_ + side * 1.5;
+    }
+    // Противник — внутри сцены: в краевую стену не заходит.
+    const double limit = scene_of(arena).floor.max.x - kBodyHalfWidth - 0.2;
+    for (double* x : {&p.hidden_x_, &p.out_x_, &p.near_x_, &p.far_x_})
+        *x = std::clamp(*x, -limit, limit);
+    p.moving_ = moving;
+    p.start_ = start;
+    p.out_at_ = start + after(std::abs(p.hidden_x_ - p.out_x_) / kPeekSpeed);
+    p.back_at_ = p.out_at_ + exposure;
+    p.gone_at_ = p.back_at_ + after(std::abs(p.hidden_x_ - p.standing_x(p.back_at_)) / kPeekSpeed);
+    return p;
+}
+
+Peek Peek::idle(Arena arena, Nanoseconds until) {
+    Peek p;
+    p.arena_ = arena;
+    p.start_ = until;
+    p.out_at_ = until;
+    p.back_at_ = until;
+    p.gone_at_ = until;
+    return p;
+}
+
+double Peek::standing_x(Nanoseconds t) const {
+    if (!moving_) return out_x_;
+    // Туда и обратно между near_x_ и far_x_, от out_x_ к far_x_: путь «от
+    // края к краю» развёрнут в прямую и сложен обратно.
+    const double span = std::abs(far_x_ - near_x_);
+    if (span <= 0.0) return out_x_;
+    const double toward = far_x_ > near_x_ ? 1.0 : -1.0;
+    const double walked_m = kStrafeSpeed * seconds(t > out_at_ ? t - out_at_ : 0);
+    const double folded = std::fmod(std::abs(out_x_ - near_x_) + walked_m, 2.0 * span);
+    const double along = folded <= span ? folded : 2.0 * span - folded;
+    return near_x_ + toward * along;
+}
+
+double Peek::x_at(Nanoseconds t) const {
+    if (t <= start_ || t >= gone_at_) return hidden_x_;
+    if (t < out_at_) {
+        const double share = seconds(t - start_) / seconds(out_at_ - start_);
+        return hidden_x_ + (out_x_ - hidden_x_) * share;
+    }
+    if (t < back_at_) return standing_x(t);
+    const double from = standing_x(back_at_);
+    const double share = seconds(t - back_at_) / seconds(gone_at_ - back_at_);
+    return from + (hidden_x_ - from) * share;
+}
+
+bool Peek::overlaps(const Peek& other) const {
+    if (start_ >= other.gone_at_ || other.start_ >= gone_at_) return false;
+    if (arena_ != other.arena_) return false;
+    if (arena_ == Arena::Doorway) return std::abs(z_ - other.z_) < 2 * kBodyHalfDepth + 0.2;
+    return crate_ == other.crate_;
+}
+
+bool Peek::visible(Nanoseconds t, View v, Field f, Spot at) const {
+    if (!present(t)) return false;
+    const auto on_screen = [&](Vec3 p) {
+        const std::optional<Vec2> q = project(p, v, f, at);
+        return q && q->x >= 0.0 && q->x <= f.w && q->y >= 0.0 && q->y <= f.h;
+    };
+    return any_seen(enemy_at(t), scene_of(arena_), at, on_screen);
+}
+
+bool Peek::in_sight(Nanoseconds t, Spot at) const {
+    if (!present(t)) return false;
+    return any_seen(enemy_at(t), scene_of(arena_), at, [](Vec3) { return true; });
+}
+
+bool Peek::fair_from(Spot at) const {
+    return !in_sight(start_, at) &&
+           clear_line(scene_of(arena_), at, head_center(enemy_at(out_at_)));
+}
+
+std::optional<PeekShot> Peek::shot(Nanoseconds t, View v, Spot at) const {
+    if (!present(t)) return std::nullopt;
+    const Enemy e = enemy_at(t);
+    const Vec3 from = eye(at);
+    // Глаза внутри противника (он прошёл сквозь игрока) — не попадание: луч
+    // изнутри коробки задел бы её при любом взгляде.
+    if (inside(e.head, from) || inside(e.body, from)) return std::nullopt;
+    const Vec3 dir = direction(v);
+    const double inf = std::numeric_limits<double>::infinity();
+    const double to_head = ray_box(from, dir, e.head).value_or(inf);
+    const double to_body = ray_box(from, dir, e.body).value_or(inf);
+    const double nearest = std::min(to_head, to_body);
+    if (!(nearest < scene_hit(scene_of(arena_), from, dir))) return std::nullopt;
+    return PeekShot{.where = to_head <= to_body ? PeekHit::Head : PeekHit::Body,
+                    .distance = nearest};
+}
+
+}  // namespace aim::core

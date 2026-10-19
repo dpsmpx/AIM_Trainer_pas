@@ -1,0 +1,518 @@
+#include "core/measure.h"
+
+#include <algorithm>
+#include <cmath>
+#include <format>
+
+#include "core/lang.h"
+#include "core/rules.h"
+
+namespace aim::core {
+
+namespace {
+
+// Дальность для игрока.
+std::string_view range_text(Range r) {
+    switch (r) {
+        case Range::Near: return "близко";
+        case Range::Mid: return "средне";
+        case Range::Far: return "далеко";
+        case Range::Any: break;
+    }
+    return "любая";
+}
+
+}  // namespace
+
+const std::array<Preset, kPresetCount> kPresets{{
+    {"Реакция на цвет",
+     "Окно меняет цвет через случайную паузу — щёлкни как можно быстрее. Щелчок раньше — "
+     "фальстарт.",
+     {.stimulus = Stimulus::Screen, .ending = Ending::Time},
+     1.0},
+    {"Классика",
+     "Щёлкай ЛКМ по появляющимся кругам. Чем ближе к центру — тем выше точность.",
+     {},
+     1.0},
+    {"Две кнопки",
+     "Синие круги — ЛКМ, красные — ПКМ. Проверь обе руки.",
+     {.buttons = Buttons::Two},
+     1.0},
+    {"Слежение",
+     "Удерживай курсор на движущемся круге, пока он не засчитается.",
+     {.action = Action::Hover, .moving = true, .grows = false, .bombs = false},
+     2.5},
+    {"Флик",
+     "Круг сразу полного размера и живёт недолго. Тренируй резкий перенос прицела.",
+     {.grows = false},
+     0.7},
+    {"Выглядывание",
+     "3D: противник выглядывает из-за угла. Взгляд — мышью, как в CS2; WASD — шаг; выстрел — "
+     "ЛКМ.",
+     {.stimulus = Stimulus::Peek, .bombs = false},
+     1.0},
+    {"Дальность",
+     "3D: противник выходит из-за ящика в 5–50 м. Взгляд — мышью, WASD — шаг, выстрел — ЛКМ.",
+     {.stimulus = Stimulus::Peek, .bombs = false, .arena = Arena::Yard},
+     1.0},
+}};
+
+MeasureOptions normalized(const MeasureOptions& options) {
+    MeasureOptions o = options;
+    const MeasureOptions defaults;
+    o.target_size = std::clamp(o.target_size, kMinTargetSize, kMaxTargetSize);
+    o.lifetime_ms = std::clamp(o.lifetime_ms, kMinLifetimeMs, kMaxLifetimeMs);
+    o.lives = std::clamp(o.lives, kMinLives, kMaxLives);
+    o.duration_s = std::clamp(o.duration_s, kMinDurationS, kMaxDurationS);
+    o.targets = std::clamp(o.targets, kMinTargets, kMaxTargets);
+    if (o.stimulus == Stimulus::Screen) {
+        o.action = defaults.action;
+        o.buttons = defaults.buttons;
+        o.moving = defaults.moving;
+        o.grows = defaults.grows;
+        o.bombs = defaults.bombs;
+        o.target_size = defaults.target_size;
+        o.lifetime_ms = defaults.lifetime_ms;
+        o.targets = defaults.targets;
+        o.speedup = defaults.speedup;
+    } else if (o.stimulus == Stimulus::Peek) {
+        o.action = defaults.action;
+        o.buttons = defaults.buttons;
+        o.grows = defaults.grows;
+        o.bombs = false;
+        o.target_size = defaults.target_size;
+        o.targets = std::min(o.targets, kMaxEnemies);
+        // Дальность — только у площадки.
+        if (o.arena == Arena::Doorway) o.range = defaults.range;
+    } else if (o.action == Action::Hover) {
+        o.buttons = Buttons::Left;
+        o.bombs = false;
+    }
+    if (o.ending == Ending::Lives) {
+        o.duration_s = defaults.duration_s;
+    } else {
+        o.lives = defaults.lives;
+        o.speedup = defaults.speedup;
+    }
+    if (o.stimulus != Stimulus::Peek) {
+        o.arena = defaults.arena;
+        o.range = defaults.range;
+        o.walking = defaults.walking;
+    }
+    return o;
+}
+
+std::string options_key(const MeasureOptions& options) {
+    const MeasureOptions o = normalized(options);
+    std::string key = std::string(stimulus_word(o.stimulus));
+    if (o.stimulus == Stimulus::Target) {
+        key += std::format(";{};{};{};{};{};size={};life={}", action_word(o.action),
+                           buttons_word(o.buttons), o.moving ? "moving" : "still",
+                           o.grows ? "grow" : "full", o.bombs ? "bombs" : "nobombs", o.target_size,
+                           o.lifetime_ms);
+    }
+    if (o.stimulus == Stimulus::Peek) {
+        key += std::format(";{};life={}", o.moving ? "moving" : "still", o.lifetime_ms);
+        // Новые опции 3D — только когда не по умолчанию (D-60, D-61).
+        if (o.arena != Arena::Doorway) key += std::format(";{}", arena_word(o.arena));
+        if (o.range != Range::Any) key += std::format(";range={}", range_word(o.range));
+        if (!o.walking) key += ";nowalk";
+    }
+    if (o.ending == Ending::Lives) {
+        key += std::format(";lives={}", o.lives);
+    } else {
+        key += std::format(";time={}", o.duration_s);
+    }
+    if (o.targets > 1) key += std::format(";targets={}", o.targets);
+    if (o.speedup) key += ";speedup";
+    return key;
+}
+
+std::vector<std::string> describe(const MeasureOptions& options) {
+    const MeasureOptions o = normalized(options);
+    std::vector<std::string> lines;
+    lines.emplace_back(tr(o.stimulus == Stimulus::Screen ? "Стимул: смена цвета окна"
+                          : o.stimulus == Stimulus::Peek ? "Стимул: 3D"
+                                                         : "Стимул: цель"));
+    if (o.stimulus == Stimulus::Peek) {
+        lines.emplace_back(
+            tr(o.arena == Arena::Yard ? "Сцена: площадка с ящиками" : "Сцена: проход"));
+        if (o.arena == Arena::Yard) lines.push_back(trf("Дальность: {}", tr(range_text(o.range))));
+        if (o.targets > 1) lines.push_back(trf("Противников сразу: {}", o.targets));
+        lines.emplace_back(tr(o.moving ? "Движение: да" : "Движение: нет"));
+        lines.push_back(trf("На виду: {} мс", o.lifetime_ms));
+        lines.emplace_back(tr(o.walking ? "Ходьба: да" : "Ходьба: нет"));
+    }
+    if (o.stimulus == Stimulus::Target) {
+        lines.emplace_back(
+            tr(o.action == Action::Hover ? "Действие: наведение" : "Действие: щелчок"));
+        if (o.action == Action::Click)
+            lines.emplace_back(tr(o.buttons == Buttons::Four ? "Кнопки: 4 по цвету цели"
+                                  : o.buttons == Buttons::Two ? "Кнопки: по цвету цели"
+                                                              : "Кнопки: ЛКМ"));
+        lines.emplace_back(tr(o.moving ? "Движение: да" : "Движение: нет"));
+        lines.emplace_back(tr(o.grows ? "Появление: рост и сжатие" : "Появление: сразу полная"));
+        if (o.action == Action::Click) lines.emplace_back(tr(o.bombs ? "Бомбы: да" : "Бомбы: нет"));
+        lines.push_back(trf("Размер цели: {} px", o.target_size));
+        lines.push_back(trf("Жизнь цели: {} мс", o.lifetime_ms));
+        if (o.targets > 1) lines.push_back(trf("Целей сразу: {}", o.targets));
+    }
+    lines.push_back(o.ending == Ending::Lives ? trf("Окончание: {} жизней", o.lives)
+                                              : trf("Окончание: {} с", o.duration_s));
+    if (o.speedup) lines.emplace_back(tr("Ускорение: да"));
+    return lines;
+}
+
+std::string describe_short(const MeasureOptions& options) {
+    const MeasureOptions o = normalized(options);
+    std::string text;
+    if (o.stimulus == Stimulus::Screen) {
+        text = tr("цвет окна");
+    } else if (o.stimulus == Stimulus::Peek) {
+        text = tr(o.arena == Arena::Yard ? "3D, площадка" : "3D, проход");
+        if (o.arena == Arena::Yard && o.range != Range::Any)
+            text += trf(", {}", tr(range_text(o.range)));
+        if (o.moving) text += tr(", движение");
+        text += trf(", {} мс", o.lifetime_ms);
+        if (o.targets > 1) text += trf(", противников: {}", o.targets);
+        if (!o.walking) text += tr(", без ходьбы");
+    } else {
+        text = tr(o.action == Action::Hover ? "наведение" : "щелчок");
+        if (o.action == Action::Click && o.buttons == Buttons::Two) text += tr(", по цвету");
+        if (o.action == Action::Click && o.buttons == Buttons::Four) text += tr(", 4 по цвету");
+        if (o.moving) text += tr(", движение");
+        text += tr(o.grows ? ", рост" : ", сразу");
+        if (o.action == Action::Click && o.bombs) text += tr(", бомбы");
+        text += trf(", {} px, {} мс", o.target_size, o.lifetime_ms);
+        if (o.targets > 1) text += trf(", целей: {}", o.targets);
+    }
+    text += o.ending == Ending::Lives ? trf(", {} жизней", o.lives) : trf(", {} с", o.duration_s);
+    if (o.speedup) text += tr(", ускорение");
+    return text;
+}
+
+MeasureOptions preset_options(int index, const PresetSettings& settings) {
+    const Preset& preset =
+        kPresets.at(static_cast<std::size_t>(std::clamp(index, 0, kPresetCount - 1)));
+    MeasureOptions o = preset.options;
+    if (o.stimulus != Stimulus::Screen) {
+        o.target_size = settings.target_size;
+        o.lifetime_ms =
+            static_cast<int>(std::lround(settings.lifetime_ms * preset.lifetime_factor));
+        o.ending = settings.ending;
+    }
+    o.lives = settings.lives;
+    return normalized(o);
+}
+
+std::optional<int> preset_index(const MeasureOptions& options) {
+    const MeasureOptions o = normalized(options);
+    for (int i = 0; i < kPresetCount; ++i) {
+        const MeasureOptions p = normalized(kPresets.at(static_cast<std::size_t>(i)).options);
+        if (o.stimulus == p.stimulus && o.action == p.action && o.buttons == p.buttons &&
+            o.moving == p.moving && o.grows == p.grows && o.bombs == p.bombs &&
+            o.targets == p.targets && o.speedup == p.speedup && o.arena == p.arena &&
+            o.range == p.range && o.walking == p.walking)
+            return i;
+    }
+    return std::nullopt;
+}
+
+int preset_like(const MeasureOptions& options) {
+    if (const std::optional<int> i = preset_index(options)) return *i;
+    const MeasureOptions o = normalized(options);
+    if (o.stimulus == Stimulus::Screen) return 0;
+    if (o.stimulus == Stimulus::Peek) return o.arena == Arena::Yard ? 6 : 5;
+    if (o.action == Action::Hover) return 3;
+    if (o.buttons != Buttons::Left) return 2;
+    if (!o.grows) return 4;
+    return 1;
+}
+
+bool option_applies(const MeasureOptions& o, OptionRow row) {
+    const bool target = o.stimulus == Stimulus::Target;
+    const bool peek = o.stimulus == Stimulus::Peek;
+    const bool click = target && o.action == Action::Click;
+    switch (row) {
+        case OptionRow::Stimulus:
+        case OptionRow::Ending:
+        case OptionRow::Amount: return true;
+        case OptionRow::Moving:
+        case OptionRow::Lifetime:
+        case OptionRow::Targets: return target || peek;
+        case OptionRow::Arena:
+        case OptionRow::Walking: return peek;
+        case OptionRow::Range: return peek && o.arena == Arena::Yard;
+        case OptionRow::Action:
+        case OptionRow::Appear:
+        case OptionRow::Size: return target;
+        case OptionRow::Buttons:
+        case OptionRow::Bombs: return click;
+        case OptionRow::Speedup: return (target || peek) && o.ending == Ending::Lives;
+    }
+    return false;
+}
+
+std::vector<OptionRow> shown_rows(const MeasureOptions& options) {
+    std::vector<OptionRow> rows;
+    for (int r = 0; r < kOptionRows; ++r)
+        if (option_applies(options, static_cast<OptionRow>(r)))
+            rows.push_back(static_cast<OptionRow>(r));
+    return rows;
+}
+
+std::optional<int> shown_row(const MeasureOptions& options, OptionRow row) {
+    const std::vector<OptionRow> rows = shown_rows(options);
+    const auto it = std::find(rows.begin(), rows.end(), row);
+    if (it == rows.end()) return std::nullopt;
+    return static_cast<int>(it - rows.begin());
+}
+
+bool option_toggles(OptionRow row) {
+    return row != OptionRow::Size && row != OptionRow::Lifetime && row != OptionRow::Targets &&
+           row != OptionRow::Amount;
+}
+
+void toggle_option(MeasureOptions& o, OptionRow row) {
+    switch (row) {
+        case OptionRow::Stimulus:
+            o.stimulus = o.stimulus == Stimulus::Target   ? Stimulus::Screen
+                         : o.stimulus == Stimulus::Screen ? Stimulus::Peek
+                                                          : Stimulus::Target;
+            break;
+        case OptionRow::Action:
+            o.action = o.action == Action::Click ? Action::Hover : Action::Click;
+            break;
+        case OptionRow::Buttons:
+            o.buttons = o.buttons == Buttons::Left  ? Buttons::Two
+                        : o.buttons == Buttons::Two ? Buttons::Four
+                                                    : Buttons::Left;
+            break;
+        case OptionRow::Moving: o.moving = !o.moving; break;
+        case OptionRow::Appear: o.grows = !o.grows; break;
+        case OptionRow::Bombs: o.bombs = !o.bombs; break;
+        case OptionRow::Ending:
+            o.ending = o.ending == Ending::Lives ? Ending::Time : Ending::Lives;
+            break;
+        case OptionRow::Speedup: o.speedup = !o.speedup; break;
+        case OptionRow::Arena:
+            o.arena = o.arena == Arena::Doorway ? Arena::Yard : Arena::Doorway;
+            break;
+        case OptionRow::Range:
+            o.range = o.range == Range::Any    ? Range::Near
+                      : o.range == Range::Near ? Range::Mid
+                      : o.range == Range::Mid  ? Range::Far
+                                               : Range::Any;
+            break;
+        case OptionRow::Walking: o.walking = !o.walking; break;
+        case OptionRow::Size:
+        case OptionRow::Lifetime:
+        case OptionRow::Targets:
+        case OptionRow::Amount: break;
+    }
+}
+
+void step_option(MeasureOptions& o, OptionRow row, int delta) {
+    switch (row) {
+        case OptionRow::Size:
+            o.target_size =
+                std::clamp(o.target_size + delta * kTargetSizeStep, kMinTargetSize, kMaxTargetSize);
+            break;
+        case OptionRow::Lifetime:
+            o.lifetime_ms =
+                std::clamp(o.lifetime_ms + delta * kLifetimeStepMs, kMinLifetimeMs, kMaxLifetimeMs);
+            break;
+        case OptionRow::Targets: {
+            // Шаг — от видимого: у 3D не больше kMaxEnemies (D-61).
+            const int most = o.stimulus == Stimulus::Peek ? kMaxEnemies : kMaxTargets;
+            o.targets = std::clamp(std::min(o.targets, most) + delta, kMinTargets, most);
+            break;
+        }
+        case OptionRow::Amount:
+            if (o.ending == Ending::Lives) {
+                o.lives = std::clamp(o.lives + delta, kMinLives, kMaxLives);
+            } else {
+                o.duration_s =
+                    std::clamp(o.duration_s + delta * kDurationStepS, kMinDurationS, kMaxDurationS);
+            }
+            break;
+        case OptionRow::Speedup:
+        case OptionRow::Arena:
+        case OptionRow::Range:
+        case OptionRow::Walking:
+        case OptionRow::Stimulus:
+        case OptionRow::Action:
+        case OptionRow::Buttons:
+        case OptionRow::Moving:
+        case OptionRow::Appear:
+        case OptionRow::Bombs:
+        case OptionRow::Ending: break;
+    }
+}
+
+std::string_view option_label(const MeasureOptions& o, OptionRow row) {
+    switch (row) {
+        case OptionRow::Stimulus: return tr("Стимул");
+        case OptionRow::Action: return tr("Действие");
+        case OptionRow::Buttons: return tr("Кнопки");
+        case OptionRow::Moving: return tr("Движение");
+        case OptionRow::Appear: return tr("Появление");
+        case OptionRow::Bombs: return tr("Бомбы");
+        case OptionRow::Size: return tr("Размер цели");
+        case OptionRow::Lifetime:
+            return tr(o.stimulus == Stimulus::Peek ? "На виду" : "Жизнь цели");
+        case OptionRow::Targets:
+            return tr(o.stimulus == Stimulus::Peek ? "Противников сразу" : "Целей сразу");
+        case OptionRow::Arena: return tr("Сцена");
+        case OptionRow::Range: return tr("Дальность");
+        case OptionRow::Walking: return tr("Ходьба");
+        case OptionRow::Ending: return tr("Окончание");
+        case OptionRow::Amount: return tr(o.ending == Ending::Lives ? "Жизни" : "Время замера");
+        case OptionRow::Speedup: return tr("Ускорение");
+    }
+    return {};
+}
+
+std::string option_value(const MeasureOptions& o, OptionRow row) {
+    switch (row) {
+        case OptionRow::Stimulus:
+            return std::string(tr(o.stimulus == Stimulus::Screen ? "смена цвета окна"
+                                  : o.stimulus == Stimulus::Peek ? "3D"
+                                                                 : "цель"));
+        case OptionRow::Arena:
+            return std::string(tr(o.arena == Arena::Yard ? "площадка с ящиками" : "проход"));
+        case OptionRow::Range: return std::string(tr(range_text(o.range)));
+        case OptionRow::Walking: return std::string(tr(o.walking ? "да" : "нет"));
+        case OptionRow::Action:
+            return std::string(tr(o.action == Action::Hover ? "наведение" : "щелчок"));
+        case OptionRow::Buttons:
+            return std::string(tr(o.buttons == Buttons::Four  ? "4 по цвету цели"
+                                  : o.buttons == Buttons::Two ? "по цвету цели"
+                                                              : "ЛКМ"));
+        case OptionRow::Moving: return std::string(tr(o.moving ? "да" : "нет"));
+        case OptionRow::Appear: return std::string(tr(o.grows ? "рост и сжатие" : "сразу полная"));
+        case OptionRow::Bombs: return std::string(tr(o.bombs ? "да" : "нет"));
+        case OptionRow::Size: return std::format("{} px", o.target_size);
+        case OptionRow::Lifetime: return trf("{} мс", o.lifetime_ms);
+        // У 3D противников не больше трёх (D-61): видно то, с чем пойдёт
+        // замер.
+        case OptionRow::Targets: return std::format("{}", normalized(o).targets);
+        case OptionRow::Ending:
+            return std::string(tr(o.ending == Ending::Lives ? "по жизням" : "по времени"));
+        case OptionRow::Amount:
+            return o.ending == Ending::Lives ? std::format("{}", o.lives)
+                                             : trf("{} с", o.duration_s);
+        case OptionRow::Speedup: return std::string(tr(o.speedup ? "да" : "нет"));
+    }
+    return {};
+}
+
+int reset_out_of_range(MeasureOptions& o) {
+    const MeasureOptions defaults;
+    int reset = 0;
+    const auto check = [&](int& value, int lo, int hi, int fallback) {
+        if (value >= lo && value <= hi) return;
+        value = fallback;
+        ++reset;
+    };
+    check(o.target_size, kMinTargetSize, kMaxTargetSize, defaults.target_size);
+    check(o.lifetime_ms, kMinLifetimeMs, kMaxLifetimeMs, defaults.lifetime_ms);
+    check(o.lives, kMinLives, kMaxLives, defaults.lives);
+    check(o.duration_s, kMinDurationS, kMaxDurationS, defaults.duration_s);
+    check(o.targets, kMinTargets, kMaxTargets, defaults.targets);
+    return reset;
+}
+
+TargetRules target_rules(const MeasureOptions& options) {
+    const MeasureOptions o = normalized(options);
+    TargetRules rules;
+    rules.lifetime = ms(static_cast<std::uint64_t>(o.lifetime_ms));
+    rules.grows = o.grows;
+    if (o.action == Action::Click)
+        rules.colors = o.buttons == Buttons::Four ? 4 : o.buttons == Buttons::Two ? 2 : 1;
+    rules.moves = o.moving;
+    rules.hover = o.action == Action::Hover;
+    rules.bombs = o.action == Action::Click && o.bombs;
+    rules.top_reserve = rules.colors > 1 ? kDualTopReserve : 0;
+    return rules;
+}
+
+std::string_view stimulus_word(Stimulus s) {
+    switch (s) {
+        case Stimulus::Target: return "target";
+        case Stimulus::Screen: return "screen";
+        case Stimulus::Peek: return "peek";
+    }
+    return "target";
+}
+
+std::string_view action_word(Action a) {
+    return a == Action::Hover ? "hover" : "click";
+}
+
+std::string_view ending_word(Ending e) {
+    return e == Ending::Time ? "time" : "lives";
+}
+
+std::string_view buttons_word(Buttons b) {
+    switch (b) {
+        case Buttons::Left: return "left";
+        case Buttons::Two: return "color";
+        case Buttons::Four: return "color4";
+    }
+    return "left";
+}
+
+std::optional<Stimulus> parse_stimulus(std::string_view word) {
+    if (word == "target") return Stimulus::Target;
+    if (word == "screen") return Stimulus::Screen;
+    if (word == "peek") return Stimulus::Peek;
+    return std::nullopt;
+}
+
+std::optional<Action> parse_action(std::string_view word) {
+    if (word == "click") return Action::Click;
+    if (word == "hover") return Action::Hover;
+    return std::nullopt;
+}
+
+std::optional<Ending> parse_ending(std::string_view word) {
+    if (word == "lives") return Ending::Lives;
+    if (word == "time") return Ending::Time;
+    return std::nullopt;
+}
+
+std::string_view arena_word(Arena a) {
+    return a == Arena::Yard ? "yard" : "doorway";
+}
+
+std::string_view range_word(Range r) {
+    switch (r) {
+        case Range::Near: return "near";
+        case Range::Mid: return "mid";
+        case Range::Far: return "far";
+        case Range::Any: break;
+    }
+    return "any";
+}
+
+std::optional<Arena> parse_arena(std::string_view word) {
+    if (word == "doorway") return Arena::Doorway;
+    if (word == "yard") return Arena::Yard;
+    return std::nullopt;
+}
+
+std::optional<Range> parse_range(std::string_view word) {
+    for (const Range r : {Range::Any, Range::Near, Range::Mid, Range::Far})
+        if (range_word(r) == word) return r;
+    return std::nullopt;
+}
+
+std::optional<Buttons> parse_buttons(std::string_view word) {
+    if (word == "left") return Buttons::Left;
+    if (word == "color") return Buttons::Two;
+    if (word == "color4") return Buttons::Four;
+    return std::nullopt;
+}
+
+}  // namespace aim::core

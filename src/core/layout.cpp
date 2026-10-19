@@ -2,23 +2,44 @@
 
 #include <algorithm>
 
+#include "core/help.h"
+#include "core/measure.h"
 #include "core/rounding.h"
 
 namespace aim::core {
 
-double mode_button_entry(int i, Nanoseconds since_enter) {
+double menu_row_entry(int i, Nanoseconds since_enter) {
     return std::clamp((to_ms(since_enter) - i * 80.0) / 400.0, 0.0, 1.0);
 }
 
-Rect mode_button(int i, Nanoseconds since_enter) {
-    const int offset = round_half_even((1 - mode_button_entry(i, since_enter)) * 20);
+Rect menu_row(int i, Nanoseconds since_enter) {
+    const int offset = round_half_even((1 - menu_row_entry(i, since_enter)) * 20);
     const int y = kButtonsY + i * (kButtonH + kButtonGap) + offset;
     return {kButtonsX, y, kButtonsX + kButtonW, y + kButtonH};
+}
+
+Rect menu_row_edit(int i, Nanoseconds since_enter) {
+    const Rect r = menu_row(i, since_enter);
+    return {r.x2 - 28, r.y1, r.x2, r.y2};
+}
+
+Rect menu_track() {
+    const int y2 = kButtonsY + kMenuRows * (kButtonH + kButtonGap) - kButtonGap;
+    return {kButtonsX + kButtonW + 3, kButtonsY, kButtonsX + kButtonW + 9, y2};
 }
 
 Rect mini_button(MiniButton b) {
     const int x = 10 + static_cast<int>(b) * 100;
     return {x, kH - 35, x + 90, kH - 10};
+}
+
+Rect result_button(ResultButton b, bool with_replay) {
+    constexpr int kColumnCenter = (kResultMeasuresX1 + kResultMeasuresX2) / 2;
+    const int count = with_replay ? 3 : 2;
+    const int total = count * kResultButtonW + (count - 1) * kResultButtonGap;
+    const int x =
+        kColumnCenter - total / 2 + static_cast<int>(b) * (kResultButtonW + kResultButtonGap);
+    return {x, kResultButtonsY, x + kResultButtonW, kResultButtonsY + kResultButtonH};
 }
 
 Rect settings_panel() {
@@ -28,7 +49,7 @@ Rect settings_panel() {
 }
 
 int settings_row_y(int row) {
-    return settings_panel().y1 + 80 + row * kSettingsRowH;
+    return settings_panel().y1 + 58 + row * kSettingsRowH;
 }
 
 Rect settings_minus(int row) {
@@ -51,8 +72,169 @@ Rect settings_toggle(int row) {
 
 Rect settings_reset() {
     const int x = settings_panel().x1 + (kSettingsW - 180) / 2;
-    const int y = settings_row_y(5) + 6;
+    const int y = settings_row_y(kSettingsResetRow) + 4;
     return {x, y, x + 180, y + 32};
+}
+
+Rect settings_theme_edit() {
+    const Rect t = settings_toggle(kSettingsThemeRow);
+    return {t.x2 - 120, t.y1, t.x2, t.y2};
+}
+
+Rect settings_theme_cycle() {
+    const Rect t = settings_toggle(kSettingsThemeRow);
+    return {t.x1, t.y1, settings_theme_edit().x1 - 8, t.y2};
+}
+
+Rect help_panel() {
+    const int x = (kW - kHelpW) / 2;
+    const int y = (kH - kHelpH) / 2;
+    return {x, y, x + kHelpW, y + kHelpH};
+}
+
+Rect help_track() {
+    const Rect p = help_panel();
+    const int top = p.y1 + kHelpTop;
+    return {p.x2 - 22, top, p.x2 - 12, top + kHelpVisibleLines * kHelpLineH};
+}
+
+Rect constructor_panel() {
+    const int x = (kW - kConstructorW) / 2;
+    const int y = (kH - kConstructorH) / 2;
+    return {x, y, x + kConstructorW, y + kConstructorH};
+}
+
+Rect editor_name() {
+    const Rect p = constructor_panel();
+    return {p.x1 + 16, p.y1 + 12, p.x2 - 16, p.y1 + 40};
+}
+
+Rect constructor_preset(int i) {
+    const Rect p = constructor_panel();
+    constexpr int kGap = 6;
+    constexpr int kPerRow = 4;
+    constexpr int kChipW = (kConstructorW - 32 - (kPerRow - 1) * kGap) / kPerRow;
+    const int x = p.x1 + 16 + (i % kPerRow) * (kChipW + kGap);
+    const int y = p.y1 + 48 + (i / kPerRow) * 34;
+    return {x, y, x + kChipW, y + 28};
+}
+
+Rect constructor_row(int row) {
+    const Rect p = constructor_panel();
+    const int y = p.y1 + 124 + row * kConstructorRowH;
+    return {p.x1 + 16, y, p.x2 - 16, y + kConstructorRowH - 4};
+}
+
+Rect constructor_minus(int row) {
+    const Rect r = constructor_row(row);
+    return {r.x2 - 150, r.y1, r.x2 - 122, r.y2};
+}
+
+Rect constructor_plus(int row) {
+    const Rect r = constructor_row(row);
+    return {r.x2 - 28, r.y1, r.x2, r.y2};
+}
+
+Rect editor_button(EditorButton b) {
+    const Rect p = constructor_panel();
+    constexpr int kGap = 16;
+    constexpr int kButton = (kConstructorW - 32 - 3 * kGap) / 4;
+    const int x = p.x1 + 16 + static_cast<int>(b) * (kButton + kGap);
+    const int y = p.y1 + 124 + kShownRowsMax * kConstructorRowH + 6;
+    return {x, y, x + kButton, y + 34};
+}
+
+Rect theme_editor_panel() {
+    const int x = (kW - kEditorW) / 2;
+    const int y = (kH - kEditorH) / 2;
+    return {x, y, x + kEditorW, y + kEditorH};
+}
+
+Rect theme_editor_list() {
+    const Rect p = theme_editor_panel();
+    return {p.x1 + 16, p.y1 + 56, p.x1 + 380, p.y1 + 56 + kEditorRows * kEditorRowH};
+}
+
+Rect theme_editor_row(int visible) {
+    const Rect l = theme_editor_list();
+    const int y = l.y1 + visible * kEditorRowH;
+    return {l.x1, y, l.x2 - 14, y + kEditorRowH - 2};
+}
+
+Rect theme_editor_track() {
+    const Rect l = theme_editor_list();
+    return {l.x2 - 8, l.y1, l.x2, l.y2};
+}
+
+namespace {
+
+// Правая часть редактора: цвет выбранной роли.
+constexpr int kEditorRight = 400;  // от левого края панели
+
+}  // namespace
+
+Rect theme_editor_sample() {
+    const Rect p = theme_editor_panel();
+    return {p.x1 + kEditorRight, p.y1 + 132, p.x1 + kEditorRight + 120, p.y1 + 212};
+}
+
+Rect theme_editor_label(int channel) {
+    const Rect p = theme_editor_panel();
+    const int y = p.y1 + 226 + channel * 50;
+    return {p.x1 + kEditorRight, y, p.x2 - 16, y + 22};
+}
+
+Rect theme_editor_slider(int channel) {
+    const Rect l = theme_editor_label(channel);
+    return {l.x1, l.y2 + 2, l.x2, l.y2 + 22};
+}
+
+Rect theme_editor_reset() {
+    const Rect p = theme_editor_panel();
+    const int x = p.x1 + kEditorRight;
+    return {x, p.y1 + 432, x + 200, p.y1 + 462};
+}
+
+Rect theme_editor_save() {
+    const Rect p = theme_editor_panel();
+    const int cx = (p.x1 + p.x2) / 2;
+    return {cx - 200, p.y2 - 50, cx - 12, p.y2 - 18};
+}
+
+Rect theme_editor_cancel() {
+    const Rect p = theme_editor_panel();
+    const int cx = (p.x1 + p.x2) / 2;
+    return {cx + 12, p.y2 - 50, cx + 200, p.y2 - 18};
+}
+
+Rect records_panel() {
+    const int x = (kW - kRecordsW) / 2;
+    const int y = (kH - kRecordsH) / 2;
+    return {x, y, x + kRecordsW, y + kRecordsH};
+}
+
+Rect records_row(int i) {
+    const Rect p = records_panel();
+    const int y = p.y1 + 50 + i * 46;
+    return {p.x1 + 12, y, p.x2 - 12, y + 42};
+}
+
+Rect records_track() {
+    const Rect first = records_row(0);
+    const Rect last = records_row(kRecordsRows - 1);
+    return {first.x2 + 3, first.y1, first.x2 + 9, last.y2};
+}
+
+Rect history_row(int i) {
+    const Rect p = history_panel();
+    const int y = p.y1 + 68 + i * 40;
+    return {p.x1 + 12, y, p.x2 - 12, y + 38};
+}
+
+Rect history_track() {
+    const Rect first = history_row(0);
+    const Rect last = history_row(kHistoryRows - 1);
+    return {first.x2 + 3, first.y1, first.x2 + 9, last.y2};
 }
 
 Rect history_panel() {
@@ -63,7 +245,19 @@ Rect history_panel() {
 
 Rect history_export() {
     const Rect p = history_panel();
-    return {p.x1 + 20, p.y1 + 410, p.x1 + 240, p.y1 + 442};
+    return {p.x1 + 20, p.y1 + 398, p.x1 + 240, p.y1 + 428};
+}
+
+Rect achievements_panel() {
+    const int x = (kW - kAchievementsW) / 2;
+    const int y = (kH - kAchievementsH) / 2;
+    return {x, y, x + kAchievementsW, y + kAchievementsH};
+}
+
+Rect tutorial_panel() {
+    const int x = (kW - kTutorialW) / 2;
+    const int y = (kH - kTutorialH) / 2;
+    return {x, y, x + kTutorialW, y + kTutorialH};
 }
 
 Rect profiles_panel() {

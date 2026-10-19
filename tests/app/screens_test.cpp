@@ -1,0 +1,622 @@
+// Все экраны программы в тестах (AUD-49): обход с заданными часами и
+// случайными числами — туториал, пункты меню, панели, конструктор, каждый
+// набор (отсчёт, замер, итог), реплей с итога и из «Рекордов наборов»,
+// уведомление, меню без эффектов — на рендере software без экрана, обоими
+// шрифтами (D-43). Каждая надпись помещается в свою рамку; каждый экран
+// рисуется — ASan и UBSan видят отрисовку целиком.
+//
+// С AIM_SNAPSHOT_DIR кадры обхода — BMP в эту папку: сверка до и после
+// правки отрисовки (tools/helpers/snapshots.sh).
+
+#include "app/screens.h"
+
+#include <SDL3/SDL.h>
+#include <gtest/gtest.h>
+
+#include <cstdint>
+#include <cstdlib>
+#include <filesystem>
+#include <format>
+#include <memory>
+#include <optional>
+#include <string>
+#include <tuple>
+#include <utility>
+#include <vector>
+
+#include "app/player_files.h"
+#include "app/text.h"
+#include "app/view.h"
+#include "core/flow.h"
+#include "core/help.h"
+#include "core/lang.h"
+#include "core/layout.h"
+#include "core/menu.h"
+#include "core/profile.h"
+#include "core/random.h"
+#include "core/screen.h"
+#include "platform/sound.h"
+#include "platform/storage.h"
+
+namespace aim::app {
+namespace {
+
+using core::Nanoseconds;
+using core::Vec2;
+
+constexpr Nanoseconds kFrame = core::ms(16);
+constexpr core::LocalTime kWhen{.year = 2026, .month = 10, .day = 17, .hour = 12, .minute = 0};
+
+Vec2 center(const core::Rect& r) {
+    return {(r.x1 + r.x2) / 2.0, (r.y1 + r.y2) / 2.0};
+}
+
+// Окно без экрана и программный рендер — как app_offscreen_frames
+// (tests/CMakeLists.txt); звук — драйвер dummy. Окно шириной width — 800×600
+// в масштабе width / 800 (D-50).
+class Sdl {
+public:
+    explicit Sdl(int width) {
+        SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "offscreen");
+        SDL_SetHint(SDL_HINT_RENDER_DRIVER, "software");
+        SDL_SetHint(SDL_HINT_FRAMEBUFFER_ACCELERATION, "0");
+        SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "dummy");
+        ok_ = SDL_Init(SDL_INIT_VIDEO) &&
+              SDL_CreateWindowAndRenderer("screens_test", width,
+                                          width * core::kWindowHeight / core::kWindowWidth, 0,
+                                          &window_, &renderer_);
+        if (ok_) SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
+    }
+    ~Sdl() {
+        if (renderer_ != nullptr) SDL_DestroyRenderer(renderer_);
+        if (window_ != nullptr) SDL_DestroyWindow(window_);
+        SDL_Quit();
+    }
+    Sdl(const Sdl&) = delete;
+    Sdl& operator=(const Sdl&) = delete;
+
+    [[nodiscard]] bool ok() const { return ok_; }
+    [[nodiscard]] SDL_Window* window() const { return window_; }
+    [[nodiscard]] SDL_Renderer* renderer() const { return renderer_; }
+
+private:
+    bool ok_ = false;
+    SDL_Window* window_ = nullptr;
+    SDL_Renderer* renderer_ = nullptr;
+};
+
+// Программа без главного цикла: кадры — по команде теста, время — своё.
+class Tour {
+public:
+    Tour(Sdl& sdl, Text& text, const std::string& dir, std::string run)
+        : files_(platform::Storage(dir)),
+          profile_(load(files_)),
+          menu_(profile_, files_.profile_number(), !profile_.tutorial_seen),
+          flow_(profile_, rng_, menu_, core::engine_random, [] { return kWhen; }),
+          screens_(sdl.window(), sdl.renderer(), text, profile_, files_, rng_, menu_, sound_),
+          renderer_(sdl.renderer()),
+          run_(std::move(run)) {
+        if (const char* out = std::getenv("AIM_SNAPSHOT_DIR")) snapshots_ = out;
+        screens_.check_text(true);
+        screens_.start(now_);
+        // Вычет задержек (D-75) — как на Windows: опрос 1000 Гц, вывод кадра
+        // каждого кадра — в следующем; итог — со строками вычета.
+        flow_.set_input_delay(core::polling_delay(core::ms(1)));
+    }
+
+    /// Кадр через dt: ввод, логика, отрисовка (draw — рисовать ли), показ.
+    void frame(Nanoseconds dt = kFrame, bool draw = true) {
+        now_ += dt;
+        screens_.before_input(flow_, mouse_, false, now_);
+        flow_.input(inputs_, now_);
+        inputs_.clear();
+        flow_.update(now_, mouse_, walk_);
+        screens_.after_update(flow_, mouse_, now_);
+        if (draw) screens_.render(flow_, mouse_, 60, now_);
+        flow_.frame_presented(now_, now_ + core::ms(1));
+        if (presented_)
+            flow_.frame_displayed(now_, {.presented_at = *presented_,
+                                         .out_at = *presented_ + core::ms(4),
+                                         .scan = {.vblank = core::ms(1'000),
+                                                  .period = kFrame,
+                                                  .total_rows = 1125,
+                                                  .active_rows = 1080}});
+        presented_ = now_ + core::ms(1);
+    }
+    void click(Vec2 p, core::MouseButton b = core::MouseButton::Left) {
+        mouse_ = p;
+        inputs_.emplace_back(core::ClickInput{.button = b, .position = p, .time = now_ + 1});
+        frame();
+    }
+    void key(core::Key k) {
+        inputs_.emplace_back(core::KeyInput{.key = k, .time = now_ + 1});
+        frame();
+    }
+    /// Колёсико: notches > 0 — от себя.
+    void wheel(float notches) {
+        inputs_.emplace_back(core::WheelInput{.y = notches, .time = now_ + 1});
+        frame();
+    }
+    /// Набранный текст: имя сценария в редакторе (D-65).
+    void type(const std::string& text) {
+        inputs_.emplace_back(core::TextInput{.text = text, .time = now_ + 1});
+        frame();
+    }
+    void move(Vec2 p) {
+        mouse_ = p;
+        frame();
+    }
+    void wait(Nanoseconds d) {
+        for (Nanoseconds t = 0; t < d; t += kFrame)
+            frame(kFrame, false);
+        frame(0);
+    }
+    /// Кадр — в снимки; пустой кадр (одним цветом) — провал.
+    void shot(const std::string& name) {
+        SDL_Surface* s = SDL_RenderReadPixels(renderer_, nullptr);
+        ASSERT_NE(s, nullptr) << SDL_GetError();
+        EXPECT_FALSE(single_color(s)) << name << ": кадр одним цветом";
+        if (!snapshots_.empty()) {
+            const std::string path =
+                std::format("{}/{}_{:02}_{}.bmp", snapshots_, run_, ++shots_, name);
+            EXPECT_TRUE(SDL_SaveBMP(s, path.c_str())) << SDL_GetError();
+        }
+        SDL_DestroySurface(s);
+    }
+
+    /// Замер ботом на время d: щелчки по цели (кнопкой её цвета, в стороне
+    /// от центра), наведение, щелчки после смены цвета окна и один
+    /// фальстарт.
+    void play(Nanoseconds d) {
+        bool false_start = false;
+        for (Nanoseconds t = 0; t < d && flow_.screen() == core::Screen::Game; t += kFrame) {
+            const core::Game& g = *flow_.game();
+            if (g.peek_stimulus()) {
+                // 3D (D-58, D-61): «курсор» — взгляд на голову вышедшего
+                // противника, выстрел — раз в 240 мс, когда он показан; первые
+                // полсекунды бот идёт вперёд (D-60).
+                bool shown = false;
+                for (const core::Game::Enemy3D& e : g.enemies()) {
+                    if (!e.peek.present(now_)) continue;
+                    const core::View v =
+                        core::view_at(core::head_center(e.peek.enemy_at(now_)), g.spot());
+                    mouse_ = {v.yaw, v.pitch};
+                    shown = e.shown.has_value();
+                    break;
+                }
+                walk_ = t < core::ms(500) ? core::kWalkForward : 0;
+                if (shown && t % core::ms(240) < kFrame)
+                    inputs_.emplace_back(core::ClickInput{.position = mouse_, .time = now_});
+                frame(kFrame, t % (kFrame * 6) == 0);
+                continue;
+            }
+            if (g.screen_stimulus()) {
+                if (!false_start) {
+                    false_start = true;
+                    inputs_.emplace_back(core::ClickInput{.position = {400, 300}, .time = now_});
+                } else if (g.signal_lit(now_) && t % core::ms(320) < kFrame) {
+                    inputs_.emplace_back(core::ClickInput{.position = {400, 300}, .time = now_});
+                }
+                frame(kFrame, false);
+                continue;
+            }
+            // Целей бывает несколько (D-56): бот берёт первую подходящую.
+            for (const core::Target& target : g.targets()) {
+                const double r = target.radius_at(now_);
+                const Vec2 c = target.center();
+                if (g.options().action == core::Action::Hover) {
+                    if (r <= 0) continue;
+                    mouse_ = c;
+                } else if (!target.is_bomb() && r > 8 && target.shown_at() &&
+                           t % core::ms(240) < kFrame) {
+                    const core::MouseButton button = core::button_of_color(target.color());
+                    mouse_ = {c.x + r * 0.4, c.y};
+                    inputs_.emplace_back(
+                        core::ClickInput{.button = button, .position = mouse_, .time = now_});
+                } else {
+                    continue;
+                }
+                break;
+            }
+            frame(kFrame, t % (kFrame * 6) == 0);
+        }
+        frame();
+    }
+
+    core::Profile& profile() { return profile_; }
+    core::Flow& flow() { return flow_; }
+    [[nodiscard]] const core::Menu& menu() const { return menu_; }
+    Screens& screens() { return screens_; }
+
+private:
+    static core::Profile load(PlayerFiles& files) {
+        std::vector<std::string> messages;
+        return files.load(messages);
+    }
+    static bool single_color(SDL_Surface* s) {
+        Uint8 r0 = 0, g0 = 0, b0 = 0, a0 = 0;
+        SDL_ReadSurfacePixel(s, 0, 0, &r0, &g0, &b0, &a0);
+        for (int y = 0; y < s->h; y += 7) {
+            for (int x = 0; x < s->w; x += 7) {
+                Uint8 r = 0, g = 0, b = 0, a = 0;
+                SDL_ReadSurfacePixel(s, x, y, &r, &g, &b, &a);
+                if (r != r0 || g != g0 || b != b0) return false;
+            }
+        }
+        return true;
+    }
+
+    PlayerFiles files_;
+    core::EngineRandom rng_{20261017};
+    core::Profile profile_;
+    core::Menu menu_;
+    core::Flow flow_;
+    platform::Sound sound_;
+    Screens screens_;
+    SDL_Renderer* renderer_;
+    std::string run_;
+    Nanoseconds now_ = core::ms(1'000);
+    Vec2 mouse_{700, 560};
+    std::uint8_t walk_ = 0;  // клавиши хода 3D (D-60)
+    std::optional<Nanoseconds> presented_;  // прошлый показ: его вывод — в следующем кадре
+    std::vector<core::Input> inputs_;
+    std::string snapshots_;
+    int shots_ = 0;
+};
+
+// Шрифт (0 — Condensed, 1 — Mono), ширина окна и язык: 800 — без масштаба,
+// 1000 — масштаб Windows 125 % (меню и поле 800×600 в масштабе), 1200 — меню
+// при масштабе 150 % и поле замера во всё окно, 1200×900 (D-42, D-50, D-52);
+// на английском — ещё и ни одной надписи с кириллицей (D-54).
+using Run = std::tuple<int, int, core::Lang>;
+constexpr int kBigWindow = 1200;
+
+std::string run_name(const Run& run) {
+    const auto [font, width, language] = run;
+    std::string name = font == 1 ? "mono" : "condensed";
+    if (width != core::kWindowWidth) name += std::format("_{}", width);
+    if (language == core::Lang::En) name += "_en";
+    return name;
+}
+
+// Язык теста — и обратно русский: язык один на программу.
+class LangScope {
+public:
+    explicit LangScope(core::Lang language) { core::set_lang(language); }
+    ~LangScope() { core::set_lang(core::Lang::Ru); }
+    LangScope(const LangScope&) = delete;
+    LangScope& operator=(const LangScope&) = delete;
+};
+
+class ScreensTest : public ::testing::TestWithParam<Run> {};
+
+TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
+    const auto [font, width, language] = GetParam();
+    const LangScope lang_scope(language);
+    Sdl sdl(width);
+    ASSERT_TRUE(sdl.ok()) << SDL_GetError();
+    std::string problem;
+    std::unique_ptr<Text> text = Text::open(sdl.renderer(), problem);
+    ASSERT_NE(text, nullptr) << problem;
+    fit_view(sdl.renderer(), *text);
+    const std::string run = run_name(GetParam());
+    const std::string dir = std::format("screens_test_{}/", run);
+    std::filesystem::remove_all(dir);
+    ASSERT_TRUE(SDL_CreateDirectory(dir.c_str()));
+    {
+        Tour tour(sdl, *text, dir, run);
+        tour.profile().settings.font = font;
+        if (width == kBigWindow) tour.flow().set_field(core::field_of(width, width * 3 / 4, 1.0));
+
+        // Туториал первого запуска: четыре шага щелчком.
+        for (int step = 1; step <= core::kTutorialSteps; ++step) {
+            tour.frame();
+            tour.shot(std::format("tutorial_{}", step));
+            tour.click({400, 300});
+        }
+        tour.wait(core::ms(900));  // кнопки меню на месте
+        // Строки списка сценариев (D-65) — щелчком: он выбирает (D-70);
+        // строки уже на месте; последняя — «Новый сценарий».
+        const auto row_at = [](int i) { return center(core::menu_row(i, core::ms(10'000))); };
+        const int rows = static_cast<int>(tour.profile().scenarios.size()) + 1;
+        for (int i = 0; i < rows; ++i) {
+            tour.click(row_at(i));
+            ASSERT_EQ(tour.menu().selected(), i);
+            tour.shot(std::format("menu_item_{}", i));
+        }
+        // Наведение только подсвечивает строку.
+        tour.move(row_at(3));
+        ASSERT_EQ(tour.menu().selected(), rows - 1);
+        tour.shot("menu_hover");
+        // Видимая строка i — замер: невыбранную щелчок сперва выбирает.
+        const auto start_row = [&](int i) {
+            if (tour.menu().selected() != tour.menu().list_scroll() + i) tour.click(row_at(i));
+            tour.click(row_at(i));
+        };
+        // Панели.
+        const std::vector<std::pair<core::MiniButton, std::string>> panels{
+            {core::MiniButton::Help, "help"},       {core::MiniButton::Settings, "settings"},
+            {core::MiniButton::Records, "records"}, {core::MiniButton::Achievements, "awards"},
+            {core::MiniButton::History, "history"}, {core::MiniButton::Profile, "profiles"}};
+        for (const auto& [button, name] : panels) {
+            tour.click(center(core::mini_button(button)));
+            tour.shot("panel_" + name);
+            if (button == core::MiniButton::Help) {
+                // Каждая страница: все строки справки — на снимках.
+                for (int page = 1; (page - 1) * core::kHelpVisibleLines < core::kHelpMaxScroll;
+                     ++page) {
+                    tour.key(core::Key::PageDown);
+                    tour.shot(std::format("panel_help_{}", page));
+                }
+            }
+            tour.key(core::Key::Escape);
+        }
+        // Строка конструктора с опцией r: только действующие, подряд (D-61).
+        const auto row = [&](core::OptionRow r) {
+            const std::optional<int> at = core::shown_row(tour.menu().draft(), r);
+            EXPECT_TRUE(at.has_value()) << static_cast<int>(r);
+            return at.value_or(0);
+        };
+        // Строка «Новый сценарий» — видимая последняя строка списка; её
+        // редактор — щелчком по выбранной.
+        const auto new_row = [&] {
+            return static_cast<int>(tour.profile().scenarios.size()) - tour.menu().list_scroll();
+        };
+        // Редактор нового сценария: как есть, со сменой цвета окна и с 3D
+        // (D-58), у 3D — и площадка (D-61).
+        start_row(new_row());
+        ASSERT_EQ(tour.menu().panel(), core::Panel::Constructor);
+        tour.shot("constructor");
+        tour.click(center(core::constructor_row(row(core::OptionRow::Stimulus))));
+        tour.shot("constructor_screen");
+        tour.click(center(core::constructor_row(row(core::OptionRow::Stimulus))));
+        tour.shot("constructor_peek");
+        tour.click(center(core::constructor_row(row(core::OptionRow::Arena))));
+        ASSERT_EQ(tour.menu().draft().arena, core::Arena::Yard);
+        tour.shot("constructor_yard");
+        tour.key(core::Key::Escape);
+        // «✎» у «Классики» — её редактор; «Удалить» — плашка, Esc — оставить.
+        tour.click(center(core::menu_row_edit(1, core::ms(10'000))));
+        ASSERT_EQ(tour.menu().editing(), 1);
+        tour.shot("editor_classic");
+        tour.click(center(core::editor_button(core::EditorButton::Delete)));
+        ASSERT_TRUE(tour.menu().delete_asked());
+        tour.shot("delete_plate");
+        tour.key(core::Key::Escape);
+        tour.key(core::Key::Escape);
+        ASSERT_EQ(tour.menu().panel(), core::Panel::None);
+        ASSERT_EQ(tour.profile().scenarios.size(), core::builtin_scenarios().size());
+
+        // Наборы: отсчёт, замер ботом, итог; у «Классики» — реплей с итога.
+        for (int i = 0; i < core::kPresetCount; ++i) {
+            // Кнопки наборов появляются заново после входа в меню.
+            tour.wait(core::ms(900));
+            start_row(i);
+            tour.wait(core::ms(500));
+            tour.shot(std::format("preset_{}_countdown", i));
+            tour.wait(core::kCountdown);
+            ASSERT_EQ(tour.flow().screen(), core::Screen::Game) << i;
+            tour.play(core::ms(3'000));
+            tour.shot(std::format("preset_{}_game", i));
+            tour.key(core::Key::Escape);
+            ASSERT_EQ(tour.flow().screen(), core::Screen::GameOver) << i;
+            tour.shot(std::format("preset_{}_over_early", i));
+            tour.wait(core::kResultButtonsDelay);
+            tour.shot(std::format("preset_{}_over", i));
+            if (i == 1) {
+                ASSERT_TRUE(tour.flow().replay_offered());
+                tour.click(center(core::result_button(core::ResultButton::Replay, true)));
+                tour.wait(core::ms(1'500));
+                tour.shot("preset_1_replay");
+                tour.key(core::Key::Escape);
+                tour.shot("preset_1_over_back");
+            }
+            tour.click(center(
+                core::result_button(core::ResultButton::Menu, tour.flow().replay_offered())));
+            ASSERT_EQ(tour.flow().screen(), core::Screen::Menu) << i;
+        }
+        // Рекорды после замеров и реплей рекорда из них.
+        tour.wait(core::ms(900));  // кнопки меню на месте
+        tour.click(center(core::mini_button(core::MiniButton::Records)));
+        tour.shot("records_after");
+        tour.click(center(core::records_row(0)));
+        tour.wait(core::ms(1'500));
+        tour.shot("replay");
+        tour.key(core::Key::Escape);
+        if (tour.menu().panel() != core::Panel::None) tour.key(core::Key::Escape);
+        // Esc в меню — плашка «Выйти из программы?», Esc — обратно (D-62).
+        tour.key(core::Key::Escape);
+        ASSERT_TRUE(tour.menu().quit_asked());
+        tour.shot("quit");
+        tour.key(core::Key::Escape);
+        ASSERT_FALSE(tour.menu().quit_asked());
+        // История с замерами и уведомление поверх панели.
+        tour.click(center(core::mini_button(core::MiniButton::History)));
+        tour.shot("history");
+        tour.screens().message(
+            language == core::Lang::En
+                ? "Notification check: a long text wraps and stays inside the window — "
+                  "D:\\Very\\long\\saves\\folder\\path\\AimTrainer\\"
+                : "Проверка уведомления: длинный текст переносится и не выходит за окно — "
+                  "D:\\Очень\\длинная\\папка\\сохранений\\AimTrainer\\");
+        tour.frame();  // уведомление появляется с первого кадра, где нарисовано
+        tour.wait(core::ms(400));
+        tour.shot("history_toast");
+        tour.key(core::Key::Escape);
+        // Эффекты меню выключены (D-47).
+        tour.click(center(core::mini_button(core::MiniButton::Settings)));
+        tour.click(center(core::settings_toggle(core::kSettingsMenuEffectsRow)));
+        tour.shot("settings_effects_off");
+        tour.key(core::Key::Escape);
+        tour.shot("menu_effects_off");
+        // Редактор темы (D-51): встроенная «Тёмная» запишется темой «Своя 1».
+        tour.click(center(core::mini_button(core::MiniButton::Settings)));
+        tour.click(center(core::settings_theme_edit()));
+        ASSERT_EQ(tour.menu().panel(), core::Panel::ThemeEditor);
+        tour.shot("theme_editor");
+        tour.click(center(core::theme_editor_row(1)));
+        tour.click(center(core::theme_editor_slider(0)));
+        tour.key(core::Key::PageDown);
+        tour.key(core::Key::PageDown);
+        tour.shot("theme_editor_end");
+        tour.click(center(core::theme_editor_save()));
+        tour.frame();  // уведомление «Тема … записана»
+        tour.wait(core::ms(400));
+        tour.shot("theme_saved");
+        const std::string custom = core::trf("Своя {}", 1);
+        EXPECT_EQ(tour.profile().settings.theme, custom);
+        EXPECT_TRUE(platform::Storage(dir + "themes/").exists(custom + ".ini"));
+        tour.key(core::Key::Escape);
+
+        // Свой сценарий с четырьмя кнопками (D-55): подсказка — четыре
+        // кружка; имя — набранное (D-65), длинное.
+        for (int i = 0; i < 3 && tour.menu().panel() != core::Panel::None; ++i)
+            tour.key(core::Key::Escape);
+        ASSERT_EQ(tour.menu().panel(), core::Panel::None);
+        tour.wait(core::ms(900));  // кнопки меню на месте
+        start_row(new_row());
+        ASSERT_EQ(tour.menu().panel(), core::Panel::Constructor);
+        for (int i = 0; i < 20; ++i)
+            tour.key(core::Key::Backspace);
+        tour.type(language == core::Lang::En ? "Four buttons, three targets, speed-up"
+                                             : "Четыре кнопки, три цели, ускорение");
+        tour.click(center(core::constructor_row(row(core::OptionRow::Buttons))));
+        tour.click(center(core::constructor_row(row(core::OptionRow::Buttons))));
+        ASSERT_EQ(tour.menu().draft().buttons, core::Buttons::Four);
+        tour.shot("constructor_four_buttons");
+        // «Начать» — без записи; после замера редактор открыт с правками.
+        tour.click(center(core::editor_button(core::EditorButton::Start)));
+        tour.wait(core::kCountdown);
+        ASSERT_EQ(tour.flow().screen(), core::Screen::Game);
+        tour.play(core::ms(3'000));
+        tour.shot("custom_four_buttons_game");
+        tour.key(core::Key::Escape);
+        tour.wait(core::kResultButtonsDelay);
+        tour.shot("custom_four_buttons_over");
+        tour.wait(core::kResultButtonsDelay);
+        tour.click(
+            center(core::result_button(core::ResultButton::Menu, tour.flow().replay_offered())));
+        ASSERT_EQ(tour.flow().screen(), core::Screen::Menu);
+
+        // Три цели сразу с ускорением (D-56, D-57): ступень — в панели замера.
+        tour.wait(core::ms(900));  // кнопки меню на месте
+        ASSERT_EQ(tour.menu().panel(), core::Panel::Constructor);
+        tour.click(center(core::constructor_plus(row(core::OptionRow::Targets))));
+        tour.click(center(core::constructor_plus(row(core::OptionRow::Targets))));
+        tour.click(center(core::constructor_row(row(core::OptionRow::Speedup))));
+        // С движением — самая длинная строка опций: она помещается везде.
+        tour.click(center(core::constructor_row(row(core::OptionRow::Moving))));
+        ASSERT_EQ(tour.menu().draft().targets, 3);
+        ASSERT_TRUE(tour.menu().draft().speedup);
+        tour.shot("constructor_targets_speedup");
+        tour.click(center(core::editor_button(core::EditorButton::Start)));
+        tour.wait(core::kCountdown);
+        ASSERT_EQ(tour.flow().screen(), core::Screen::Game);
+        tour.play(core::ms(6'000));
+        EXPECT_EQ(tour.flow().game()->targets().size(), 3U);
+        tour.shot("custom_targets_speedup_game");
+        tour.key(core::Key::Escape);
+        tour.wait(core::kResultButtonsDelay);
+        tour.shot("custom_targets_speedup_over");
+        tour.wait(core::kResultButtonsDelay);
+        tour.click(
+            center(core::result_button(core::ResultButton::Menu, tour.flow().replay_offered())));
+        // «Сохранить» — новый сценарий в конце списка, он выбран; список
+        // длиннее экрана — с полосой прокрутки.
+        tour.click(center(core::editor_button(core::EditorButton::Save)));
+        ASSERT_EQ(tour.profile().scenarios.size(), core::builtin_scenarios().size() + 1);
+        tour.wait(core::ms(900));  // кнопки меню на месте
+        tour.shot("menu_custom_long");
+        tour.click(center(core::mini_button(core::MiniButton::Records)));
+        tour.shot("records_custom_long");
+        tour.key(core::Key::Escape);
+
+        // 3D на площадке: далеко, три противника, без ходьбы (D-61) — опций
+        // 3D больше всего; бот всё равно жмёт W.
+        tour.wait(core::ms(900));  // кнопки меню на месте
+        const int saved = static_cast<int>(tour.profile().scenarios.size()) - 1;
+        tour.click(
+            center(core::menu_row_edit(saved - tour.menu().list_scroll(), core::ms(10'000))));
+        ASSERT_EQ(tour.menu().editing(), saved);
+        tour.click(center(core::constructor_row(row(core::OptionRow::Stimulus))));
+        tour.click(center(core::constructor_row(row(core::OptionRow::Stimulus))));
+        ASSERT_EQ(tour.menu().draft().stimulus, core::Stimulus::Peek);
+        tour.click(center(core::constructor_row(row(core::OptionRow::Arena))));
+        for (int i = 0; i < 3; ++i)
+            tour.click(center(core::constructor_row(row(core::OptionRow::Range))));
+        tour.click(center(core::constructor_row(row(core::OptionRow::Walking))));
+        ASSERT_EQ(tour.menu().draft().range, core::Range::Far);
+        ASSERT_FALSE(tour.menu().draft().walking);
+        ASSERT_EQ(tour.menu().draft().targets, 3) << "три цели — три противника";
+        tour.shot("constructor_yard_far");
+        tour.click(center(core::editor_button(core::EditorButton::Start)));
+        tour.wait(core::kCountdown);
+        ASSERT_EQ(tour.flow().screen(), core::Screen::Game);
+        tour.play(core::ms(6'000));
+        EXPECT_EQ(tour.flow().game()->enemies().size(), 3U);
+        EXPECT_EQ(tour.flow().game()->spot(), core::Spot{}) << "без ходьбы — на месте";
+        tour.shot("custom_yard_game");
+        tour.key(core::Key::Escape);
+        tour.wait(core::kResultButtonsDelay);
+        tour.shot("custom_yard_over");
+        tour.wait(core::kResultButtonsDelay);
+        tour.click(
+            center(core::result_button(core::ResultButton::Menu, tour.flow().replay_offered())));
+        tour.click(center(core::editor_button(core::EditorButton::Save)));
+        ASSERT_EQ(tour.menu().panel(), core::Panel::None);
+        tour.wait(core::ms(900));  // кнопки меню на месте
+        tour.shot("menu_custom_yard");
+        // Список листается колёсиком (D-65).
+        tour.wheel(-3.0F);
+        ASSERT_GT(tour.menu().list_scroll(), 0);
+        tour.shot("menu_list_scrolled");
+        tour.wheel(3.0F);
+
+        // Второй замер «Классики»: на графике меню — кривая, а не точка.
+        start_row(1);
+        tour.wait(core::kCountdown);
+        ASSERT_EQ(tour.flow().screen(), core::Screen::Game);
+        tour.play(core::ms(3'000));
+        tour.key(core::Key::Escape);
+        tour.wait(core::kResultButtonsDelay);
+        tour.click(
+            center(core::result_button(core::ResultButton::Menu, tour.flow().replay_offered())));
+        ASSERT_EQ(tour.flow().screen(), core::Screen::Menu);
+        tour.wait(core::ms(900));  // кнопки меню на месте
+        tour.shot("menu_graph_curve");
+        // «История» длиннее панели: листается, у замера — меры и параметры
+        // (D-38).
+        tour.click(center(core::mini_button(core::MiniButton::History)));
+        ASSERT_GT(tour.profile().runs.size(), static_cast<std::size_t>(core::kHistoryRows));
+        tour.key(core::Key::PageDown);
+        ASSERT_GT(tour.menu().history_scroll(), 0);
+        tour.shot("history_scrolled");
+        tour.key(core::Key::Escape);
+
+        tour.screens().shutdown();
+        EXPECT_EQ(tour.screens().clipped_texts(), 0U) << "надписи не поместились — журнал теста";
+        EXPECT_EQ(tour.screens().untranslated_texts(), 0U) << "надписи без перевода — журнал теста";
+    }
+    std::filesystem::remove_all(dir);
+}
+
+std::string test_name(const ::testing::TestParamInfo<Run>& info) {
+    std::string name = run_name(info.param);
+    std::erase(name, '_');
+    name[0] = static_cast<char>(name[0] - 'a' + 'A');
+    return name;
+}
+
+INSTANTIATE_TEST_SUITE_P(BothFonts, ScreensTest,
+                         ::testing::Combine(::testing::Values(0, 1),
+                                            ::testing::Values(core::kWindowWidth, 1000, kBigWindow),
+                                            ::testing::Values(core::Lang::Ru)),
+                         test_name);
+INSTANTIATE_TEST_SUITE_P(English, ScreensTest,
+                         ::testing::Values(Run{0, core::kWindowWidth, core::Lang::En},
+                                           Run{1, core::kWindowWidth, core::Lang::En},
+                                           Run{1, kBigWindow, core::Lang::En}),
+                         test_name);
+
+}  // namespace
+}  // namespace aim::app

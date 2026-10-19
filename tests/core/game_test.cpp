@@ -1,12 +1,16 @@
-// Забег — перенос TGameState, ProcessClick и UpdateGame (docs/ARCHITECTURE.md,
-// §7) с отличиями D-12, D-14 и AUD-03.
+// Замер по опциям (D-37): цель, наведение, смена цвета окна; окончание по
+// жизням и по времени; реакция от показанного кадра (D-12), серия (D-14),
+// щелчок по своему времени (AUD-03).
 
 #include "core/game.h"
 
 #include <gtest/gtest.h>
 
+#include <cmath>
+#include <cstddef>
 #include <vector>
 
+#include "core/random.h"
 #include "core/rules.h"
 #include "scripted_random.h"
 
@@ -16,7 +20,17 @@ namespace {
 using testing::ScriptedRandom;
 
 constexpr Nanoseconds kT0 = ms(5'000);
-constexpr GameSettings kDefaults{.circle_size = 40, .lifetime_ms = 1000, .lives = 15};
+constexpr PresetSettings kDefaults{
+    .target_size = 40, .lifetime_ms = 1000, .lives = 15, .ending = Ending::Lives};
+// Наборы kPresets.
+constexpr int kScreen = 0;
+constexpr int kClassic = 1;
+constexpr int kTwoButtons = 2;
+constexpr int kTracking = 3;
+
+MeasureOptions preset(int index, PresetSettings settings = kDefaults) {
+    return preset_options(index, settings);
+}
 
 // Места целей по очереди: (200, 200) и (600, 400) — далеко друг от друга, так
 // что каждая цель встаёт с первой попытки. unit() не задан — 0,5: масштаб 1
@@ -39,7 +53,7 @@ void show(Game& g, Nanoseconds frame) {
 TEST(Game, HitScoresAndMeasuresReactionFromShownFrame) {
     ScriptedRandom rng;
     alternate_spots(rng, 4);
-    Game g(GameMode::Classic, kDefaults, rng, kT0);
+    Game g(preset(kClassic), rng, kT0);
     show(g, kT0 + ms(15));  // показан в kT0 + 16 мс
     g.click(MouseButton::Left, center_of(g), kT0 + ms(316));
     EXPECT_EQ(g.score(), 13);
@@ -63,7 +77,7 @@ TEST(Game, HitScoresAndMeasuresReactionFromShownFrame) {
 TEST(Game, MissCostsLifeAndRecordsHeatmap) {
     ScriptedRandom rng;
     alternate_spots(rng, 2);
-    Game g(GameMode::Classic, kDefaults, rng, kT0);
+    Game g(preset(kClassic), rng, kT0);
     show(g, kT0 + ms(15));
     g.click(MouseButton::Left, {790, 10}, kT0 + ms(300));
     EXPECT_EQ(g.misses(), 1);
@@ -78,7 +92,7 @@ TEST(Game, MissCostsLifeAndRecordsHeatmap) {
 TEST(Game, ClickBeforeTargetShownIsMiss) {
     ScriptedRandom rng;
     alternate_spots(rng, 2);
-    Game g(GameMode::Classic, kDefaults, rng, kT0);
+    Game g(preset(kClassic), rng, kT0);
     g.click(MouseButton::Left, center_of(g), kT0 + ms(300));
     EXPECT_EQ(g.misses(), 1);
     EXPECT_EQ(g.hits(), 0);
@@ -87,7 +101,7 @@ TEST(Game, ClickBeforeTargetShownIsMiss) {
 TEST(Game, RightButtonInClassicIsMiss) {
     ScriptedRandom rng;
     alternate_spots(rng, 2);
-    Game g(GameMode::Classic, kDefaults, rng, kT0);
+    Game g(preset(kClassic), rng, kT0);
     show(g, kT0 + ms(15));
     g.click(MouseButton::Right, center_of(g), kT0 + ms(300));
     EXPECT_EQ(g.misses(), 1);
@@ -96,7 +110,7 @@ TEST(Game, RightButtonInClassicIsMiss) {
 TEST(Game, OtherButtonsAreNotShots) {
     ScriptedRandom rng;
     alternate_spots(rng, 2);
-    Game g(GameMode::Classic, kDefaults, rng, kT0);
+    Game g(preset(kClassic), rng, kT0);
     show(g, kT0 + ms(15));
     g.click(MouseButton::Middle, center_of(g), kT0 + ms(300));
     g.click(MouseButton::X1, center_of(g), kT0 + ms(310));
@@ -107,7 +121,7 @@ TEST(Game, OtherButtonsAreNotShots) {
 TEST(Game, ClickBeforeExpiryCountsEvenIfProcessedLate) {
     ScriptedRandom rng;
     alternate_spots(rng, 3);
-    Game g(GameMode::Classic, kDefaults, rng, kT0);
+    Game g(preset(kClassic), rng, kT0);
     show(g, kT0 + ms(15));
     // Щелчок за 10 мс до конца жизни разобран в кадре уже после неё (AUD-03):
     // цель ещё не сменена — щелчки идут до update, по своему времени.
@@ -118,7 +132,7 @@ TEST(Game, ClickBeforeExpiryCountsEvenIfProcessedLate) {
     // Тот же щелчок по краю: к 990 мс радиус 0,8 px — мимо.
     ScriptedRandom rng2;
     alternate_spots(rng2, 3);
-    Game h(GameMode::Classic, kDefaults, rng2, kT0);
+    Game h(preset(kClassic), rng2, kT0);
     show(h, kT0 + ms(15));
     h.click(MouseButton::Left, {center_of(h).x + 5, center_of(h).y}, kT0 + ms(990));
     EXPECT_EQ(h.misses(), 1);
@@ -127,7 +141,7 @@ TEST(Game, ClickBeforeExpiryCountsEvenIfProcessedLate) {
 TEST(Game, ExpiredTargetCostsLifeAndBreaksCombo) {
     ScriptedRandom rng;
     alternate_spots(rng, 8);
-    Game g(GameMode::Classic, kDefaults, rng, kT0);
+    Game g(preset(kClassic), rng, kT0);
     Nanoseconds t = kT0;
     for (int i = 0; i < 3; ++i) {
         show(g, t + ms(15));
@@ -152,7 +166,7 @@ TEST(Game, FirstTargetIsNeverBombAndBombsExpireFreely) {
     ScriptedRandom rng;
     alternate_spots(rng, 3);
     rng.units({0.5});  // масштаб первой цели; бомбу для неё не спрашивают
-    Game g(GameMode::Classic, kDefaults, rng, kT0);
+    Game g(preset(kClassic), rng, kT0);
     EXPECT_FALSE(g.target().is_bomb());
     show(g, kT0 + ms(15));
     rng.units({0.5, 0.0});  // следующая цель: масштаб 1, бомба
@@ -170,14 +184,14 @@ TEST(Game, BombClickEndsRun) {
     // Dual: место и цвет; вторая цель — красная бомба.
     rng.ints({200, 200, 0, 600, 400, 1});
     rng.units({0.5, 0.5, 0.0});
-    Game g(GameMode::Dual, kDefaults, rng, kT0);
+    Game g(preset(kTwoButtons), rng, kT0);
     show(g, kT0 + ms(15));
     g.click(MouseButton::Left, center_of(g), kT0 + ms(300));
     ASSERT_TRUE(g.target().is_bomb());
     show(g, kT0 + ms(320));
     g.click(MouseButton::Right, center_of(g), kT0 + ms(600));
     EXPECT_TRUE(g.over());
-    EXPECT_TRUE(g.died_to_bomb());
+    EXPECT_EQ(g.end_reason(), EndReason::Bomb);
     EXPECT_EQ(g.shots(), 2);
     EXPECT_EQ(g.lives_left(), 15);
     const std::vector<GameEvent> events = g.take_events();
@@ -189,7 +203,7 @@ TEST(Game, BombClickEndsRun) {
 TEST(Game, ComboMultiplierFromFiveAndTen) {
     ScriptedRandom rng;
     alternate_spots(rng, 13);
-    Game g(GameMode::Classic, kDefaults, rng, kT0);
+    Game g(preset(kClassic), rng, kT0);
     Nanoseconds t = kT0;
     std::vector<int> points;
     for (int i = 0; i < 11; ++i) {
@@ -210,20 +224,22 @@ TEST(Game, ComboMultiplierFromFiveAndTen) {
 TEST(Game, RunEndsWhenLivesAreGone) {
     ScriptedRandom rng;
     alternate_spots(rng, 2);
-    Game g(GameMode::Classic, {.circle_size = 40, .lifetime_ms = 1000, .lives = 5}, rng, kT0);
+    Game g(preset(kClassic,
+                  {.target_size = 40, .lifetime_ms = 1000, .lives = 5, .ending = Ending::Lives}),
+           rng, kT0);
     for (int i = 0; i < 4; ++i)
         g.click(MouseButton::Left, {5, 5}, kT0 + ms(100) + ms(static_cast<Nanoseconds>(i)));
     EXPECT_FALSE(g.over());
     g.click(MouseButton::Left, {5, 5}, kT0 + ms(200));
     EXPECT_TRUE(g.over());
-    EXPECT_FALSE(g.died_to_bomb());
+    EXPECT_EQ(g.end_reason(), EndReason::Lives);
     EXPECT_EQ(g.lives_left(), 0);
 }
 
 TEST(Game, DualNeedsMatchingButton) {
     ScriptedRandom rng;
     rng.ints({200, 200, 1});  // красная
-    Game g(GameMode::Dual, kDefaults, rng, kT0);
+    Game g(preset(kTwoButtons), rng, kT0);
     show(g, kT0 + ms(15));
     g.click(MouseButton::Left, center_of(g), kT0 + ms(300));
     EXPECT_EQ(g.misses(), 1);
@@ -231,33 +247,40 @@ TEST(Game, DualNeedsMatchingButton) {
     EXPECT_EQ(g.hits(), 1);
 }
 
-TEST(Game, PauseFreezesTimeAndIgnoresInput) {
-    ScriptedRandom rng;
-    alternate_spots(rng, 3);
-    Game g(GameMode::Classic, kDefaults, rng, kT0);
+TEST(Game, SideButtonsShootOnlyWithFourColors) {
+    // Кнопки 4 и 5 (D-55): у двух цветов — не выстрел, у четырёх — по своей
+    // цели.
+    ScriptedRandom two;
+    two.ints({200, 200, 1});
+    Game dual(preset(kTwoButtons), two, kT0);
+    show(dual, kT0 + ms(15));
+    dual.click(MouseButton::X1, center_of(dual), kT0 + ms(300));
+    dual.click(MouseButton::X2, center_of(dual), kT0 + ms(310));
+    EXPECT_EQ(dual.shots(), 0);
+
+    ScriptedRandom four;
+    four.ints({200, 200, 2, 600, 400, 3});  // зелёная, потом жёлтая
+    MeasureOptions o = preset(kClassic);
+    o.buttons = Buttons::Four;
+    Game g(o, four, kT0);
     show(g, kT0 + ms(15));
-    g.pause(kT0 + ms(500));
-    g.update(kT0 + ms(2000), {});
-    g.click(MouseButton::Left, center_of(g), kT0 + ms(2100));
-    g.frame_presented(kT0 + ms(2200), kT0 + ms(2201));
-    EXPECT_EQ(g.lives_left(), 15);
-    EXPECT_EQ(g.shots(), 0);
-    g.resume(kT0 + ms(3500));  // пауза — 3 с
-    EXPECT_EQ(g.target().expires_at(), kT0 + ms(4000));
-    EXPECT_EQ(g.target().shown_at().value_or(0), kT0 + ms(3016));
-    g.update(kT0 + ms(3600), {});
-    EXPECT_EQ(g.lives_left(), 15) << "время паузы в жизнь цели не идёт";
-    g.click(MouseButton::Left, center_of(g), kT0 + ms(3700));
-    EXPECT_DOUBLE_EQ(g.avg_reaction_ms(), 684) << "реакция без паузы: 700 − 16";
+    g.click(MouseButton::X2, center_of(g), kT0 + ms(300));
+    EXPECT_EQ(g.misses(), 1) << "зелёная — кнопкой 4, не 5";
+    g.click(MouseButton::X1, center_of(g), kT0 + ms(350));
+    EXPECT_EQ(g.hits(), 1);
+    show(g, kT0 + ms(370));
+    g.click(MouseButton::X2, center_of(g), kT0 + ms(600));
+    EXPECT_EQ(g.hits(), 2);
+    EXPECT_EQ(g.shots(), 3);
 }
 
 TEST(Game, TrackingScoresByHoverWithoutShots) {
     ScriptedRandom rng;
     rng.ints({400, 300, 60});  // место и скорость 60 px/с; unit() 0,5 — масштаб 1, влево
     rng.units({0.5, 0.5});
-    Game g(GameMode::Tracking, kDefaults, rng, kT0);
+    Game g(preset(kTracking), rng, kT0);
     g.click(MouseButton::Left, center_of(g), kT0 + ms(10));
-    EXPECT_EQ(g.shots(), 0) << "в Tracking щелчки не читаются";
+    EXPECT_EQ(g.shots(), 0) << "при наведении щелчки не читаются";
     Nanoseconds t = kT0;
     for (int i = 0; i < 89; ++i) {
         t += ms(10);
@@ -274,48 +297,49 @@ TEST(Game, TrackingScoresByHoverWithoutShots) {
     ASSERT_EQ(events.size(), 1U);
     EXPECT_EQ(events[0].kind, GameEventKind::Tracked);
     EXPECT_EQ(g.target().spawned_at(), t);
+    EXPECT_EQ(g.summary().tracked, 1);
 }
 
 TEST(Game, TrackingTargetLivesTwoAndHalfSeconds) {
     ScriptedRandom rng;
     rng.ints({400, 300, 60, 200, 200, 60});
-    Game g(GameMode::Tracking, kDefaults, rng, kT0);
+    Game g(preset(kTracking), rng, kT0);
     g.update(kT0 + ms(2499), {0, 0});
     EXPECT_EQ(g.lives_left(), 15);
     g.update(kT0 + ms(2500), {0, 0});
     EXPECT_EQ(g.lives_left(), 14);
 }
 
-TEST(Game, ReactionHistoryKeepsLastFiftyInOrder) {
+TEST(Game, AllReactionsAreKeptInOrder) {
     ScriptedRandom rng;
     alternate_spots(rng, 62);
-    Game g(GameMode::Classic, kDefaults, rng, kT0);
+    Game g(preset(kClassic), rng, kT0);
     Nanoseconds t = kT0;
     for (int i = 0; i < 60; ++i) {
         show(g, t + ms(15));
         g.click(MouseButton::Left, center_of(g), t + ms(16) + ms(static_cast<Nanoseconds>(i)));
         t += ms(500);
     }
-    ASSERT_EQ(g.reactions().size(), static_cast<std::size_t>(kReactionHistory));
-    EXPECT_EQ(g.reactions().front(), ms(10));
+    ASSERT_EQ(g.reactions().size(), 60U);
+    EXPECT_EQ(g.reactions().front(), ms(0));
     EXPECT_EQ(g.reactions().back(), ms(59));
     const GameSummary s = g.summary();
-    EXPECT_EQ(s.reactions_ms.size(), 50U);
-    EXPECT_DOUBLE_EQ(s.reactions_ms.back(), 59);
+    EXPECT_EQ(s.reactions_ms.size(), 60U);
+    EXPECT_DOUBLE_EQ(s.median_reaction_ms, 29.5);
 }
 
 TEST(Game, SummaryAndGiveUp) {
     ScriptedRandom rng;
     alternate_spots(rng, 3);
-    Game g(GameMode::Classic, kDefaults, rng, kT0);
+    Game g(preset(kClassic), rng, kT0);
     show(g, kT0 + ms(15));
     // На 500 мс радиус — пик, 40 px: 20 px от центра — точность 50 %.
     g.click(MouseButton::Left, {center_of(g).x + 20, center_of(g).y}, kT0 + ms(500));
     g.click(MouseButton::Left, {5, 5}, kT0 + ms(600));
-    g.give_up();
+    g.finish(EndReason::GaveUp, kT0 + ms(700));
     EXPECT_TRUE(g.over());
     const GameSummary s = g.summary();
-    EXPECT_EQ(s.mode, GameMode::Classic);
+    EXPECT_EQ(s.options, preset(kClassic));
     EXPECT_EQ(s.score, 13);
     EXPECT_EQ(s.hits, 1);
     EXPECT_EQ(s.shots, 2);
@@ -324,7 +348,461 @@ TEST(Game, SummaryAndGiveUp) {
     EXPECT_DOUBLE_EQ(s.accuracy, 50);
     EXPECT_DOUBLE_EQ(s.avg_reaction_ms, 484);
     EXPECT_DOUBLE_EQ(s.precision, 50);
-    EXPECT_FALSE(s.died_to_bomb);
+    EXPECT_DOUBLE_EQ(s.median_reaction_ms, 484);
+    EXPECT_EQ(s.end, EndReason::GaveUp);
+    EXPECT_EQ(s.duration_ms, 700);
+}
+
+TEST(Game, TimeEndingIgnoresLivesAndStopsAtDuration) {
+    ScriptedRandom rng;
+    alternate_spots(rng, 4);
+    PresetSettings timed = kDefaults;
+    timed.ending = Ending::Time;
+    Game g(preset(kClassic, timed), rng, kT0);
+    for (int i = 0; i < 20; ++i)
+        g.click(MouseButton::Left, {5, 5}, kT0 + ms(100) + ms(static_cast<Nanoseconds>(i)));
+    EXPECT_FALSE(g.over()) << "по времени промахи жизней не снимают";
+    EXPECT_EQ(g.misses(), 20);
+    EXPECT_EQ(g.time_left(kT0 + ms(10'000)), ms(50'000));
+    g.update(kT0 + ms(59'999), {});
+    EXPECT_FALSE(g.over());
+    g.click(MouseButton::Left, {5, 5}, kT0 + ms(60'000));
+    EXPECT_TRUE(g.over()) << "щелчок после конца времени в замер не идёт";
+    EXPECT_EQ(g.misses(), 20);
+    EXPECT_EQ(g.end_reason(), EndReason::Time);
+    EXPECT_EQ(g.summary().duration_ms, 60'000);
+}
+
+TEST(Game, ScreenReactionFromShownSignal) {
+    ScriptedRandom rng;
+    rng.ints({1500, 2000});  // паузы до смены цвета
+    Game g(preset(kScreen), rng, kT0);
+    EXPECT_TRUE(g.screen_stimulus());
+    EXPECT_FALSE(g.signal_lit(kT0 + ms(1499)));
+    EXPECT_TRUE(g.signal_lit(kT0 + ms(1500)));
+    g.frame_presented(kT0 + ms(1490), kT0 + ms(1491));  // ещё тёмное окно
+    g.frame_presented(kT0 + ms(1504), kT0 + ms(1506));  // первый кадр с сигналом
+    g.frame_presented(kT0 + ms(1520), kT0 + ms(1521));
+    g.click(MouseButton::Middle, {10, 10}, kT0 + ms(1756));
+    EXPECT_EQ(g.hits(), 1);
+    EXPECT_EQ(g.reactions().back(), ms(250)) << "от показа, а не от смены в логике (D-12)";
+    EXPECT_EQ(g.score(), 0);
+    const std::vector<GameEvent> events = g.take_events();
+    ASSERT_EQ(events.size(), 1U);
+    EXPECT_EQ(events[0].kind, GameEventKind::Hit);
+    EXPECT_FALSE(g.signal_lit(kT0 + ms(1757))) << "после реакции — новая пауза";
+    EXPECT_TRUE(g.signal_lit(kT0 + ms(3756)));
+}
+
+// ---- Вычет задержек оборудования (D-75) ----
+
+TEST(GameNet, ScreenNetIsMeasuredMinusDisplayAndPolling) {
+    ScriptedRandom rng;
+    rng.ints({1500, 2000});
+    Game g(preset(kScreen), rng, kT0);
+    g.set_input_delay(polling_delay(ms(1)));
+    g.frame_presented(kT0 + ms(1490), kT0 + ms(1491));
+    EXPECT_FALSE(g.frame_displayed({.presented_at = kT0 + ms(1491), .out_at = kT0 + ms(1495)}))
+        << "в кадре без стимула вывод не нужен";
+    g.frame_presented(kT0 + ms(1504), kT0 + ms(1506));
+    // Кадр со сменой цвета вышел на экран через 8 мс; развёртка неизвестна.
+    EXPECT_TRUE(g.frame_displayed({.presented_at = kT0 + ms(1506), .out_at = kT0 + ms(1514)}));
+    g.click(MouseButton::Left, {10, 10}, kT0 + ms(1706));
+    EXPECT_EQ(g.reactions().back(), ms(200)) << "измеренная — как в D-12";
+    ASSERT_EQ(g.net_reactions().size(), 1U);
+    EXPECT_EQ(g.net_reactions().back(), ms(200) - ms(8) - 500'000);
+    const std::vector<GameEvent> events = g.take_events();
+    ASSERT_EQ(events.size(), 1U);
+    EXPECT_EQ(events[0].net, ms(200) - ms(8) - 500'000);
+    const GameSummary s = g.summary();
+    EXPECT_DOUBLE_EQ(s.median_reaction_ms, 200);
+    EXPECT_DOUBLE_EQ(s.median_net_ms, 191.5);
+    EXPECT_DOUBLE_EQ(s.avg_net_ms, 191.5);
+    EXPECT_EQ(s.display_hits, 1);
+    EXPECT_DOUBLE_EQ(s.display_ms, 8);
+    EXPECT_DOUBLE_EQ(s.input_ms, 0.5);
+    EXPECT_TRUE(deducted(s));
+}
+
+TEST(GameNet, WithoutDisplayOnlyPollingAndWithoutBothNothing) {
+    ScriptedRandom rng;
+    rng.ints({1500, 2000});
+    Game g(preset(kScreen), rng, kT0);
+    g.frame_presented(kT0 + ms(1504), kT0 + ms(1506));
+    g.click(MouseButton::Left, {10, 10}, kT0 + ms(1706));
+    const GameSummary s = g.summary();
+    EXPECT_DOUBLE_EQ(s.median_net_ms, 200) << "вычитать нечего — чистая как измеренная";
+    EXPECT_EQ(s.display_hits, 0);
+    EXPECT_FALSE(deducted(s));
+}
+
+TEST(GameNet, DisplayAfterClickIsDeductedLater) {
+    // Щелчок раньше, чем узнали вывод кадра (угадал момент), — вычет задним
+    // числом: в событии его ещё нет, в итоге — есть.
+    ScriptedRandom rng;
+    rng.ints({1500, 2000});
+    Game g(preset(kScreen), rng, kT0);
+    g.frame_presented(kT0 + ms(1504), kT0 + ms(1506));
+    g.click(MouseButton::Left, {10, 10}, kT0 + ms(1520));
+    EXPECT_EQ(g.take_events().at(0).net, ms(14));
+    EXPECT_TRUE(g.frame_displayed({.presented_at = kT0 + ms(1506), .out_at = kT0 + ms(1510)}));
+    EXPECT_DOUBLE_EQ(g.summary().median_net_ms, 10);
+    // Вывод позже щелчка — чистая ноль, а не «минус».
+    Game late(preset(kScreen), rng, kT0);
+    late.frame_presented(kT0 + ms(1504), kT0 + ms(1506));
+    late.click(MouseButton::Left, {10, 10}, kT0 + ms(1508));
+    late.frame_displayed({.presented_at = kT0 + ms(1506), .out_at = kT0 + ms(1520)});
+    EXPECT_DOUBLE_EQ(late.summary().median_net_ms, 0);
+}
+
+TEST(GameNet, TargetLightsWhenScanReachesItsRows) {
+    ScriptedRandom rng;
+    alternate_spots(rng, 4);
+    Game g(preset(kClassic), rng, kT0);
+    show(g, kT0 + ms(15));  // показан в kT0 + 16 мс; круг — строки 160…240
+    const Target& t = g.target();
+    EXPECT_DOUBLE_EQ(t.shown_rows().top, t.center().y - t.drawn_radius(kT0 + ms(15)));
+    EXPECT_DOUBLE_EQ(t.shown_rows().bottom, t.center().y + t.drawn_radius(kT0 + ms(15)));
+    // Кадр выведен на обновлении в kT0 + 20 мс; 100 Гц, 1000 строк — строка
+    // за 10 мкс; поле — с 40-й строки экрана.
+    const FrameDisplay d{
+        .presented_at = kT0 + ms(16),
+        .out_at = kT0 + ms(20),
+        .scan = {.vblank = kT0 + ms(20), .period = ms(10), .total_rows = 1000, .active_rows = 960},
+        .row_offset = 40.0,
+        .row_scale = 1.0};
+    ASSERT_TRUE(g.frame_displayed(d));
+    const Rows rows = t.shown_rows();
+    g.click(MouseButton::Left, center_of(g), kT0 + ms(316));
+    const Nanoseconds lit = kT0 + ms(20) + static_cast<Nanoseconds>((40.0 + rows.top) * 10'000);
+    EXPECT_EQ(g.net_reactions().back(), kT0 + ms(316) - lit);
+    EXPECT_EQ(display_delay(d, rows), lit - (kT0 + ms(16)));
+}
+
+TEST(GameTargets, StaggeredStartAndClickTakesTopTarget) {
+    // Три цели (D-56): вразнобой через треть жизни; щелчок по цели — по ней,
+    // на её месте новая; мимо всех — промах.
+    ScriptedRandom rng;
+    rng.ints({100, 100, 400, 300, 700, 450, 200, 400});
+    MeasureOptions o = preset(kClassic);
+    o.targets = 3;
+    o.grows = false;
+    Game g(o, rng, kT0);
+    ASSERT_EQ(g.targets().size(), 3U);
+    EXPECT_EQ(g.targets()[0].spawned_at(), kT0);
+    EXPECT_EQ(g.targets()[1].spawned_at(), kT0 + ms(1000) / 3);
+    EXPECT_EQ(g.targets()[2].spawned_at(), kT0 + ms(1000) * 2 / 3);
+    const Nanoseconds t = kT0 + ms(700);
+    g.update(t, {});
+    show(g, t);
+    g.click(MouseButton::Left, {400, 300}, t + ms(10));
+    EXPECT_EQ(g.hits(), 1);
+    EXPECT_EQ(g.targets()[1].center(), (Vec2{200, 400})) << "новая — на месте средней";
+    EXPECT_EQ(g.targets()[0].center(), (Vec2{100, 100}));
+    g.click(MouseButton::Left, {550, 50}, t + ms(20));
+    EXPECT_EQ(g.misses(), 1);
+    EXPECT_EQ(g.lives_left(), 14);
+}
+
+TEST(GameTargets, WrongButtonOnTopTargetIsMissNotHitBelow) {
+    // Верхняя цель судит щелчок одна (D-56): не той кнопкой по ней —
+    // промах, хоть под ней и цель нужного цвета.
+    ScriptedRandom rng;
+    rng.ints({400, 300, 0});  // первая — синяя (ЛКМ)
+    for (int i = 0; i < kSpawnAttempts; ++i)
+        rng.ints({400, 300});  // вторая — там же: места не нашлось
+    rng.ints({1});             // красная (ПКМ)
+    MeasureOptions o = preset(kTwoButtons);
+    o.targets = 2;
+    o.grows = false;
+    o.bombs = false;
+    Game g(o, rng, kT0);
+    ASSERT_EQ(g.targets()[1].center(), g.targets()[0].center());
+    ASSERT_EQ(g.targets()[1].color(), 1);
+    const Nanoseconds t = kT0 + ms(600);
+    g.update(t, {});
+    show(g, t);
+    g.click(MouseButton::Left, {400, 300}, t + ms(10));
+    EXPECT_EQ(g.hits(), 0);
+    EXPECT_EQ(g.misses(), 1);
+    g.click(MouseButton::Right, {400, 300}, t + ms(20));
+    EXPECT_EQ(g.hits(), 1) << "своей кнопкой — по верхней";
+}
+
+TEST(GameTargets, FirstTargetsAreNeverBombs) {
+    // unit() = 0 — бомба всякий раз, когда можно: первые N целей — нет.
+    ScriptedRandom rng;
+    rng.units({0, 0, 0, 0, 0, 0}).ints({100, 100, 400, 300, 700, 450, 200, 400});
+    MeasureOptions o = preset(kClassic);
+    o.targets = 3;
+    o.grows = false;
+    Game g(o, rng, kT0);
+    for (const Target& t : g.targets())
+        EXPECT_FALSE(t.is_bomb());
+    const Nanoseconds t = kT0 + ms(700);
+    show(g, t);
+    g.click(MouseButton::Left, g.targets()[0].center(), t + ms(10));
+    EXPECT_TRUE(g.targets()[0].is_bomb()) << "четвёртая цель уже может быть бомбой";
+}
+
+TEST(GameTargets, TargetNotYetShownTakesNoHover) {
+    ScriptedRandom rng;
+    rng.ints({100, 100, 600, 400});
+    MeasureOptions o = preset(kTracking);
+    o.targets = 2;
+    o.moving = false;
+    Game g(o, rng, kT0);
+    const Nanoseconds second = g.targets()[1].spawned_at();
+    ASSERT_GT(second, kT0 + ms(500));
+    // Курсор на месте второй цели до её появления — наводки нет.
+    for (Nanoseconds t = kT0; t < second; t += ms(16))
+        g.update(t, {600, 400});
+    EXPECT_EQ(g.targets()[1].hover_progress(), 0U);
+    EXPECT_EQ(g.targets()[1].center(), (Vec2{600, 400})) << "и не сдвинулась";
+}
+
+TEST(GameSpeedup, LifetimeShrinksEveryTenHitsDownTo300) {
+    // Ускорение (D-57): ступень — каждые 10 попаданий; жизнь новых целей ×0,9,
+    // не меньше 300 мс; скорость ×1,1. Генератор пуст: цель всегда в одном
+    // месте, скорость — 60 px/с.
+    ScriptedRandom rng;
+    MeasureOptions o = preset(kClassic);
+    o.grows = false;
+    o.bombs = false;
+    o.moving = true;
+    o.speedup = true;
+    Game g(o, rng, kT0);
+    const auto life = [&] { return g.target().expires_at() - g.target().spawned_at(); };
+    const auto speed = [&] { return std::hypot(g.target().velocity().x, g.target().velocity().y); };
+    EXPECT_EQ(life(), ms(1000));
+    EXPECT_DOUBLE_EQ(speed(), 60.0);
+    Nanoseconds t = kT0;
+    const auto hit_once = [&] {
+        t += ms(20);
+        show(g, t);
+        g.click(MouseButton::Left, g.target().center(), t + ms(5));
+    };
+    for (int i = 0; i < 9; ++i)
+        hit_once();
+    EXPECT_EQ(g.speed_step(), 0);
+    EXPECT_EQ(life(), ms(1000));
+    hit_once();
+    EXPECT_EQ(g.speed_step(), 1);
+    EXPECT_EQ(life(), ms(900));
+    EXPECT_NEAR(speed(), 66.0, 1e-9);
+    for (int i = 0; i < 190; ++i)
+        hit_once();
+    EXPECT_EQ(g.speed_step(), 20);
+    EXPECT_EQ(life(), ms(300)) << "не меньше 300 мс";
+    EXPECT_EQ(g.hits(), 200);
+}
+
+TEST(GameSpeedup, OffKeepsLifetime) {
+    ScriptedRandom rng;
+    MeasureOptions o = preset(kClassic);
+    o.grows = false;
+    o.bombs = false;
+    Game g(o, rng, kT0);
+    Nanoseconds t = kT0;
+    for (int i = 0; i < 30; ++i) {
+        t += ms(20);
+        show(g, t);
+        g.click(MouseButton::Left, g.target().center(), t + ms(5));
+    }
+    EXPECT_EQ(g.speed_step(), 0);
+    EXPECT_EQ(g.target().expires_at() - g.target().spawned_at(), ms(1000));
+}
+
+TEST(Game, ScreenClickBeforeShownIsFalseStart) {
+    ScriptedRandom rng;
+    rng.ints({1500, 1200});
+    MeasureOptions o = preset(kScreen);
+    o.ending = Ending::Lives;
+    o.lives = 2;
+    Game g(o, rng, kT0);
+    // Смена в логике уже была, но кадр с ней ещё не показан — тоже фальстарт.
+    g.click(MouseButton::Left, {10, 10}, kT0 + ms(1600));
+    EXPECT_EQ(g.misses(), 1);
+    EXPECT_EQ(g.hits(), 0);
+    EXPECT_EQ(g.lives_left(), 1);
+    EXPECT_EQ(g.take_events().at(0).kind, GameEventKind::FalseStart);
+    EXPECT_FALSE(g.signal_lit(kT0 + ms(2799))) << "фальстарт начинает паузу заново";
+    g.click(MouseButton::Left, {10, 10}, kT0 + ms(2000));
+    EXPECT_TRUE(g.over());
+    EXPECT_EQ(g.end_reason(), EndReason::Lives);
+}
+
+TEST(Game, HoverRunHasNoBombs) {
+    MeasureOptions o = preset(kTracking);
+    o.bombs = true;
+    EXPECT_FALSE(target_rules(o).bombs) << "наведение без бомб: щёлкать их нечем";
+}
+
+TEST(Median, OddEvenAndEmpty) {
+    EXPECT_DOUBLE_EQ(median({}), 0);
+    EXPECT_DOUBLE_EQ(median({300, 100, 200}), 200);
+    EXPECT_DOUBLE_EQ(median({400, 100, 300, 200}), 250);
+    std::vector<double> mostly_300(19, 300.0);
+    mostly_300.push_back(2000);
+    EXPECT_DOUBLE_EQ(median(mostly_300), 300) << "одна долгая реакция медиану не сдвигает";
+}
+
+// ---- 3D (D-58, D-60, D-61) ----
+
+constexpr int kPeek = 5;
+constexpr int kRange = 6;
+
+Vec2 look(View v) {
+    return {v.yaw, v.pitch};
+}
+
+// Взгляд на голову противника slot в момент t.
+Vec2 at_head(const Game& g, std::size_t slot, Nanoseconds t) {
+    return look(view_at(head_center(g.enemies().at(slot).peek.enemy_at(t)), g.spot()));
+}
+
+TEST(GamePeek, HeadHitReactionFromShownFrameDoublePoints) {
+    // Пауза — 1 с, слева, середина глубины; выход — за 0,3 с.
+    ScriptedRandom rng;
+    Game g(preset(kPeek), rng, kT0);
+    ASSERT_EQ(g.enemies().size(), 1U);
+    const Nanoseconds t = kT0 + ms(1500);
+    g.update(t, at_head(g, 0, t));
+    g.frame_presented(t, t + ms(2));
+    ASSERT_EQ(g.enemies().front().shown, t + ms(2));
+    g.click(MouseButton::Left, at_head(g, 0, t + ms(200)), t + ms(200));
+    const std::vector<GameEvent> events = g.take_events();
+    ASSERT_EQ(events.size(), 1U);
+    EXPECT_EQ(events.front().kind, GameEventKind::Hit);
+    EXPECT_EQ(events.front().reaction, ms(198));
+    EXPECT_DOUBLE_EQ(events.front().accuracy, 1.0) << "в голову — 100 %";
+    EXPECT_EQ(events.front().points, 2 * kBasePoints);
+    EXPECT_GT(g.enemies().front().peek.x_at(t + ms(3000)), -100.0) << "следующий выход";
+    EXPECT_FALSE(g.enemies().front().shown);
+}
+
+TEST(GamePeek, ShotWhenNobodyIsVisibleIsFalseStart) {
+    ScriptedRandom rng;
+    Game g(preset(kPeek), rng, kT0);
+    g.update(kT0 + ms(500), {});
+    g.frame_presented(kT0 + ms(500), kT0 + ms(502));
+    g.click(MouseButton::Left, {}, kT0 + ms(510));
+    const std::vector<GameEvent> events = g.take_events();
+    ASSERT_EQ(events.size(), 1U);
+    EXPECT_EQ(events.front().kind, GameEventKind::FalseStart);
+    EXPECT_EQ(g.misses(), 1);
+    EXPECT_EQ(g.lives_left(), kDefaults.lives - 1);
+    // Вышел, но не виден (взгляд — назад): выстрел — тоже фальстарт, а
+    // противник выходит заново.
+    const Nanoseconds t = kT0 + ms(2000);
+    g.update(t, {180.0, 0.0});
+    g.frame_presented(t, t + ms(2));
+    ASSERT_TRUE(g.enemies().front().peek.present(t));
+    g.click(MouseButton::Left, {180.0, 0.0}, t + ms(5));
+    EXPECT_EQ(g.take_events().front().kind, GameEventKind::FalseStart);
+    EXPECT_FALSE(g.enemies().front().peek.present(t + ms(5))) << "выход — заново, после паузы";
+}
+
+TEST(GamePeek, GoneUnhitIsExpired) {
+    ScriptedRandom rng;
+    Game g(preset(kPeek), rng, kT0);
+    for (Nanoseconds t = kT0; t < kT0 + ms(4000); t += ms(10)) {
+        g.update(t, at_head(g, 0, t));
+        g.frame_presented(t, t + ms(1));
+    }
+    std::vector<GameEvent> events = g.take_events();
+    ASSERT_FALSE(events.empty());
+    EXPECT_EQ(events.front().kind, GameEventKind::Expired);
+    EXPECT_EQ(g.lives_left(), kDefaults.lives - 1);
+}
+
+TEST(GamePeek, ThreeEnemiesEachCountsFromItsOwnShow) {
+    // Площадка, три противника (D-61): каждый со своей паузой; реакция — от
+    // показа того, в кого попал; вместе в одном месте не выходят.
+    MeasureOptions o = preset(kRange);
+    o.targets = 3;
+    EngineRandom rng(20261018U);
+    Game g(o, rng, kT0);
+    ASSERT_EQ(g.enemies().size(), 3U);
+    std::vector<int> hit_slots(3, 0);
+    for (Nanoseconds t = kT0; t < kT0 + ms(30'000) && !g.over(); t += ms(5)) {
+        // Вышедший противник, на которого смотрит бот; нет — kNobody.
+        constexpr std::size_t kNobody = 99;
+        std::size_t aim = kNobody;
+        for (std::size_t i = 0; i < g.enemies().size() && aim == kNobody; ++i)
+            if (g.enemies()[i].peek.present(t)) aim = i;
+        g.update(t, aim != kNobody ? at_head(g, aim, t) : look(g.view()));
+        g.frame_presented(t, t + ms(1));
+        for (std::size_t i = 0; i < g.enemies().size(); ++i)
+            for (std::size_t j = i + 1; j < g.enemies().size(); ++j)
+                EXPECT_FALSE(g.enemies()[i].peek.present(t) && g.enemies()[j].peek.present(t) &&
+                             g.enemies()[i].peek.overlaps(g.enemies()[j].peek));
+        if (aim == kNobody) continue;
+        const Nanoseconds shown = g.enemies().at(aim).shown.value_or(t);
+        if (t < shown + ms(180)) continue;
+        g.click(MouseButton::Left, at_head(g, aim, t), t);
+        ASSERT_FALSE(g.reactions().empty());
+        EXPECT_EQ(g.reactions().back(), t - shown) << "от показа того, в кого попал";
+        ++hit_slots.at(aim);
+    }
+    EXPECT_EQ(g.hits(), hit_slots[0] + hit_slots[1] + hit_slots[2]);
+    for (const int n : hit_slots)
+        EXPECT_GT(n, 0) << "каждый противник засчитывается";
+    EXPECT_EQ(g.misses(), 0);
+}
+
+TEST(GamePeek, NoExitWhilePlayerIsBehindTheWall) {
+    // Игрок прошёл в проход и стоит за стеной: честного выхода нет —
+    // противники ждут, а не выходят на виду из ниоткуда; ни пропусков, ни
+    // жизней. Вернулся — выходы снова.
+    EngineRandom rng(7U);
+    Game g(preset(kPeek), rng, kT0);
+    Nanoseconds t = kT0;
+    for (; g.spot().z < 7.5; t += ms(10))
+        g.update(t, {}, kWalkForward);
+    const int lives = g.lives_left();
+    bool seen_later = false;
+    for (; t < kT0 + ms(40'000); t += ms(10)) {
+        g.update(t, {});
+        g.frame_presented(t, t + ms(1));
+        if (t > kT0 + ms(8'000) && g.enemies().front().peek.present(t)) seen_later = true;
+    }
+    EXPECT_FALSE(seen_later) << "из-за спины игрока противник не выходит";
+    EXPECT_GE(g.lives_left(), lives - 1) << "разве что выход, начатый до прохода";
+    for (; g.spot().z > 0.5; t += ms(10))
+        g.update(t, {}, kWalkBack);
+    bool back = false;
+    for (const Nanoseconds end = t + ms(10'000); t < end && !back; t += ms(10)) {
+        g.update(t, {});
+        back = g.enemies().front().peek.present(t);
+    }
+    EXPECT_TRUE(back) << "игрок вернулся — противник выходит";
+}
+
+TEST(GamePeek, WalkingMovesThePlayerWallsStop) {
+    ScriptedRandom rng;
+    Game g(preset(kPeek), rng, kT0);
+    g.update(kT0 + ms(200), {}, kWalkForward);
+    EXPECT_NEAR(g.spot().z, 1.0, 1e-9) << "5 м/с";
+    g.update(kT0 + ms(400), {90.0, 0.0}, kWalkForward);
+    EXPECT_NEAR(g.spot().x, 1.0, 1e-9) << "вперёд — по взгляду";
+    g.update(kT0 + ms(5000), {90.0, 0.0}, kWalkForward);
+    EXPECT_NEAR(g.spot().x, kWallHalfWidth - kPlayerRadius, 0.06) << "край сцены — стена";
+}
+
+TEST(GameNet, PeekLightsAtEarliestRow) {
+    // У 3D строки противника не считаются: свет — с начала вывода.
+    ScriptedRandom rng;
+    Game g(preset(kPeek), rng, kT0);
+    const Nanoseconds t = kT0 + ms(1500);
+    g.update(t, at_head(g, 0, t));
+    g.frame_presented(t, t + ms(2));
+    ASSERT_TRUE(g.frame_displayed(
+        {.presented_at = t + ms(2),
+         .out_at = t + ms(5),
+         .scan = {.vblank = t + ms(5), .period = ms(10), .total_rows = 1000, .active_rows = 960}}));
+    g.click(MouseButton::Left, at_head(g, 0, t + ms(200)), t + ms(200));
+    EXPECT_EQ(g.take_events().at(0).net, ms(195));
 }
 
 }  // namespace

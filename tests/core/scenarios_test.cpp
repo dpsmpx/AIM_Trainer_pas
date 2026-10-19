@@ -1,0 +1,113 @@
+// Сценарии меню (D-65): встроенные, «Вернуть встроенные», имена для игрока
+// и замеров, поле имени.
+
+#include "core/scenarios.h"
+
+#include <gtest/gtest.h>
+
+#include <string>
+#include <vector>
+
+#include "core/lang.h"
+
+namespace aim::core {
+namespace {
+
+TEST(Scenarios, BuiltinsArePresetsInOrderWithSettings) {
+    const std::vector<Scenario> list = builtin_scenarios({.lives = 7, .ending = Ending::Time});
+    ASSERT_EQ(static_cast<int>(list.size()), kPresetCount);
+    for (int i = 0; i < kPresetCount; ++i) {
+        const Scenario& s = list.at(static_cast<std::size_t>(i));
+        EXPECT_EQ(s.builtin, i);
+        EXPECT_EQ(s.name, kPresets.at(static_cast<std::size_t>(i)).name);
+        EXPECT_EQ(s.options, preset_options(i, {.lives = 7, .ending = Ending::Time}));
+    }
+}
+
+TEST(Scenarios, RestoreAddsOnlyMissingToTheEnd) {
+    std::vector<Scenario> list = builtin_scenarios();
+    list.erase(list.begin() + 2);
+    list.erase(list.begin());
+    list.front().options.target_size = 22;  // «Классика» изменена
+    list.push_back({.name = "Мой", .options = {}, .builtin = {}});
+    EXPECT_EQ(missing_builtins(list), 2);
+    EXPECT_EQ(restore_builtins(list), 2);
+    EXPECT_EQ(missing_builtins(list), 0);
+    ASSERT_EQ(list.size(), builtin_scenarios().size() + 1);
+    EXPECT_EQ(list.front().options.target_size, 22) << "изменённый — как есть";
+    EXPECT_EQ(list[list.size() - 2], builtin_scenario(0));
+    EXPECT_EQ(list.back(), builtin_scenario(2));
+    EXPECT_EQ(restore_builtins(list), 0);
+}
+
+TEST(Scenarios, RestoreKeepsListWithinLimit) {
+    std::vector<Scenario> list(kMaxScenarios - 1,
+                               Scenario{.name = "x", .options = {}, .builtin = {}});
+    EXPECT_EQ(restore_builtins(list), 1);
+    EXPECT_EQ(static_cast<int>(list.size()), kMaxScenarios);
+}
+
+TEST(Scenarios, TitleTranslatesDefaultNamesOnly) {
+    const Scenario classic = builtin_scenario(1);
+    const Scenario custom{.name = std::string(kCustomScenarioName), .options = {}, .builtin = {}};
+    const Scenario own{.name = "Моя разминка", .options = {}, .builtin = {}};
+    EXPECT_EQ(scenario_title(classic), "Классика");
+    set_lang(Lang::En);
+    EXPECT_EQ(scenario_title(classic), "Classic");
+    EXPECT_EQ(scenario_title(custom), "Custom scenario");
+    EXPECT_EQ(scenario_title(own), "Моя разминка") << "имя игрока — как ввёл";
+    set_lang(Lang::Ru);
+}
+
+TEST(Scenarios, DescriptionOfEditedBuiltinShowsOptions) {
+    Scenario s = builtin_scenario(1);
+    EXPECT_EQ(scenario_description(s), kPresets[1].description);
+    s.options.target_size = 30;
+    EXPECT_EQ(scenario_description(s), kPresets[1].description) << "тот же вид — описание набора";
+    s.options.moving = true;
+    EXPECT_TRUE(scenario_description(s).starts_with("Свои опции: "));
+}
+
+TEST(Scenarios, RunTitleByParametersElseCustom) {
+    std::vector<Scenario> list = builtin_scenarios();
+    list[1].name = "Разминка";
+    EXPECT_EQ(run_title(list, preset_options(1, {})), "Разминка") << "имя — по параметрам";
+    EXPECT_EQ(run_title(list, preset_options(4, {})), "Флик");
+    MeasureOptions other = preset_options(1, {});
+    other.target_size = 22;
+    EXPECT_EQ(run_title(list, other), "Свой сценарий");
+    list.push_back({.name = "Мелкие", .options = other, .builtin = {}});
+    EXPECT_EQ(run_title(list, other), "Мелкие");
+    // Параметры — как у ключа: опции, к замеру не относящиеся, не в счёт.
+    MeasureOptions same = other;
+    same.duration_s = 120;  // окончание по жизням — время не в счёт
+    EXPECT_EQ(run_title(list, same), "Мелкие");
+}
+
+TEST(Scenarios, NamesAreCleanedAndUnique) {
+    EXPECT_EQ(clean_name("  Мой\tзамер \r\n"), "Мойзамер");
+    EXPECT_EQ(clean_name("   "), "");
+    EXPECT_EQ(utf8_length(clean_name(std::string(60, 'z'))), kMaxScenarioName);
+    EXPECT_EQ(utf8_length("ёжик"), 4);
+    EXPECT_EQ(drop_last_char("ёжик"), "ёжи");
+    EXPECT_EQ(drop_last_char("ё"), "");
+    EXPECT_EQ(drop_last_char(""), "");
+    EXPECT_EQ(append_name("ёж", " и\x7fк"), "ёж ик");
+    const std::string full(kMaxScenarioName, 'a');
+    EXPECT_EQ(append_name(full, "ё"), full) << "длиннее — не дописывается";
+
+    std::vector<Scenario> list = builtin_scenarios();
+    EXPECT_EQ(unique_name(list, "Новый"), "Новый");
+    EXPECT_EQ(unique_name(list, "Классика"), "Классика 2");
+    list.push_back({.name = "Классика 2", .options = {}, .builtin = {}});
+    EXPECT_EQ(unique_name(list, "Классика"), "Классика 3");
+    EXPECT_EQ(unique_name(list, "Классика 2", static_cast<int>(list.size()) - 1), "Классика 2")
+        << "своё имя — не повтор";
+    // Имя встроенного на языке интерфейса — тоже занято.
+    set_lang(Lang::En);
+    EXPECT_EQ(unique_name(list, "Flick"), "Flick 2");
+    set_lang(Lang::Ru);
+}
+
+}  // namespace
+}  // namespace aim::core

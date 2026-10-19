@@ -1,0 +1,504 @@
+// Реплей (D-39): замер, проигранный из записи, даёт тот же итог; текст файла
+// читается в ту же запись; экран реплея ничего не записывает.
+
+#include "core/replay.h"
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <array>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <random>
+#include <string>
+#include <string_view>
+#include <variant>
+#include <vector>
+
+#include "core/flow.h"
+#include "scripted_random.h"
+
+namespace aim::core {
+namespace {
+
+constexpr Nanoseconds kT0 = ms(2'000);
+constexpr Nanoseconds kFrame = 6'944'444;  // 144 Гц
+
+// Меню: щелчок запускает набор preset с общими настройками settings.
+class PresetMenu final : public MenuInput {
+public:
+    explicit PresetMenu(int preset, PresetSettings settings = {}, int targets = 1,
+                        bool speedup = false)
+        : preset_(preset), settings_(settings), targets_(targets), speedup_(speedup) {}
+
+    std::optional<MeasureOptions> click(const ClickInput& /*click*/) override {
+        MeasureOptions o = preset_options(preset_, settings_);
+        o.targets = targets_;
+        o.speedup = speedup_;
+        return o;
+    }
+    void key(const KeyInput& /*key*/) override {}
+    void wheel(const WheelInput& /*wheel*/) override {}
+    void text(const TextInput& /*text*/) override {}
+
+private:
+    int preset_;
+    PresetSettings settings_;
+    int targets_;
+    bool speedup_;
+};
+
+struct Played {
+    std::shared_ptr<const Replay> replay;
+    GameSummary summary;
+};
+
+// Игрок-бот: курсор тянется к цели, щелчок — когда цель показана, иногда
+// мимо и раньше времени; у замера на цвет — после показа сигнала, иногда
+// фальстарт. Замер идёт frames кадров, потом Esc, если ещё не кончился.
+Played play(int preset, Ending ending, int frames, std::uint32_t bot_seed, Field field = {},
+            int targets = 1, bool speedup = false) {
+    Profile profile;
+    testing::ScriptedRandom seeds;
+    seeds.ints({123456, 654321});
+    PresetMenu menu(preset, {.lives = 5, .ending = ending}, targets, speedup);
+    Flow flow(profile, seeds, menu);
+    flow.set_field(field);
+    // Вычет (D-75): опрос мыши 1000 Гц, вывод кадра — через кадр.
+    flow.set_input_delay(polling_delay(ms(1)));
+    std::optional<Nanoseconds> last_presented;
+    std::mt19937 bot(bot_seed);
+    std::uniform_int_distribution<int> chance(0, 99);
+    std::uniform_real_distribution<double> jitter(-30.0, 30.0);
+
+    const std::vector<Input> start{ClickInput{.position = {500, 50}, .time = kT0}};
+    flow.input(start, kT0);
+    Nanoseconds now = kT0;
+    Vec2 cursor{400, 300};
+    int game_frames = 0;
+    for (int i = 0; i < 100'000 && flow.screen() != Screen::GameOver; ++i) {
+        now += kFrame;
+        std::vector<Input> in;
+        std::uint8_t walk = 0;
+        if (const Game* g = flow.game(); g != nullptr && flow.screen() == Screen::Game) {
+            ++game_frames;
+            // Целей бывает несколько (D-56): бот тянется к одной из них.
+            const Target& t =
+                g->targets().at(static_cast<std::size_t>(game_frames / 40) % g->targets().size());
+            Vec2 goal = t.center();
+            double shake = 0.1;
+            bool enemy_shown = false;
+            if (g->peek_stimulus()) {
+                // 3D (D-58, D-61): «курсор» — взгляд, тянется к голове
+                // противника, который вышел; бот ходит то вперёд, то вбок
+                // (D-60).
+                for (const Game::Enemy3D& e : g->enemies()) {
+                    if (!e.peek.present(now)) continue;
+                    const View head = view_at(head_center(e.peek.enemy_at(now)), g->spot());
+                    goal = {head.yaw, head.pitch};
+                    enemy_shown = e.shown.has_value();
+                    break;
+                }
+                shake = 0.01;
+                const std::array<std::uint8_t, 4> keys{kWalkForward, kWalkLeft, kWalkBack,
+                                                       kWalkRight | kWalkForward};
+                if (game_frames % 90 < 30)
+                    walk = keys.at(static_cast<std::size_t>(game_frames / 90) % 4);
+            }
+            cursor.x += (goal.x - cursor.x) * 0.3 + jitter(bot) * shake;
+            cursor.y += (goal.y - cursor.y) * 0.3 + jitter(bot) * shake;
+            const int roll = chance(bot);
+            // Сырой ввод — до 3 мс раньше кадра, бывает и раньше прошлого кадра.
+            const Nanoseconds when = now - static_cast<Nanoseconds>(roll % 4) * ms(1);
+            if (g->peek_stimulus()) {
+                if ((enemy_shown && roll < 12) || roll == 99)
+                    in.emplace_back(ClickInput{.position = cursor, .time = when});
+            } else if (g->screen_stimulus()) {
+                if ((g->signal_lit(now - kFrame) && roll < 30) || roll == 99)
+                    in.emplace_back(ClickInput{.position = cursor, .time = when});
+            } else if (t.shown_at() && roll < 12) {
+                const Vec2 aim{t.center().x + jitter(bot), t.center().y + jitter(bot)};
+                const MouseButton b = button_of_color(t.color());
+                in.emplace_back(ClickInput{.button = b, .position = aim, .time = when});
+            }
+            if (game_frames == frames)
+                in.emplace_back(KeyInput{.key = Key::Escape, .time = now - ms(1)});
+        }
+        flow.input(in, now);
+        flow.update(now, cursor, walk);
+        const Nanoseconds presented = now + ms(4) + static_cast<Nanoseconds>(i % 3) * 100'000;
+        flow.frame_presented(now, presented);
+        // Вывод прошлого кадра узнан в этом: монитор 144 Гц, 1125 строк.
+        if (last_presented)
+            flow.frame_displayed(
+                now,
+                {.presented_at = *last_presented,
+                 .out_at = *last_presented + ms(3),
+                 .scan = {.vblank = kT0, .period = kFrame, .total_rows = 1125, .active_rows = 1080},
+                 .row_offset = 40.0,
+                 .row_scale = 1.25});
+        last_presented = presented;
+    }
+    EXPECT_EQ(flow.screen(), Screen::GameOver);
+    Played played;
+    for (const FlowEvent& e : flow.take_events())
+        if (const auto* run = std::get_if<RunFinished>(&e)) {
+            played.replay = run->replay;
+            played.summary = run->record.summary;
+        }
+    return played;
+}
+
+// Проиграть запись с начала start до конца.
+GameSummary replay_summary(const std::shared_ptr<const Replay>& replay, Nanoseconds start) {
+    ReplayPlayer player(replay, engine_random, start);
+    for (Nanoseconds t = start; !player.done(); t += kFrame)
+        player.advance(t);
+    return player.game().summary();
+}
+
+// Строка замера в тексте реплея — без конца версии 5 (D-75), как у версии 4.
+void drop_net_tail(std::string& text) {
+    const std::size_t from = text.find('\n', text.find('\n') + 1) + 1;
+    std::size_t cut = text.find('\n', from);
+    for (int i = 0; i < 5; ++i)
+        cut = text.rfind(',', cut - 1);
+    text.erase(cut, text.find('\n', from) - cut);
+}
+
+void expect_same(const GameSummary& a, const GameSummary& b) {
+    EXPECT_EQ(a.score, b.score);
+    EXPECT_EQ(a.hits, b.hits);
+    EXPECT_EQ(a.shots, b.shots);
+    EXPECT_EQ(a.misses, b.misses);
+    EXPECT_EQ(a.expired, b.expired);
+    EXPECT_EQ(a.tracked, b.tracked);
+    EXPECT_EQ(a.max_combo, b.max_combo);
+    EXPECT_EQ(a.reactions_ms, b.reactions_ms);
+    EXPECT_EQ(a.avg_net_ms, b.avg_net_ms);
+    EXPECT_EQ(a.median_net_ms, b.median_net_ms);
+    EXPECT_EQ(a.display_hits, b.display_hits);
+    EXPECT_EQ(a.display_ms, b.display_ms);
+    EXPECT_EQ(a.input_ms, b.input_ms);
+    EXPECT_EQ(a.precision, b.precision);
+    EXPECT_EQ(a.duration_ms, b.duration_ms);
+    EXPECT_EQ(a.end, b.end);
+}
+
+TEST(ReplayTargets, ManyTargetsWithSpeedupReplaySame) {
+    // Несколько целей и ускорение (D-56, D-57): реплей повторяет замер, файл
+    // версии 3 хранит их.
+    for (const int preset : {1, 3}) {
+        const Played p = play(preset, Ending::Lives, 3000, 11U, {}, 3, true);
+        ASSERT_NE(p.replay, nullptr);
+        EXPECT_EQ(p.summary.options.targets, 3);
+        EXPECT_TRUE(p.summary.options.speedup);
+        expect_same(replay_summary(p.replay, ms(90'000)), p.summary);
+        const std::optional<Replay> back = read_replay(write_replay(*p.replay));
+        ASSERT_TRUE(back.has_value());
+        EXPECT_EQ(back.value_or(Replay{}).run.summary.options, p.summary.options);
+    }
+}
+
+TEST(ReplayWalk, WalkingAndThreeEnemiesInTheYardReplaySame) {
+    // Ходьба (D-60) и три противника на площадке (D-61): реплей повторяет
+    // замер, клавиши хода — в шагах кадра файла версии 4.
+    // По времени: случайные выстрелы бота — фальстарты — не кончают замер.
+    const Played p = play(6, Ending::Time, 3000, 13U, {}, 3);
+    ASSERT_NE(p.replay, nullptr);
+    EXPECT_EQ(p.summary.options.arena, Arena::Yard);
+    EXPECT_EQ(p.summary.options.targets, 3);
+    EXPECT_TRUE(p.summary.options.walking);
+    EXPECT_GT(p.summary.hits, 0);
+    const std::vector<ReplayStep>& steps = p.replay->steps;
+    EXPECT_TRUE(
+        std::any_of(steps.begin(), steps.end(), [](const ReplayStep& s) { return s.walk != 0; }));
+    expect_same(replay_summary(p.replay, ms(90'000)), p.summary);
+    const std::optional<Replay> back = read_replay(write_replay(*p.replay));
+    ASSERT_TRUE(back.has_value());
+    EXPECT_EQ(back.value_or(Replay{}).steps, steps);
+    EXPECT_EQ(back.value_or(Replay{}).run.summary.options, p.summary.options);
+}
+
+TEST(ReplayWalk, WalkIgnoredWithoutWalking) {
+    // Без ходьбы (D-60) клавиши хода игрока не двигают.
+    MeasureOptions o = preset_options(5, {});
+    o.walking = false;
+    testing::ScriptedRandom rng;
+    Game g(o, rng, kT0);
+    g.update(kT0 + ms(500), {}, kWalkForward);
+    EXPECT_EQ(g.spot(), Spot{});
+    o.walking = true;
+    Game walking(o, rng, kT0);
+    walking.update(kT0 + ms(500), {}, kWalkForward);
+    EXPECT_NEAR(walking.spot().z, kWalkSpeed / 2, 1e-9);
+}
+
+TEST(ReplayWalk, VersionThreePeekReplayIsDoorwayWithWalking) {
+    // Реплей 3D версии 3 (без опций 3D и клавиш хода) — проход; ходьба — как
+    // в наборе: игрок в нём стоял, замер повторяется (D-61).
+    const Played p = play(5, Ending::Lives, 1500, 3U);
+    ASSERT_NE(p.replay, nullptr);
+    Replay still = *p.replay;
+    for (ReplayStep& s : still.steps)
+        s.walk = 0;
+    std::string text = write_replay(still);
+    const std::string head =
+        std::string(kReplayVersionLine) + "\n" + std::string(kRunsHeader) + "\n";
+    ASSERT_TRUE(text.starts_with(head));
+    text.replace(0, head.size(),
+                 std::string(kReplayVersionLineV3) + "\n" + std::string(kRunsHeaderV3) + "\n");
+    drop_net_tail(text);
+    // Шагов вывода кадра в версии 3 нет (D-75).
+    for (std::size_t d = text.find("\nd,"); d != std::string::npos; d = text.find("\nd,"))
+        text.erase(d, text.find('\n', d + 1) - d);
+    const std::size_t at = text.find(",doorway,any,1\n");
+    ASSERT_NE(at, std::string::npos);
+    text.erase(at, std::string_view(",doorway,any,1").size());
+    const std::optional<Replay> read = read_replay(text);
+    ASSERT_TRUE(read.has_value());
+    const MeasureOptions o = read.value_or(Replay{}).run.summary.options;
+    EXPECT_EQ(o.arena, Arena::Doorway);
+    EXPECT_EQ(o.range, Range::Any);
+    EXPECT_TRUE(o.walking);
+    MeasureOptions preset = preset_options(5, {});
+    preset.lives = 5;
+    EXPECT_EQ(options_key(o), options_key(preset)) << "набор прежних замеров — тот же";
+}
+
+class ReplayOfPreset : public ::testing::TestWithParam<int> {};
+
+TEST_P(ReplayOfPreset, SameInputSameRun) {
+    for (const Ending ending : {Ending::Lives, Ending::Time}) {
+        const Played p = play(GetParam(), ending, 1500, 7U + static_cast<unsigned>(GetParam()));
+        ASSERT_NE(p.replay, nullptr);
+        EXPECT_GT(p.summary.shots + p.summary.tracked, 3) << "бот сыграл";
+        EXPECT_EQ(p.replay->run.summary.seed, p.summary.seed);
+        // Другое начало на часах — тот же замер: логика считает разности.
+        expect_same(replay_summary(p.replay, ms(77'777)), p.summary);
+        // И после файла.
+        const std::optional<Replay> read = read_replay(write_replay(*p.replay));
+        ASSERT_TRUE(read.has_value());
+        expect_same(replay_summary(std::make_shared<const Replay>(read.value_or(Replay{})), kT0),
+                    p.summary);
+    }
+}
+
+INSTANTIATE_TEST_SUITE_P(AllPresets, ReplayOfPreset, ::testing::Range(0, kPresetCount));
+
+TEST(ReplayField, BigFieldIsRecordedAndReplayedOnIt) {
+    // Поле окна во весь экран (D-52): реплей — на своём поле, и после файла.
+    const Field big{.w = 1600, .h = 900};
+    for (const int preset : {1, 3}) {  // «Классика» и «Слежение»
+        const Played p = play(preset, Ending::Lives, 1500, 11U, big);
+        ASSERT_NE(p.replay, nullptr);
+        EXPECT_EQ(p.summary.field, big);
+        EXPECT_EQ(p.replay->run.summary.field, big);
+        const std::optional<Replay> read = read_replay(write_replay(*p.replay));
+        ASSERT_TRUE(read.has_value());
+        EXPECT_EQ(read.value_or(Replay{}).run.summary.field, big);
+        const GameSummary again =
+            replay_summary(std::make_shared<const Replay>(read.value_or(Replay{})), kT0);
+        expect_same(again, p.summary);
+        EXPECT_EQ(again.field, big);
+    }
+}
+
+TEST(ReplayField, VersionOneFileIsOn800x600) {
+    const Played p = play(1, Ending::Lives, 300, 5U);
+    ASSERT_NE(p.replay, nullptr);
+    std::string text = write_replay(*p.replay);
+    // Файл версии 1: своя первая строка, заголовок и строка замера без поля.
+    const std::string head =
+        std::string(kReplayVersionLine) + "\n" + std::string(kRunsHeader) + "\n";
+    ASSERT_TRUE(text.starts_with(head));
+    text.replace(0, head.size(),
+                 std::string(kReplayVersionLineV1) + "\n" + std::string(kRunsHeaderV1) + "\n");
+    drop_net_tail(text);
+    for (std::size_t d = text.find("\nd,"); d != std::string::npos; d = text.find("\nd,"))
+        text.erase(d, text.find('\n', d + 1) - d);
+    const std::size_t field_at = text.find(",800,600,1,0,doorway,any,1\n");
+    ASSERT_NE(field_at, std::string::npos);
+    text.erase(field_at, std::string_view(",800,600,1,0,doorway,any,1").size());
+    const std::optional<Replay> read = read_replay(text);
+    ASSERT_TRUE(read.has_value());
+    EXPECT_EQ(read.value_or(Replay{}).run.summary.field, Field{});
+    // Версия 1 с заголовком версии 2 — не тот формат.
+    text.replace(0, std::string(kReplayVersionLineV1).size(), kReplayVersionLine);
+    EXPECT_FALSE(read_replay(text));
+}
+
+TEST(ReplayFile, RoundTrip) {
+    Replay r;
+    r.run.when = {.year = 2026, .month = 10, .day = 16, .hour = 18, .minute = 5, .second = 9};
+    r.run.summary.options = preset_options(3, {});
+    r.run.summary.seed = 18'446'744'073'709'551'000ULL;
+    r.run.summary.score = 42;
+    r.steps = {
+        {.kind = ReplayStepKind::Shown, .at = 0, .time = 4'000'123, .point = {}},
+        {.kind = ReplayStepKind::Click,
+         .at = 6'944'444,
+         .time = -1'500'000,
+         .point = {123.456789012345, 0.1},
+         .button = MouseButton::Right},
+        {.kind = ReplayStepKind::Update, .at = 6'944'444, .time = 6'944'444, .point = {1.0 / 3, 2}},
+        {.kind = ReplayStepKind::Update,
+         .at = 7'000'000,
+         .time = 7'000'000,
+         .point = {-12.5, 3},
+         .walk = kWalkForward | kWalkLeft},
+        {.kind = ReplayStepKind::Displayed, .at = 7'000'000, .time = 4'000'123, .point = {}},
+        {.kind = ReplayStepKind::Finish,
+         .at = 13'888'888,
+         .time = 13'000'000,
+         .point = {},
+         .button = MouseButton::Left,
+         .reason = EndReason::GaveUp},
+    };
+    // Вывод кадра (D-75): обновление-отсчёт — до начала замера.
+    r.displays = {{.presented = 4'000'123,
+                   .out = 6'000'000,
+                   .vblank = -2'000'000,
+                   .period = 6'944'444,
+                   .total_rows = 1125,
+                   .active_rows = 1080,
+                   .row_offset = 40.5,
+                   .row_scale = 1.0 / 3}};
+    const std::string text = write_replay(r, "\r\n");
+    EXPECT_TRUE(text.starts_with(std::string(kReplayVersionLine) + "\r\n"));
+    const Replay back = read_replay(text).value_or(Replay{});
+    EXPECT_EQ(back.steps, r.steps) << "вещественные — точно, отрицательное время — как было";
+    EXPECT_EQ(back.displays, r.displays);
+    EXPECT_EQ(run_line(back.run), run_line(r.run));
+    // Шаг вывода в реплее версии 4 — не тот формат; вывод раньше показа —
+    // испорченная строка.
+    std::string v4 = text;
+    v4.replace(0, kReplayVersionLine.size(), kReplayVersionLineV4);
+    EXPECT_FALSE(read_replay(v4));
+    std::string early = text;
+    early.replace(early.find(",6000000,"), 9, ",4000000,");
+    EXPECT_FALSE(read_replay(early));
+}
+
+TEST(ReplayFile, BrokenLineRejectsReplay) {
+    Replay r;
+    r.run.summary.options = preset_options(1, {});
+    r.steps = {{.kind = ReplayStepKind::Update, .at = 1, .time = 1, .point = {2, 3}}};
+    const std::string text = write_replay(r);
+    ASSERT_TRUE(read_replay(text));
+    EXPECT_FALSE(read_replay(text + "u,5,x,1\n")) << "с пропуском шаг замер не повторит";
+    EXPECT_FALSE(read_replay(text + "c,5,4,left,1\n"));
+    EXPECT_FALSE(read_replay(text + "e,5,4,nope\n"));
+    EXPECT_FALSE(read_replay(text + "u,5,1,1,16\n")) << "клавиш хода — четыре";
+    EXPECT_FALSE(read_replay(text + "u,5,1,1,0\n")) << "без клавиш — четыре поля";
+    EXPECT_FALSE(read_replay("# DP AIM Trainer replay v2\n"));
+    EXPECT_FALSE(read_replay(""));
+}
+
+TEST(ReplayFile, NamesByProfileAndCombo) {
+    EXPECT_EQ(replay_file_name(1, preset_options(0, {})), "profile1_screen_time=60.replay");
+    EXPECT_EQ(replay_file_name(2, preset_options(1, {})),
+              "profile2_target_click_left_still_grow_bombs_size=40_life=1000_lives=15.replay");
+    EXPECT_TRUE(is_replay_file("profile3_screen_time=60.replay"));
+    EXPECT_FALSE(is_replay_file("profile_screen.replay"));
+    EXPECT_FALSE(is_replay_file("profileX_screen.replay"));
+    EXPECT_FALSE(is_replay_file("profile1_runs.csv"));
+}
+
+TEST(ReplayScreen, PlaysWithoutRecordingAndEscGoesBack) {
+    const Played p = play(1, Ending::Lives, 600, 3U);
+    ASSERT_NE(p.replay, nullptr);
+    Profile profile;
+    testing::ScriptedRandom seeds;
+    PresetMenu menu(1);
+    Flow flow(profile, seeds, menu);
+    flow.start_replay(p.replay, kT0);
+    ASSERT_EQ(flow.screen(), Screen::Replay);
+    ASSERT_NE(flow.replay(), nullptr);
+    ASSERT_NE(flow.game(), nullptr);
+    // Щелчки реплей не читает; события замера — эффектам.
+    const std::vector<Input> click{ClickInput{.position = {400, 300}, .time = kT0 + ms(5)}};
+    flow.input(click, kT0 + ms(5));
+    int game_events = 0;
+    for (Nanoseconds t = kT0; !flow.replay()->done(); t += kFrame) {
+        flow.update(t, {});
+        for (const FlowEvent& e : flow.take_events()) {
+            game_events += std::holds_alternative<GameEvent>(e) ? 1 : 0;
+            EXPECT_FALSE(std::holds_alternative<RunFinished>(e));
+            EXPECT_FALSE(std::holds_alternative<AchievementUnlocked>(e));
+        }
+    }
+    EXPECT_GT(game_events, 0);
+    expect_same(flow.game()->summary(), p.summary);
+    EXPECT_TRUE(profile.runs.empty()) << "реплей в историю не пишется";
+    const std::vector<Input> esc{KeyInput{.key = Key::Escape, .time = kT0 + ms(100'000)}};
+    flow.input(esc, kT0 + ms(100'000));
+    EXPECT_EQ(flow.screen(), Screen::Menu);
+    EXPECT_EQ(flow.replay(), nullptr);
+}
+
+TEST(ReplayScreen, OnlyFromMenu) {
+    const Played p = play(0, Ending::Time, 300, 5U);
+    Profile profile;
+    testing::ScriptedRandom seeds;
+    PresetMenu menu(1);
+    Flow flow(profile, seeds, menu);
+    const std::vector<Input> start{ClickInput{.position = {500, 50}, .time = kT0}};
+    flow.input(start, kT0);
+    ASSERT_EQ(flow.screen(), Screen::Countdown);
+    flow.start_replay(p.replay, kT0 + ms(10));
+    EXPECT_EQ(flow.screen(), Screen::Countdown);
+}
+
+TEST(ReplayRecording, OffInSettingsMeansNoReplay) {
+    Profile profile;
+    profile.settings.replays = false;  // D-45
+    testing::ScriptedRandom seeds;
+    PresetMenu menu(1);
+    Flow flow(profile, seeds, menu);
+    const std::vector<Input> start{ClickInput{.position = {500, 50}, .time = kT0}};
+    flow.input(start, kT0);
+    flow.update(kT0 + kCountdown, {});
+    flow.update(kT0 + kCountdown + kFrame, {});
+    const std::vector<Input> esc{KeyInput{.key = Key::Escape, .time = kT0 + kCountdown + ms(10)}};
+    flow.input(esc, kT0 + kCountdown + ms(10));
+    int finished = 0;
+    for (const FlowEvent& e : flow.take_events())
+        if (const auto* run = std::get_if<RunFinished>(&e)) {
+            ++finished;
+            EXPECT_EQ(run->replay, nullptr);
+        }
+    EXPECT_EQ(finished, 1) << "замер записан в историю, реплея нет";
+}
+
+TEST(ReplayRecording, RestartDropsRecording) {
+    Profile profile;
+    testing::ScriptedRandom seeds;
+    PresetMenu menu(1);
+    Flow flow(profile, seeds, menu);
+    const std::vector<Input> start{ClickInput{.position = {500, 50}, .time = kT0}};
+    flow.input(start, kT0);
+    flow.update(kT0 + kCountdown, {});
+    flow.update(kT0 + kCountdown + kFrame, {});
+    const std::vector<Input> restart{KeyInput{.key = Key::R, .time = kT0 + kCountdown + ms(20)}};
+    flow.input(restart, kT0 + kCountdown + ms(20));
+    const Nanoseconds second = kT0 + kCountdown + ms(20) + kCountdown;
+    flow.update(second, {});
+    flow.update(second + kFrame, {40, 50});
+    const std::vector<Input> esc{KeyInput{.key = Key::Escape, .time = second + ms(10)}};
+    flow.input(esc, second + ms(10));
+    std::shared_ptr<const Replay> replay;
+    for (const FlowEvent& e : flow.take_events())
+        if (const auto* run = std::get_if<RunFinished>(&e)) replay = run->replay;
+    ASSERT_NE(replay, nullptr);
+    ASSERT_EQ(replay->steps.size(), 2U) << "только шаги второго замера";
+    EXPECT_EQ(replay->steps[0].kind, ReplayStepKind::Update);
+    EXPECT_EQ(replay->steps[0].at, static_cast<std::int64_t>(kFrame));
+    EXPECT_EQ(replay->steps[0].point.x, 40);
+    EXPECT_EQ(replay->steps[1].kind, ReplayStepKind::Finish);
+    EXPECT_EQ(replay->steps[1].reason, EndReason::GaveUp);
+}
+
+}  // namespace
+}  // namespace aim::core

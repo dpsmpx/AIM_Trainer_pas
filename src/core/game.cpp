@@ -4,6 +4,7 @@
 #include <cmath>
 #include <utility>
 
+#include "core/rounding.h"
 #include "core/screen.h"
 
 namespace aim::core {
@@ -21,144 +22,467 @@ int heatmap_cell(double coord, int cells, int size) {
     return std::clamp(cell, 0, cells - 1);
 }
 
-}  // namespace
+// Кадров со стимулом, ждущих вывода, и выводов, которые помнит замер
+// (D-75): вывод приходит через несколько кадров, а щелчок — позже.
+constexpr std::size_t kKeptFrames = 64;
 
-Game::Game(GameMode mode, const GameSettings& settings, Random& rng, Nanoseconds start)
-    : mode_(mode),
-      rules_(mode_rules(mode, settings.lifetime_ms)),
-      circle_size_(settings.circle_size),
-      max_lives_(settings.lives),
-      rng_(rng),
-      last_update_(start) {
-    respawn(start);
+double mean_ms(const std::vector<Nanoseconds>& values) {
+    if (values.empty()) return 0.0;
+    double sum = 0.0;
+    for (const Nanoseconds v : values)
+        sum += to_ms(v);
+    return sum / static_cast<double>(values.size());
 }
 
-void Game::respawn(Nanoseconds now) {
-    // Первая цель забега бомбой не бывает (TryTime = 0 у образца).
-    target_ = Target::spawn(rules_, circle_size_, target_.center(), spawned_ > 0, now, rng_);
+double median_ms(const std::vector<Nanoseconds>& values) {
+    std::vector<double> out;
+    out.reserve(values.size());
+    for (const Nanoseconds v : values)
+        out.push_back(to_ms(v));
+    return median(std::move(out));
+}
+
+}  // namespace
+
+double median(std::vector<double> values) {
+    if (values.empty()) return 0.0;
+    const std::size_t mid = values.size() / 2;
+    std::nth_element(values.begin(), values.begin() + static_cast<std::ptrdiff_t>(mid),
+                     values.end());
+    const double upper = values[mid];
+    if (values.size() % 2 == 1) return upper;
+    const double lower =
+        *std::max_element(values.begin(), values.begin() + static_cast<std::ptrdiff_t>(mid));
+    return (lower + upper) / 2.0;
+}
+
+bool deducted(const GameSummary& summary) {
+    return summary.display_hits > 0 || summary.input_ms > 0.0;
+}
+
+Game::Game(const MeasureOptions& options, Random& rng, Nanoseconds start, Field field)
+    : options_(normalized(options)),
+      rules_(target_rules(options_)),
+      max_lives_(options_.lives),
+      rng_(rng),
+      targets_(static_cast<std::size_t>(options_.targets)),
+      start_(start),
+      last_update_(start) {
+    rules_.field = field;
+    if (options_.ending == Ending::Time)
+        ends_at_ = start + ms(static_cast<std::uint64_t>(options_.duration_s) * 1000);
+    if (screen_stimulus()) {
+        next_signal(start);
+    } else if (peek_stimulus()) {
+        enemies_.resize(static_cast<std::size_t>(options_.targets));
+        for (std::size_t i = 0; i < enemies_.size(); ++i)
+            next_peek(i, start);
+    } else {
+        // Цели — вразнобой: иначе все растут и истекают вместе (D-56).
+        const std::size_t n = targets_.size();
+        for (std::size_t i = 0; i < n; ++i)
+            respawn(i, start + rules_.lifetime * i / n);
+    }
+}
+
+void Game::respawn(std::size_t slot, Nanoseconds now) {
+    // Новая — не рядом с прежней на этом месте и с остальными целями (D-56);
+    // первые цели замера бомбами не бывают.
+    std::vector<Vec2> avoid;
+    avoid.reserve(targets_.size());
+    avoid.push_back(targets_.at(slot).center());
+    for (std::size_t i = 0; i < targets_.size(); ++i)
+        if (i != slot) avoid.push_back(targets_[i].center());
+    const bool allow_bomb = spawned_ >= static_cast<int>(targets_.size());
+    targets_.at(slot) =
+        Target::spawn_apart(rules_now(), options_.target_size, avoid, allow_bomb, now, rng_);
     ++spawned_;
 }
 
-void Game::lose_life() {
+int Game::speed_step() const {
+    return options_.speedup ? (hits_ + tracked_) / kSpeedupHits : 0;
+}
+
+TargetRules Game::rules_now() const {
+    TargetRules rules = rules_;
+    const int step = speed_step();
+    if (step == 0) return rules;
+    const double life = static_cast<double>(rules_.lifetime) * std::pow(kSpeedupLifetime, step);
+    rules.lifetime =
+        std::min(rules_.lifetime, std::max(kSpeedupMinLifetime, static_cast<Nanoseconds>(life)));
+    rules.speed = std::pow(kSpeedupSpeed, step);
+    return rules;
+}
+
+Nanoseconds Game::after_pause(Nanoseconds from) {
+    const int delay_ms = rng_.between(static_cast<int>(kScreenMinDelay / ms(1)),
+                                      static_cast<int>(kScreenMaxDelay / ms(1)));
+    return from + ms(static_cast<std::uint64_t>(delay_ms));
+}
+
+void Game::next_signal(Nanoseconds from) {
+    signal_at_ = after_pause(from);
+    signal_shown_.reset();
+}
+
+void Game::next_peek(std::size_t slot, Nanoseconds from) {
+    // Пауза до выхода — как у замера на цвет (D-58).
+    const Nanoseconds start = after_pause(from);
+    // Выход — честный с места игрока: в начале за укрытием, вышел — на
+    // виду; несколько противников (D-61) не выходят в одно время в одно
+    // место. Иначе — заново, до kPeekTries раз; не вышло (игрок зашёл за
+    // укрытие) — противник ждёт до start и пробует снова после новой паузы:
+    // на виду из ниоткуда он не появляется.
+    const auto fits = [&](const Peek& p) {
+        if (!p.fair_from(spot_)) return false;
+        for (std::size_t i = 0; i < enemies_.size(); ++i)
+            if (i != slot && p.overlaps(enemies_[i].peek)) return false;
+        return true;
+    };
+    constexpr int kPeekTries = 16;
+    std::optional<Peek> found;
+    for (int i = 0; i < kPeekTries && !found; ++i) {
+        const Peek peek = Peek::start(options_.arena, options_.range, start, rules_now().lifetime,
+                                      rules_.moves, rng_, spot_);
+        if (fits(peek)) found = peek;
+    }
+    Enemy3D& enemy = enemies_.at(slot);
+    enemy.peek = found.value_or(Peek::idle(options_.arena, start));
+    enemy.waiting = !found;
+    enemy.shown.reset();
+}
+
+void Game::lose_life(Nanoseconds at) {
+    if (options_.ending != Ending::Lives) return;
     ++lost_;
-    if (lost_ >= max_lives_) over_ = true;
+    if (lost_ >= max_lives_) end(EndReason::Lives, at);
+}
+
+void Game::end(EndReason why, Nanoseconds at) {
+    if (over()) return;
+    end_ = why;
+    ended_at_ = std::max(at, start_);
 }
 
 void Game::record_miss(Vec2 point) {
-    const int col = heatmap_cell(point.x, kHeatmapCols, kWindowWidth);
-    const int row = heatmap_cell(point.y, kHeatmapRows, kWindowHeight);
+    const int col = heatmap_cell(point.x, kHeatmapCols, rules_.field.w);
+    const int row = heatmap_cell(point.y, kHeatmapRows, rules_.field.h);
     ++heatmap_[static_cast<std::size_t>(col)][static_cast<std::size_t>(row)];
 }
 
+void Game::hit(Nanoseconds shown, Rows rows, Nanoseconds t) {
+    const Nanoseconds reaction = t > shown ? t - shown : 0;
+    ++combo_;
+    max_combo_ = std::max(max_combo_, combo_);
+    ++hits_;
+    total_reaction_ += reaction;
+    reactions_.push_back(reaction);
+    HitTiming timing{.presented = shown, .rows = rows, .click = t, .display = std::nullopt};
+    for (const FrameDisplay& d : displays_)
+        if (d.presented_at == shown) timing.display = display_delay(d, rows);
+    hit_timing_.push_back(timing);
+}
+
+Nanoseconds Game::net_of(const HitTiming& hit) const {
+    const Nanoseconds measured = hit.click > hit.presented ? hit.click - hit.presented : 0;
+    const Nanoseconds cut = hit.display.value_or(0) + input_delay_;
+    return measured > cut ? measured - cut : 0;
+}
+
+void Game::note_shown(Nanoseconds presented_at) {
+    if (std::find(shown_frames_.begin(), shown_frames_.end(), presented_at) != shown_frames_.end())
+        return;
+    if (shown_frames_.size() >= kKeptFrames) shown_frames_.erase(shown_frames_.begin());
+    shown_frames_.push_back(presented_at);
+}
+
+bool Game::frame_displayed(const FrameDisplay& display) {
+    const auto it = std::find(shown_frames_.begin(), shown_frames_.end(), display.presented_at);
+    if (it == shown_frames_.end()) return false;
+    shown_frames_.erase(it);
+    if (displays_.size() >= kKeptFrames) displays_.erase(displays_.begin());
+    displays_.push_back(display);
+    // Щелчок раньше вывода (угадал момент) — вычет задним числом.
+    for (HitTiming& h : hit_timing_)
+        if (!h.display && h.presented == display.presented_at)
+            h.display = display_delay(display, h.rows);
+    return true;
+}
+
 void Game::click(MouseButton button, Vec2 point, Nanoseconds t) {
-    if (over_ || paused_ || rules_.hover) return;
-    if (button != MouseButton::Left && button != MouseButton::Right) return;
-    ++shots_;
-    const HitInfo info = target_.hit(point, button, t);
-    if (info.bomb) {
-        over_ = true;
-        died_to_bomb_ = true;
-        events_.push_back({.kind = GameEventKind::Bomb,
-                           .position = point,
-                           .color = target_.color(),
-                           .combo = combo_,
-                           .score = score_});
+    if (over()) return;
+    if (options_.ending == Ending::Time && t >= ends_at_) {
+        // Щелчок после конца времени в замер не идёт.
+        end(EndReason::Time, ends_at_);
         return;
     }
-    if (!info.hit) {
+    if (screen_stimulus()) {
+        click_screen(button, point, t);
+    } else if (peek_stimulus()) {
+        click_peek(button, {.yaw = point.x, .pitch = point.y}, t);
+    } else {
+        click_target(button, point, t);
+    }
+}
+
+void Game::click_peek(MouseButton button, View view, Nanoseconds t) {
+    // Выстрел — ЛКМ (D-58); прицел — в центре поля.
+    if (button != MouseButton::Left) return;
+    ++shots_;
+    const Vec2 crosshair{rules_.field.w / 2.0, rules_.field.h / 2.0};
+    const auto shown = [&](const Enemy3D& e) { return e.shown && *e.shown <= t; };
+    if (std::none_of(enemies_.begin(), enemies_.end(), shown)) {
+        // Выстрел, когда никого не видно, — фальстарт и новый выход
+        // каждого, после новой паузы (D-58, D-61): как у замера на цвет,
+        // стрельба наугад выход не приближает. С одним противником — те же
+        // шаги генератора, что до D-61: прежние реплеи повторяются.
+        combo_ = 0;
+        ++misses_;
+        events_.push_back({.kind = GameEventKind::FalseStart,
+                           .position = crosshair,
+                           .combo = combo_,
+                           .score = score_});
+        lose_life(t);
+        for (std::size_t i = 0; i < enemies_.size() && !over(); ++i)
+            next_peek(i, t);
+        return;
+    }
+    // Попадание — в ближнего на луче из тех, кого видно.
+    std::optional<std::size_t> slot;
+    PeekShot best;
+    for (std::size_t i = 0; i < enemies_.size(); ++i) {
+        if (!shown(enemies_[i])) continue;
+        const std::optional<PeekShot> s = enemies_[i].peek.shot(t, view, spot_);
+        if (s && (!slot || s->distance < best.distance)) {
+            slot = i;
+            best = *s;
+        }
+    }
+    if (!slot) {
+        combo_ = 0;
+        ++misses_;
+        events_.push_back(
+            {.kind = GameEventKind::Miss, .position = crosshair, .combo = combo_, .score = score_});
+        lose_life(t);
+        return;
+    }
+    // В голову — точность 100 % и вдвое больше очков, в тело — 50 %.
+    const bool head = best.where == PeekHit::Head;
+    const std::size_t taken = slot.value_or(0);
+    // Строки противника на экране не считаются: всё поле — самый ранний
+    // свет (D-75).
+    hit(enemies_.at(taken).shown.value_or(t),
+        {.top = 0, .bottom = static_cast<double>(rules_.field.h)}, t);
+    const int points = round_half_even(kBasePoints * (head ? 2.0 : 1.0) * combo_multiplier(combo_));
+    const double accuracy = head ? 1.0 : 0.5;
+    score_ += points;
+    precision_sum_ += accuracy;
+    events_.push_back({.kind = GameEventKind::Hit,
+                       .position = crosshair,
+                       .points = points,
+                       .accuracy = accuracy,
+                       .reaction = reactions_.back(),
+                       .net = net_of(hit_timing_.back()),
+                       .combo = combo_,
+                       .score = score_});
+    next_peek(taken, t);
+}
+
+void Game::click_screen(MouseButton button, Vec2 point, Nanoseconds t) {
+    if (button != MouseButton::Left && button != MouseButton::Right &&
+        button != MouseButton::Middle)
+        return;
+    ++shots_;
+    if (!signal_shown_ || t < *signal_shown_) {
+        // Фальстарт: щелчок раньше, чем смена цвета показана (D-12).
+        combo_ = 0;
+        ++misses_;
+        events_.push_back({.kind = GameEventKind::FalseStart,
+                           .position = point,
+                           .combo = combo_,
+                           .score = score_});
+        lose_life(t);
+        next_signal(t);
+        return;
+    }
+    // Окно сменило цвет целиком: строки — всё поле.
+    hit(*signal_shown_, {.top = 0, .bottom = static_cast<double>(rules_.field.h)}, t);
+    events_.push_back({.kind = GameEventKind::Hit,
+                       .position = point,
+                       .reaction = reactions_.back(),
+                       .net = net_of(hit_timing_.back()),
+                       .combo = combo_,
+                       .score = score_});
+    next_signal(t);
+}
+
+void Game::click_target(MouseButton button, Vec2 point, Nanoseconds t) {
+    if (rules_.hover) return;
+    // Кнопки 4 и 5 — только у целей четырёх цветов (D-55); иначе не выстрел.
+    const bool side = button == MouseButton::X1 || button == MouseButton::X2;
+    if (side ? rules_.colors < 4 : button != MouseButton::Left && button != MouseButton::Right)
+        return;
+    ++shots_;
+    // Цель под щелчком — верхняя из показанных, то есть нарисованная
+    // последней (D-56); судит она одна: не той кнопкой по ней — промах, а не
+    // попадание по цели или бомбе под ней.
+    std::size_t slot = targets_.size();
+    HitInfo info;
+    for (std::size_t i = targets_.size(); i-- > 0;) {
+        info = targets_[i].hit(point, button, t);
+        if (info.under) {
+            slot = i;
+            break;
+        }
+    }
+    if (slot == targets_.size() || !info.hit) {
+        // Мимо всех целей или не той кнопкой — промах.
         combo_ = 0;
         ++misses_;
         record_miss(point);
-        lose_life();
         events_.push_back({.kind = GameEventKind::Miss,
                            .position = point,
-                           .color = target_.color(),
+                           .color = targets_.front().color(),
                            .combo = combo_,
                            .score = score_});
+        lose_life(t);
+        return;
+    }
+    const Target& target = targets_[slot];
+    if (info.bomb) {
+        events_.push_back({.kind = GameEventKind::Bomb,
+                           .position = point,
+                           .color = target.color(),
+                           .combo = combo_,
+                           .score = score_});
+        end(EndReason::Bomb, t);
         return;
     }
 
-    ++combo_;
-    max_combo_ = std::max(max_combo_, combo_);
-    const int points = target_.points(combo_multiplier(combo_));
-    score_ += points;
-    ++hits_;
     // Попадание возможно только по показанной цели (Target::hit), так что
     // shown_at есть и не позже t.
-    const Nanoseconds reaction = t - target_.shown_at().value_or(t);
-    total_reaction_ += reaction;
-    reactions_.push_back(reaction);
-    if (reactions_.size() > static_cast<std::size_t>(kReactionHistory)) reactions_.pop_front();
+    hit(target.shown_at().value_or(t), target.shown_rows(), t);
+    const int points = target.points(combo_multiplier(combo_));
+    score_ += points;
     precision_sum_ += info.accuracy;
     events_.push_back({.kind = GameEventKind::Hit,
                        .position = point,
-                       .color = target_.color(),
+                       .color = target.color(),
                        .points = points,
                        .accuracy = info.accuracy,
-                       .reaction = reaction,
+                       .reaction = reactions_.back(),
+                       .net = net_of(hit_timing_.back()),
                        .combo = combo_,
                        .score = score_});
-    respawn(t);
+    respawn(slot, t);
 }
 
-void Game::update(Nanoseconds now, Vec2 cursor) {
-    if (over_ || paused_) return;
+void Game::update(Nanoseconds now, Vec2 cursor, std::uint8_t walk) {
+    if (over()) return;
+    if (options_.ending == Ending::Time && now >= ends_at_) {
+        end(EndReason::Time, ends_at_);
+        return;
+    }
     const Nanoseconds dt = now > last_update_ ? now - last_update_ : 0;
     last_update_ = std::max(last_update_, now);
-
-    if (!target_.alive_at(now)) {
-        // Истёкшая бомба исчезает без штрафа; обычная цель — минус жизнь и
-        // обрыв серии (D-14).
-        if (!target_.is_bomb()) {
+    if (screen_stimulus()) return;
+    if (peek_stimulus()) {
+        view_ = {.yaw = cursor.x, .pitch = cursor.y};
+        // Ходьба — за время кадра с клавишами кадра (D-60).
+        if (options_.walking) spot_ = walked(spot_, walk, view_.yaw, dt, scene_of(options_.arena));
+        for (std::size_t i = 0; i < enemies_.size() && !over(); ++i) {
+            if (!enemies_[i].peek.gone(now)) continue;
+            if (enemies_[i].waiting) {
+                // Ждал честного выхода — пробует снова, без штрафа.
+                next_peek(i, now);
+                continue;
+            }
+            // Противник ушёл, не взятый: как истёкшая цель (D-14).
             combo_ = 0;
-            lose_life();
+            ++expired_;
             events_.push_back({.kind = GameEventKind::Expired,
-                               .position = target_.center(),
-                               .color = target_.color(),
+                               .position = {rules_.field.w / 2.0, rules_.field.h / 2.0},
                                .combo = combo_,
                                .score = score_});
+            lose_life(now);
+            if (!over()) next_peek(i, now);
         }
-        if (!over_) respawn(now);
         return;
     }
 
-    if (rules_.moves) target_.move(dt);
-    if (rules_.hover && target_.hover(cursor, dt)) {
-        // Наводка — без множителя серии; попадания и выстрелы не считаются:
-        // точность и реакция — метрики щелчков (docs/ARCHITECTURE.md, §7).
-        const int points = target_.points(1.0);
-        score_ += points;
-        events_.push_back({.kind = GameEventKind::Tracked,
-                           .position = target_.center(),
-                           .color = target_.color(),
-                           .points = points,
-                           .combo = combo_,
-                           .score = score_});
-        respawn(now);
+    for (std::size_t i = 0; i < targets_.size() && !over(); ++i) {
+        Target& target = targets_[i];
+        // Цель, которая ещё не появилась (D-56), не движется и не копит
+        // наводку.
+        if (now < target.spawned_at()) continue;
+        if (!target.alive_at(now)) {
+            // Истёкшая бомба исчезает без штрафа; обычная цель — обрыв серии
+            // и, по жизням, минус жизнь (D-14).
+            if (!target.is_bomb()) {
+                combo_ = 0;
+                ++expired_;
+                events_.push_back({.kind = GameEventKind::Expired,
+                                   .position = target.center(),
+                                   .color = target.color(),
+                                   .combo = combo_,
+                                   .score = score_});
+                lose_life(now);
+            }
+            if (!over()) respawn(i, now);
+            continue;
+        }
+
+        if (rules_.moves) target.move(dt);
+        if (rules_.hover && target.hover(cursor, dt, now)) {
+            // Наведение — без множителя серии; попадания и выстрелы не
+            // считаются: точность и реакция — меры щелчков.
+            const int points = target.points(1.0);
+            score_ += points;
+            ++tracked_;
+            events_.push_back({.kind = GameEventKind::Tracked,
+                               .position = target.center(),
+                               .color = target.color(),
+                               .points = points,
+                               .combo = combo_,
+                               .score = score_});
+            respawn(i, now);
+        }
     }
 }
 
 void Game::frame_presented(Nanoseconds frame_time, Nanoseconds presented_at) {
-    // Под паузой цель не «показывается»: реакция — от кадра после неё.
-    if (!over_ && !paused_) target_.mark_shown(frame_time, presented_at);
+    if (over()) return;
+    if (screen_stimulus()) {
+        if (!signal_shown_ && signal_lit(frame_time)) {
+            signal_shown_ = presented_at;
+            note_shown(presented_at);
+        }
+        return;
+    }
+    if (peek_stimulus()) {
+        // Реакция — от первого кадра, где противник виден (D-12, D-58).
+        for (Enemy3D& e : enemies_)
+            if (!e.shown && e.peek.visible(frame_time, view_, rules_.field, spot_)) {
+                e.shown = presented_at;
+                note_shown(presented_at);
+            }
+        return;
+    }
+    for (Target& target : targets_) {
+        const bool was = target.shown_at().has_value();
+        target.mark_shown(frame_time, presented_at);
+        if (!was && target.shown_at()) note_shown(presented_at);
+    }
 }
 
-void Game::pause(Nanoseconds now) {
-    if (over_ || paused_) return;
-    paused_ = true;
-    pause_started_ = now;
+void Game::finish(EndReason why, Nanoseconds now) {
+    end(why, now);
 }
 
-void Game::resume(Nanoseconds now) {
-    if (!paused_) return;
-    const Nanoseconds by = now > pause_started_ ? now - pause_started_ : 0;
-    target_.shift(by);
-    last_update_ += by;
-    paused_ = false;
-}
-
-void Game::give_up() {
-    over_ = true;
+Nanoseconds Game::time_left(Nanoseconds now) const {
+    if (options_.ending != Ending::Time) return 0;
+    const Nanoseconds at = over() ? ended_at_ : now;
+    return at < ends_at_ ? ends_at_ - at : 0;
 }
 
 double Game::accuracy() const {
@@ -169,8 +493,32 @@ double Game::avg_reaction_ms() const {
     return hits_ > 0 ? to_ms(total_reaction_) / hits_ : 0.0;
 }
 
+double Game::median_reaction_ms() const {
+    std::vector<double> values;
+    values.reserve(reactions_.size());
+    for (const Nanoseconds r : reactions_)
+        values.push_back(to_ms(r));
+    return median(std::move(values));
+}
+
+std::vector<Nanoseconds> Game::net_reactions() const {
+    std::vector<Nanoseconds> out;
+    out.reserve(hit_timing_.size());
+    for (const HitTiming& h : hit_timing_)
+        out.push_back(net_of(h));
+    return out;
+}
+
+double Game::avg_net_ms() const {
+    return mean_ms(net_reactions());
+}
+
+double Game::median_net_ms() const {
+    return median_ms(net_reactions());
+}
+
 double Game::precision() const {
-    return hits_ > 0 ? 100.0 * precision_sum_ / hits_ : 0.0;
+    return hits_ > 0 && !screen_stimulus() ? 100.0 * precision_sum_ / hits_ : 0.0;
 }
 
 std::vector<GameEvent> Game::take_events() {
@@ -179,16 +527,31 @@ std::vector<GameEvent> Game::take_events() {
 
 GameSummary Game::summary() const {
     GameSummary s;
-    s.mode = mode_;
+    s.options = options_;
+    s.field = rules_.field;
     s.score = score_;
     s.hits = hits_;
     s.shots = shots_;
     s.misses = misses_;
+    s.expired = expired_;
+    s.tracked = tracked_;
     s.max_combo = max_combo_;
     s.accuracy = accuracy();
     s.avg_reaction_ms = avg_reaction_ms();
+    s.median_reaction_ms = median_reaction_ms();
+    const std::vector<Nanoseconds> net = net_reactions();
+    s.avg_net_ms = mean_ms(net);
+    s.median_net_ms = median_ms(net);
+    std::vector<Nanoseconds> display;
+    for (const HitTiming& h : hit_timing_)
+        if (h.display) display.push_back(*h.display);
+    s.display_hits = static_cast<int>(display.size());
+    s.display_ms = mean_ms(display);
+    s.input_ms = to_ms(input_delay_);
     s.precision = precision();
-    s.died_to_bomb = died_to_bomb_;
+    s.end = end_;
+    const Nanoseconds until = over() ? ended_at_ : last_update_;
+    s.duration_ms = static_cast<int>((until > start_ ? until - start_ : 0) / ms(1));
     s.reactions_ms.reserve(reactions_.size());
     for (const Nanoseconds r : reactions_)
         s.reactions_ms.push_back(to_ms(r));

@@ -6,6 +6,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 #include "core/mouse.h"
@@ -13,10 +14,20 @@
 
 namespace aim::core {
 
+/// Движение мыши из своего потока сырого ввода с его запуска, отсчёты
+/// (D-58): взгляд 3D-замера.
+struct RawMotion {
+    std::int64_t x = 0;
+    std::int64_t y = 0;
+
+    friend bool operator==(const RawMotion&, const RawMotion&) = default;
+};
+
 /// Нажатие из своего потока сырого ввода (D-24).
 struct RawPress {
     Nanoseconds time = 0;
     MouseButton button = MouseButton::Left;
+    RawMotion motion;  ///< движение с запуска потока — по это нажатие включительно
 };
 
 enum class ClickTimeSource : std::uint8_t {
@@ -27,6 +38,8 @@ enum class ClickTimeSource : std::uint8_t {
 struct ClickTime {
     Nanoseconds time = 0;
     ClickTimeSource source = ClickTimeSource::Event;
+    /// Движение мыши на момент сырого нажатия; у события SDL — пусто.
+    std::optional<RawMotion> motion;
 };
 
 /// Сопоставляет нажатия из событий SDL с сырыми нажатиями (D-24).

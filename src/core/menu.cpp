@@ -1,31 +1,92 @@
 #include "core/menu.h"
 
+#include <algorithm>
 #include <array>
+#include <cmath>
+#include <cstddef>
 #include <utility>
+#include <vector>
 
+#include "core/help.h"
+#include "core/lang.h"
 #include "core/profile_file.h"
+#include "core/records.h"
 
 namespace aim::core {
 
 Menu::Menu(Profile& profile, int profile_number, bool show_tutorial)
-    : profile_(profile), profile_number_(profile_number), tutorial_(show_tutorial) {}
+    : profile_(profile), profile_number_(profile_number), tutorial_(show_tutorial) {
+    set_profile_number(profile_number);
+}
 
 void Menu::enter(Nanoseconds now) {
     entered_at_ = now;
+    quit_asked_ = false;
+}
+
+int Menu::list_rows() const {
+    // Сценарии и строка «Новый сценарий».
+    return static_cast<int>(profile_.scenarios.size()) + 1;
+}
+
+int Menu::selected() const {
+    return std::clamp(selected_, 0, list_rows() - 1);
+}
+
+MeasureOptions Menu::selected_options() const {
+    const int i = selected();
+    if (i >= static_cast<int>(profile_.scenarios.size())) return {};
+    return scenario_options(profile_, i);
+}
+
+bool Menu::wants_text() const {
+    return panel_ == Panel::Constructor && !tutorial_ && !delete_asked_;
+}
+
+void Menu::scroll_menu(int rows) {
+    list_scroll_ = std::clamp(list_scroll_ + rows, 0, std::max(0, list_rows() - kMenuRows));
+}
+
+void Menu::show_row(int index) {
+    if (index < list_scroll_) list_scroll_ = index;
+    if (index >= list_scroll_ + kMenuRows) list_scroll_ = index - kMenuRows + 1;
+    scroll_menu(0);
 }
 
 void Menu::hover(Vec2 cursor, Nanoseconds now) {
-    if (tutorial_ || panel_ != Panel::None) return;
-    for (int i = 0; i < kModeCount; ++i) {
-        if (mode_button(i, since_entered(now)).contains(cursor)) {
-            selected_ = i;
+    // Наведение только подсвечивает строку: выбирает щелчок (D-70).
+    hovered_.reset();
+    if (tutorial_ || panel_ != Panel::None || quit_asked_) return;
+    const int rows = std::min(kMenuRows, list_rows() - list_scroll_);
+    for (int i = 0; i < rows; ++i) {
+        if (menu_row(i, since_entered(now)).contains(cursor)) {
+            hovered_ = list_scroll_ + i;
             return;
         }
     }
 }
 
+void Menu::select(int index) {
+    selected_ = index;
+    // «Новый сценарий» — не сценарий профиля: в профиле — только сценарии.
+    if (index < static_cast<int>(profile_.scenarios.size()) && profile_.selected != index) {
+        profile_.selected = index;
+        requests_.emplace_back(SaveProfile{});
+    }
+}
+
 Nanoseconds Menu::since_entered(Nanoseconds t) const {
     return t > entered_at_ ? t - entered_at_ : 0;
+}
+
+void Menu::theme_saved() {
+    if (panel_ == Panel::ThemeEditor) panel_ = Panel::Settings;
+}
+
+void Menu::set_profile_number(int number) {
+    profile_number_ = number;
+    selected_ = std::clamp(profile_.selected, 0, list_rows() - 1);
+    show_row(selected_);
 }
 
 void Menu::close_tutorial() {
@@ -34,29 +95,125 @@ void Menu::close_tutorial() {
     requests_.emplace_back(SaveProfile{});
 }
 
-std::optional<GameMode> Menu::start_selected() const {
-    return kAllModes.at(static_cast<std::size_t>(selected_));
+std::optional<MeasureOptions> Menu::start_selected() {
+    const int i = selected();
+    if (i >= static_cast<int>(profile_.scenarios.size())) {
+        open_editor(std::nullopt);
+        return std::nullopt;
+    }
+    if (profile_.selected != i) {
+        profile_.selected = i;
+        requests_.emplace_back(SaveProfile{});
+    }
+    return scenario_options(profile_, i);
+}
+
+void Menu::open_editor(std::optional<int> index) {
+    editing_ = index;
+    delete_asked_ = false;
+    if (index) {
+        const Scenario& s = profile_.scenarios.at(static_cast<std::size_t>(*index));
+        draft_ = s.options;
+        name_ = scenario_title(s);
+    } else {
+        draft_ = MeasureOptions{};
+        name_ = unique_name(profile_.scenarios, tr("Новый сценарий"));
+    }
+    panel_ = Panel::Constructor;
+}
+
+bool Menu::can_save(bool as_new) const {
+    if (clean_name(name_).empty()) return false;
+    const bool adds = as_new || !editing_;
+    return !adds || static_cast<int>(profile_.scenarios.size()) < kMaxScenarios;
+}
+
+void Menu::save_draft(bool as_new) {
+    if (!can_save(as_new)) return;
+    std::vector<Scenario>& list = profile_.scenarios;
+    const std::string name = clean_name(name_);
+    if (editing_ && !as_new) {
+        Scenario& s = list.at(static_cast<std::size_t>(*editing_));
+        // Имя не правилось — прежнее: имя встроенного остаётся на языке
+        // интерфейса.
+        if (name != scenario_title(s)) s.name = unique_name(list, name, *editing_);
+        s.options = draft_;
+        selected_ = *editing_;
+    } else {
+        list.push_back({.name = unique_name(list, name), .options = draft_, .builtin = {}});
+        selected_ = static_cast<int>(list.size()) - 1;
+    }
+    profile_.selected = selected_;
+    requests_.emplace_back(SaveProfile{});
+    panel_ = Panel::None;
+    editing_.reset();
+    show_row(selected_);
+}
+
+void Menu::delete_edited() {
+    if (!editing_) return;
+    std::vector<Scenario>& list = profile_.scenarios;
+    const int gone = *editing_;
+    list.erase(list.begin() + gone);
+    const auto size = static_cast<int>(list.size());
+    // Выбранный — тот же сценарий; удалён он сам — следующий за ним.
+    const auto keep = [&](int i) {
+        return std::clamp(i > gone ? i - 1 : i, 0, std::max(0, size - 1));
+    };
+    selected_ = keep(selected_);
+    profile_.selected = keep(profile_.selected);
+    requests_.emplace_back(SaveProfile{});
+    panel_ = Panel::None;
+    editing_.reset();
+    show_row(selected_);
 }
 
 void Menu::click_settings(Vec2 p) {
-    constexpr std::array<SettingRow, 3> kRows{SettingRow::CircleSize, SettingRow::Lifetime,
-                                              SettingRow::Lives};
-    for (int row = 0; row < 3; ++row) {
-        const SettingRow r = kRows.at(static_cast<std::size_t>(row));
+    constexpr std::array<std::pair<int, SettingRow>, 2> kSteppers{{
+        {kSettingsAverageRow, SettingRow::AverageRuns},
+        {kSettingsSensitivityRow, SettingRow::Sensitivity},
+    }};
+    for (const auto& [row, setting] : kSteppers) {
         if (settings_minus(row).contains(p)) {
-            step_setting(profile_.settings, r, -1);
+            step_setting(profile_.settings, setting, -1);
             requests_.emplace_back(SaveProfile{});
-        } else if (settings_plus(row).contains(p)) {
-            step_setting(profile_.settings, r, 1);
+            return;
+        }
+        if (settings_plus(row).contains(p)) {
+            step_setting(profile_.settings, setting, 1);
             requests_.emplace_back(SaveProfile{});
+            return;
         }
     }
-    if (settings_toggle(3).contains(p)) {
-        profile_.settings.sound = !profile_.settings.sound;
+    Settings& s = profile_.settings;
+    if (settings_toggle(kSettingsSoundRow).contains(p)) {
+        s.sound = !s.sound;
         requests_.emplace_back(SaveProfile{});
-    } else if (settings_toggle(4).contains(p)) {
-        profile_.settings.theme = (profile_.settings.theme + 1) % kThemeCount;
+    } else if (settings_theme_edit().contains(p)) {
+        requests_.emplace_back(EditTheme{});
+    } else if (settings_theme_cycle().contains(p)) {
+        requests_.emplace_back(NextTheme{});
+    } else if (settings_toggle(kSettingsFontRow).contains(p)) {
+        s.font = (s.font + 1) % kFontCount;
         requests_.emplace_back(SaveProfile{});
+    } else if (settings_toggle(kSettingsLanguageRow).contains(p)) {
+        requests_.emplace_back(NextLanguage{});
+    } else if (settings_toggle(kSettingsMenuEffectsRow).contains(p)) {
+        s.menu_effects = !s.menu_effects;
+        requests_.emplace_back(SaveProfile{});
+    } else if (settings_toggle(kSettingsHudRow).contains(p)) {
+        s.hud = !s.hud;
+        requests_.emplace_back(SaveProfile{});
+    } else if (settings_toggle(kSettingsReplaysRow).contains(p)) {
+        s.replays = !s.replays;
+        requests_.emplace_back(SaveProfile{});
+    } else if (settings_toggle(kSettingsOpenFolderRow).contains(p)) {
+        requests_.emplace_back(OpenDataFolder{});
+    } else if (settings_toggle(kSettingsChooseFolderRow).contains(p)) {
+        requests_.emplace_back(ChooseDataFolder{});
+    } else if (settings_toggle(kSettingsBuiltinsRow).contains(p)) {
+        // Встроенные, которых в списке нет, — в конец (D-65).
+        if (restore_builtins(profile_.scenarios) > 0) requests_.emplace_back(SaveProfile{});
     } else if (settings_reset().contains(p)) {
         reset_settings(profile_.settings);
         requests_.emplace_back(SaveProfile{});
@@ -65,7 +222,14 @@ void Menu::click_settings(Vec2 p) {
     }
 }
 
-std::optional<GameMode> Menu::click(const ClickInput& click) {
+std::optional<MeasureOptions> Menu::click(const ClickInput& click) {
+    // Плашки «Выйти?» (D-62) и «Удалить сценарий?» (D-65): щелчок любой
+    // кнопкой — обратно, дальше не идёт.
+    if (quit_asked_ || delete_asked_) {
+        quit_asked_ = false;
+        delete_asked_ = false;
+        return std::nullopt;
+    }
     // Меню читает только ЛКМ, как образец.
     if (click.button != MouseButton::Left) return std::nullopt;
     const Vec2 p = click.position;
@@ -75,16 +239,18 @@ std::optional<GameMode> Menu::click(const ClickInput& click) {
         return std::nullopt;
     }
     switch (panel_) {
-        case Panel::Help:
-        case Panel::Records:
+        case Panel::Help: click_help(p); return std::nullopt;
+        case Panel::Records: click_records(p); return std::nullopt;
         case Panel::Achievements:
-            // Любой щелчок закрывает и дальше не идёт: режим под панелью не
+            // Любой щелчок закрывает и дальше не идёт: набор под панелью не
             // выбирается.
             panel_ = Panel::None;
             return std::nullopt;
         case Panel::History:
-            // «Экспорт в CSV» — после ответа автора (TODO.md).
-            if (!history_panel().contains(p)) panel_ = Panel::None;
+            if (history_export().contains(p))
+                requests_.emplace_back(ExportHistory{});
+            else if (!history_panel().contains(p))
+                panel_ = Panel::None;
             return std::nullopt;
         case Panel::Profiles:
             for (int n = 1; n <= kProfileCount; ++n) {
@@ -96,6 +262,8 @@ std::optional<GameMode> Menu::click(const ClickInput& click) {
             if (!profiles_panel().contains(p)) panel_ = Panel::None;
             return std::nullopt;
         case Panel::Settings: click_settings(p); return std::nullopt;
+        case Panel::Constructor: return click_constructor(p);
+        case Panel::ThemeEditor: click_theme_editor(p); return std::nullopt;
         case Panel::None: break;
     }
     constexpr std::array<std::pair<MiniButton, Panel>, 6> kOpens{{
@@ -109,25 +277,354 @@ std::optional<GameMode> Menu::click(const ClickInput& click) {
     for (const auto& [button, panel] : kOpens) {
         if (mini_button(button).contains(p)) {
             panel_ = panel;
-            if (panel == Panel::History) requests_.emplace_back(LoadHistory{});
+            // Открытая заново — с начала: справка — сверху, списки — со
+            // свежих.
+            help_scroll_ = 0;
+            records_scroll_ = 0;
+            history_scroll_ = 0;
             return std::nullopt;
         }
     }
-    for (int i = 0; i < kModeCount; ++i) {
-        if (mode_button(i, since_entered(click.time)).contains(p)) {
-            selected_ = i;
-            return start_selected();
-        }
-    }
+    if (auto started = click_list(click)) return *started;
     if (kPlate.contains(p)) return start_selected();
-    // Щелчок по пустому месту — эффекты меню вкл./выкл.; записываются со
-    // следующим сохранением, как у образца.
+    // Щелчок по пустому месту — эффекты меню вкл./выкл., как строка
+    // настроек (D-47).
     profile_.settings.menu_effects = !profile_.settings.menu_effects;
+    requests_.emplace_back(SaveProfile{});
     return std::nullopt;
 }
 
+std::optional<std::optional<MeasureOptions>> Menu::click_list(const ClickInput& click) {
+    const Vec2 p = click.position;
+    const Nanoseconds since = since_entered(click.time);
+    const auto scenarios = static_cast<int>(profile_.scenarios.size());
+    const int rows = std::min(kMenuRows, list_rows() - list_scroll_);
+    for (int i = 0; i < rows; ++i) {
+        if (!menu_row(i, since).contains(p)) continue;
+        const int at = list_scroll_ + i;
+        // «✎» — редактор сценария сразу (D-65); строка: невыбранная —
+        // выбрать, выбранная — замер, у «Нового сценария» — его редактор
+        // (D-70).
+        if (at < scenarios && menu_row_edit(i, since).contains(p)) {
+            select(at);
+            open_editor(at);
+            return std::optional<MeasureOptions>{};
+        }
+        if (at != selected()) {
+            select(at);
+            return std::optional<MeasureOptions>{};
+        }
+        return start_selected();
+    }
+    const Rect track = menu_track();
+    if (list_rows() > kMenuRows && track.contains(p)) {
+        const double share = (p.y - track.y1) / (track.y2 - track.y1);
+        const int top = static_cast<int>(std::lround(share * (list_rows() - kMenuRows)));
+        scroll_menu(top - list_scroll_);
+        return std::optional<MeasureOptions>{};
+    }
+    return std::nullopt;
+}
+
+void Menu::scroll_help(int lines) {
+    help_scroll_ = std::clamp(help_scroll_ + lines, 0, kHelpMaxScroll);
+}
+
+void Menu::scroll_list(int rows) {
+    if (panel_ == Panel::Records) {
+        const auto sets =
+            static_cast<int>(all_combo_stats(profile_.runs, profile_.settings.average_runs).size());
+        records_scroll_ = std::clamp(records_scroll_ + rows, 0, std::max(0, sets - kRecordsRows));
+    } else if (panel_ == Panel::History) {
+        const auto runs = static_cast<int>(profile_.runs.size());
+        history_scroll_ = std::clamp(history_scroll_ + rows, 0, std::max(0, runs - kHistoryRows));
+    }
+}
+
+std::optional<MeasureOptions> Menu::click_constructor(Vec2 p) {
+    MeasureOptions& o = draft_;
+    // Заготовка — встроенный сценарий: только заполняет опции.
+    for (int i = 0; i < kPresetCount; ++i) {
+        if (constructor_preset(i).contains(p)) {
+            o = builtin_scenario(i).options;
+            return std::nullopt;
+        }
+    }
+    // Строки — только те, что относятся к замеру (shown_rows).
+    const std::vector<OptionRow> rows = shown_rows(o);
+    for (int r = 0; r < static_cast<int>(rows.size()); ++r) {
+        const OptionRow row = rows.at(static_cast<std::size_t>(r));
+        if (!constructor_row(r).contains(p)) continue;
+        if (option_toggles(row)) {
+            toggle_option(o, row);
+        } else if (constructor_minus(r).contains(p)) {
+            step_option(o, row, -1);
+        } else if (constructor_plus(r).contains(p)) {
+            step_option(o, row, 1);
+        }
+        return std::nullopt;
+    }
+    // «Начать» — замер с опциями редактора без записи; редактор остаётся
+    // открытым: после замера правки на месте.
+    if (editor_button(EditorButton::Start).contains(p)) return draft_;
+    if (editor_button(EditorButton::Save).contains(p)) {
+        save_draft(false);
+    } else if (editing_ && editor_button(EditorButton::SaveNew).contains(p)) {
+        save_draft(true);
+    } else if (editing_ && editor_button(EditorButton::Delete).contains(p)) {
+        delete_asked_ = true;
+    }
+    // Мимо панели — ничего: правки не теряются от случайного щелчка.
+    return std::nullopt;
+}
+
+void Menu::click_records(Vec2 p) {
+    // Строки — как на панели: наборы истории, свежие сверху (core/records.h).
+    const std::vector<ComboStats> all =
+        all_combo_stats(profile_.runs, profile_.settings.average_runs);
+    const int rows = std::min(kRecordsRows, static_cast<int>(all.size()) - records_scroll_);
+    for (int i = 0; i < rows; ++i) {
+        if (records_row(i).contains(p)) {
+            const int at = records_scroll_ + i;
+            requests_.emplace_back(PlayReplay{all.at(static_cast<std::size_t>(at)).options});
+            return;
+        }
+    }
+    // Мимо строк — закрыть; набор под панелью не выбирается.
+    panel_ = Panel::None;
+}
+
+void Menu::scroll_help_to(double y) {
+    const Rect track = help_track();
+    const double share = (y - track.y1) / (track.y2 - track.y1);
+    help_scroll_ =
+        std::clamp(static_cast<int>(std::lround(share * kHelpMaxScroll)), 0, kHelpMaxScroll);
+}
+
+void Menu::click_help(Vec2 p) {
+    if (help_track().contains(p)) {
+        // Полоса прокрутки: место щелчка — место в справке; дальше ползунок
+        // тянется за курсором, пока ЛКМ зажата.
+        scroll_help_to(p.y);
+        dragging_help_ = true;
+    } else if (!help_panel().contains(p)) {
+        panel_ = Panel::None;
+    }
+}
+
+void Menu::open_theme_editor(const Theme& theme, std::string base, std::string name,
+                             bool new_file) {
+    editor_.open(theme, std::move(base), std::move(name), new_file);
+    dragging_channel_ = -1;
+    panel_ = Panel::ThemeEditor;
+}
+
+void Menu::set_channel_at(int channel, double x) {
+    const Rect s = theme_editor_slider(channel);
+    const double share = (x - s.x1) / (s.x2 - s.x1);
+    editor_.set_channel(channel, static_cast<int>(std::lround(share * 255)));
+}
+
+void Menu::click_theme_editor(Vec2 p) {
+    for (int c = 0; c < kColorChannels; ++c) {
+        if (theme_editor_slider(c).contains(p)) {
+            // Место щелчка — значение; дальше ползунок — за курсором, пока
+            // ЛКМ зажата.
+            set_channel_at(c, p.x);
+            dragging_channel_ = c;
+            return;
+        }
+    }
+    for (int i = 0; i < kEditorRows; ++i) {
+        if (theme_editor_row(i).contains(p)) {
+            editor_.select(editor_.scroll() + i);
+            return;
+        }
+    }
+    if (theme_editor_track().contains(p)) {
+        const Rect t = theme_editor_track();
+        const double share = (p.y - t.y1) / (t.y2 - t.y1);
+        editor_.scroll_by(static_cast<int>(std::lround(share * kEditorMaxScroll)) -
+                          editor_.scroll());
+    } else if (theme_editor_reset().contains(p)) {
+        editor_.reset_role();
+    } else if (theme_editor_save().contains(p)) {
+        // Не менялось — и писать нечего; новая тема из встроенной — копия.
+        // Редактор закроет запись (theme_saved): не записалась — правки на
+        // месте, можно повторить (D-51).
+        if (editor_.changed() || editor_.new_file())
+            requests_.emplace_back(SaveTheme{
+                .name = editor_.name(), .theme = editor_.theme(), .base = editor_.base()});
+        else
+            panel_ = Panel::Settings;
+    } else if (theme_editor_cancel().contains(p)) {
+        panel_ = Panel::Settings;
+    }
+    // Мимо панели — ничего: правки не теряются от случайного щелчка.
+}
+
+void Menu::drag(Vec2 cursor, bool left_held) {
+    cursor_ = cursor;
+    // ЛКМ отпущена или панель закрыта — тянуть нечего.
+    if (!left_held || panel_ != Panel::Help) dragging_help_ = false;
+    if (!left_held || panel_ != Panel::ThemeEditor) dragging_channel_ = -1;
+    if (dragging_help_) scroll_help_to(cursor.y);
+    if (dragging_channel_ >= 0) set_channel_at(dragging_channel_, cursor.x);
+}
+
+void Menu::wheel_theme_editor(int notches) {
+    if (theme_editor_list().contains(cursor_)) {
+        editor_.scroll_by(-3 * notches);
+        return;
+    }
+    for (int c = 0; c < kColorChannels; ++c) {
+        const Rect label = theme_editor_label(c);
+        const Rect slider = theme_editor_slider(c);
+        if (label.contains(cursor_) || slider.contains(cursor_)) {
+            editor_.set_channel(c, editor_.channel(c) + notches);
+            return;
+        }
+    }
+}
+
+void Menu::wheel(const WheelInput& wheel) {
+    if (tutorial_ || quit_asked_ || delete_asked_) return;
+    // От себя — вверх и больше.
+    const auto notches = static_cast<int>(std::lround(wheel.y));
+    if (panel_ == Panel::ThemeEditor) {
+        wheel_theme_editor(notches);
+        return;
+    }
+    // Списки — по набору и замеру на щелчок колёсика.
+    if (panel_ == Panel::Records || panel_ == Panel::History) {
+        scroll_list(-notches);
+        return;
+    }
+    // Список сценариев — по строке на щелчок колёсика (D-65).
+    if (panel_ == Panel::None) {
+        scroll_menu(-notches);
+        return;
+    }
+    if (panel_ != Panel::Help) return;
+    // Щелчок колёсика — три строки.
+    constexpr int kLinesPerNotch = 3;
+    scroll_help(-static_cast<int>(std::lround(wheel.y * kLinesPerNotch)));
+}
+
+void Menu::key_theme_editor(Key key) {
+    switch (key) {
+        case Key::Up: editor_.select(editor_.selected() - 1); return;
+        case Key::Down: editor_.select(editor_.selected() + 1); return;
+        case Key::PageUp: editor_.select(editor_.selected() - kEditorRows); return;
+        case Key::PageDown: editor_.select(editor_.selected() + kEditorRows); return;
+        // Esc — к настройкам без записи.
+        case Key::Escape: panel_ = Panel::Settings; return;
+        case Key::Space:
+        case Key::R:
+        case Key::M:
+        case Key::Enter:
+        case Key::Backspace: return;
+    }
+}
+
+void Menu::key_editor(Key key) {
+    switch (key) {
+        // Esc — к меню без записи.
+        case Key::Escape:
+            panel_ = Panel::None;
+            editing_.reset();
+            return;
+        case Key::Enter: save_draft(false); return;
+        case Key::Backspace: name_ = drop_last_char(name_); return;
+        // Буквы и пробел — текстом (text), не клавишами.
+        case Key::Space:
+        case Key::R:
+        case Key::M:
+        case Key::Up:
+        case Key::Down:
+        case Key::PageUp:
+        case Key::PageDown: return;
+    }
+}
+
+void Menu::text(const TextInput& text) {
+    if (!wants_text()) return;
+    name_ = append_name(name_, text.text);
+}
+
 void Menu::key(const KeyInput& key) {
+    // Плашка «Удалить сценарий?» (D-65): Enter — удалить, Esc — оставить,
+    // прочие клавиши — ничего.
+    if (delete_asked_) {
+        if (key.key == Key::Enter) delete_edited();
+        if (key.key == Key::Enter || key.key == Key::Escape) delete_asked_ = false;
+        return;
+    }
+    if (panel_ == Panel::Constructor && !tutorial_) {
+        key_editor(key.key);
+        return;
+    }
+    if (panel_ == Panel::ThemeEditor && !tutorial_) {
+        key_theme_editor(key.key);
+        return;
+    }
+    if (panel_ == Panel::Help && !tutorial_) {
+        switch (key.key) {
+            case Key::Up: scroll_help(-1); return;
+            case Key::Down: scroll_help(1); return;
+            case Key::PageUp: scroll_help(-kHelpVisibleLines); return;
+            case Key::PageDown: scroll_help(kHelpVisibleLines); return;
+            case Key::Escape:
+            case Key::Space:
+            case Key::R:
+            case Key::M:
+            case Key::Enter:
+            case Key::Backspace: break;
+        }
+    }
+    if ((panel_ == Panel::Records || panel_ == Panel::History) && !tutorial_) {
+        const int page = panel_ == Panel::Records ? kRecordsRows : kHistoryRows;
+        switch (key.key) {
+            case Key::Up: scroll_list(-1); return;
+            case Key::Down: scroll_list(1); return;
+            case Key::PageUp: scroll_list(-page); return;
+            case Key::PageDown: scroll_list(page); return;
+            case Key::Escape:
+            case Key::Space:
+            case Key::R:
+            case Key::M:
+            case Key::Enter:
+            case Key::Backspace: break;
+        }
+    }
+    // Плашка «Выйти?» (D-62): Enter — выход, Esc — обратно в меню, прочие
+    // клавиши — ничего.
+    if (quit_asked_) {
+        if (key.key == Key::Enter) requests_.emplace_back(Quit{});
+        if (key.key == Key::Enter || key.key == Key::Escape) quit_asked_ = false;
+        return;
+    }
+    // Список сценариев листается, как «Рекорды» (D-65).
+    if (panel_ == Panel::None && !tutorial_) {
+        switch (key.key) {
+            case Key::Up: scroll_menu(-1); return;
+            case Key::Down: scroll_menu(1); return;
+            case Key::PageUp: scroll_menu(-kMenuRows); return;
+            case Key::PageDown: scroll_menu(kMenuRows); return;
+            case Key::Escape:
+            case Key::Space:
+            case Key::R:
+            case Key::M:
+            case Key::Enter:
+            case Key::Backspace: break;
+        }
+    }
     if (key.key != Key::Escape) return;
+    // Esc в меню без панелей и туториала — спросить о выходе (D-62).
+    if (panel_ == Panel::None && !tutorial_) {
+        quit_asked_ = true;
+        return;
+    }
     panel_ = Panel::None;
     // Туториал по Esc пропускается и помечается просмотренным.
     if (tutorial_) close_tutorial();

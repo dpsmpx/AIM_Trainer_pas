@@ -6,6 +6,8 @@
 #include <string>
 #include <utility>
 
+#include "core/lang.h"
+
 namespace aim::platform {
 
 namespace {
@@ -41,17 +43,36 @@ bool write_io(const std::string& path, std::string_view name, const char* mode,
 
 }  // namespace
 
-std::optional<Storage> Storage::open_user_folder(std::string& problem) {
-    if (const char* forced = SDL_getenv("AIM_TRAINER_DATA_DIR");
-        forced != nullptr && *forced != '\0') {
-        std::string dir = forced;
-        if (!dir.ends_with('/') && !dir.ends_with('\\')) dir += '/';
-        if (!SDL_CreateDirectory(dir.c_str())) {
-            problem = SDL_GetError();
-            return std::nullopt;
-        }
-        return Storage(std::move(dir));
+std::optional<Storage> Storage::open(std::string dir, std::string& problem) {
+    if (dir.empty()) {
+        problem = core::tr("пустой путь папки");
+        return std::nullopt;
     }
+    if (!dir.ends_with('/') && !dir.ends_with('\\')) dir += '/';
+    if (!SDL_CreateDirectory(dir.c_str())) {
+        problem = SDL_GetError();
+        return std::nullopt;
+    }
+    return Storage(std::move(dir));
+}
+
+std::optional<Storage> Storage::existing(std::string dir, std::string& problem) {
+    SDL_PathInfo info{};
+    if (!dir.empty() && !SDL_GetPathInfo(dir.c_str(), &info)) {
+        problem = core::tr("папки нет");
+        return std::nullopt;
+    }
+    if (!dir.empty() && info.type != SDL_PATHTYPE_DIRECTORY) {
+        problem = core::tr("это не папка");
+        return std::nullopt;
+    }
+    return open(std::move(dir), problem);
+}
+
+std::optional<Storage> Storage::default_folder(std::string& problem) {
+    if (const char* forced = SDL_getenv("AIM_TRAINER_DATA_DIR");
+        forced != nullptr && *forced != '\0')
+        return open(forced, problem);
     // Пустая организация — уровня «организации» в пути нет (D-30).
     char* pref = SDL_GetPrefPath("", kAppFolder);
     if (pref == nullptr) {
@@ -64,6 +85,21 @@ std::optional<Storage> Storage::open_user_folder(std::string& problem) {
 }
 
 Storage::Storage(std::string dir) : dir_(std::move(dir)) {}
+
+bool Storage::same_dir(const Storage& other) const {
+    const auto norm = [](std::string s) {
+        for (char& c : s) {
+            if (c == '\\') c = '/';
+#ifdef _WIN32
+            if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+#endif
+        }
+        while (s.size() > 1 && s.ends_with('/'))
+            s.pop_back();
+        return s;
+    };
+    return norm(dir_) == norm(other.dir_);
+}
 
 std::string Storage::path(std::string_view name) const {
     return dir_ + std::string(name);
@@ -94,8 +130,44 @@ bool Storage::append(std::string_view name, std::string_view data, std::string& 
     return write_io(path(name), name, "ab", data, error);
 }
 
+bool Storage::ends_with_newline(std::string_view name) const {
+    SDL_IOStream* io = SDL_IOFromFile(path(name).c_str(), "rb");
+    if (io == nullptr) return true;  // нет файла — строка начнётся с начала
+    char last = '\n';
+    if (SDL_GetIOSize(io) > 0 && SDL_SeekIO(io, -1, SDL_IO_SEEK_END) >= 0) SDL_ReadIO(io, &last, 1);
+    SDL_CloseIO(io);
+    return last == '\n';
+}
+
 bool Storage::exists(std::string_view name) const {
     return SDL_GetPathInfo(path(name).c_str(), nullptr);
+}
+
+std::optional<std::vector<std::string>> Storage::files(std::string& error) const {
+    struct Listing {
+        const std::string* dir;
+        std::vector<std::string> names;
+    } listing{&dir_, {}};
+    const auto callback = [](void* userdata, const char* /*dirname*/,
+                             const char* fname) -> SDL_EnumerationResult {
+        auto* l = static_cast<Listing*>(userdata);
+        SDL_PathInfo info{};
+        if (SDL_GetPathInfo((*l->dir + fname).c_str(), &info) && info.type == SDL_PATHTYPE_FILE)
+            l->names.emplace_back(fname);
+        return SDL_ENUM_CONTINUE;
+    };
+    if (!SDL_EnumerateDirectory(dir_.c_str(), callback, &listing)) {
+        error = SDL_GetError();
+        return std::nullopt;
+    }
+    return listing.names;
+}
+
+bool Storage::writable(std::string& error) const {
+    constexpr std::string_view kProbe = "aim_trainer_write_probe.tmp";
+    if (!write_io(path(kProbe), kProbe, "wb", "ok", error)) return false;
+    SDL_RemovePath(path(kProbe).c_str());
+    return true;
 }
 
 }  // namespace aim::platform

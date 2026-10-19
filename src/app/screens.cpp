@@ -2,37 +2,37 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <format>
+#include <memory>
 #include <optional>
 #include <utility>
 #include <variant>
 
 #include "app/game_view.h"
-#include "core/history.h"
+#include "app/view.h"
+#include "core/lang.h"
+#include "core/overload.h"
 #include "core/palette.h"
 #include "core/rounding.h"
 #include "core/rules.h"
+#include "core/theme.h"
 
 namespace aim::app {
 
-namespace {
-
-template <class... Fs>
-struct Overload : Fs... {
-    using Fs::operator()...;
-};
-
-}  // namespace
-
-Screens::Screens(SDL_Renderer* renderer, Text& text, core::Profile& profile, PlayerFiles& files,
-                 core::Random& rng, core::Menu& menu, platform::Sound& sound)
-    : canvas_(renderer, text),
+Screens::Screens(SDL_Window* window, SDL_Renderer* renderer, Text& text, core::Profile& profile,
+                 PlayerFiles& files, core::Random& rng, core::Menu& menu, platform::Sound& sound)
+    : window_(window),
+      text_(text),
+      canvas_(renderer, text),
       profile_(profile),
       files_(files),
       rng_(rng),
       menu_(menu),
-      sound_(sound) {
-    // Как образец при запуске: шрифт Consolas 14 (здесь — DejaVu, D-22).
-    canvas_.font.size = 14;
+      sound_(sound) {}
+
+void Screens::shutdown() {
+    in_run_ = false;
+    if (save_pending_) save();
 }
 
 void Screens::start(core::Nanoseconds now) {
@@ -40,105 +40,263 @@ void Screens::start(core::Nanoseconds now) {
     menu_view_.enter(rng_, now);
 }
 
-const core::Theme& Screens::theme() const {
-    return core::kThemes.at(static_cast<std::size_t>(std::clamp(profile_.settings.theme, 0, 2)));
+const core::Theme& Screens::theme() {
+    // Редактор открыт — его цвета на всех экранах сразу (D-51).
+    if (menu_.panel() == core::Panel::ThemeEditor) return menu_.theme_editor().theme();
+    const std::string& name = profile_.settings.theme;
+    std::string key = files_.folder() + '\n' + name;
+    if (key == theme_for_) return theme_;
+    theme_for_ = std::move(key);
+    const core::BuiltinTheme& fallback = core::kThemes.front();
+    if (const core::BuiltinTheme* b = core::builtin_theme(name)) {
+        theme_ = b->theme;
+        return theme_;
+    }
+    const std::optional<std::string> text = files_.read_theme(name);
+    if (!text) {
+        theme_ = fallback.theme;
+        message(core::trf("Тема «{}» не найдена — «{}»", name, core::tr(fallback.name)));
+        return theme_;
+    }
+    const core::ParsedTheme parsed = core::read_theme(*text);
+    theme_ = parsed.theme;
+    if (parsed.bad_lines > 0)
+        message(core::trf("Тема «{}»: неверных строк — {}", name, parsed.bad_lines));
+    return theme_;
+}
+
+void Screens::edit_theme() {
+    const std::string name = profile_.settings.theme;
+    const core::Theme current = theme();
+    // Встроенная тема не меняется: правка запишется новой темой игрока.
+    if (const core::BuiltinTheme* b = core::builtin_theme(name)) {
+        menu_.open_theme_editor(current, std::string(b->id), core::free_theme_name(files_.themes()),
+                                true);
+        return;
+    }
+    const std::optional<std::string> text = files_.read_theme(name);
+    menu_.open_theme_editor(current, text ? core::read_theme(*text).base : std::string("dark"),
+                            name, !text);
+}
+
+void Screens::save_theme(const core::SaveTheme& t) {
+    std::string error;
+    if (!files_.save_theme(t.name, core::write_theme_file(t.theme, t.base, platform::kNewline),
+                           error)) {
+        message(core::trf("Тема не записана: {}", error));
+        return;
+    }
+    profile_.settings.theme = t.name;
+    theme_for_.clear();  // тот же файл с новыми цветами — перечитать
+    menu_.theme_saved();
+    message(core::trf("Тема «{}» записана", t.name));
+    save();
 }
 
 void Screens::save() {
+    if (in_run_) {
+        save_pending_ = true;
+        return;
+    }
+    save_pending_ = false;
     std::string error;
-    if (!files_.save(profile_, error)) message("Профиль не записан: " + error);
+    if (!files_.save(profile_, error)) message(core::trf("Профиль не записан: {}", error));
 }
 
 void Screens::play(core::Beep beep) {
     if (profile_.settings.sound) sound_.beep(beep);
 }
 
-void Screens::open_history() {
-    const std::optional<std::string> csv = files_.read_history();
-    const std::vector<core::SessionRow> rows =
-        csv ? core::read_sessions(*csv) : std::vector<core::SessionRow>{};
-    history_ = {.games = static_cast<int>(rows.size()),
-                .by_time_of_day = core::scores_by_time_of_day(rows),
-                .recent_reactions = core::recent_avg_reactions(rows),
-                .file_name = files_.history_file_name()};
+void Screens::take_folder_choice() {
+    const std::optional<platform::FolderChoice> choice = folder_picker_.take();
+    if (!choice) return;
+    if (!choice->error.empty()) {
+        message(core::trf("Выбор папки недоступен: {}", choice->error));
+        return;
+    }
+    if (choice->path.empty()) return;  // отмена
+    // Несохранённое (переключатель эффектов) — в прежнюю папку до копирования.
+    save();
+    std::vector<std::string> messages;
+    if (std::optional<core::Profile> moved =
+            files_.change_folder(choice->path, local_now(), messages)) {
+        profile_ = *moved;
+        menu_.set_profile_number(files_.profile_number());
+    }
+    for (std::string& m : messages)
+        message(std::move(m));
 }
 
-void Screens::before_input(const core::Flow& flow, core::Vec2 mouse, core::Nanoseconds now) {
-    if (flow.screen() == core::Screen::Menu) menu_.hover(mouse, now);
+void Screens::before_input(const core::Flow& flow, core::Vec2 mouse, bool left_held,
+                           core::Nanoseconds now) {
+    if (flow.screen() != core::Screen::Menu) return;
+    menu_.hover(mouse, now);
+    menu_.drag(mouse, left_held);
+}
+
+void Screens::screen_changed(const core::ScreenChanged& s, core::Nanoseconds now) {
+    // Замер кончился — отложенная запись профиля (AUD-40).
+    in_run_ = s.to == core::Screen::Game;
+    if (!in_run_ && save_pending_) save();
+    if (s.to == core::Screen::Menu) {
+        menu_.enter(now);
+        menu_view_.enter(rng_, now);
+    } else if (s.to == core::Screen::Game || s.to == core::Screen::Replay) {
+        // Новый замер: эффекты и след — заново.
+        effects_.clear();
+        trail_.clear();
+    } else if (s.to == core::Screen::GameOver && s.from == core::Screen::Game) {
+        // Конец замера; возврат из реплея на итог — молча.
+        play(core::kGameOverBeep);
+    }
+}
+
+void Screens::game_event(const core::GameEvent& g, core::Stimulus stimulus, core::Field field,
+                         const core::Theme& th, core::Nanoseconds now) {
+    const int x = core::round_half_even(g.position.x);
+    const int y = core::round_half_even(g.position.y);
+    const core::Rgba color = th.target(g.color);
+    // Надписи замеров реакции — посреди окна; у 3D — под прицелом, чтобы не
+    // закрывать его (D-58).
+    const int label_y = field.h / 2 + (stimulus == core::Stimulus::Peek ? 70 : 0);
+    switch (g.kind) {
+        case core::GameEventKind::Hit:
+            play(core::kHitBeep);
+            if (stimulus != core::Stimulus::Target) {
+                // Реакция — надписью, чистая (D-75).
+                effects_.label(field.w / 2, label_y, core::trf("{:.0f} мс", core::to_ms(g.net)),
+                               th.text, now);
+                break;
+            }
+            effects_.hit(x, y, color, th.text, g.points, rng_, now);
+            break;
+        case core::GameEventKind::FalseStart:
+            play(core::kMissBeep);
+            effects_.label(field.w / 2, label_y, std::string(core::tr("Фальстарт")), th.warn, now);
+            break;
+        case core::GameEventKind::Tracked:
+            effects_.hit(x, y, color, th.text, g.points, rng_, now);
+            play(core::kHitBeep);
+            break;
+        case core::GameEventKind::Miss: play(core::kMissBeep); break;
+        // Подрыв — итогом «ПОДРЫВ!» и звуком конца (D-48).
+        case core::GameEventKind::Bomb:
+        case core::GameEventKind::Expired: break;
+    }
+}
+
+void Screens::run_finished(const core::RunFinished& run) {
+    std::string error;
+    if (!files_.log_run(run.record, error))
+        message(core::trf("Замер не записан в историю: {}", error));
+    // Лучший замер набора — реплеем вместо прежнего (D-39).
+    if (run.new_best && run.replay && !files_.save_replay(*run.replay, error))
+        message(core::trf("Реплей не записан: {}", error));
+    save();
+}
+
+void Screens::menu_request(const core::MenuRequest& r, core::Flow& flow, core::Nanoseconds now) {
+    std::visit(
+        core::Overload{
+            [&](const core::SaveProfile&) { save(); },
+            [&](const core::SwitchProfile& s) {
+                std::vector<std::string> messages;
+                profile_ = files_.open(s.number, messages);
+                menu_.set_profile_number(files_.profile_number());
+                for (std::string& m : messages)
+                    message(std::move(m));
+            },
+            [&](const core::ExportHistory&) {
+                std::string name;
+                std::string error;
+                if (files_.export_history(local_now(), name, error))
+                    message(core::trf("CSV экспортирован: {}", name));
+                else
+                    message(core::trf("Ошибка экспорта: {}", error));
+            },
+            [&](const core::OpenDataFolder&) {
+                std::string error;
+                if (!platform::open_folder(files_.folder(), error))
+                    message(core::trf("Папка не открылась: {}", error));
+            },
+            [&](const core::ChooseDataFolder&) { folder_picker_.show(window_, files_.folder()); },
+            [&](const core::NextTheme&) {
+                profile_.settings.theme =
+                    core::next_theme(profile_.settings.theme, files_.themes());
+                save();
+            },
+            [&](const core::EditTheme&) { edit_theme(); },
+            [&](const core::NextLanguage&) {
+                const core::Lang next =
+                    core::lang() == core::Lang::Ru ? core::Lang::En : core::Lang::Ru;
+                core::set_lang(next);
+                std::string error;
+                if (!files_.save_language(next, error))
+                    message(core::trf("Язык не записан: {}", error));
+            },
+            [&](const core::SaveTheme& t) { save_theme(t); },
+            // Выход (D-62): программа закрывается, как по крестику окна.
+            [&](const core::Quit&) { quit_requested_ = true; },
+            [&](const core::PlayReplay& p) {
+                std::string error;
+                std::optional<core::Replay> replay = files_.load_replay(p.options, error);
+                if (!replay) {
+                    message(error);
+                    return;
+                }
+                flow.start_replay(std::make_shared<const core::Replay>(std::move(*replay)), now);
+            },
+        },
+        r);
 }
 
 void Screens::after_update(core::Flow& flow, core::Vec2 mouse, core::Nanoseconds now) {
     const core::Theme& th = theme();
+    // Без интерфейса замера — без надписей эффектов; реплей — как был (D-45).
+    effects_.show_text(profile_.settings.hud || flow.screen() != core::Screen::Game);
+    const core::Stimulus stimulus = flow.options().stimulus;
+    const core::Field field = flow.field().value_or(core::Field{});
     for (const core::FlowEvent& e : flow.take_events()) {
         std::visit(
-            Overload{
-                [&](const core::ScreenChanged& s) {
-                    if (s.to == core::Screen::Menu) {
-                        menu_.enter(now);
-                        menu_view_.enter(rng_, now);
-                    } else if (s.to == core::Screen::Game) {
-                        // InitGameState образца: эффекты и след — заново.
-                        effects_.clear();
-                        trail_.clear();
-                    } else if (s.to == core::Screen::GameOver) {
-                        play(core::kGameOverBeep);  // PlayGameOverSound
-                    }
-                },
-                [&](const core::GameEvent& g) {
-                    const int x = core::round_half_even(g.position.x);
-                    const int y = core::round_half_even(g.position.y);
-                    const core::Rgba color = th.circles.at(static_cast<std::size_t>(g.color));
-                    switch (g.kind) {
-                        case core::GameEventKind::Hit:
-                            effects_.hit(x, y, color, g.points, rng_, now);
-                            play(core::kHitBeep);
-                            if (g.accuracy >= core::kPreciseHit) effects_.precise_flash(now);
-                            break;
-                        case core::GameEventKind::Tracked:
-                            effects_.hit(x, y, color, g.points, rng_, now);
-                            play(core::kHitBeep);
-                            break;
-                        case core::GameEventKind::Bomb: effects_.bomb_flash(now); break;
-                        case core::GameEventKind::Miss: play(core::kMissBeep); break;
-                        case core::GameEventKind::Expired: break;
-                    }
-                },
+            core::Overload{
+                [&](const core::ScreenChanged& s) { screen_changed(s, now); },
+                [&](const core::GameEvent& g) { game_event(g, stimulus, field, th, now); },
                 [&](const core::AchievementUnlocked& a) {
-                    message(
-                        "Достижение: " +
-                        std::string(core::kAchievements.at(static_cast<std::size_t>(a.id)).name));
-                    // Как образец: достижение записывается сразу.
+                    message(core::trf(
+                        "Достижение: {}",
+                        core::tr(core::kAchievements.at(static_cast<std::size_t>(a.id)).name)));
+                    // Посреди замера — запись по его концу (AUD-40).
                     save();
                 },
-                [&](const core::RunFinished& run) {
-                    std::string error;
-                    if (!files_.log_run(run.summary, error))
-                        message("Забег не записан в историю: " + error);
-                    save();
-                },
+                [&](const core::RunFinished& run) { run_finished(run); },
             },
             e);
     }
-    for (const core::MenuRequest& r : menu_.take_requests()) {
-        std::visit(Overload{
-                       [&](const core::SaveProfile&) { save(); },
-                       [&](const core::SwitchProfile& s) {
-                           std::vector<std::string> messages;
-                           profile_ = files_.open(s.number, messages);
-                           menu_.set_profile_number(files_.profile_number());
-                           for (std::string& m : messages)
-                               message(std::move(m));
-                       },
-                       [&](const core::LoadHistory&) { open_history(); },
-                   },
-                   r);
+    for (const core::MenuRequest& r : menu_.take_requests())
+        menu_request(r, flow, now);
+    // Ответ диалога папки посреди замера ждёт его конца: копирование и
+    // запись файлов — не в кадре замера (AUD-40, D-41). На Linux диалог не
+    // модальный — замер можно начать, пока он открыт.
+    if (!in_run_) take_folder_choice();
+    // Ввод текста системы — только пока открыт редактор сценария (D-65): с
+    // ним SDL шлёт набранный текст, а на Windows включает IME (§10).
+    const bool text_wanted = flow.screen() == core::Screen::Menu && menu_.wants_text();
+    if (text_wanted != SDL_TextInputActive(window_)) {
+        if (text_wanted)
+            SDL_StartTextInput(window_);
+        else
+            SDL_StopTextInput(window_);
     }
     switch (flow.screen()) {
         case core::Screen::Menu: menu_view_.update(now); break;
         case core::Screen::Game:
-            // UpdateCursorTrail — в каждом кадре забега, кроме паузы.
-            if (flow.game() != nullptr && !flow.game()->paused())
-                trail_.add(core::round_half_even(mouse.x), core::round_half_even(mouse.y));
+            trail_.add(core::round_half_even(mouse.x), core::round_half_even(mouse.y));
+            break;
+        case core::Screen::Replay:
+            // След — курсора игрока из записи.
+            if (const core::ReplayPlayer* r = flow.replay())
+                trail_.add(core::round_half_even(r->cursor().x),
+                           core::round_half_even(r->cursor().y));
             break;
         case core::Screen::Countdown:
         case core::Screen::GameOver: break;
@@ -147,22 +305,38 @@ void Screens::after_update(core::Flow& flow, core::Vec2 mouse, core::Nanoseconds
 
 void Screens::render(const core::Flow& flow, core::Vec2 mouse, int fps, core::Nanoseconds now) {
     const core::Theme& th = theme();
+    canvas_.set_family(profile_.settings.font == 1 ? Family::Mono : Family::Condensed);
+    // Раскладка экрана (D-52): отсчёт, замер и реплей — поле замера, меню и
+    // итог — 800×600; окно могло смениться — по нему.
+    const core::Field field = flow.field().value_or(core::Field{});
+    fit_view(canvas_.renderer(), text_, field);
     switch (flow.screen()) {
         case core::Screen::Menu:
-            menu_view_.render(canvas_, toasts_, th, menu_, profile_, history_, mouse, now);
+            menu_view_.render(canvas_, toasts_, th, menu_, profile_, files_, mouse, now);
             break;
-        case core::Screen::Countdown: render_countdown(canvas_, th, flow, now); break;
+        case core::Screen::Countdown:
+            render_countdown(canvas_, th, flow, core::run_title(profile_.scenarios, flow.options()),
+                             now);
+            break;
         case core::Screen::Game:
             if (const core::Game* g = flow.game()) {
-                render_game(canvas_, th, *g, effects_, trail_, fps, now);
-                toasts_.render(canvas_, now);
-                if (g->paused()) render_pause(canvas_);
+                const bool hud = profile_.settings.hud;
+                render_game(canvas_, th, *g, effects_, trail_, fps, now, hud);
+                if (hud) toasts_.render(canvas_, th, now, field.w);
             }
             break;
         case core::Screen::GameOver:
             if (const core::Game* g = flow.game()) {
-                render_game_over(canvas_, th, *g);
-                toasts_.render(canvas_, now);
+                render_game_over(canvas_, th, *g, flow, profile_, mouse, now);
+                toasts_.render(canvas_, th, now);
+            }
+            break;
+        case core::Screen::Replay:
+            if (const core::ReplayPlayer* r = flow.replay()) {
+                render_replay(canvas_, th, *r,
+                              core::run_title(profile_.scenarios, r->replay().run.summary.options),
+                              flow.replay_back(), effects_, trail_, fps, now);
+                toasts_.render(canvas_, th, now, field.w);
             }
             break;
     }

@@ -1,0 +1,122 @@
+#include "core/scenarios.h"
+
+#include <algorithm>
+#include <format>
+
+#include "core/lang.h"
+
+namespace aim::core {
+
+namespace {
+
+// Начало знака UTF-8: не байт продолжения 10xxxxxx.
+bool starts_char(char c) {
+    return (static_cast<unsigned char>(c) & 0xC0U) != 0x80U;
+}
+
+}  // namespace
+
+Scenario builtin_scenario(int index, const PresetSettings& settings) {
+    const int i = std::clamp(index, 0, kPresetCount - 1);
+    return {.name = std::string(kPresets.at(static_cast<std::size_t>(i)).name),
+            .options = preset_options(i, settings),
+            .builtin = i};
+}
+
+std::vector<Scenario> builtin_scenarios(const PresetSettings& settings) {
+    std::vector<Scenario> list;
+    list.reserve(kPresetCount);
+    for (int i = 0; i < kPresetCount; ++i)
+        list.push_back(builtin_scenario(i, settings));
+    return list;
+}
+
+int restore_builtins(std::vector<Scenario>& list) {
+    int added = 0;
+    for (int i = 0; i < kPresetCount && static_cast<int>(list.size()) < kMaxScenarios; ++i) {
+        const bool present =
+            std::ranges::any_of(list, [i](const Scenario& s) { return s.builtin == i; });
+        if (present) continue;
+        list.push_back(builtin_scenario(i));
+        ++added;
+    }
+    return added;
+}
+
+int missing_builtins(const std::vector<Scenario>& list) {
+    int missing = 0;
+    for (int i = 0; i < kPresetCount; ++i)
+        if (std::ranges::none_of(list, [i](const Scenario& s) { return s.builtin == i; }))
+            ++missing;
+    return missing;
+}
+
+std::string scenario_title(const Scenario& s) {
+    const bool preset_name =
+        std::ranges::any_of(kPresets, [&](const Preset& p) { return p.name == s.name; });
+    if (preset_name || s.name == kCustomScenarioName) return std::string(tr(s.name));
+    return s.name;
+}
+
+std::string scenario_description(const Scenario& s) {
+    if (s.builtin && preset_index(s.options) == s.builtin)
+        return std::string(tr(kPresets.at(static_cast<std::size_t>(*s.builtin)).description));
+    return trf("Свои опции: {}.", describe_short(s.options));
+}
+
+std::string run_title(const std::vector<Scenario>& list, const MeasureOptions& options) {
+    const std::string key = options_key(options);
+    for (const Scenario& s : list)
+        if (options_key(s.options) == key) return scenario_title(s);
+    return std::string(tr(kCustomScenarioName));
+}
+
+std::string append_name(std::string_view name, std::string_view text) {
+    std::string out(name);
+    int chars = utf8_length(out);
+    for (const char c : text) {
+        const auto u = static_cast<unsigned char>(c);
+        if (u < 0x20U || u == 0x7FU) continue;
+        if (starts_char(c) && ++chars > kMaxScenarioName) break;
+        out += c;
+    }
+    return out;
+}
+
+std::string clean_name(std::string_view name) {
+    const std::string out = append_name({}, name);
+    const std::size_t first = out.find_first_not_of(' ');
+    if (first == std::string::npos) return {};
+    const std::size_t last = out.find_last_not_of(' ');
+    return out.substr(first, last - first + 1);
+}
+
+std::string unique_name(const std::vector<Scenario>& list, std::string_view base, int skip) {
+    const auto taken = [&](std::string_view name) {
+        for (int i = 0; i < static_cast<int>(list.size()); ++i) {
+            const Scenario& s = list.at(static_cast<std::size_t>(i));
+            if (i != skip && (s.name == name || scenario_title(s) == name)) return true;
+        }
+        return false;
+    };
+    if (!taken(base)) return std::string(base);
+    for (int n = 2;; ++n) {
+        std::string name = std::format("{} {}", base, n);
+        if (!taken(name)) return name;
+    }
+}
+
+int utf8_length(std::string_view s) {
+    return static_cast<int>(std::ranges::count_if(s, starts_char));
+}
+
+std::string drop_last_char(std::string_view s) {
+    std::size_t end = s.size();
+    while (end > 0) {
+        --end;
+        if (starts_char(s[end])) break;
+    }
+    return std::string(s.substr(0, end));
+}
+
+}  // namespace aim::core

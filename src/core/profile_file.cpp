@@ -1,226 +1,487 @@
 #include "core/profile_file.h"
 
+#include <algorithm>
 #include <array>
-#include <charconv>
-#include <cmath>
 #include <cstddef>
 #include <format>
+#include <map>
 #include <optional>
 #include <string>
-#include <system_error>
+#include <utility>
+#include <vector>
 
+#include "core/palette.h"
 #include "core/text.h"
 
 namespace aim::core {
 
 namespace {
 
-constexpr std::string_view kTrue = "True";
-constexpr std::string_view kFalse = "False";
+// Встроенный сценарий в профиле — словом, по порядку kPresets: номер
+// «Своего набора» сдвинулся, когда появилось «Выглядывание» (D-58).
+constexpr std::array<std::string_view, kPresetCount> kBuiltinWords{
+    "color", "classic", "dual", "tracking", "flick", "peek", "range"};
+// Пункт меню прежних профилей (ключ preset): встроенный или «Свой набор».
+constexpr std::string_view kOldCustomWord = "custom";
+// Номер в профилях первых версий: 0–4 — наборы, 5 — «Свой набор».
+constexpr int kOldCustomNumber = 5;
 
-std::string_view boolean(bool value) {
-    return value ? kTrue : kFalse;
+std::optional<int> parse_builtin(std::string_view word) {
+    for (std::size_t i = 0; i < kBuiltinWords.size(); ++i)
+        if (kBuiltinWords.at(i) == word) return static_cast<int>(i);
+    return std::nullopt;
 }
 
-// Значения, разобранные из файла, — до проверки диапазонов.
-struct RawLeaderboard {
-    std::array<int, kModeCount> count{};
-    std::array<std::array<LeaderboardEntry, kLeaderboardSize>, kModeCount> rows{};
-};
+// Пункт меню прежнего профиля: встроенный (0…) или kPresetCount — «Свой
+// набор».
+std::optional<int> parse_old_item(std::string_view value) {
+    if (value == kOldCustomWord) return kPresetCount;
+    if (const std::optional<int> i = parse_builtin(value)) return i;
+    const std::optional<int> old = parse_int(value);
+    if (!old || *old < 0 || *old > kOldCustomNumber) return std::nullopt;
+    return *old == kOldCustomNumber ? kPresetCount : *old;
+}
 
-// Строка «ключ=значение» в профиль. false — значение известного ключа не
-// число: файл повреждён (у образца — исключение StrToInt или StrToFloat).
-bool apply(std::string_view key, std::string_view value, Profile& p, RawLeaderboard& board) {
+// Опции замера — строки «ПРЕФИКС.ключ=слово», как в истории.
+void write_options(std::string& out, std::string_view prefix, const MeasureOptions& o,
+                   std::string_view newline) {
+    const auto line = [&](std::string_view key, const auto& value) {
+        out += std::format("{}.{}={}{}", prefix, key, value, newline);
+    };
+    line("stimulus", stimulus_word(o.stimulus));
+    line("action", action_word(o.action));
+    line("buttons", buttons_word(o.buttons));
+    line("moving", o.moving ? 1 : 0);
+    line("appear", o.grows ? "grow" : "full");
+    line("bombs", o.bombs ? 1 : 0);
+    line("size", o.target_size);
+    line("lifetime_ms", o.lifetime_ms);
+    line("ending", ending_word(o.ending));
+    line("lives", o.lives);
+    line("duration_s", o.duration_s);
+    line("targets", o.targets);
+    line("speedup", o.speedup ? 1 : 0);
+    line("arena", arena_word(o.arena));
+    line("range", range_word(o.range));
+    line("walking", o.walking ? 1 : 0);
+}
+
+// Значение опции key; не опция — пусто, значение вне смысла — false.
+std::optional<bool> apply_option(std::string_view key, std::string_view value, MeasureOptions& o) {
     const auto as_int = [&](int& out) {
         const std::optional<int> v = parse_int(value);
         if (v) out = *v;
         return v.has_value();
     };
-    const auto as_real = [&](double& out) {
-        const std::optional<double> v = parse_real(value);
+    const auto as_bool = [&](bool& out) {
+        if (value != "0" && value != "1") return false;
+        out = value == "1";
+        return true;
+    };
+    const auto as = [&](auto& out, auto parse) {
+        const auto v = parse(value);
         if (v) out = *v;
         return v.has_value();
     };
-    if (key == "BestScore") return as_int(p.best_score);
-    if (key == "BestAccuracy") return as_real(p.best_accuracy);
-    if (key == "BestPrecision") return as_real(p.best_precision);
-    if (key == "BestAvgReaction") return as_real(p.best_avg_reaction);
-    if (key == "GamesPlayed") return as_int(p.games_played);
-    if (key == "TutorialSeen") {
-        p.tutorial_seen = value == kTrue;
+    if (key == "stimulus") return as(o.stimulus, parse_stimulus);
+    if (key == "action") return as(o.action, parse_action);
+    if (key == "buttons") return as(o.buttons, parse_buttons);
+    if (key == "moving") return as_bool(o.moving);
+    if (key == "appear") {
+        if (value != "grow" && value != "full") return false;
+        o.grows = value == "grow";
         return true;
     }
-    if (key == "ReactionCount") return as_int(p.reactions.count);
-    if (key == "ReactionIndex") return as_int(p.reactions.next);
-    if (key == "ShowMainMenuEffects") {
-        p.settings.menu_effects = value == kTrue;
-        return true;
-    }
-    if (key == "SetCircleSize") return as_int(p.settings.circle_size);
-    if (key == "SetLifetimeMs") return as_int(p.settings.lifetime_ms);
-    if (key == "SetLives") return as_int(p.settings.lives);
-    if (key == "SetSoundEnabled") {
-        p.settings.sound = value == kTrue;
-        return true;
-    }
-    if (key == "CurrentTheme") return as_int(p.settings.theme);
-    if (key.starts_with("LBCount")) {
-        const std::optional<int> mode = parse_int(key.substr(7));
-        int count = 0;
-        if (!mode || !as_int(count)) return false;
-        if (*mode >= 0 && *mode < kModeCount) board.count[static_cast<std::size_t>(*mode)] = count;
-        return true;
-    }
-    if (key.size() == 5 && key.starts_with("LB")) {
-        const std::optional<int> mode = parse_int(key.substr(2, 1));
-        const std::optional<int> rank = parse_int(key.substr(3, 1));
-        if (!mode || !rank) return false;
-        if (*mode < 0 || *mode >= kModeCount || *rank < 0 || *rank >= kLeaderboardSize) return true;
-        LeaderboardEntry& e =
-            board.rows[static_cast<std::size_t>(*mode)][static_cast<std::size_t>(*rank)];
-        if (key[4] == 'S') return as_int(e.score);
-        if (key[4] == 'A') return as_real(e.accuracy);
-        return true;
-    }
-    if (key.starts_with("Achv")) {
-        const std::optional<int> id = parse_int(key.substr(4));
-        if (!id) return false;
-        if (*id >= 0 && *id < kAchievementCount)
-            p.achievements[static_cast<std::size_t>(*id)] = value == kTrue;
-        return true;
-    }
-    if (key.starts_with("Reaction")) {
-        const std::optional<int> index = parse_int(key.substr(8));
-        int ms = 0;
-        if (!index || !as_int(ms)) return false;
-        if (*index >= 0 && *index < kReactionHistory)
-            p.reactions.values[static_cast<std::size_t>(*index)] = ms;
-        return true;
-    }
-    return true;  // неизвестный ключ
-}
-
-// Проверка диапазонов (AUD-07): что вне — сбросить, остальное оставить.
-void validate(Profile& p, const RawLeaderboard& board, std::vector<std::string>& reset) {
-    ReactionRing& ring = p.reactions;
-    if (ring.count < 0 || ring.count > kReactionHistory || ring.next < 0 ||
-        ring.next >= kReactionHistory) {
-        ring = ReactionRing{};
-        reset.emplace_back("ReactionHistory");
-    }
-    for (int m = 0; m < kModeCount; ++m) {
-        const auto mi = static_cast<std::size_t>(m);
-        const int count = board.count[mi];
-        auto& rows = p.leaderboard[mi];
-        rows.clear();
-        if (count < 0 || count > kLeaderboardSize) {
-            reset.push_back(std::format("LBCount{}", m));
-            continue;
-        }
-        rows.assign(board.rows[mi].begin(), board.rows[mi].begin() + count);
-    }
-    const Settings before = p.settings;
-    reset_out_of_range(p.settings);
-    if (p.settings.circle_size != before.circle_size) reset.emplace_back("SetCircleSize");
-    if (p.settings.lifetime_ms != before.lifetime_ms) reset.emplace_back("SetLifetimeMs");
-    if (p.settings.lives != before.lives) reset.emplace_back("SetLives");
-    if (p.settings.theme != before.theme) reset.emplace_back("CurrentTheme");
+    if (key == "bombs") return as_bool(o.bombs);
+    if (key == "size") return as_int(o.target_size);
+    if (key == "lifetime_ms") return as_int(o.lifetime_ms);
+    if (key == "ending") return as(o.ending, parse_ending);
+    if (key == "lives") return as_int(o.lives);
+    if (key == "duration_s") return as_int(o.duration_s);
+    if (key == "targets") return as_int(o.targets);
+    if (key == "speedup") return as_bool(o.speedup);
+    if (key == "arena") return as(o.arena, parse_arena);
+    if (key == "range") return as(o.range, parse_range);
+    if (key == "walking") return as_bool(o.walking);
+    return std::nullopt;
 }
 
 }  // namespace
 
-std::string stats_file_name(int profile) {
-    return std::format("profile{}_stats.ini", profile);
+std::string profile_file_name(int profile) {
+    return std::format("profile{}.ini", profile);
 }
 
-std::string sessions_file_name(int profile) {
-    return std::format("profile{}_sessions.csv", profile);
+std::string runs_file_name(int profile) {
+    return std::format("profile{}_runs.csv", profile);
 }
 
 std::string corrupt_backup_file_name(int profile) {
     return std::format("profile{}_corrupt_backup.txt", profile);
 }
 
-std::string format_real(double value) {
-    // Как Double.ToString() .NET Framework: формат G с 15 значащими цифрами;
-    // ноль — «0» и без знака.
-    if (!std::isfinite(value) || value == 0.0) return "0";
-    return std::format("{:.15g}", value);
-}
-
-std::string write_stats(const Profile& p, std::string_view newline) {
+std::string write_profile(const Profile& p, std::string_view newline) {
     std::string out;
     const auto line = [&](std::string_view text) {
         out += text;
         out += newline;
     };
-    line("[Stats]");
-    line(std::format("BestScore={}", p.best_score));
-    line(std::format("BestAccuracy={}", format_real(p.best_accuracy)));
-    line(std::format("BestPrecision={}", format_real(p.best_precision)));
-    line(std::format("BestAvgReaction={}", format_real(p.best_avg_reaction)));
-    line(std::format("GamesPlayed={}", p.games_played));
-    line(std::format("TutorialSeen={}", boolean(p.tutorial_seen)));
-    line("[Settings]");
-    line(std::format("ShowMainMenuEffects={}", boolean(p.settings.menu_effects)));
-    line(std::format("SetCircleSize={}", p.settings.circle_size));
-    line(std::format("SetLifetimeMs={}", p.settings.lifetime_ms));
-    line(std::format("SetLives={}", p.settings.lives));
-    line(std::format("SetSoundEnabled={}", boolean(p.settings.sound)));
-    line(std::format("CurrentTheme={}", p.settings.theme));
-    line("[ReactionHistory]");
-    line(std::format("ReactionCount={}", p.reactions.count));
-    line(std::format("ReactionIndex={}", p.reactions.next));
-    for (int i = 0; i < kReactionHistory; ++i)
-        line(std::format("Reaction{}={}", i, p.reactions.values[static_cast<std::size_t>(i)]));
-    line("[Achievements]");
-    for (int i = 0; i < kAchievementCount; ++i)
-        line(std::format("Achv{}={}", i, boolean(p.achievements[static_cast<std::size_t>(i)])));
-    line("[Leaderboard]");
-    for (int m = 0; m < kModeCount; ++m) {
-        const auto& rows = p.leaderboard[static_cast<std::size_t>(m)];
-        line(std::format("LBCount{}={}", m, rows.size()));
-        for (std::size_t rank = 0; rank < rows.size(); ++rank) {
-            line(std::format("LB{}{}S={}", m, rank, rows[rank].score));
-            line(std::format("LB{}{}A={}", m, rank, format_real(rows[rank].accuracy)));
-        }
+    const Settings& s = p.settings;
+    line(kProfileVersionLine);
+    line(std::format("tutorial_seen={}", p.tutorial_seen ? 1 : 0));
+    line(std::format("average_runs={}", s.average_runs));
+    line(std::format("sensitivity={:.2f}", s.sensitivity));
+    line(std::format("sound={}", s.sound ? 1 : 0));
+    line(std::format("menu_effects={}", s.menu_effects ? 1 : 0));
+    line(std::format("theme={}", s.theme));
+    line(std::format("font={}", s.font == 1 ? "mono" : "condensed"));
+    line(std::format("hud={}", s.hud ? 1 : 0));
+    line(std::format("replays={}", s.replays ? 1 : 0));
+    // Сценарии (D-65): какие встроенные программа знает — новые встроенные
+    // следующих версий добавятся в список, удалённые игроком не вернутся.
+    std::string words;
+    for (const std::string_view w : kBuiltinWords)
+        words += std::format("{}{}", words.empty() ? "" : ",", w);
+    line(std::format("builtins={}", words));
+    const auto count = static_cast<int>(p.scenarios.size());
+    line(std::format("scenarios={}", count));
+    line(std::format("selected={}", count > 0 ? std::clamp(p.selected, 0, count - 1) + 1 : 0));
+    for (int i = 0; i < count; ++i) {
+        const Scenario& sc = p.scenarios.at(static_cast<std::size_t>(i));
+        const std::string prefix = std::format("scenario.{}", i + 1);
+        line(std::format("{}.name={}", prefix, sc.name));
+        if (sc.builtin)
+            line(std::format("{}.builtin={}", prefix,
+                             kBuiltinWords.at(static_cast<std::size_t>(*sc.builtin))));
+        write_options(out, prefix, sc.options, newline);
     }
+    for (std::size_t i = 0; i < kAchievements.size(); ++i)
+        line(std::format("achievement.{}={}", kAchievements.at(i).key,
+                         p.achievements.at(i) ? 1 : 0));
     return out;
 }
 
-LoadedProfile read_stats(std::string_view text) {
-    LoadedProfile loaded;
-    RawLeaderboard board;
-    for (const std::string_view raw : split_lines(text)) {
-        const std::size_t eq = raw.find('=');
-        // У образца строка разбирается, только если «=» в ней ровно один.
-        if (eq == std::string_view::npos || raw.find('=', eq + 1) != std::string_view::npos)
-            continue;
-        if (!apply(raw.substr(0, eq), raw.substr(eq + 1), loaded.profile, board)) {
-            loaded = LoadedProfile{};
-            loaded.corrupt = true;
-            return loaded;
-        }
+namespace {
+
+// Прочитанное до сборки списка сценариев: ключи списка (D-65) и ключи
+// прежних профилей — общие настройки наборов и «Свой набор».
+struct Reading {
+    std::optional<int> count;  // scenarios=; нет — профиль прежней версии
+    std::optional<int> selected;
+    std::optional<std::string_view> builtins;
+    std::map<int, Scenario> entries;  // scenario.N.*
+    std::optional<int> old_item;      // preset= прежних профилей
+    PresetSettings old_settings;      // target_size=, lifetime_ms=, lives=, ending=
+    MeasureOptions old_custom;        // custom.*
+};
+
+// Сценарий N из ключа «scenario.N.поле»: N — 1…kMaxScenarios, иначе пусто.
+std::optional<int> scenario_number(std::string_view key, std::string_view& field) {
+    constexpr std::string_view kPrefix = "scenario.";
+    if (!key.starts_with(kPrefix)) return std::nullopt;
+    const std::string_view rest = key.substr(kPrefix.size());
+    const std::size_t dot = rest.find('.');
+    if (dot == std::string_view::npos) return std::nullopt;
+    const std::optional<int> n = parse_int(rest.substr(0, dot));
+    if (!n || *n < 1 || *n > kMaxScenarios) return std::nullopt;
+    field = rest.substr(dot + 1);
+    return n;
+}
+
+// Значение ключа в профиль; false — значение вне смысла: поле остаётся по
+// умолчанию.
+bool apply(std::string_view key, std::string_view value, Profile& p, Reading& r) {
+    Settings& s = p.settings;
+    const auto as_int = [&](int& out) {
+        const std::optional<int> v = parse_int(value);
+        if (v) out = *v;
+        return v.has_value();
+    };
+    const auto as_bool = [&](bool& out) {
+        if (value != "0" && value != "1") return false;
+        out = value == "1";
+        return true;
+    };
+    if (key == "tutorial_seen") return as_bool(p.tutorial_seen);
+    if (key == "average_runs") return as_int(s.average_runs);
+    if (key == "sensitivity") {
+        const std::optional<double> v = parse_real(value);
+        if (v) s.sensitivity = *v;
+        return v.has_value();
     }
-    validate(loaded.profile, board, loaded.reset_fields);
+    if (key == "sound") return as_bool(s.sound);
+    if (key == "menu_effects") return as_bool(s.menu_effects);
+    if (key == "theme") {
+        // Номер — профиль первых сборок v1: 0–2 — встроенные темы.
+        if (const std::optional<int> n = parse_int(value)) {
+            if (*n < 0 || *n >= static_cast<int>(kThemes.size())) return false;
+            s.theme = std::string(kThemes.at(static_cast<std::size_t>(*n)).id);
+            return true;
+        }
+        // Имя темы — имя файла themes/ИМЯ.ini: без разделителей пути и
+        // управляющих знаков; иное — поле по умолчанию (найдено фаззингом).
+        const bool name_ok = !value.empty() && std::ranges::none_of(value, [](char ch) {
+            const auto u = static_cast<unsigned char>(ch);
+            return u < 0x20U || u == 0x7FU || ch == '/' || ch == '\\';
+        });
+        if (name_ok) s.theme = std::string(value);
+        return name_ok;
+    }
+    if (key == "font") {
+        if (value != "condensed" && value != "mono") return false;
+        s.font = value == "mono" ? 1 : 0;
+        return true;
+    }
+    if (key == "hud") return as_bool(s.hud);
+    if (key == "replays") return as_bool(s.replays);
+    // Список сценариев (D-65).
+    if (key == "scenarios") {
+        const std::optional<int> n = parse_int(value);
+        if (!n || *n < 0) return false;
+        r.count = std::min(*n, kMaxScenarios);
+        return *n <= kMaxScenarios;
+    }
+    if (key == "selected") {
+        r.selected = parse_int(value);
+        return r.selected.has_value();
+    }
+    if (key == "builtins") {
+        r.builtins = value;
+        return true;
+    }
+    std::string_view field;
+    if (const std::optional<int> n = scenario_number(key, field)) {
+        Scenario& sc = r.entries[*n];
+        if (field == "name") {
+            sc.name = clean_name(value);
+            return true;
+        }
+        if (field == "builtin") {
+            sc.builtin = parse_builtin(value);
+            return sc.builtin.has_value();
+        }
+        return apply_option(field, value, sc.options).value_or(true);
+    }
+    // Ключи прежних профилей: общие настройки наборов и «Свой набор» —
+    // переходят в список (D-65).
+    if (key == "preset") {
+        r.old_item = parse_old_item(value);
+        return r.old_item.has_value();
+    }
+    PresetSettings& old = r.old_settings;
+    if (key == "target_size") return as_int(old.target_size);
+    if (key == "lifetime_ms") return as_int(old.lifetime_ms);
+    if (key == "lives") return as_int(old.lives);
+    if (key == "ending") {
+        const std::optional<Ending> e = parse_ending(value);
+        if (e) old.ending = *e;
+        return e.has_value();
+    }
+    if (key.starts_with("custom."))
+        return apply_option(key.substr(7), value, r.old_custom).value_or(true);
+    if (key.starts_with("achievement.")) {
+        const std::string_view name = key.substr(12);
+        for (std::size_t i = 0; i < kAchievements.size(); ++i)
+            if (kAchievements.at(i).key == name) return as_bool(p.achievements.at(i));
+    }
+    return true;  // неизвестный ключ — пропустить
+}
+
+// Список профиля этой версии: сценарии 1…count по порядку; встроенные,
+// которых программа, писавшая файл, ещё не знала, — в конец.
+void build_list(Reading& r, int count, Profile& p, std::vector<std::string>& reset) {
+    p.scenarios.clear();
+    for (int n = 1; n <= count; ++n) {
+        const auto it = r.entries.find(n);
+        if (it == r.entries.end()) {
+            reset.push_back(std::format("scenario.{}", n));
+            continue;
+        }
+        Scenario sc = std::move(it->second);
+        if (reset_out_of_range(sc.options) > 0) reset.push_back(std::format("scenario.{}", n));
+        if (sc.name.empty()) {
+            sc.name = sc.builtin
+                          ? std::string(kPresets.at(static_cast<std::size_t>(*sc.builtin)).name)
+                          : unique_name(p.scenarios, kCustomScenarioName);
+            reset.push_back(std::format("scenario.{}.name", n));
+        }
+        p.scenarios.push_back(std::move(sc));
+    }
+    const std::vector<std::string_view> known =
+        r.builtins ? split(*r.builtins, ',')
+                   : std::vector<std::string_view>(kBuiltinWords.begin(), kBuiltinWords.end());
+    for (int i = 0; i < kPresetCount && static_cast<int>(p.scenarios.size()) < kMaxScenarios; ++i) {
+        if (std::ranges::find(known, kBuiltinWords.at(static_cast<std::size_t>(i))) == known.end())
+            p.scenarios.push_back(builtin_scenario(i));
+    }
+    const auto size = static_cast<int>(p.scenarios.size());
+    const int selected = r.selected.value_or(1);
+    if (size == 0) {
+        p.selected = 0;
+    } else if (selected < 1 || selected > size) {
+        p.selected = 0;
+        reset.emplace_back("selected");
+    } else {
+        p.selected = selected - 1;
+    }
+}
+
+// Профиль прежней версии: встроенные — с его размером, жизнью цели,
+// жизнями и окончанием; «Свой набор» — «Своим сценарием», если он не
+// повторяет встроенный (D-65).
+void migrate_list(Reading& r, Profile& p, std::vector<std::string>& reset) {
+    if (reset_out_of_range(r.old_settings) > 0) reset.emplace_back("settings");
+    if (reset_out_of_range(r.old_custom) > 0) reset.emplace_back("custom");
+    p.scenarios = builtin_scenarios(r.old_settings);
+    const std::string custom_key = options_key(r.old_custom);
+    const auto same = std::ranges::find_if(
+        p.scenarios, [&](const Scenario& s) { return options_key(s.options) == custom_key; });
+    const auto custom_at = static_cast<int>(same - p.scenarios.begin());
+    if (same == p.scenarios.end())
+        p.scenarios.push_back(
+            {.name = std::string(kCustomScenarioName), .options = r.old_custom, .builtin = {}});
+    const int item = r.old_item.value_or(Profile{}.selected);
+    p.selected = item == kPresetCount ? custom_at : item;
+}
+
+}  // namespace
+
+LoadedProfile read_profile(std::string_view text) {
+    LoadedProfile loaded;
+    const std::vector<std::string_view> lines = split_lines(text);
+    if (lines.empty() || lines.front() != kProfileVersionLine) {
+        loaded.corrupt = true;
+        return loaded;
+    }
+    Profile& p = loaded.profile;
+    Reading reading;
+    for (std::size_t i = 1; i < lines.size(); ++i) {
+        const std::string_view raw = lines[i];
+        if (raw.empty() || raw.starts_with('#')) continue;
+        const std::size_t eq = raw.find('=');
+        if (eq == std::string_view::npos) continue;
+        const std::string_view key = raw.substr(0, eq);
+        if (!apply(key, raw.substr(eq + 1), p, reading)) loaded.reset_fields.emplace_back(key);
+    }
+    if (reading.count)
+        build_list(reading, *reading.count, p, loaded.reset_fields);
+    else
+        migrate_list(reading, p, loaded.reset_fields);
+    if (reset_out_of_range(p.settings) > 0) loaded.reset_fields.emplace_back("settings");
     return loaded;
+}
+
+std::string runs_file_header(std::string_view newline) {
+    return std::format("{}{}{}{}", kRunsVersionLine, newline, kRunsHeader, newline);
 }
 
 std::string app_state_file_name() {
     return "aim_trainer.ini";
 }
 
-std::string write_app_state(int last_profile, std::string_view newline) {
-    return std::format("[App]{}LastProfile={}{}", newline, last_profile, newline);
+namespace {
+
+// Окно в aim_trainer.ini (D-53): координаты рабочего стола и размер.
+constexpr int kWindowCoordLimit = 100'000;
+constexpr int kWindowSizeLimit = 100'000;
+
+}  // namespace
+
+std::string write_app_state(const AppState& state, std::string_view newline) {
+    std::string out = std::format("[App]{}LastProfile={}{}", newline, state.last_profile, newline);
+    if (!state.data_dir.empty()) out += std::format("DataDir={}{}", state.data_dir, newline);
+    if (state.language) out += std::format("Language={}{}", lang_word(*state.language), newline);
+    if (const std::optional<WindowState>& w = state.window) {
+        out +=
+            std::format("WindowX={}{}WindowY={}{}WindowWidth={}{}WindowHeight={}{}", w->window.x,
+                        newline, w->window.y, newline, w->window.w, newline, w->window.h, newline);
+        out += std::format("WindowMaximized={}{}WindowFullscreen={}{}", w->maximized ? 1 : 0,
+                           newline, w->fullscreen ? 1 : 0, newline);
+    }
+    return out;
 }
 
-int read_last_profile(std::string_view text) {
+AppState read_app_state(std::string_view text) {
+    AppState state;
+    // Окно: числа — по ключам, затем проверка, что их хватает.
+    std::optional<int> x;
+    std::optional<int> y;
+    std::optional<int> w;
+    std::optional<int> h;
+    WindowState window;
+    const auto coord = [](std::string_view v) -> std::optional<int> {
+        const std::optional<int> n = parse_int(v);
+        if (!n || *n < -kWindowCoordLimit || *n > kWindowCoordLimit) return std::nullopt;
+        return n;
+    };
+    const auto size = [](std::string_view v) -> std::optional<int> {
+        const std::optional<int> n = parse_int(v);
+        if (!n || *n < 1 || *n > kWindowSizeLimit) return std::nullopt;
+        return n;
+    };
     for (const std::string_view raw : split_lines(text)) {
-        if (!raw.starts_with("LastProfile=")) continue;
-        const std::optional<int> n = parse_int(raw.substr(12));
-        if (n && *n >= 1 && *n <= kProfileCount) return *n;
+        if (raw.starts_with("LastProfile=")) {
+            const std::optional<int> n = parse_int(raw.substr(12));
+            if (n && *n >= 1 && *n <= kProfileCount) state.last_profile = *n;
+        } else if (raw.starts_with("DataDir=")) {
+            state.data_dir = std::string(raw.substr(8));
+        } else if (raw.starts_with("Language=")) {
+            state.language = parse_lang(raw.substr(9));
+        } else if (raw.starts_with("WindowX=")) {
+            x = coord(raw.substr(8));
+        } else if (raw.starts_with("WindowY=")) {
+            y = coord(raw.substr(8));
+        } else if (raw.starts_with("WindowWidth=")) {
+            w = size(raw.substr(12));
+        } else if (raw.starts_with("WindowHeight=")) {
+            h = size(raw.substr(13));
+        } else if (raw.starts_with("WindowMaximized=")) {
+            window.maximized = raw.substr(16) == "1";
+        } else if (raw.starts_with("WindowFullscreen=")) {
+            window.fullscreen = raw.substr(17) == "1";
+        }
     }
-    return 1;
+    if (x && y && w && h) {
+        window.window = {.x = *x, .y = *y, .w = *w, .h = *h};
+        state.window = window;
+    }
+    return state;
+}
+
+namespace {
+
+// prefix, затем цифры, затем suffix.
+bool numbered(std::string_view name, std::string_view prefix, std::string_view suffix) {
+    if (name.size() <= prefix.size() + suffix.size() || !name.starts_with(prefix) ||
+        !name.ends_with(suffix))
+        return false;
+    const std::string_view digits =
+        name.substr(prefix.size(), name.size() - prefix.size() - suffix.size());
+    return std::all_of(digits.begin(), digits.end(), [](char c) { return c >= '0' && c <= '9'; });
+}
+
+}  // namespace
+
+bool is_player_file(std::string_view name) {
+    if (numbered(name, "profile", ".ini") || numbered(name, "profile", "_runs.csv") ||
+        numbered(name, "profile", "_corrupt_backup.txt"))
+        return true;
+    // export_profileN_ГГГГММДД.csv
+    if (name.size() <= 18 || !name.starts_with("export_profile") || !name.ends_with(".csv"))
+        return false;
+    const std::string_view middle = name.substr(14, name.size() - 14 - 4);
+    const std::size_t sep = middle.find('_');
+    if (sep == std::string_view::npos || sep == 0 || middle.size() - sep - 1 != 8) return false;
+    return std::all_of(middle.begin(), middle.end(),
+                       [](char c) { return c == '_' || (c >= '0' && c <= '9'); }) &&
+           middle.find('_', sep + 1) == std::string_view::npos;
+}
+
+std::string backup_folder_name(const LocalTime& when, int attempt) {
+    std::string name = std::format("backup_{:04}{:02}{:02}_{:02}{:02}", when.year, when.month,
+                                   when.day, when.hour, when.minute);
+    if (attempt > 1) name += std::format("_{}", attempt);
+    return name;
 }
 
 }  // namespace aim::core

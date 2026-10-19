@@ -1,36 +1,79 @@
 #pragma once
 
-// Главное меню без окна — перенос UpdateMenuInput, StartScreen и
-// SwitchProfile образца (archive/pascal/AIM_Trainer.pas): выбор режима
-// наведением, запуск щелчком по кнопке или плашке, кнопки внизу и панели
-// поверх меню, туториал первого запуска, переключатель эффектов — щелчок
-// по пустому месту. Геометрия — core/layout.h.
+// Главное меню без окна: список сценариев игрока с прокруткой (D-65) —
+// выбор щелчком, замер — щелчком по выбранной строке или плашке (D-70),
+// «✎» — редактор
+// сценария: имя и все опции замера (конструктор, D-37), сохранить, новым
+// или удалить; кнопки внизу и панели поверх меню, туториал первого
+// запуска, переключатель эффектов — щелчок по пустому месту и строка
+// настроек (D-47), редактор темы (D-51). Геометрия — core/layout.h.
 //
 // Файлы меню не трогает: что записать и что прочитать, программа берёт из
 // take_requests.
 
 #include <cstdint>
 #include <optional>
+#include <string>
 #include <variant>
 #include <vector>
 
 #include "core/flow.h"
 #include "core/layout.h"
 #include "core/profile.h"
+#include "core/theme_editor.h"
 
 namespace aim::core {
 
-enum class Panel : std::uint8_t { None, Help, Settings, Records, Achievements, History, Profiles };
+enum class Panel : std::uint8_t {
+    None,
+    Help,
+    Settings,
+    Records,
+    Achievements,
+    History,
+    Profiles,
+    Constructor,  ///< редактор сценария: имя и конструктор опций (D-37, D-65)
+    ThemeEditor,  ///< редактор темы (D-51)
+};
 
-/// Записать профиль: изменились настройки, тема, туториал.
+/// Записать профиль: изменились настройки, тема, туториал, сценарии.
 struct SaveProfile {};
 /// Открыть другой профиль (1…4).
 struct SwitchProfile {
     int number = 1;
 };
-/// Открыта «История»: перечитать историю профиля.
-struct LoadHistory {};
-using MenuRequest = std::variant<SaveProfile, SwitchProfile, LoadHistory>;
+/// «Экспорт в CSV» в «Истории» (D-33).
+struct ExportHistory {};
+/// Показать папку сохранений в файловом менеджере (D-33).
+struct OpenDataFolder {};
+/// Выбрать папку сохранений системным диалогом (D-33).
+struct ChooseDataFolder {};
+/// Следующая тема по кругу: встроенные, затем темы игрока — их знает
+/// программа (D-44).
+struct NextTheme {};
+/// Другой язык интерфейса (D-54): он один на все профили — его пишет
+/// программа.
+struct NextLanguage {};
+/// Выход из программы: Esc в меню и Enter на плашке «Выйти?» (D-62).
+struct Quit {};
+/// Реплей лучшего замера набора параметров — щелчок по строке «Рекордов
+/// сценариев» (D-39); есть ли он — знает программа.
+struct PlayReplay {
+    MeasureOptions options;
+};
+/// «Изменить» у темы в настройках: открыть редактор темой из настроек —
+/// какая она и куда запишется, знает программа (D-51).
+struct EditTheme {};
+/// «Сохранить» в редакторе: тема theme с основой base — в файл темы игрока
+/// name, и она — тема профиля.
+struct SaveTheme {
+    std::string name;
+    Theme theme;
+    std::string base;
+};
+using MenuRequest =
+    std::variant<SaveProfile, SwitchProfile, ExportHistory, OpenDataFolder, ChooseDataFolder,
+                 PlayReplay, NextTheme, EditTheme, SaveTheme, NextLanguage, Quit>;
 
 /// Шагов туториала первого запуска.
 inline constexpr int kTutorialSteps = 4;
@@ -41,22 +84,65 @@ public:
     /// show_tutorial — туториал при запуске: профиль его ещё не видел.
     Menu(Profile& profile, int profile_number, bool show_tutorial);
 
-    /// Меню показано в момент now: кнопки режимов появляются заново.
+    /// Меню показано в момент now: строки списка появляются заново.
     void enter(Nanoseconds now);
-    /// Курсор над меню: кнопка режима под ним — выбранный режим, если панелей
-    /// и туториала нет (GetModeBtnAt).
+    /// Курсор над меню: строка списка под ним подсвечена, если панелей и
+    /// туториала нет; выбирает её только щелчок (D-70).
     void hover(Vec2 cursor, Nanoseconds now);
+    /// Ползунок справки и ползунок цвета в редакторе темы тянутся, пока
+    /// зажата ЛКМ, нажатая на них; left_held — состояние ЛКМ в кадре.
+    void drag(Vec2 cursor, bool left_held);
 
-    std::optional<GameMode> click(const ClickInput& click) override;
+    std::optional<MeasureOptions> click(const ClickInput& click) override;
     void key(const KeyInput& key) override;
+    void wheel(const WheelInput& wheel) override;
+    void text(const TextInput& text) override;
 
-    /// Профиль сменился (программа открыла другой файл).
-    void set_profile_number(int number) { profile_number_ = number; }
+    /// Профиль сменился (программа открыла другой файл): номер и выбранный
+    /// сценарий — его.
+    void set_profile_number(int number);
+    /// Редактор темы — на месте настроек (ответ на EditTheme): правится
+    /// theme с основой base, запишется темой name; new_file — файла ещё нет.
+    void open_theme_editor(const Theme& theme, std::string base, std::string name, bool new_file);
+    [[nodiscard]] const ThemeEditor& theme_editor() const { return editor_; }
+    /// Тема из SaveTheme записана: редактор — к настройкам. Не записана —
+    /// редактор открыт с правками.
+    void theme_saved();
 
-    [[nodiscard]] int selected_mode() const { return selected_; }
+    /// Выбранная строка списка: сценарий profile.scenarios или, равная их
+    /// числу, — «Новый сценарий».
+    [[nodiscard]] int selected() const;
+    /// Строка под курсором; нет — пусто.
+    [[nodiscard]] std::optional<int> hovered() const { return hovered_; }
+    /// Опции выбранной строки: сценария или нового — по умолчанию.
+    [[nodiscard]] MeasureOptions selected_options() const;
+    /// Первая видимая строка списка (D-65).
+    [[nodiscard]] int list_scroll() const { return list_scroll_; }
+    /// Редактор сценария: какой правится — номер в списке; новый — пусто.
+    [[nodiscard]] std::optional<int> editing() const { return editing_; }
+    /// Опции и имя в редакторе — до записи.
+    [[nodiscard]] const MeasureOptions& draft() const { return draft_; }
+    [[nodiscard]] const std::string& draft_name() const { return name_; }
+    /// Записать можно: имя не пустое, «новым» — и место в списке есть.
+    [[nodiscard]] bool can_save(bool as_new) const;
+    /// Плашка «Удалить сценарий?» (D-65): Enter — удалить, Esc или щелчок —
+    /// оставить.
+    [[nodiscard]] bool delete_asked() const { return delete_asked_; }
+    /// Меню ждёт набора текста — открыт редактор сценария: программа
+    /// включает ввод текста системы.
+    [[nodiscard]] bool wants_text() const;
     [[nodiscard]] Panel panel() const { return panel_; }
     [[nodiscard]] bool tutorial_shown() const { return tutorial_; }
+    /// Плашка «Выйти из программы?» (D-62): Esc в меню без панелей и
+    /// туториала; Enter — выход, Esc или щелчок — обратно в меню.
+    [[nodiscard]] bool quit_asked() const { return quit_asked_; }
     [[nodiscard]] int tutorial_step() const { return tutorial_step_; }
+    /// Справка: первая видимая строка (0…kHelpMaxScroll).
+    [[nodiscard]] int help_scroll() const { return help_scroll_; }
+    /// «Рекорды наборов» и «История»: первый видимый набор и замер, свежие
+    /// сверху; листаются, как справка.
+    [[nodiscard]] int records_scroll() const { return records_scroll_; }
+    [[nodiscard]] int history_scroll() const { return history_scroll_; }
     [[nodiscard]] int profile_number() const { return profile_number_; }
     [[nodiscard]] Nanoseconds entered_at() const { return entered_at_; }
 
@@ -66,14 +152,61 @@ private:
     [[nodiscard]] Nanoseconds since_entered(Nanoseconds t) const;
     void close_tutorial();
     void click_settings(Vec2 p);
-    [[nodiscard]] std::optional<GameMode> start_selected() const;
+    void click_help(Vec2 p);
+    void click_records(Vec2 p);
+    void click_theme_editor(Vec2 p);
+    /// Канал channel цвета — по месту x на его ползунке.
+    void set_channel_at(int channel, double x);
+    /// Колёсико в редакторе темы: над списком — листать, над ползунком —
+    /// канал на notches.
+    void wheel_theme_editor(int notches);
+    void key_theme_editor(Key key);
+    /// Щелчок в редакторе сценария; «Начать» — опции редактора.
+    std::optional<MeasureOptions> click_constructor(Vec2 p);
+    void key_editor(Key key);
+    /// Редактор сценария index; новый — index пусто, опции по умолчанию.
+    void open_editor(std::optional<int> index);
+    /// Записать редактор в его сценарий или новым в конец списка.
+    void save_draft(bool as_new);
+    /// Удалить сценарий редактора (Enter на плашке).
+    void delete_edited();
+    /// Щелчок по списку сценариев; щелчок мимо — пусто.
+    std::optional<std::optional<MeasureOptions>> click_list(const ClickInput& click);
+    /// Листать список меню на rows; строка index — на виду.
+    void scroll_menu(int rows);
+    void show_row(int index);
+    /// Выбрать строку index; сценарий — и в профиль.
+    void select(int index);
+    [[nodiscard]] int list_rows() const;
+    void scroll_help(int lines);
+    /// Листать открытый список — «Рекорды» или «Историю» — на rows.
+    void scroll_list(int rows);
+    /// Прокрутка по высоте курсора на полосе: верх — начало, низ — конец.
+    void scroll_help_to(double y);
+    /// Начать выбранный сценарий: он же — сценарий профиля; «Новый
+    /// сценарий» — редактор.
+    std::optional<MeasureOptions> start_selected();
 
     Profile& profile_;
     int profile_number_;
     bool tutorial_;
     int tutorial_step_ = 0;
+    bool quit_asked_ = false;
     Panel panel_ = Panel::None;
     int selected_ = 0;
+    std::optional<int> hovered_;
+    int list_scroll_ = 0;
+    std::optional<int> editing_;
+    MeasureOptions draft_;
+    std::string name_;
+    bool delete_asked_ = false;
+    int help_scroll_ = 0;
+    int records_scroll_ = 0;
+    int history_scroll_ = 0;
+    bool dragging_help_ = false;  // ЛКМ нажата на полосе и ещё не отпущена
+    ThemeEditor editor_;
+    int dragging_channel_ = -1;  // ползунок цвета под зажатой ЛКМ; нет — −1
+    Vec2 cursor_;  // курсор прошлого кадра — для колёсика
     Nanoseconds entered_at_ = 0;
     std::vector<MenuRequest> requests_;
 };

@@ -5,7 +5,7 @@
 namespace aim::platform {
 
 struct RawMouse::Impl {
-    std::string problem = "свой поток сырого ввода — только на Windows (D-24)";
+    std::string problem = "свой поток сырого ввода — только на Windows (D-24)";  // не переводится
 };
 
 RawMouse::RawMouse() : impl_(std::make_unique<Impl>()) {}
@@ -16,11 +16,21 @@ bool RawMouse::active() const {
     return false;
 }
 
-const std::string& RawMouse::problem() const {
+std::string RawMouse::problem() const {
     return impl_->problem;
 }
 
+void RawMouse::stop() {}
+
 void RawMouse::drain(std::vector<core::RawPress>& /*out*/) {}
+
+core::RawMotion RawMouse::motion() const {
+    return {};
+}
+
+std::optional<core::Nanoseconds> RawMouse::polling_period() const {
+    return std::nullopt;
+}
 
 bool RawMouse::wait_for_press(core::Nanoseconds /*timeout*/) {
     return false;

@@ -1,0 +1,210 @@
+#pragma once
+
+// Замер реакции — набор опций конструктора вместо режимов (D-37). Одно
+// место для правил цели, готовых наборов, ключа набора в файлах (рекорд и
+// среднее — по нему, D-38) и подписи параметров для игрока.
+
+#include <array>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "core/screen.h"
+#include "core/time.h"
+
+namespace aim::core {
+
+/// Что меняется на экране: цель на поле, цвет всего окна или противник
+/// в 3D-сцене (D-58).
+enum class Stimulus : std::uint8_t { Target, Screen, Peek };
+/// Как берётся цель: щелчком или наведением (удержанием курсора).
+enum class Action : std::uint8_t { Click, Hover };
+/// Когда замер кончается: по жизням или по времени.
+enum class Ending : std::uint8_t { Lives, Time };
+/// Какими кнопками берутся цели: только ЛКМ или по цвету цели — двумя
+/// кнопками (ЛКМ, ПКМ) или четырьмя (ещё кнопки 4 и 5, D-55).
+enum class Buttons : std::uint8_t { Left, Two, Four };
+/// Сцена 3D-замера (D-61): стена с проходом (выглядывание, D-58) или
+/// площадка с ящиками на разной дальности.
+enum class Arena : std::uint8_t { Doorway, Yard };
+/// Дальность противника на площадке (D-61): любая, близко 5–15 м, средне
+/// 15–30 м, далеко 30–50 м.
+enum class Range : std::uint8_t { Any, Near, Mid, Far };
+
+// Границы опций — конструктор и разбор файла.
+inline constexpr int kMinTargetSize = 20;
+inline constexpr int kMaxTargetSize = 60;
+inline constexpr int kTargetSizeStep = 2;
+inline constexpr int kMinLifetimeMs = 300;
+inline constexpr int kMaxLifetimeMs = 5000;
+inline constexpr int kLifetimeStepMs = 100;
+inline constexpr int kMinLives = 1;
+inline constexpr int kMaxLives = 30;
+inline constexpr int kMinDurationS = 10;
+inline constexpr int kMaxDurationS = 300;
+inline constexpr int kDurationStepS = 10;
+/// Целей на поле сразу (D-56).
+inline constexpr int kMinTargets = 1;
+inline constexpr int kMaxTargets = 5;
+/// Противников 3D сразу — не больше (D-61).
+inline constexpr int kMaxEnemies = 3;
+
+/// Замер на цвет: пауза до смены цвета — случайная, в этих границах.
+inline constexpr Nanoseconds kScreenMinDelay = ms(1000);
+inline constexpr Nanoseconds kScreenMaxDelay = ms(3000);
+
+struct MeasureOptions {
+    Stimulus stimulus = Stimulus::Target;
+    Action action = Action::Click;
+    /// По цвету: синие — ЛКМ, красные — ПКМ, зелёные — кнопка 4, жёлтые —
+    /// кнопка 5 (D-55).
+    Buttons buttons = Buttons::Left;
+    bool moving = false;  ///< цель движется и отскакивает от краёв
+    bool grows = true;  ///< растёт и сжимается; иначе сразу полного размера
+    bool bombs = true;       ///< бывают бомбы
+    int target_size = 40;    ///< пик радиуса при масштабе 1, px
+    int lifetime_ms = 1000;  ///< жизнь цели, мс
+    Ending ending = Ending::Lives;
+    int lives = 15;
+    int duration_s = 60;
+    int targets = 1;  ///< целей на поле сразу (D-56); у 3D — противников, до 3 (D-61)
+    bool speedup = false;  ///< ускорение по попаданиям, только по жизням (D-57)
+    Arena arena = Arena::Doorway;  ///< сцена 3D (D-61)
+    Range range = Range::Any;      ///< дальность на площадке (D-61)
+    bool walking = true;           ///< ходьба WASD в 3D (D-60)
+
+    friend bool operator==(const MeasureOptions&, const MeasureOptions&) = default;
+};
+
+/// Опции в границах, а те, что к замеру не относятся, — по умолчанию:
+/// одинаковые по сути замеры дают один набор. Смена цвета — без цели и её
+/// опций; выглядывание — только движение, жизнь цели (сколько противник на
+/// виду), окончание и ускорение; наведение — без кнопок и бомб; окончание
+/// по жизням — без времени, по времени — без жизней и ускорения.
+MeasureOptions normalized(const MeasureOptions& options);
+
+/// Ключ набора: одна строка из нормализованных опций — рекорд и среднее
+/// считаются по ней (D-38). Число целей больше одной и ускорение — в конце
+/// ключа, только когда заданы: ключи прежних наборов не меняются (D-56,
+/// D-57).
+std::string options_key(const MeasureOptions& options);
+
+/// Параметры замера для игрока, по одному на строку: «Стимул: цель», …
+/// Только те, что относятся к замеру.
+std::vector<std::string> describe(const MeasureOptions& options);
+/// Те же параметры коротко, в одну строку.
+std::string describe_short(const MeasureOptions& options);
+
+/// Готовый набор конструктора.
+struct Preset {
+    std::string_view name;
+    std::string_view description;
+    MeasureOptions options;
+    /// Время жизни цели — доля общей настройки (D-21): 1 — как есть.
+    double lifetime_factor = 1.0;
+};
+
+inline constexpr int kPresetCount = 7;
+/// Наборы по порядку списка: первым — замер на цвет (D-37).
+extern const std::array<Preset, kPresetCount> kPresets;
+
+/// Общие размер, жизнь цели, жизни и окончание наборов: по умолчанию — у
+/// встроенных сценариев, из прежнего профиля — при переходе его в список
+/// сценариев (D-65).
+struct PresetSettings {
+    int target_size = 40;
+    int lifetime_ms = 1000;
+    int lives = 15;
+    Ending ending = Ending::Lives;
+};
+
+/// Опции набора index с общими настройками settings.
+MeasureOptions preset_options(int index, const PresetSettings& settings);
+/// Набор, к которому относится замер (по стимулу, действию, кнопкам,
+/// движению, появлению, бомбам, одной цели и без ускорения); не набор —
+/// пусто.
+std::optional<int> preset_index(const MeasureOptions& options);
+/// Набор того же вида, а не того — ближайший по главной опции: смена цвета,
+/// 3D, наведение, кнопки по цвету, сразу полная цель; иначе «Классика».
+/// Цвет строки сценария и превью на плашке (D-65).
+int preset_like(const MeasureOptions& options);
+
+// ---- Конструктор опций в редакторе сценария (D-37, D-65) ----
+
+/// Строки конструктора по порядку.
+enum class OptionRow : std::uint8_t {
+    Stimulus,  ///< цель, смена цвета окна или 3D
+    Arena,     ///< 3D: проход или площадка (D-61)
+    Range,     ///< 3D на площадке: дальность (D-61)
+    Action,    ///< щелчок или наведение
+    Buttons,   ///< ЛКМ или по цвету цели
+    Moving,
+    Appear,  ///< рост и сжатие или сразу полная
+    Bombs,
+    Size,
+    Lifetime,
+    Targets,  ///< целей сразу (D-56); у 3D — противников
+    Walking,  ///< 3D: ходьба WASD (D-60)
+    Ending,   ///< по жизням или по времени
+    Amount,   ///< жизни или секунды — по окончанию
+    Speedup,  ///< ускорение по попаданиям (D-57)
+};
+inline constexpr int kOptionRows = 15;
+/// Строк конструктора на экране — не больше: видны только те, что
+/// относятся к замеру (shown_rows).
+inline constexpr int kShownRowsMax = 12;
+
+/// Строка влияет на замер (как в normalized): у смены цвета нет цели и её
+/// опций, у наведения — кнопок и бомб, у окончания по времени — ускорения.
+/// Остальные не правятся.
+bool option_applies(const MeasureOptions& options, OptionRow row);
+/// Строки конструктора на экране по порядку — те, что относятся к замеру.
+std::vector<OptionRow> shown_rows(const MeasureOptions& options);
+/// Место строки row на экране конструктора; не видна — пусто.
+std::optional<int> shown_row(const MeasureOptions& options, OptionRow row);
+/// Строка — переключатель; иначе — «−»/«+».
+bool option_toggles(OptionRow row);
+/// Переключить строку-переключатель.
+void toggle_option(MeasureOptions& options, OptionRow row);
+/// Шаг строки «−»/«+» на delta ступеней в границах: размер, жизнь цели,
+/// число целей, жизни или секунды.
+void step_option(MeasureOptions& options, OptionRow row, int delta);
+/// Подпись строки и её значение для игрока.
+std::string_view option_label(const MeasureOptions& options, OptionRow row);
+std::string option_value(const MeasureOptions& options, OptionRow row);
+/// Опции вне границ — по умолчанию; для прочитанных из файла. Возвращает,
+/// сколько полей сброшено.
+int reset_out_of_range(MeasureOptions& options);
+
+/// Как живёт и засчитывается цель — из опций.
+struct TargetRules {
+    Nanoseconds lifetime = 0;
+    bool grows = false;
+    int colors = 1;  ///< цветов цели по кнопкам: 1 — только ЛКМ, 2 или 4 (D-55)
+    bool moves = false;
+    double speed = 1.0;  ///< множитель скорости движения: ускорение (D-57)
+    bool hover = false;  ///< засчитывается наводкой, щелчки не читаются
+    bool bombs = false;
+    int top_reserve = 0;  ///< место сверху под подсказку кнопок, px
+    Field field;          ///< поле замера: цели в его границах (D-52)
+};
+/// Правила цели по опциям; поле — 800×600, своё ставит замер.
+TargetRules target_rules(const MeasureOptions& options);
+
+// Опции в файлах — слова, а не числа: файл читается глазами.
+std::string_view stimulus_word(Stimulus s);
+std::string_view action_word(Action a);
+std::string_view ending_word(Ending e);
+std::string_view buttons_word(Buttons b);
+std::string_view arena_word(Arena a);
+std::string_view range_word(Range r);
+std::optional<Stimulus> parse_stimulus(std::string_view word);
+std::optional<Action> parse_action(std::string_view word);
+std::optional<Ending> parse_ending(std::string_view word);
+std::optional<Buttons> parse_buttons(std::string_view word);
+std::optional<Arena> parse_arena(std::string_view word);
+std::optional<Range> parse_range(std::string_view word);
+
+}  // namespace aim::core
