@@ -13,7 +13,8 @@ bool lower_is_better(const MeasureOptions& options) {
 }
 
 double primary_value(const GameSummary& summary) {
-    return lower_is_better(summary.options) ? summary.median_reaction_ms
+    // Реакция — главным числом, чистая (D-75).
+    return lower_is_better(summary.options) ? summary.median_net_ms
                                             : static_cast<double>(summary.score);
 }
 
@@ -55,8 +56,8 @@ Averages average_of(const std::vector<RunRecord>& runs, const std::vector<std::s
         }
         if (s.hits > 0) {
             ++with_hits;
-            avg.avg_reaction_ms += s.avg_reaction_ms;
-            avg.median_reaction_ms += s.median_reaction_ms;
+            avg.avg_reaction_ms += s.avg_net_ms;
+            avg.median_reaction_ms += s.median_net_ms;
         }
     }
     if (avg.runs > 0) {

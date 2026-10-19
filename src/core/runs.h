@@ -34,13 +34,22 @@ struct RunRecord {
 };
 
 /// Первая строка файла — версия формата; вторая — заголовок столбцов.
-/// Версия 4 — с опциями 3D в конце строки: сцена, дальность, ходьба (D-60,
-/// D-61); версия 3 — с числом целей и ускорением (D-56, D-57), 3D — проход,
-/// любая дальность, ходьба — как по умолчанию (набор прежних 3D-замеров не
-/// меняется); версия 2 — с полем замера (D-52), одна цель без ускорения;
-/// строки версии 1 — ещё и без поля, поле 800×600.
-inline constexpr std::string_view kRunsVersionLine = "# DP AIM Trainer runs v4";
+/// Версия 5 — с чистой реакцией и вычетом в конце строки: средняя и медиана
+/// чистой, реакций с вычетом вывода кадра, средний вывод, опрос мыши (D-75);
+/// строки до неё — без вычета, чистая — как измеренная. Версия 4 — с опциями
+/// 3D: сцена, дальность, ходьба (D-60, D-61); версия 3 — с числом целей и
+/// ускорением (D-56, D-57), 3D — проход, любая дальность, ходьба — как по
+/// умолчанию (набор прежних 3D-замеров не меняется); версия 2 — с полем
+/// замера (D-52), одна цель без ускорения; строки версии 1 — ещё и без
+/// поля, поле 800×600.
+inline constexpr std::string_view kRunsVersionLine = "# DP AIM Trainer runs v5";
 inline constexpr std::string_view kRunsHeader =
+    "date,time,seed,stimulus,action,buttons,moving,appear,bombs,size,lifetime_ms,ending,lives,"
+    "duration_s,score,hits,shots,misses,expired,tracked,max_combo,accuracy,precision,"
+    "avg_reaction_ms,median_reaction_ms,run_ms,end,field_w,field_h,targets,speedup,arena,range,"
+    "walking,net_avg_ms,net_median_ms,display_hits,display_ms,input_ms";
+inline constexpr std::string_view kRunsVersionLineV4 = "# DP AIM Trainer runs v4";
+inline constexpr std::string_view kRunsHeaderV4 =
     "date,time,seed,stimulus,action,buttons,moving,appear,bombs,size,lifetime_ms,ending,lives,"
     "duration_s,score,hits,shots,misses,expired,tracked,max_combo,accuracy,precision,"
     "avg_reaction_ms,median_reaction_ms,run_ms,end,field_w,field_h,targets,speedup,arena,range,"
@@ -69,7 +78,7 @@ std::optional<RunRecord> parse_run_line(std::string_view line);
 /// Все замеры файла по порядку; испорченные строки пропускаются, их число —
 /// в skipped.
 std::vector<RunRecord> read_runs(std::string_view csv, std::size_t* skipped = nullptr);
-/// Файл версии 1, 2 или 3: тот же текст с первыми двумя строками версии 4 —
+/// Файл версии 1–4: тот же текст с первыми двумя строками версии 5 —
 /// новые строки дописываются под верный заголовок, прежние остаются как
 /// были. Другой файл — пусто.
 std::optional<std::string> upgrade_runs_header(std::string_view csv, std::string_view newline);

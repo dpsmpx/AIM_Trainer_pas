@@ -19,6 +19,7 @@
 #include <optional>
 #include <vector>
 
+#include "core/latency.h"
 #include "core/measure.h"
 #include "core/mouse.h"
 #include "core/peek.h"
@@ -45,8 +46,10 @@ struct GameEvent {
     int points = 0;            ///< очки за событие
     double accuracy = 0.0;     ///< точность попадания, 0…1
     Nanoseconds reaction = 0;  ///< реакция попадания (D-12)
-    int combo = 0;             ///< серия после события
-    int score = 0;             ///< счёт после события
+    /// Чистая реакция попадания (D-75): без вычета, известного к щелчку.
+    Nanoseconds net = 0;
+    int combo = 0;  ///< серия после события
+    int score = 0;  ///< счёт после события
 };
 
 /// Почему замер кончился.
@@ -77,14 +80,24 @@ struct GameSummary {
     double accuracy = 0.0;            ///< попадания / выстрелы, %
     double avg_reaction_ms = 0.0;     ///< средняя реакция попаданий, мс
     double median_reaction_ms = 0.0;  ///< медиана реакции попаданий, мс
-    double precision = 0.0;           ///< средняя точность попаданий, %
-    int duration_ms = 0;              ///< от начала до конца замера
+    /// Чистая реакция (D-75) — главное число: средняя и медиана, мс; без
+    /// вычета — как измеренная.
+    double avg_net_ms = 0.0;
+    double median_net_ms = 0.0;
+    int display_hits = 0;     ///< реакций с вычетом вывода кадра
+    double display_ms = 0.0;  ///< средний вычет вывода кадра у них, мс
+    double input_ms = 0.0;  ///< вычет опроса мыши у каждой реакции, мс
+    double precision = 0.0;  ///< средняя точность попаданий, %
+    int duration_ms = 0;     ///< от начала до конца замера
     EndReason end = EndReason::None;
     std::vector<double> reactions_ms;  ///< все реакции замера, по порядку
 };
 
 /// Медиана; пусто — 0.
 double median(std::vector<double> values);
+
+/// У замера что-то вычтено (D-75); нет — он «без вычета».
+[[nodiscard]] bool deducted(const GameSummary& summary);
 
 class Game {
 public:
@@ -105,6 +118,12 @@ public:
 
     /// Кадр, нарисованный на момент frame_time, показан в presented_at (D-12).
     void frame_presented(Nanoseconds frame_time, Nanoseconds presented_at);
+    /// Вычет опроса мыши у каждой реакции замера (D-75) — до первого щелчка.
+    void set_input_delay(Nanoseconds delay) { input_delay_ = delay; }
+    [[nodiscard]] Nanoseconds input_delay() const { return input_delay_; }
+    /// Кадр, показанный в display.presented_at, выведен на экран (D-75):
+    /// true — в нём впервые показан стимул, вывод идёт в вычет его реакции.
+    bool frame_displayed(const FrameDisplay& display);
 
     /// Конец по слову игрока: Esc или M.
     void finish(EndReason why, Nanoseconds now);
@@ -159,6 +178,12 @@ public:
     [[nodiscard]] double precision() const;
     /// Реакции замера, по порядку.
     [[nodiscard]] const std::vector<Nanoseconds>& reactions() const { return reactions_; }
+    /// Чистые реакции (D-75), по порядку: измеренная минус вывод кадра, если
+    /// он уже известен, и опрос мыши.
+    [[nodiscard]] std::vector<Nanoseconds> net_reactions() const;
+    /// Средняя и медиана чистой реакции, мс; без попаданий — 0.
+    [[nodiscard]] double avg_net_ms() const;
+    [[nodiscard]] double median_net_ms() const;
     [[nodiscard]] const MissHeatmap& miss_heatmap() const { return heatmap_; }
 
     /// События с прошлого вызова, по порядку.
@@ -183,7 +208,20 @@ private:
     void click_peek(MouseButton button, View view, Nanoseconds t);
     /// 3D: следующий выход противника slot — после паузы от from.
     void next_peek(std::size_t slot, Nanoseconds from);
-    void hit(Nanoseconds reaction);
+    /// Попадание в момент t по стимулу, показанному в shown со строками rows.
+    void hit(Nanoseconds shown, Rows rows, Nanoseconds t);
+    /// В кадре presented_at впервые показан стимул: ждёт вывода (D-75).
+    void note_shown(Nanoseconds presented_at);
+
+    /// Попадание для вычета (D-75): кадр стимула, его строки, щелчок и вывод
+    /// кадра у стимула, когда он известен.
+    struct HitTiming {
+        Nanoseconds presented = 0;
+        Rows rows{};
+        Nanoseconds click = 0;
+        std::optional<Nanoseconds> display;
+    };
+    [[nodiscard]] Nanoseconds net_of(const HitTiming& hit) const;
 
     MeasureOptions options_;
     TargetRules rules_;
@@ -217,6 +255,12 @@ private:
     Nanoseconds total_reaction_ = 0;
     double precision_sum_ = 0.0;
     std::vector<Nanoseconds> reactions_;
+    // Вычет (D-75): опрос мыши, попадания, кадры со стимулом без вывода и
+    // вывод последних из них.
+    Nanoseconds input_delay_ = 0;
+    std::vector<HitTiming> hit_timing_;
+    std::vector<Nanoseconds> shown_frames_;
+    std::vector<FrameDisplay> displays_;
     MissHeatmap heatmap_{};
     std::vector<GameEvent> events_;
 };

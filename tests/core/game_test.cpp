@@ -394,6 +394,91 @@ TEST(Game, ScreenReactionFromShownSignal) {
     EXPECT_TRUE(g.signal_lit(kT0 + ms(3756)));
 }
 
+// ---- Вычет задержек оборудования (D-75) ----
+
+TEST(GameNet, ScreenNetIsMeasuredMinusDisplayAndPolling) {
+    ScriptedRandom rng;
+    rng.ints({1500, 2000});
+    Game g(preset(kScreen), rng, kT0);
+    g.set_input_delay(polling_delay(ms(1)));
+    g.frame_presented(kT0 + ms(1490), kT0 + ms(1491));
+    EXPECT_FALSE(g.frame_displayed({.presented_at = kT0 + ms(1491), .out_at = kT0 + ms(1495)}))
+        << "в кадре без стимула вывод не нужен";
+    g.frame_presented(kT0 + ms(1504), kT0 + ms(1506));
+    // Кадр со сменой цвета вышел на экран через 8 мс; развёртка неизвестна.
+    EXPECT_TRUE(g.frame_displayed({.presented_at = kT0 + ms(1506), .out_at = kT0 + ms(1514)}));
+    g.click(MouseButton::Left, {10, 10}, kT0 + ms(1706));
+    EXPECT_EQ(g.reactions().back(), ms(200)) << "измеренная — как в D-12";
+    ASSERT_EQ(g.net_reactions().size(), 1U);
+    EXPECT_EQ(g.net_reactions().back(), ms(200) - ms(8) - 500'000);
+    const std::vector<GameEvent> events = g.take_events();
+    ASSERT_EQ(events.size(), 1U);
+    EXPECT_EQ(events[0].net, ms(200) - ms(8) - 500'000);
+    const GameSummary s = g.summary();
+    EXPECT_DOUBLE_EQ(s.median_reaction_ms, 200);
+    EXPECT_DOUBLE_EQ(s.median_net_ms, 191.5);
+    EXPECT_DOUBLE_EQ(s.avg_net_ms, 191.5);
+    EXPECT_EQ(s.display_hits, 1);
+    EXPECT_DOUBLE_EQ(s.display_ms, 8);
+    EXPECT_DOUBLE_EQ(s.input_ms, 0.5);
+    EXPECT_TRUE(deducted(s));
+}
+
+TEST(GameNet, WithoutDisplayOnlyPollingAndWithoutBothNothing) {
+    ScriptedRandom rng;
+    rng.ints({1500, 2000});
+    Game g(preset(kScreen), rng, kT0);
+    g.frame_presented(kT0 + ms(1504), kT0 + ms(1506));
+    g.click(MouseButton::Left, {10, 10}, kT0 + ms(1706));
+    const GameSummary s = g.summary();
+    EXPECT_DOUBLE_EQ(s.median_net_ms, 200) << "вычитать нечего — чистая как измеренная";
+    EXPECT_EQ(s.display_hits, 0);
+    EXPECT_FALSE(deducted(s));
+}
+
+TEST(GameNet, DisplayAfterClickIsDeductedLater) {
+    // Щелчок раньше, чем узнали вывод кадра (угадал момент), — вычет задним
+    // числом: в событии его ещё нет, в итоге — есть.
+    ScriptedRandom rng;
+    rng.ints({1500, 2000});
+    Game g(preset(kScreen), rng, kT0);
+    g.frame_presented(kT0 + ms(1504), kT0 + ms(1506));
+    g.click(MouseButton::Left, {10, 10}, kT0 + ms(1520));
+    EXPECT_EQ(g.take_events().at(0).net, ms(14));
+    EXPECT_TRUE(g.frame_displayed({.presented_at = kT0 + ms(1506), .out_at = kT0 + ms(1510)}));
+    EXPECT_DOUBLE_EQ(g.summary().median_net_ms, 10);
+    // Вывод позже щелчка — чистая ноль, а не «минус».
+    Game late(preset(kScreen), rng, kT0);
+    late.frame_presented(kT0 + ms(1504), kT0 + ms(1506));
+    late.click(MouseButton::Left, {10, 10}, kT0 + ms(1508));
+    late.frame_displayed({.presented_at = kT0 + ms(1506), .out_at = kT0 + ms(1520)});
+    EXPECT_DOUBLE_EQ(late.summary().median_net_ms, 0);
+}
+
+TEST(GameNet, TargetLightsWhenScanReachesItsRows) {
+    ScriptedRandom rng;
+    alternate_spots(rng, 4);
+    Game g(preset(kClassic), rng, kT0);
+    show(g, kT0 + ms(15));  // показан в kT0 + 16 мс; круг — строки 160…240
+    const Target& t = g.target();
+    EXPECT_DOUBLE_EQ(t.shown_rows().top, t.center().y - t.drawn_radius(kT0 + ms(15)));
+    EXPECT_DOUBLE_EQ(t.shown_rows().bottom, t.center().y + t.drawn_radius(kT0 + ms(15)));
+    // Кадр выведен на обновлении в kT0 + 20 мс; 100 Гц, 1000 строк — строка
+    // за 10 мкс; поле — с 40-й строки экрана.
+    const FrameDisplay d{
+        .presented_at = kT0 + ms(16),
+        .out_at = kT0 + ms(20),
+        .scan = {.vblank = kT0 + ms(20), .period = ms(10), .total_rows = 1000, .active_rows = 960},
+        .row_offset = 40.0,
+        .row_scale = 1.0};
+    ASSERT_TRUE(g.frame_displayed(d));
+    const Rows rows = t.shown_rows();
+    g.click(MouseButton::Left, center_of(g), kT0 + ms(316));
+    const Nanoseconds lit = kT0 + ms(20) + static_cast<Nanoseconds>((40.0 + rows.top) * 10'000);
+    EXPECT_EQ(g.net_reactions().back(), kT0 + ms(316) - lit);
+    EXPECT_EQ(display_delay(d, rows), lit - (kT0 + ms(16)));
+}
+
 TEST(GameTargets, StaggeredStartAndClickTakesTopTarget) {
     // Три цели (D-56): вразнобой через треть жизни; щелчок по цели — по ней,
     // на её месте новая; мимо всех — промах.
@@ -703,6 +788,21 @@ TEST(GamePeek, WalkingMovesThePlayerWallsStop) {
     EXPECT_NEAR(g.spot().x, 1.0, 1e-9) << "вперёд — по взгляду";
     g.update(kT0 + ms(5000), {90.0, 0.0}, kWalkForward);
     EXPECT_NEAR(g.spot().x, kWallHalfWidth - kPlayerRadius, 0.06) << "край сцены — стена";
+}
+
+TEST(GameNet, PeekLightsAtEarliestRow) {
+    // У 3D строки противника не считаются: свет — с начала вывода.
+    ScriptedRandom rng;
+    Game g(preset(kPeek), rng, kT0);
+    const Nanoseconds t = kT0 + ms(1500);
+    g.update(t, at_head(g, 0, t));
+    g.frame_presented(t, t + ms(2));
+    ASSERT_TRUE(g.frame_displayed(
+        {.presented_at = t + ms(2),
+         .out_at = t + ms(5),
+         .scan = {.vblank = t + ms(5), .period = ms(10), .total_rows = 1000, .active_rows = 960}}));
+    g.click(MouseButton::Left, at_head(g, 0, t + ms(200)), t + ms(200));
+    EXPECT_EQ(g.take_events().at(0).net, ms(195));
 }
 
 }  // namespace

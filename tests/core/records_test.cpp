@@ -19,6 +19,9 @@ RunRecord run(const MeasureOptions& o, int score, double median_ms = 300, int sh
     r.summary.accuracy = 100;
     r.summary.median_reaction_ms = median_ms;
     r.summary.avg_reaction_ms = median_ms;
+    // Без вычета: чистая — как измеренная (D-75).
+    r.summary.median_net_ms = median_ms;
+    r.summary.avg_net_ms = median_ms;
     return r;
 }
 

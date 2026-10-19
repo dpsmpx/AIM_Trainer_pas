@@ -15,6 +15,14 @@
 namespace aim::core {
 namespace {
 
+// Конец строки версии 5 у sample(): чистая реакция и вычет (D-75).
+constexpr std::string_view kNetTail = ",400.25,386.50,28,9.75,0.5000";
+
+// Строка без конца версии 5 — строка версии 4.
+std::string v4_of(const std::string& line) {
+    return line.substr(0, line.size() - kNetTail.size());
+}
+
 RunRecord sample() {
     RunRecord r;
     r.when = {.year = 2026, .month = 10, .day = 16, .hour = 9, .minute = 5, .second = 7};
@@ -33,6 +41,11 @@ RunRecord sample() {
     s.precision = 71.25;
     s.avg_reaction_ms = 412.5;
     s.median_reaction_ms = 398.75;
+    s.avg_net_ms = 400.25;
+    s.median_net_ms = 386.5;
+    s.display_hits = 28;
+    s.display_ms = 9.75;
+    s.input_ms = 0.5;
     s.duration_ms = 54321;
     s.end = EndReason::Lives;
     return r;
@@ -43,13 +56,40 @@ TEST(Runs, LineRoundTrip) {
     const std::string line = run_line(r);
     EXPECT_EQ(line,
               "2026-10-16,09:05:07,1234567890123,target,click,color,0,grow,1,36,1200,lives,9,60,"
-              "345,30,33,3,4,0,12,90.91,71.25,412.50,398.75,54321,lives,800,600,1,0,doorway,any,1");
+              "345,30,33,3,4,0,12,90.91,71.25,412.50,398.75,54321,lives,800,600,1,0,doorway,any,1,"
+              "400.25,386.50,28,9.75,0.5000");
     const auto parsed = parse_run_line(line);
     ASSERT_TRUE(parsed.has_value());
     const RunRecord back = parsed.value_or(RunRecord{});
     EXPECT_EQ(back.when, r.when);
     EXPECT_EQ(back.summary.options, r.summary.options);
     EXPECT_EQ(run_line(back), line);
+}
+
+TEST(Runs, NetReactionRoundTripOldLinesAreWithoutDeduction) {
+    // Версия 5 (D-75): чистая реакция и вычет — в конце строки; строка
+    // версии 4 — без вычета, чистая — как измеренная.
+    const std::string line = run_line(sample());
+    const GameSummary back = parse_run_line(line).value_or(RunRecord{}).summary;
+    EXPECT_DOUBLE_EQ(back.avg_net_ms, 400.25);
+    EXPECT_DOUBLE_EQ(back.median_net_ms, 386.5);
+    EXPECT_EQ(back.display_hits, 28);
+    EXPECT_DOUBLE_EQ(back.display_ms, 9.75);
+    EXPECT_DOUBLE_EQ(back.input_ms, 0.5);
+    EXPECT_TRUE(deducted(back));
+    const GameSummary old = parse_run_line(v4_of(line)).value_or(RunRecord{}).summary;
+    EXPECT_DOUBLE_EQ(old.avg_net_ms, 412.5);
+    EXPECT_DOUBLE_EQ(old.median_net_ms, 398.75);
+    EXPECT_EQ(old.display_hits, 0);
+    EXPECT_FALSE(deducted(old));
+    // Чистая больше измеренной, реакций с вычетом больше попаданий, вычет
+    // вне пределов, не число — испорченная строка.
+    for (const std::string_view bad :
+         {",420.00,386.50,28,9.75,0.5000", ",400.25,399.00,28,9.75,0.5000",
+          ",400.25,386.50,31,9.75,0.5000", ",400.25,386.50,28,-1.00,0.5000",
+          ",400.25,386.50,28,1500.00,0.5000", ",400.25,386.50,28,9.75,9.0000",
+          ",400.25,386.50,x,9.75,0.5000", ",400.25,386.50,28,9.75,"})
+        EXPECT_FALSE(parse_run_line(v4_of(line) + std::string(bad))) << bad;
 }
 
 TEST(Runs, FourButtonsWordRoundTrip) {
@@ -72,7 +112,7 @@ TEST(Runs, TargetsAndSpeedupRoundTripOldLinesAreOneTarget) {
     RunRecord r = sample();
     r.summary.options.targets = 4;
     r.summary.options.speedup = true;
-    const std::string line = run_line(r);
+    const std::string line = v4_of(run_line(r));
     EXPECT_TRUE(line.ends_with(",800,600,4,1,doorway,any,1")) << line;
     const RunRecord back = parse_run_line(line).value_or(RunRecord{});
     EXPECT_EQ(back.summary.options.targets, 4);
@@ -96,7 +136,7 @@ TEST(Runs, PeekOptionsRoundTripOldLinesAreDoorwayWithWalking) {
     o.range = Range::Mid;
     o.walking = false;
     o.targets = 2;
-    const std::string line = run_line(r);
+    const std::string line = v4_of(run_line(r));
     EXPECT_TRUE(line.ends_with(",800,600,2,0,yard,mid,0")) << line;
     EXPECT_EQ(parse_run_line(line).value_or(RunRecord{}).summary.options, o);
     const std::string v3 = line.substr(0, line.size() - std::string_view(",yard,mid,0").size());
@@ -117,7 +157,7 @@ TEST(Runs, FieldIsWrittenAndOldLinesAre800x600) {
     // Поле замера — в конце строки (D-52); строка версии 1 — без него.
     RunRecord r = sample();
     r.summary.field = {.w = 1920, .h = 1017};
-    const std::string line = run_line(r);
+    const std::string line = v4_of(run_line(r));
     EXPECT_TRUE(line.ends_with(",lives,1920,1017,1,0,doorway,any,1")) << line;
     EXPECT_EQ(parse_run_line(line).value_or(RunRecord{}).summary.field, (Field{1920, 1017}));
     const std::string v2 =
@@ -159,7 +199,14 @@ TEST(Runs, OldHeaderIsUpgradedLinesKept) {
     EXPECT_TRUE(up3.value_or("").starts_with(std::string(kRunsVersionLine) + "\n" +
                                              std::string(kRunsHeader) + "\n"));
     EXPECT_EQ(read_runs(up3.value_or("")).size(), 1U);
-    EXPECT_FALSE(upgrade_runs_header(runs_file_header("\n"), "\n")) << "уже версия 4";
+    const std::string v4 = std::string(kRunsVersionLineV4) + "\n" + std::string(kRunsHeaderV4) +
+                           "\n" + old_line + ",800,600,1,0,doorway,any,1\n";
+    const std::optional<std::string> up4 = upgrade_runs_header(v4, "\n");
+    ASSERT_TRUE(up4.has_value());
+    EXPECT_TRUE(up4.value_or("").starts_with(std::string(kRunsVersionLine) + "\n" +
+                                             std::string(kRunsHeader) + "\n"));
+    EXPECT_EQ(read_runs(up4.value_or("")).size(), 1U);
+    EXPECT_FALSE(upgrade_runs_header(runs_file_header("\n"), "\n")) << "уже версия 5";
     EXPECT_FALSE(upgrade_runs_header("", "\n"));
 }
 

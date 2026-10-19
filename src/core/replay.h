@@ -2,7 +2,8 @@
 
 // Реплей замера (D-39): записан вход, а не картинка — опции, начало
 // генератора и вызовы Game по порядку: щелчки, кадры с курсором, показы
-// кадров, конец по слову игрока; время — от начала замера. Логика замера
+// кадров, их вывод на экран (D-75), конец по слову игрока; время — от
+// начала замера. Логика замера
 // детерминирована, так что тот же вход даёт тот же замер. Запись ведёт
 // Flow (core/flow.h), проигрывает ReplayPlayer; текст файла — здесь, файлы
 // — программа (app/player_files.h).
@@ -27,10 +28,11 @@ namespace aim::core {
 
 /// Какой вызов Game записан.
 enum class ReplayStepKind : std::uint8_t {
-    Click,   ///< Game::click
-    Update,  ///< Game::update: кадр и курсор
-    Shown,   ///< Game::frame_presented
-    Finish,  ///< Game::finish: Esc или M
+    Click,      ///< Game::click
+    Update,     ///< Game::update: кадр и курсор
+    Shown,      ///< Game::frame_presented
+    Finish,     ///< Game::finish: Esc или M
+    Displayed,  ///< Game::frame_displayed (D-75): вывод — Replay::displays по порядку
 };
 
 /// Шаг записи. Время — наносекунды от начала замера; у щелчка, сделанного
@@ -47,18 +49,37 @@ struct ReplayStep {
     friend bool operator==(const ReplayStep&, const ReplayStep&) = default;
 };
 
-/// Реплей: замер (когда, опции, начало генератора, итог) и его вход.
+/// Вывод кадра на экран в записи (D-75, FrameDisplay): времена — от начала
+/// замера.
+struct ReplayDisplay {
+    std::int64_t presented = 0;
+    std::int64_t out = 0;
+    std::int64_t vblank = 0;
+    std::int64_t period = 0;
+    int total_rows = 0;
+    int active_rows = 0;
+    double row_offset = 0.0;
+    double row_scale = 1.0;
+
+    friend bool operator==(const ReplayDisplay&, const ReplayDisplay&) = default;
+};
+
+/// Реплей: замер (когда, опции, начало генератора, итог) и его вход; у
+/// k-го шага Displayed — вывод displays[k].
 struct Replay {
     RunRecord run;
     std::vector<ReplayStep> steps;
+    std::vector<ReplayDisplay> displays;
 };
 
 /// Первая строка файла — версия формата; вторая и третья — заголовок и
-/// строка замера, как в истории (core/runs.h); дальше — шаги. Версия 4 — с
-/// опциями 3D в строке замера и клавишами хода в шаге кадра (D-60, D-61),
-/// версия 3 — с числом целей и ускорением (D-56, D-57), версия 2 — с полем
-/// замера (D-52); реплей версии 1 — на поле 800×600.
-inline constexpr std::string_view kReplayVersionLine = "# DP AIM Trainer replay v4";
+/// строка замера, как в истории (core/runs.h); дальше — шаги. Версия 5 — с
+/// чистой реакцией и вычетом в строке замера и шагами вывода кадра (D-75),
+/// версия 4 — с опциями 3D в строке замера и клавишами хода в шаге кадра
+/// (D-60, D-61), версия 3 — с числом целей и ускорением (D-56, D-57),
+/// версия 2 — с полем замера (D-52); реплей версии 1 — на поле 800×600.
+inline constexpr std::string_view kReplayVersionLine = "# DP AIM Trainer replay v5";
+inline constexpr std::string_view kReplayVersionLineV4 = "# DP AIM Trainer replay v4";
 inline constexpr std::string_view kReplayVersionLineV3 = "# DP AIM Trainer replay v3";
 inline constexpr std::string_view kReplayVersionLineV2 = "# DP AIM Trainer replay v2";
 inline constexpr std::string_view kReplayVersionLineV1 = "# DP AIM Trainer replay v1";
@@ -87,6 +108,8 @@ public:
     void click(MouseButton button, Vec2 point, Nanoseconds t, Nanoseconds frame);
     void update(Nanoseconds now, Vec2 cursor, std::uint8_t walk = 0);
     void shown(Nanoseconds frame_time, Nanoseconds presented_at);
+    /// В кадре frame_time узнали вывод кадра display (D-75).
+    void displayed(Nanoseconds frame_time, const FrameDisplay& display);
     void finish(EndReason why, Nanoseconds t, Nanoseconds frame);
 
     /// Замер окончен: реплей с итогом run.
@@ -103,7 +126,7 @@ private:
 class ReplayPlayer {
 public:
     /// Замер записи, начатый в start на часах проигрывания; генератор — по
-    /// началу из записи, поле — из записи (D-52).
+    /// началу из записи, поле и вычет опроса мыши — из записи (D-52, D-75).
     ReplayPlayer(std::shared_ptr<const Replay> replay, const RandomFactory& make_random,
                  Nanoseconds start);
 
@@ -129,6 +152,7 @@ private:
     Nanoseconds start_;
     Game game_;
     std::size_t next_ = 0;
+    std::size_t next_display_ = 0;
     Vec2 cursor_;
     Nanoseconds frame_time_;
 };

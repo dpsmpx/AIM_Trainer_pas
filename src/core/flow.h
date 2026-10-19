@@ -141,6 +141,11 @@ public:
     void update(Nanoseconds now, Vec2 cursor, std::uint8_t walk = 0);
     /// Кадр на момент frame_time показан в presented_at (D-12).
     void frame_presented(Nanoseconds frame_time, Nanoseconds presented_at);
+    /// В кадре frame_time узнали, когда кадр display.presented_at выведен на
+    /// экран (D-75): идёт в вычет замера и в его запись.
+    void frame_displayed(Nanoseconds frame_time, const FrameDisplay& display);
+    /// Вычет опроса мыши сейчас (D-75): замер берёт его при начале.
+    void set_input_delay(Nanoseconds delay) { input_delay_ = delay; }
     /// Из меню — реплей с момента now (D-39); не в меню — ничего.
     void start_replay(std::shared_ptr<const Replay> replay, Nanoseconds now);
     /// Поле окна сейчас (D-52): замер берёт его при начале отсчёта.
@@ -199,7 +204,8 @@ private:
     Screen screen_ = Screen::Menu;
     MeasureOptions options_;
     Nanoseconds countdown_started_ = 0;
-    Field field_;      // поле окна сейчас
+    Field field_;                  // поле окна сейчас
+    Nanoseconds input_delay_ = 0;  // вычет опроса мыши сейчас (D-75)
     Field run_field_;  // поле замера: окна при начале отсчёта
     Nanoseconds result_shown_ = 0;
     Screen replay_back_ = Screen::Menu;  // куда выходит реплей

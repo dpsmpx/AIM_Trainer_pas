@@ -20,6 +20,9 @@ RunRecord run_of(const MeasureOptions& options, int score, int shots = 30, int h
     r.summary.accuracy = shots > 0 ? 100.0 * hits / shots : 0;
     r.summary.median_reaction_ms = median_ms;
     r.summary.avg_reaction_ms = median_ms;
+    // Без вычета: чистая — как измеренная (D-75).
+    r.summary.median_net_ms = median_ms;
+    r.summary.avg_net_ms = median_ms;
     return r;
 }
 
@@ -154,12 +157,15 @@ TEST(Achievements, OnHitEvents) {
                   .position = {},
                   .accuracy = 0.5,
                   .reaction = ms(200),
+                  .net = ms(200),
                   .combo = 1,
                   .score = 13};
     EXPECT_TRUE(achievements_on_event(p, hit).empty());
     hit.accuracy = 0.95;
     EXPECT_EQ(achievements_on_event(p, hit), (std::vector<int>{1}));
-    hit.reaction = ms(149);
+    // «Молниеносно» — по чистой реакции (D-75): измерено 160, чистая 149.
+    hit.reaction = ms(160);
+    hit.net = ms(149);
     EXPECT_EQ(achievements_on_event(p, hit), (std::vector<int>{2}));
     hit.combo = 100;
     hit.score = 1000;
@@ -173,6 +179,7 @@ TEST(Achievements, OnHitEvents) {
                          .position = {},
                          .accuracy = 1.0,
                          .reaction = ms(149),
+                         .net = ms(149),
                          .combo = 1,
                          .score = 26};
     EXPECT_EQ(achievements_on_event(peek, head, Stimulus::Peek), (std::vector<int>{2}));

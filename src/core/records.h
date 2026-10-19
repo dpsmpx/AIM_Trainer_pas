@@ -19,7 +19,8 @@ inline constexpr int kMinAverageRuns = 5;
 inline constexpr int kMaxAverageRuns = 500;
 
 /// Главная мера замера: у замера на цвет и выглядывания (D-58) — медиана
-/// реакции (меньше — лучше), у остальных — очки (больше — лучше).
+/// чистой реакции (D-75; меньше — лучше), у остальных — очки (больше —
+/// лучше).
 [[nodiscard]] bool lower_is_better(const MeasureOptions& options);
 [[nodiscard]] double primary_value(const GameSummary& summary);
 /// Главная мера есть: у замера реакции — только с реакциями (D-59).
@@ -36,8 +37,8 @@ struct Averages {
     double score = 0.0;
     double accuracy = 0.0;
     double precision = 0.0;
-    double avg_reaction_ms = 0.0;     ///< по замерам с попаданиями
-    double median_reaction_ms = 0.0;  ///< по замерам с попаданиями
+    double avg_reaction_ms = 0.0;  ///< чистой (D-75), по замерам с попаданиями
+    double median_reaction_ms = 0.0;  ///< чистой (D-75), по замерам с попаданиями
     /// Главная мера; у мер реакции — только по замерам с реакциями, таких
     /// нет — пусто (D-59).
     std::optional<double> primary;

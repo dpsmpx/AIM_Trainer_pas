@@ -107,6 +107,7 @@ add_library(aim_core STATIC
     src/core/game.cpp
     src/core/lang.cpp
     src/core/lang_en.cpp
+    src/core/latency.cpp
     src/core/layout.cpp
     src/core/measure.cpp
     src/core/menu.cpp

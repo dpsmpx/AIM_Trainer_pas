@@ -510,7 +510,7 @@ TEST_F(PlayerFilesTest, RunAfterCutLineStartsOnNewLine) {
     run.summary.score = 9;
     ASSERT_TRUE(f.log_run(run, error_)) << error_;
     std::string csv = disk_.read("profile1_runs.csv").value_or("");
-    csv.resize(csv.size() - 5);  // хвост строки и перевод строки
+    csv.resize(csv.rfind(','));  // последнее поле и перевод строки
     ASSERT_TRUE(disk_.write("profile1_runs.csv", csv, error_)) << error_;
     ASSERT_TRUE(f.log_run(run, error_)) << error_;
     std::size_t skipped = 0;

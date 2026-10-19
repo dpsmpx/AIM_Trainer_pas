@@ -219,6 +219,7 @@ void Flow::update(Nanoseconds now, Vec2 cursor, std::uint8_t walk) {
                         static_cast<std::uint64_t>(seeds_.between(0, INT_MAX));
                 run_random_ = make_random_(seed_);
                 game_.emplace(options_, *run_random_, countdown_started_ + kCountdown, run_field_);
+                game_->set_input_delay(input_delay_);
                 // Запись реплеев выключена — вход не пишется (D-45).
                 if (profile_.settings.replays)
                     recorder_.emplace(options_, seed_, countdown_started_ + kCountdown);
@@ -252,6 +253,11 @@ void Flow::frame_presented(Nanoseconds frame_time, Nanoseconds presented_at) {
     if (screen_ != Screen::Game || !game_) return;
     if (recorder_) recorder_->shown(frame_time, presented_at);
     game_->frame_presented(frame_time, presented_at);
+}
+
+void Flow::frame_displayed(Nanoseconds frame_time, const FrameDisplay& display) {
+    if (screen_ != Screen::Game || !game_) return;
+    if (game_->frame_displayed(display) && recorder_) recorder_->displayed(frame_time, display);
 }
 
 void Flow::start_replay(std::shared_ptr<const Replay> replay, Nanoseconds now) {

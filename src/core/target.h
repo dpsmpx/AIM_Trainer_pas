@@ -13,6 +13,7 @@
 #include <optional>
 #include <span>
 
+#include "core/latency.h"
 #include "core/measure.h"
 #include "core/mouse.h"
 #include "core/random.h"
@@ -94,7 +95,9 @@ public:
     [[nodiscard]] Nanoseconds hold() const;
 
     /// Кадр, нарисованный на момент frame_time, показан в presented_at: если
-    /// цель в нём нарисована впервые (drawn_radius) — отсюда реакция (D-12).
+    /// цель в нём нарисована впервые (drawn_radius) — отсюда реакция (D-12),
+    /// а строки нарисованного круга — строки стимула для вычета вывода кадра
+    /// (D-75).
     void mark_shown(Nanoseconds frame_time, Nanoseconds presented_at);
 
     [[nodiscard]] Vec2 center() const { return center_; }
@@ -108,6 +111,8 @@ public:
     [[nodiscard]] Nanoseconds spawned_at() const { return spawned_at_; }
     [[nodiscard]] Nanoseconds expires_at() const { return expires_at_; }
     [[nodiscard]] std::optional<Nanoseconds> shown_at() const { return shown_at_; }
+    /// Строки круга в кадре, где цель показана впервые (D-75).
+    [[nodiscard]] Rows shown_rows() const { return shown_rows_; }
     /// Наведение: накопленная наводка.
     [[nodiscard]] Nanoseconds hover_progress() const { return hover_; }
 
@@ -122,6 +127,7 @@ private:
     Nanoseconds spawned_at_ = 0;
     Nanoseconds expires_at_ = 0;
     std::optional<Nanoseconds> shown_at_;
+    Rows shown_rows_;
     Nanoseconds hover_ = 0;
 };
 

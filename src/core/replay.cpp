@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <cmath>
 #include <format>
 #include <system_error>
 #include <utility>
@@ -31,6 +32,31 @@ std::optional<std::int64_t> parse_i64(std::string_view text) {
     if (text.empty() || error != std::errc{} || end != text.data() + text.size())
         return std::nullopt;
     return value;
+}
+
+// Строка вывода кадра (D-75): d,кадр,показ,вывод,обновление,период,строк,
+// видимых,сдвиг строк,масштаб строк; не она — пусто.
+std::optional<ReplayDisplay> parse_display(const std::vector<std::string_view>& f) {
+    if (f.size() != 10 || f[0] != "d") return std::nullopt;
+    const auto presented = parse_i64(f[2]);
+    const auto out = parse_i64(f[3]);
+    const auto vblank = parse_i64(f[4]);
+    const auto period = parse_i64(f[5]);
+    const auto total = parse_int(f[6]);
+    const auto active = parse_int(f[7]);
+    const auto offset = parse_real(f[8]);
+    const auto scale = parse_real(f[9]);
+    if (!presented || !out || !vblank || !period || !total || !active || !offset || !scale ||
+        *period < 0 || *total < 0 || *active < 0 || *out < *presented)
+        return std::nullopt;
+    return ReplayDisplay{.presented = *presented,
+                         .out = *out,
+                         .vblank = *vblank,
+                         .period = *period,
+                         .total_rows = *total,
+                         .active_rows = *active,
+                         .row_offset = *offset,
+                         .row_scale = *scale};
 }
 
 // Строка шага; не шаг — пусто.
@@ -111,6 +137,7 @@ std::string write_replay(const Replay& replay, std::string_view newline) {
     line(run_line(replay.run));
     // Вещественные — кратчайшей записью, которая читается в то же число:
     // курсор и точки щелчков повторяются точно.
+    std::size_t display = 0;
     for (const ReplayStep& s : replay.steps) {
         switch (s.kind) {
             case ReplayStepKind::Click:
@@ -128,6 +155,14 @@ std::string write_replay(const Replay& replay, std::string_view newline) {
             case ReplayStepKind::Finish:
                 line(std::format("e,{},{},{}", s.at, s.time, end_word(s.reason)));
                 break;
+            case ReplayStepKind::Displayed: {
+                // Шаг без своего вывода — испорченная запись: не пишется.
+                if (display >= replay.displays.size()) break;
+                const ReplayDisplay& d = replay.displays[display++];
+                line(std::format("d,{},{},{},{},{},{},{},{},{}", s.at, d.presented, d.out, d.vblank,
+                                 d.period, d.total_rows, d.active_rows, d.row_offset, d.row_scale));
+                break;
+            }
         }
     }
     return out;
@@ -136,17 +171,29 @@ std::string write_replay(const Replay& replay, std::string_view newline) {
 std::optional<Replay> read_replay(std::string_view text) {
     const std::vector<std::string_view> lines = split_lines(text);
     if (lines.size() < 3) return std::nullopt;
-    const bool v4 = lines[0] == kReplayVersionLine && lines[1] == kRunsHeader;
+    const bool v5 = lines[0] == kReplayVersionLine && lines[1] == kRunsHeader;
+    const bool v4 = lines[0] == kReplayVersionLineV4 && lines[1] == kRunsHeaderV4;
     const bool v3 = lines[0] == kReplayVersionLineV3 && lines[1] == kRunsHeaderV3;
     const bool v2 = lines[0] == kReplayVersionLineV2 && lines[1] == kRunsHeaderV2;
     const bool v1 = lines[0] == kReplayVersionLineV1 && lines[1] == kRunsHeaderV1;
-    if (!v1 && !v2 && !v3 && !v4) return std::nullopt;
+    if (!v1 && !v2 && !v3 && !v4 && !v5) return std::nullopt;
     std::optional<RunRecord> run = parse_run_line(lines[2]);
     if (!run) return std::nullopt;
-    Replay replay{.run = std::move(*run), .steps = {}};
+    Replay replay{.run = std::move(*run), .steps = {}, .displays = {}};
     replay.steps.reserve(lines.size() - 3);
     for (std::size_t i = 3; i < lines.size(); ++i) {
         if (lines[i].empty()) continue;
+        if (lines[i].starts_with("d,")) {
+            // Вывод кадра — только с версии 5 (D-75).
+            const std::vector<std::string_view> f = split(lines[i], ',');
+            const std::optional<ReplayDisplay> d = parse_display(f);
+            const std::optional<std::int64_t> at = parse_i64(f.size() > 1 ? f[1] : "");
+            if (!v5 || !d || !at) return std::nullopt;
+            replay.steps.push_back(
+                {.kind = ReplayStepKind::Displayed, .at = *at, .time = d->presented, .point = {}});
+            replay.displays.push_back(*d);
+            continue;
+        }
         std::optional<ReplayStep> step = parse_step(lines[i]);
         if (!step) return std::nullopt;
         replay.steps.push_back(*step);
@@ -188,6 +235,21 @@ void ReplayRecorder::shown(Nanoseconds frame_time, Nanoseconds presented_at) {
                               .point = {}});
 }
 
+void ReplayRecorder::displayed(Nanoseconds frame_time, const FrameDisplay& display) {
+    replay_->steps.push_back({.kind = ReplayStepKind::Displayed,
+                              .at = offset(frame_time),
+                              .time = offset(display.presented_at),
+                              .point = {}});
+    replay_->displays.push_back({.presented = offset(display.presented_at),
+                                 .out = offset(display.out_at),
+                                 .vblank = offset(display.scan.vblank),
+                                 .period = static_cast<std::int64_t>(display.scan.period),
+                                 .total_rows = display.scan.total_rows,
+                                 .active_rows = display.scan.active_rows,
+                                 .row_offset = display.row_offset,
+                                 .row_scale = display.row_scale});
+}
+
 void ReplayRecorder::finish(EndReason why, Nanoseconds t, Nanoseconds frame) {
     replay_->steps.push_back({.kind = ReplayStepKind::Finish,
                               .at = offset(frame),
@@ -208,7 +270,12 @@ ReplayPlayer::ReplayPlayer(std::shared_ptr<const Replay> replay, const RandomFac
       random_(make_random(replay_->run.summary.seed)),
       start_(start),
       game_(replay_->run.summary.options, *random_, start, replay_->run.summary.field),
-      frame_time_(start) {}
+      frame_time_(start) {
+    // Вычет опроса — как у записи: стандартный полупериод в мс точен в
+    // четырёх знаках строки замера (D-75).
+    game_.set_input_delay(
+        static_cast<Nanoseconds>(std::llround(replay_->run.summary.input_ms * 1e6)));
+}
 
 Nanoseconds ReplayPlayer::clock(std::int64_t offset) const {
     // Сдвиг по модулю 2^64: отрицательный — раньше начала.
@@ -230,6 +297,19 @@ void ReplayPlayer::advance(Nanoseconds now) {
                 break;
             case ReplayStepKind::Shown: game_.frame_presented(clock(s.at), clock(s.time)); break;
             case ReplayStepKind::Finish: game_.finish(s.reason, clock(s.time)); break;
+            case ReplayStepKind::Displayed: {
+                if (next_display_ >= replay_->displays.size()) break;
+                const ReplayDisplay& d = replay_->displays[next_display_++];
+                game_.frame_displayed({.presented_at = clock(d.presented),
+                                       .out_at = clock(d.out),
+                                       .scan = {.vblank = clock(d.vblank),
+                                                .period = static_cast<Nanoseconds>(d.period),
+                                                .total_rows = d.total_rows,
+                                                .active_rows = d.active_rows},
+                                       .row_offset = d.row_offset,
+                                       .row_scale = d.row_scale});
+                break;
+            }
         }
     }
 }

@@ -136,7 +136,8 @@ std::vector<int> achievements_on_event(Profile& profile, const GameEvent& event,
         if (condition && unlock(profile, id)) opened.push_back(id);
     };
     try_unlock(kBullseye, stimulus == Stimulus::Target && event.accuracy >= kPreciseHit);
-    try_unlock(kLightning, to_ms(event.reaction) < kFastReactionMs);
+    // Реакция — главным числом, чистая (D-75).
+    try_unlock(kLightning, to_ms(event.net) < kFastReactionMs);
     try_unlock(kCombo100, event.combo >= kComboAchievement);
     try_unlock(kThousand, event.score >= kScoreAchievement);
     return opened;

@@ -5,6 +5,7 @@
 #include <format>
 #include <system_error>
 
+#include "core/latency.h"
 #include "core/text.h"
 
 namespace aim::core {
@@ -13,11 +14,15 @@ namespace {
 
 // Полей в строке: версия 1 — без поля замера, версия 2 — с ним (D-52),
 // версия 3 — ещё число целей и ускорение (D-56, D-57), версия 4 — ещё
-// опции 3D (D-60, D-61).
+// опции 3D (D-60, D-61), версия 5 — ещё чистая реакция и вычет (D-75).
 constexpr std::size_t kRunFieldsV1 = 27;
 constexpr std::size_t kRunFieldsV2 = 29;
 constexpr std::size_t kRunFieldsV3 = 31;
-constexpr std::size_t kRunFields = 34;
+constexpr std::size_t kRunFieldsV4 = 34;
+constexpr std::size_t kRunFields = 39;
+// Вычет вывода кадра у реакции — не больше этого: дольше — испорченная
+// строка (D-75; вывод — несколько обновлений монитора).
+constexpr double kMaxDeductionMs = 1000.0;
 
 std::optional<bool> parse_flag(std::string_view word, std::string_view yes, std::string_view no) {
     if (word == yes) return true;
@@ -82,20 +87,22 @@ std::string run_line(const RunRecord& run) {
     const LocalTime& w = run.when;
     return std::format(
         "{:04}-{:02}-{:02},{:02}:{:02}:{:02},{},{},{},{},{},{},{},{},{},{},{},{},"
-        "{},{},{},{},{},{},{},{:.2f},{:.2f},{:.2f},{:.2f},{},{},{},{},{},{},{},{},{}",
+        "{},{},{},{},{},{},{},{:.2f},{:.2f},{:.2f},{:.2f},{},{},{},{},{},{},{},{},{},"
+        "{:.2f},{:.2f},{},{:.2f},{:.4f}",
         w.year, w.month, w.day, w.hour, w.minute, w.second, s.seed, stimulus_word(o.stimulus),
         action_word(o.action), buttons_word(o.buttons), o.moving ? 1 : 0, o.grows ? "grow" : "full",
         o.bombs ? 1 : 0, o.target_size, o.lifetime_ms, ending_word(o.ending), o.lives, o.duration_s,
         s.score, s.hits, s.shots, s.misses, s.expired, s.tracked, s.max_combo, s.accuracy,
         s.precision, s.avg_reaction_ms, s.median_reaction_ms, s.duration_ms, end_word(s.end),
         s.field.w, s.field.h, o.targets, o.speedup ? 1 : 0, arena_word(o.arena),
-        range_word(o.range), o.walking ? 1 : 0);
+        range_word(o.range), o.walking ? 1 : 0, s.avg_net_ms, s.median_net_ms, s.display_hits,
+        s.display_ms, s.input_ms);
 }
 
 std::optional<RunRecord> parse_run_line(std::string_view line) {
     const std::vector<std::string_view> f = split(line, ',');
-    if (f.size() != kRunFields && f.size() != kRunFieldsV3 && f.size() != kRunFieldsV2 &&
-        f.size() != kRunFieldsV1)
+    if (f.size() != kRunFields && f.size() != kRunFieldsV4 && f.size() != kRunFieldsV3 &&
+        f.size() != kRunFieldsV2 && f.size() != kRunFieldsV1)
         return std::nullopt;
     Field field;
     if (f.size() >= kRunFieldsV2) {
@@ -121,7 +128,7 @@ std::optional<RunRecord> parse_run_line(std::string_view line) {
     Arena arena = Arena::Doorway;
     Range range = Range::Any;
     bool walking = true;
-    if (f.size() == kRunFields) {
+    if (f.size() >= kRunFieldsV4) {
         const auto a = parse_arena(f[31]);
         const auto r = parse_range(f[32]);
         const auto walk = parse_flag(f[33], "1", "0");
@@ -209,6 +216,27 @@ std::optional<RunRecord> parse_run_line(std::string_view line) {
     s.duration_ms = *run_ms;
     s.end = *end;
     s.field = field;
+    // До версии 5 — без вычета: чистая — как измеренная (D-75).
+    s.avg_net_ms = *avg;
+    s.median_net_ms = *med;
+    if (f.size() == kRunFields) {
+        const auto net_avg = parse_real(f[34]);
+        const auto net_med = parse_real(f[35]);
+        const auto display_hits = parse_int(f[36]);
+        const auto display = parse_real(f[37]);
+        const auto input = parse_real(f[38]);
+        if (!net_avg || !net_med || !display_hits || !display || !input) return std::nullopt;
+        // Чистая — не больше измеренной, вычеты — в своих пределах.
+        if (*net_avg < 0 || *net_avg > *avg + 0.01 || *net_med < 0 || *net_med > *med + 0.01 ||
+            *display_hits < 0 || *display_hits > *hits || *display < 0 ||
+            *display > kMaxDeductionMs || *input < 0 || *input > to_ms(kMaxPollingPeriod))
+            return std::nullopt;
+        s.avg_net_ms = *net_avg;
+        s.median_net_ms = *net_med;
+        s.display_hits = *display_hits;
+        s.display_ms = *display;
+        s.input_ms = *input;
+    }
     return run;
 }
 
@@ -216,8 +244,8 @@ std::vector<RunRecord> read_runs(std::string_view csv, std::size_t* skipped) {
     std::vector<RunRecord> runs;
     std::size_t bad = 0;
     for (const std::string_view line : split_lines(csv)) {
-        if (line.empty() || line.starts_with('#') || line == kRunsHeader || line == kRunsHeaderV3 ||
-            line == kRunsHeaderV2 || line == kRunsHeaderV1)
+        if (line.empty() || line.starts_with('#') || line == kRunsHeader || line == kRunsHeaderV4 ||
+            line == kRunsHeaderV3 || line == kRunsHeaderV2 || line == kRunsHeaderV1)
             continue;
         if (auto run = parse_run_line(line)) {
             runs.push_back(std::move(*run));
@@ -245,7 +273,8 @@ std::optional<std::string> upgrade_runs_header(std::string_view csv, std::string
     const bool v1 = first == kRunsVersionLineV1 && second == kRunsHeaderV1;
     const bool v2 = first == kRunsVersionLineV2 && second == kRunsHeaderV2;
     const bool v3 = first == kRunsVersionLineV3 && second == kRunsHeaderV3;
-    if (!v1 && !v2 && !v3) return std::nullopt;
+    const bool v4 = first == kRunsVersionLineV4 && second == kRunsHeaderV4;
+    if (!v1 && !v2 && !v3 && !v4) return std::nullopt;
     return std::format("{}{}{}{}{}", kRunsVersionLine, newline, kRunsHeader, newline, rest);
 }
 

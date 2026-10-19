@@ -127,7 +127,11 @@ Nanoseconds Target::hold() const {
 }
 
 void Target::mark_shown(Nanoseconds frame_time, Nanoseconds presented_at) {
-    if (!shown_at_ && drawn_radius(frame_time) > 0) shown_at_ = presented_at;
+    if (shown_at_) return;
+    const int radius = drawn_radius(frame_time);
+    if (radius <= 0) return;
+    shown_at_ = presented_at;
+    shown_rows_ = {.top = center_.y - radius, .bottom = center_.y + radius};
 }
 
 }  // namespace aim::core

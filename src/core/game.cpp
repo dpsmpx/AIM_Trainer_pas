@@ -22,6 +22,26 @@ int heatmap_cell(double coord, int cells, int size) {
     return std::clamp(cell, 0, cells - 1);
 }
 
+// Кадров со стимулом, ждущих вывода, и выводов, которые помнит замер
+// (D-75): вывод приходит через несколько кадров, а щелчок — позже.
+constexpr std::size_t kKeptFrames = 64;
+
+double mean_ms(const std::vector<Nanoseconds>& values) {
+    if (values.empty()) return 0.0;
+    double sum = 0.0;
+    for (const Nanoseconds v : values)
+        sum += to_ms(v);
+    return sum / static_cast<double>(values.size());
+}
+
+double median_ms(const std::vector<Nanoseconds>& values) {
+    std::vector<double> out;
+    out.reserve(values.size());
+    for (const Nanoseconds v : values)
+        out.push_back(to_ms(v));
+    return median(std::move(out));
+}
+
 }  // namespace
 
 double median(std::vector<double> values) {
@@ -34,6 +54,10 @@ double median(std::vector<double> values) {
     const double lower =
         *std::max_element(values.begin(), values.begin() + static_cast<std::ptrdiff_t>(mid));
     return (lower + upper) / 2.0;
+}
+
+bool deducted(const GameSummary& summary) {
+    return summary.display_hits > 0 || summary.input_ms > 0.0;
 }
 
 Game::Game(const MeasureOptions& options, Random& rng, Nanoseconds start, Field field)
@@ -146,12 +170,43 @@ void Game::record_miss(Vec2 point) {
     ++heatmap_[static_cast<std::size_t>(col)][static_cast<std::size_t>(row)];
 }
 
-void Game::hit(Nanoseconds reaction) {
+void Game::hit(Nanoseconds shown, Rows rows, Nanoseconds t) {
+    const Nanoseconds reaction = t > shown ? t - shown : 0;
     ++combo_;
     max_combo_ = std::max(max_combo_, combo_);
     ++hits_;
     total_reaction_ += reaction;
     reactions_.push_back(reaction);
+    HitTiming timing{.presented = shown, .rows = rows, .click = t, .display = std::nullopt};
+    for (const FrameDisplay& d : displays_)
+        if (d.presented_at == shown) timing.display = display_delay(d, rows);
+    hit_timing_.push_back(timing);
+}
+
+Nanoseconds Game::net_of(const HitTiming& hit) const {
+    const Nanoseconds measured = hit.click > hit.presented ? hit.click - hit.presented : 0;
+    const Nanoseconds cut = hit.display.value_or(0) + input_delay_;
+    return measured > cut ? measured - cut : 0;
+}
+
+void Game::note_shown(Nanoseconds presented_at) {
+    if (std::find(shown_frames_.begin(), shown_frames_.end(), presented_at) != shown_frames_.end())
+        return;
+    if (shown_frames_.size() >= kKeptFrames) shown_frames_.erase(shown_frames_.begin());
+    shown_frames_.push_back(presented_at);
+}
+
+bool Game::frame_displayed(const FrameDisplay& display) {
+    const auto it = std::find(shown_frames_.begin(), shown_frames_.end(), display.presented_at);
+    if (it == shown_frames_.end()) return false;
+    shown_frames_.erase(it);
+    if (displays_.size() >= kKeptFrames) displays_.erase(displays_.begin());
+    displays_.push_back(display);
+    // Щелчок раньше вывода (угадал момент) — вычет задним числом.
+    for (HitTiming& h : hit_timing_)
+        if (!h.display && h.presented == display.presented_at)
+            h.display = display_delay(display, h.rows);
+    return true;
 }
 
 void Game::click(MouseButton button, Vec2 point, Nanoseconds t) {
@@ -214,7 +269,10 @@ void Game::click_peek(MouseButton button, View view, Nanoseconds t) {
     // В голову — точность 100 % и вдвое больше очков, в тело — 50 %.
     const bool head = best.where == PeekHit::Head;
     const std::size_t taken = slot.value_or(0);
-    hit(t - enemies_.at(taken).shown.value_or(t));
+    // Строки противника на экране не считаются: всё поле — самый ранний
+    // свет (D-75).
+    hit(enemies_.at(taken).shown.value_or(t),
+        {.top = 0, .bottom = static_cast<double>(rules_.field.h)}, t);
     const int points = round_half_even(kBasePoints * (head ? 2.0 : 1.0) * combo_multiplier(combo_));
     const double accuracy = head ? 1.0 : 0.5;
     score_ += points;
@@ -224,6 +282,7 @@ void Game::click_peek(MouseButton button, View view, Nanoseconds t) {
                        .points = points,
                        .accuracy = accuracy,
                        .reaction = reactions_.back(),
+                       .net = net_of(hit_timing_.back()),
                        .combo = combo_,
                        .score = score_});
     next_peek(taken, t);
@@ -246,11 +305,12 @@ void Game::click_screen(MouseButton button, Vec2 point, Nanoseconds t) {
         next_signal(t);
         return;
     }
-    const Nanoseconds reaction = t - *signal_shown_;
-    hit(reaction);
+    // Окно сменило цвет целиком: строки — всё поле.
+    hit(*signal_shown_, {.top = 0, .bottom = static_cast<double>(rules_.field.h)}, t);
     events_.push_back({.kind = GameEventKind::Hit,
                        .position = point,
-                       .reaction = reaction,
+                       .reaction = reactions_.back(),
+                       .net = net_of(hit_timing_.back()),
                        .combo = combo_,
                        .score = score_});
     next_signal(t);
@@ -301,7 +361,7 @@ void Game::click_target(MouseButton button, Vec2 point, Nanoseconds t) {
 
     // Попадание возможно только по показанной цели (Target::hit), так что
     // shown_at есть и не позже t.
-    hit(t - target.shown_at().value_or(t));
+    hit(target.shown_at().value_or(t), target.shown_rows(), t);
     const int points = target.points(combo_multiplier(combo_));
     score_ += points;
     precision_sum_ += info.accuracy;
@@ -311,6 +371,7 @@ void Game::click_target(MouseButton button, Vec2 point, Nanoseconds t) {
                        .points = points,
                        .accuracy = info.accuracy,
                        .reaction = reactions_.back(),
+                       .net = net_of(hit_timing_.back()),
                        .combo = combo_,
                        .score = score_});
     respawn(slot, t);
@@ -392,18 +453,26 @@ void Game::update(Nanoseconds now, Vec2 cursor, std::uint8_t walk) {
 void Game::frame_presented(Nanoseconds frame_time, Nanoseconds presented_at) {
     if (over()) return;
     if (screen_stimulus()) {
-        if (!signal_shown_ && signal_lit(frame_time)) signal_shown_ = presented_at;
+        if (!signal_shown_ && signal_lit(frame_time)) {
+            signal_shown_ = presented_at;
+            note_shown(presented_at);
+        }
         return;
     }
     if (peek_stimulus()) {
         // Реакция — от первого кадра, где противник виден (D-12, D-58).
         for (Enemy3D& e : enemies_)
-            if (!e.shown && e.peek.visible(frame_time, view_, rules_.field, spot_))
+            if (!e.shown && e.peek.visible(frame_time, view_, rules_.field, spot_)) {
                 e.shown = presented_at;
+                note_shown(presented_at);
+            }
         return;
     }
-    for (Target& target : targets_)
+    for (Target& target : targets_) {
+        const bool was = target.shown_at().has_value();
         target.mark_shown(frame_time, presented_at);
+        if (!was && target.shown_at()) note_shown(presented_at);
+    }
 }
 
 void Game::finish(EndReason why, Nanoseconds now) {
@@ -432,6 +501,22 @@ double Game::median_reaction_ms() const {
     return median(std::move(values));
 }
 
+std::vector<Nanoseconds> Game::net_reactions() const {
+    std::vector<Nanoseconds> out;
+    out.reserve(hit_timing_.size());
+    for (const HitTiming& h : hit_timing_)
+        out.push_back(net_of(h));
+    return out;
+}
+
+double Game::avg_net_ms() const {
+    return mean_ms(net_reactions());
+}
+
+double Game::median_net_ms() const {
+    return median_ms(net_reactions());
+}
+
 double Game::precision() const {
     return hits_ > 0 && !screen_stimulus() ? 100.0 * precision_sum_ / hits_ : 0.0;
 }
@@ -454,6 +539,15 @@ GameSummary Game::summary() const {
     s.accuracy = accuracy();
     s.avg_reaction_ms = avg_reaction_ms();
     s.median_reaction_ms = median_reaction_ms();
+    const std::vector<Nanoseconds> net = net_reactions();
+    s.avg_net_ms = mean_ms(net);
+    s.median_net_ms = median_ms(net);
+    std::vector<Nanoseconds> display;
+    for (const HitTiming& h : hit_timing_)
+        if (h.display) display.push_back(*h.display);
+    s.display_hits = static_cast<int>(display.size());
+    s.display_ms = mean_ms(display);
+    s.input_ms = to_ms(input_delay_);
     s.precision = precision();
     s.end = end_;
     const Nanoseconds until = over() ? ended_at_ : last_update_;

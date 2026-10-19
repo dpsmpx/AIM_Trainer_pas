@@ -65,6 +65,9 @@ Played play(int preset, Ending ending, int frames, std::uint32_t bot_seed, Field
     PresetMenu menu(preset, {.lives = 5, .ending = ending}, targets, speedup);
     Flow flow(profile, seeds, menu);
     flow.set_field(field);
+    // Вычет (D-75): опрос мыши 1000 Гц, вывод кадра — через кадр.
+    flow.set_input_delay(polling_delay(ms(1)));
+    std::optional<Nanoseconds> last_presented;
     std::mt19937 bot(bot_seed);
     std::uniform_int_distribution<int> chance(0, 99);
     std::uniform_real_distribution<double> jitter(-30.0, 30.0);
@@ -124,7 +127,18 @@ Played play(int preset, Ending ending, int frames, std::uint32_t bot_seed, Field
         }
         flow.input(in, now);
         flow.update(now, cursor, walk);
-        flow.frame_presented(now, now + ms(4) + static_cast<Nanoseconds>(i % 3) * 100'000);
+        const Nanoseconds presented = now + ms(4) + static_cast<Nanoseconds>(i % 3) * 100'000;
+        flow.frame_presented(now, presented);
+        // Вывод прошлого кадра узнан в этом: монитор 144 Гц, 1125 строк.
+        if (last_presented)
+            flow.frame_displayed(
+                now,
+                {.presented_at = *last_presented,
+                 .out_at = *last_presented + ms(3),
+                 .scan = {.vblank = kT0, .period = kFrame, .total_rows = 1125, .active_rows = 1080},
+                 .row_offset = 40.0,
+                 .row_scale = 1.25});
+        last_presented = presented;
     }
     EXPECT_EQ(flow.screen(), Screen::GameOver);
     Played played;
@@ -144,6 +158,15 @@ GameSummary replay_summary(const std::shared_ptr<const Replay>& replay, Nanoseco
     return player.game().summary();
 }
 
+// Строка замера в тексте реплея — без конца версии 5 (D-75), как у версии 4.
+void drop_net_tail(std::string& text) {
+    const std::size_t from = text.find('\n', text.find('\n') + 1) + 1;
+    std::size_t cut = text.find('\n', from);
+    for (int i = 0; i < 5; ++i)
+        cut = text.rfind(',', cut - 1);
+    text.erase(cut, text.find('\n', from) - cut);
+}
+
 void expect_same(const GameSummary& a, const GameSummary& b) {
     EXPECT_EQ(a.score, b.score);
     EXPECT_EQ(a.hits, b.hits);
@@ -153,6 +176,11 @@ void expect_same(const GameSummary& a, const GameSummary& b) {
     EXPECT_EQ(a.tracked, b.tracked);
     EXPECT_EQ(a.max_combo, b.max_combo);
     EXPECT_EQ(a.reactions_ms, b.reactions_ms);
+    EXPECT_EQ(a.avg_net_ms, b.avg_net_ms);
+    EXPECT_EQ(a.median_net_ms, b.median_net_ms);
+    EXPECT_EQ(a.display_hits, b.display_hits);
+    EXPECT_EQ(a.display_ms, b.display_ms);
+    EXPECT_EQ(a.input_ms, b.input_ms);
     EXPECT_EQ(a.precision, b.precision);
     EXPECT_EQ(a.duration_ms, b.duration_ms);
     EXPECT_EQ(a.end, b.end);
@@ -221,6 +249,10 @@ TEST(ReplayWalk, VersionThreePeekReplayIsDoorwayWithWalking) {
     ASSERT_TRUE(text.starts_with(head));
     text.replace(0, head.size(),
                  std::string(kReplayVersionLineV3) + "\n" + std::string(kRunsHeaderV3) + "\n");
+    drop_net_tail(text);
+    // Шагов вывода кадра в версии 3 нет (D-75).
+    for (std::size_t d = text.find("\nd,"); d != std::string::npos; d = text.find("\nd,"))
+        text.erase(d, text.find('\n', d + 1) - d);
     const std::size_t at = text.find(",doorway,any,1\n");
     ASSERT_NE(at, std::string::npos);
     text.erase(at, std::string_view(",doorway,any,1").size());
@@ -283,6 +315,9 @@ TEST(ReplayField, VersionOneFileIsOn800x600) {
     ASSERT_TRUE(text.starts_with(head));
     text.replace(0, head.size(),
                  std::string(kReplayVersionLineV1) + "\n" + std::string(kRunsHeaderV1) + "\n");
+    drop_net_tail(text);
+    for (std::size_t d = text.find("\nd,"); d != std::string::npos; d = text.find("\nd,"))
+        text.erase(d, text.find('\n', d + 1) - d);
     const std::size_t field_at = text.find(",800,600,1,0,doorway,any,1\n");
     ASSERT_NE(field_at, std::string::npos);
     text.erase(field_at, std::string_view(",800,600,1,0,doorway,any,1").size());
@@ -313,6 +348,7 @@ TEST(ReplayFile, RoundTrip) {
          .time = 7'000'000,
          .point = {-12.5, 3},
          .walk = kWalkForward | kWalkLeft},
+        {.kind = ReplayStepKind::Displayed, .at = 7'000'000, .time = 4'000'123, .point = {}},
         {.kind = ReplayStepKind::Finish,
          .at = 13'888'888,
          .time = 13'000'000,
@@ -320,11 +356,29 @@ TEST(ReplayFile, RoundTrip) {
          .button = MouseButton::Left,
          .reason = EndReason::GaveUp},
     };
+    // Вывод кадра (D-75): обновление-отсчёт — до начала замера.
+    r.displays = {{.presented = 4'000'123,
+                   .out = 6'000'000,
+                   .vblank = -2'000'000,
+                   .period = 6'944'444,
+                   .total_rows = 1125,
+                   .active_rows = 1080,
+                   .row_offset = 40.5,
+                   .row_scale = 1.0 / 3}};
     const std::string text = write_replay(r, "\r\n");
     EXPECT_TRUE(text.starts_with(std::string(kReplayVersionLine) + "\r\n"));
     const Replay back = read_replay(text).value_or(Replay{});
     EXPECT_EQ(back.steps, r.steps) << "вещественные — точно, отрицательное время — как было";
+    EXPECT_EQ(back.displays, r.displays);
     EXPECT_EQ(run_line(back.run), run_line(r.run));
+    // Шаг вывода в реплее версии 4 — не тот формат; вывод раньше показа —
+    // испорченная строка.
+    std::string v4 = text;
+    v4.replace(0, kReplayVersionLine.size(), kReplayVersionLineV4);
+    EXPECT_FALSE(read_replay(v4));
+    std::string early = text;
+    early.replace(early.find(",6000000,"), 9, ",4000000,");
+    EXPECT_FALSE(read_replay(early));
 }
 
 TEST(ReplayFile, BrokenLineRejectsReplay) {
