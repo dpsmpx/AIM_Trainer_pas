@@ -117,7 +117,13 @@ bool Target::hover(Vec2 cursor, Nanoseconds dt, Nanoseconds now) {
     } else {
         hover_ = hover_ > 2 * dt ? hover_ - 2 * dt : 0;
     }
-    return hover_ >= kTrackingHold;
+    return hover_ >= hold();
+}
+
+Nanoseconds Target::hold() const {
+    const auto share =
+        static_cast<Nanoseconds>(static_cast<double>(rules_.lifetime) * kTrackingHoldShare);
+    return std::min(kTrackingHold, share);
 }
 
 void Target::mark_shown(Nanoseconds frame_time, Nanoseconds presented_at) {

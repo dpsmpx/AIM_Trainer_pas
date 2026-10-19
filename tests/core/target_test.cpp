@@ -363,6 +363,20 @@ TEST(TargetHover, CompletesAfterHoldAndDecaysTwiceAsFast) {
     EXPECT_TRUE(t.hover({420, 300}, ms(1), now));
 }
 
+TEST(TargetHover, HoldIsShareOfLifeNotLongerThan900) {
+    // D-63: удержание — 60 % жизни цели, не дольше 900 мс.
+    ScriptedRandom rng;
+    EXPECT_EQ(tracking_at(400, 300, 0.0, 60, rng).hold(), kTrackingHold) << "жизнь 2,5 с";
+    TargetRules rules = preset_rules(kTracking, 1000);
+    rules.lifetime = ms(800);
+    rng.units({0.5, 0.0}).ints({400, 300, 60});
+    Target short_life = Target::spawn(rules, 40, {0, 0}, false, kT0, rng);
+    EXPECT_EQ(short_life.hold(), ms(480));
+    EXPECT_FALSE(short_life.hover({400, 300}, ms(479), kT0 + ms(479)));
+    EXPECT_TRUE(short_life.hover({400, 300}, ms(1), kT0 + ms(480)))
+        << "цель жизнью 800 мс берётся наведением";
+}
+
 TEST(TargetHover, GrowingTargetCountsByItsRadiusNow) {
     // Наведение с ростом («Свой набор»): на цели — в её радиусе сейчас, как
     // CurrentRadius образца, а не в пике.

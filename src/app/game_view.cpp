@@ -65,9 +65,8 @@ void render_target(Canvas& c, const core::Theme& theme, const core::Game& game,
     if (game.options().action == core::Action::Hover) {
         // Кольцо наводки: чем ближе к засчитыванию, тем ярче.
         if (t.hover_progress() > 0) {
-            const int progress = std::min(round_int(255.0 * core::to_ms(t.hover_progress()) /
-                                                    core::to_ms(core::kTrackingHold)),
-                                          255);
+            const int progress = std::min(
+                round_int(255.0 * core::to_ms(t.hover_progress()) / core::to_ms(t.hold())), 255);
             c.stroke_circle(x, y, r + 6, {.color = with_alpha(theme.text, progress), .width = 3});
         }
     } else if (r > 8) {

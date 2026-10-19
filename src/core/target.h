@@ -87,8 +87,11 @@ public:
 
     /// Наведение: курсор за dt до момента now. На цели — в её радиусе в now,
     /// как у образца, — наводка копится, вне — тает вдвое быстрее; true —
-    /// набрано kTrackingHold, цель засчитана.
+    /// набрано удержание (hold), цель засчитана.
     bool hover(Vec2 cursor, Nanoseconds dt, Nanoseconds now);
+    /// Сколько держать курсор на цели: kTrackingHoldShare её жизни, но не
+    /// дольше kTrackingHold (D-63).
+    [[nodiscard]] Nanoseconds hold() const;
 
     /// Кадр, нарисованный на момент frame_time, показан в presented_at: если
     /// цель в нём нарисована впервые (drawn_radius) — отсюда реакция (D-12).

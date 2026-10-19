@@ -32,8 +32,10 @@ inline constexpr double kComboMult2 = 2.0;
 /// Точность попадания, с которой оно «в яблочко»: достижение 1.
 inline constexpr double kPreciseHit = 0.95;
 
-/// Наведение (D-21): наводка до засчитывания; движение: скорость цели, px/с.
+/// Наведение (D-21, D-63): наводка до засчитывания — доля жизни цели, но
+/// не дольше kTrackingHold; движение: скорость цели, px/с.
 inline constexpr Nanoseconds kTrackingHold = ms(900);
+inline constexpr double kTrackingHoldShare = 0.6;
 inline constexpr int kTrackingMinSpeed = 60;
 inline constexpr int kTrackingMaxSpeed = 119;
 
