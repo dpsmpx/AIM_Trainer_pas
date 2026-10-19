@@ -25,7 +25,8 @@ class FakeMenu final : public MenuInput {
 public:
     std::optional<MeasureOptions> click(const ClickInput& c) override {
         clicks.push_back(c);
-        if (c.position.x > 400 && c.button == MouseButton::Left) return preset_options(1, settings);
+        if (c.position.x > 400 && c.button == MouseButton::Left)
+            return preset_options(preset, settings);
         return std::nullopt;
     }
     void key(const KeyInput& k) override { keys.push_back(k); }
@@ -33,6 +34,7 @@ public:
     void text(const TextInput& t) override { texts.push_back(t); }
 
     PresetSettings settings;
+    int preset = 1;
     std::vector<ClickInput> clicks;
     std::vector<KeyInput> keys;
     std::vector<WheelInput> wheels;
@@ -156,6 +158,34 @@ TEST(Flow, GameOverClickDoesNotReachMenu) {
     f.send({click_at(500, 50, start + ms(200)), key(Key::Space, start + ms(300))}, start + ms(300));
     EXPECT_EQ(f.flow.screen(), Screen::Menu);
     EXPECT_EQ(f.menu.clicks.size(), menu_clicks) << "сценарий 7: щелчок Game Over гаснет там же";
+}
+
+TEST(Flow, SpaceRightAfterWalking3DIsAJumpNotMenu) {
+    // В 3D с ходьбой Space — прыжок (D-68): в первые kResultButtonsDelay
+    // итога он мимо, потом — в меню, как прежде.
+    Profile profile;
+    ScriptedRandom seeds;
+    FakeMenu menu;
+    menu.preset = 5;
+    Flow flow{
+        profile, seeds, menu,
+        [](std::uint64_t) -> std::unique_ptr<Random> { return std::make_unique<ScriptedRandom>(); },
+        [] { return LocalTime{.year = 2026}; }};
+    const std::vector<Input> start{click_at(500, 50, kT0)};
+    flow.input(start, kT0);
+    flow.update(kT0 + kCountdown, {});
+    ASSERT_EQ(flow.screen(), Screen::Game);
+    ASSERT_TRUE(flow.game()->peek_stimulus());
+    const Nanoseconds shown = kT0 + kCountdown + ms(100);
+    const std::vector<Input> esc{key(Key::Escape, shown)};
+    flow.input(esc, shown);
+    ASSERT_EQ(flow.screen(), Screen::GameOver);
+    const std::vector<Input> jump{key(Key::Space, shown + ms(300))};
+    flow.input(jump, shown + ms(300));
+    EXPECT_EQ(flow.screen(), Screen::GameOver) << "прыжок в конце замера итог не пропускает";
+    const std::vector<Input> later{key(Key::Space, shown + kResultButtonsDelay)};
+    flow.input(later, shown + kResultButtonsDelay);
+    EXPECT_EQ(flow.screen(), Screen::Menu);
 }
 
 Vec2 center_of(ResultButton b, bool with_replay) {

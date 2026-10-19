@@ -430,8 +430,14 @@ void Game::update(Nanoseconds now, Vec2 cursor, std::uint8_t walk) {
     }
     if (peek_stimulus()) {
         view_ = {.yaw = cursor.x, .pitch = cursor.y};
-        // Ходьба — за время кадра с клавишами кадра (D-60).
-        if (options_.walking) spot_ = walked(spot_, walk, view_.yaw, dt, scene_of(options_.arena));
+        // Ходьба, присед и прыжок — за время кадра с клавишами кадра (D-60,
+        // D-68); глаза — по телу: показ, честный выход и выстрел — из них.
+        if (options_.walking) {
+            stance_ = stepped(stance_, walk, dt);
+            spot_ =
+                walked(spot_, walk, view_.yaw, dt, scene_of(options_.arena), walk_speed(stance_));
+            spot_.eye = eye_height(stance_);
+        }
         for (std::size_t i = 0; i < enemies_.size() && !over(); ++i) {
             if (!enemies_[i].peek.gone(now)) continue;
             if (enemies_[i].waiting) {

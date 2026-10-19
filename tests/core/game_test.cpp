@@ -1045,6 +1045,45 @@ TEST(GamePeek, WalkingMovesThePlayerWallsStop) {
     EXPECT_NEAR(g.spot().x, kWallHalfWidth - kPlayerRadius, 0.06) << "край сцены — стена";
 }
 
+TEST(GamePeek, CrouchSlowsTheStepAndLowersTheEyes) {
+    // Присед (D-68): глаза ниже, шаг — 0,34 обычного.
+    ScriptedRandom rng;
+    Game g(preset(kPeek), rng, kT0);
+    g.update(kT0 + ms(200), {}, kWalkCrouch);
+    EXPECT_NEAR(g.spot().eye, kEyeHeight - kCrouchDrop, 1e-9);
+    EXPECT_DOUBLE_EQ(g.stance().crouch, 1.0);
+    g.update(kT0 + ms(1200), {}, kWalkCrouch | kWalkForward);
+    EXPECT_NEAR(g.spot().z, kWalkSpeed * kCrouchSpeedShare, 1e-9);
+    g.update(kT0 + ms(1400), {}, 0);
+    EXPECT_NEAR(g.spot().eye, kEyeHeight, 1e-9) << "встал";
+}
+
+TEST(GamePeek, ShotFromTheJumpGoesFromRaisedEyes) {
+    // Показ и выстрел — из глаз текущей высоты (D-68): в прыжке прицел на
+    // голову — из поднятых глаз.
+    ScriptedRandom rng;
+    Game g(preset(kPeek), rng, kT0);
+    g.update(kT0 + ms(1000), {});
+    g.update(kT0 + ms(1300), {}, kWalkJump);
+    const Nanoseconds t = kT0 + ms(1500);
+    g.update(t, at_head(g, 0, t), kWalkJump);
+    ASSERT_TRUE(airborne(g.stance()));
+    EXPECT_GT(g.spot().eye, kEyeHeight + 1.0);
+    g.frame_presented(t, t + ms(2));
+    ASSERT_EQ(g.enemies().front().shown, t + ms(2));
+    // Прицел, взятый из глаз стоя, из прыжка мимо головы.
+    Spot standing = g.spot();
+    standing.eye = kEyeHeight;
+    const View low = view_at(head_center(g.enemies().front().peek.enemy_at(t)), standing);
+    g.click(MouseButton::Left, look(low), t + ms(150));
+    EXPECT_EQ(g.hits(), 0);
+    g.click(MouseButton::Left, at_head(g, 0, t + ms(200)), t + ms(200));
+    const std::vector<GameEvent> events = g.take_events();
+    ASSERT_FALSE(events.empty());
+    EXPECT_EQ(events.back().kind, GameEventKind::Hit);
+    EXPECT_EQ(events.back().reaction, ms(198));
+}
+
 TEST(GameNet, PeekLightsAtEarliestRow) {
     // У 3D строки противника не считаются: свет — с начала вывода.
     ScriptedRandom rng;

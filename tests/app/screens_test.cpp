@@ -174,7 +174,8 @@ public:
             if (g.peek_stimulus()) {
                 // 3D (D-58, D-61): «курсор» — взгляд на голову вышедшего
                 // противника, выстрел — раз в 240 мс, когда он показан; первые
-                // полсекунды бот идёт вперёд (D-60).
+                // полсекунды бот идёт вперёд и прыгает (D-60, D-68), потом
+                // полсекунды сидит.
                 bool shown = false;
                 for (const core::Game::Enemy3D& e : g.enemies()) {
                     if (!e.peek.present(now_)) continue;
@@ -184,7 +185,9 @@ public:
                     shown = e.shown.has_value();
                     break;
                 }
-                walk_ = t < core::ms(500) ? core::kWalkForward : 0;
+                walk_ = t < core::ms(500)    ? core::kWalkForward | core::kWalkJump
+                        : t < core::ms(1000) ? core::kWalkCrouch
+                                             : 0;
                 if (shown && t % core::ms(240) < kFrame)
                     inputs_.emplace_back(core::ClickInput{.position = mouse_, .time = now_});
                 frame(kFrame, t % (kFrame * 6) == 0);

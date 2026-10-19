@@ -663,8 +663,8 @@ void App::frame() {
     // Вычет опроса — по сырому вводу к началу замера (D-75).
     if (flow_.screen() == core::Screen::Countdown) flow_.set_input_delay(input_delay());
     flow_.input(inputs_, now);
-    // У 3D-замера «курсор» кадра — взгляд (D-58), а клавиши хода — WASD по
-    // положению (D-60): состояние SDL — после событий кадра, при потере
+    // У 3D-замера «курсор» кадра — взгляд (D-58), а клавиши хода — WASD,
+    // Ctrl и Space по положению (D-60, D-68): состояние SDL — после событий кадра, при потере
     // фокуса оно сброшено (docs/ARCHITECTURE.md, §10).
     std::uint8_t walk = 0;
     if (looking_) {
@@ -673,6 +673,9 @@ void App::frame() {
         if (keys[SDL_SCANCODE_S]) walk |= core::kWalkBack;
         if (keys[SDL_SCANCODE_A]) walk |= core::kWalkLeft;
         if (keys[SDL_SCANCODE_D]) walk |= core::kWalkRight;
+        // Присед и прыжок (D-68).
+        if (keys[SDL_SCANCODE_LCTRL] || keys[SDL_SCANCODE_RCTRL]) walk |= core::kWalkCrouch;
+        if (keys[SDL_SCANCODE_SPACE]) walk |= core::kWalkJump;
     }
     flow_.update(now, looking_ ? core::Vec2{look_.yaw, look_.pitch} : mouse, walk);
     screens_.after_update(flow_, mouse, now);

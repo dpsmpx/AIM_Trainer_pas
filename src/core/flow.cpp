@@ -162,6 +162,10 @@ bool Flow::handle_result(const Input& event) {
     if (const auto* c = std::get_if<ClickInput>(&event)) return click_result(*c);
     const auto* k = std::get_if<KeyInput>(&event);
     if (k == nullptr) return true;
+    // В 3D с ходьбой Space — ещё и прыжок (D-68): нажатый в самом конце
+    // замера, он итог не пропускает — до kResultButtonsDelay мимо, как щелчок.
+    const bool jumps = game_ && game_->peek_stimulus() && game_->options().walking;
+    if (k->key == Key::Space && jumps && k->time < result_shown_ + kResultButtonsDelay) return true;
     if (k->key == Key::Space || k->key == Key::M) {
         go(Screen::Menu);
         return false;

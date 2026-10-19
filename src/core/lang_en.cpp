@@ -276,6 +276,8 @@ constexpr auto kEnglish = std::to_array<Translation>({
     {"взгляд — мышью, как в CS2, выстрел — ЛКМ", "aim with the mouse like in CS2, shoot with LMB"},
     {"WASD — шаг в 3D; сквозь стены и ящики — нельзя",
      "WASD — move in 3D; walls and crates block you"},
+    {"Ctrl — присед, Space — прыжок в 3D, как в CS2",
+     "Ctrl — crouch, Space — jump in 3D, as in CS2"},
     {"«Дальность» — 3D: противник выходит из-за ящика",
      "“Range” — 3D: an enemy steps out from a crate"},
     {"в 5–50 м; в редакторе — близко, средне, далеко",

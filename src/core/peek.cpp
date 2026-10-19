@@ -182,7 +182,7 @@ View turned(View v, double dx, double dy, double sensitivity) {
 }
 
 Vec3 eye(Spot at) {
-    return {at.x, kEyeHeight, at.z};
+    return {at.x, at.eye, at.z};
 }
 
 Vec3 direction(View v) {
@@ -275,7 +275,7 @@ CrateSpan crates_of(Range r) {
     return span;
 }
 
-Spot walked(Spot at, std::uint8_t keys, double yaw, Nanoseconds dt, const Scene& s) {
+Spot walked(Spot at, std::uint8_t keys, double yaw, Nanoseconds dt, const Scene& s, double speed) {
     double forward = 0.0;
     double right = 0.0;
     if ((keys & kWalkForward) != 0) forward += 1.0;
@@ -291,7 +291,7 @@ Spot walked(Spot at, std::uint8_t keys, double yaw, Nanoseconds dt, const Scene&
     // Мелкими шагами, по осям отдельно: сквозь тонкую стену не проскочить,
     // вдоль стены — скользить.
     constexpr double kStep = 0.05;
-    const double distance = kWalkSpeed * seconds(dt);
+    const double distance = speed * seconds(dt);
     const int steps = std::max(1, static_cast<int>(std::ceil(distance / kStep)));
     const double step = distance / steps;
     for (int i = 0; i < steps; ++i) {
@@ -301,6 +301,36 @@ Spot walked(Spot at, std::uint8_t keys, double yaw, Nanoseconds dt, const Scene&
         if (!blocked(along_z, s)) at = along_z;
     }
     return at;
+}
+
+Stance stepped(Stance s, std::uint8_t keys, Nanoseconds dt) {
+    const double t = seconds(dt);
+    // Прыжок — по нажатию, только с пола: зажатый прыжок после приземления
+    // не повторяется.
+    const bool jump = (keys & kWalkJump) != 0;
+    if (jump && !s.jump_held && !airborne(s)) s.rise = kJumpSpeed;
+    s.jump_held = jump;
+    if (airborne(s)) {
+        s.lift += s.rise * t - kGravity * t * t / 2;
+        s.rise -= kGravity * t;
+        if (s.lift <= 0.0 && s.rise <= 0.0) {
+            s.lift = 0.0;
+            s.rise = 0.0;
+        }
+    }
+    const double target = (keys & kWalkCrouch) != 0 ? 1.0 : 0.0;
+    const double step = t / seconds(kCrouchTime);
+    s.crouch =
+        target > s.crouch ? std::min(target, s.crouch + step) : std::max(target, s.crouch - step);
+    return s;
+}
+
+double eye_height(const Stance& s) {
+    return kEyeHeight - kCrouchDrop * s.crouch + s.lift;
+}
+
+double walk_speed(const Stance& s) {
+    return kWalkSpeed * (1.0 - (1.0 - kCrouchSpeedShare) * s.crouch);
 }
 
 Enemy enemy_at(double x, double z) {

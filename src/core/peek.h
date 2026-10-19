@@ -3,15 +3,17 @@
 // 3D-замер (D-58, D-60, D-61): сцены, взгляд, ходьба, противник.
 //
 // Мир — в метрах: x вправо, y вверх, z вперёд от начала замера; игрок
-// стоит на полу в точке Spot, глаза — на высоте kEyeHeight. Сцены: стена с
+// стоит на полу в точке Spot, глаза — на высоте Spot::eye (стоя —
+// kEyeHeight, ниже в приседе и выше в прыжке, D-68). Сцены: стена с
 // проходом (выглядывание из-за угла) и площадка с ящиками на разной
 // дальности. Противник выходит из-за края прохода или ящика, стоит (или
 // ходит) и уходит обратно; до выхода и после ухода его нет. Взгляд —
 // рыскание yaw (вправо — плюс) и тангаж pitch (вверх — плюс) в градусах,
 // поворот — как в CS2: чувствительность × 0,022° на отсчёт мыши. Поле
 // зрения — 90° по горизонтали при 4:3: шире окно — шире вид (как в CS2).
-// Ходьба — WASD относительно взгляда, сквозь стены и ящики нельзя. Всё
-// здесь — без SDL: рисует программа (app/peek_view.h).
+// Ходьба — WASD относительно взгляда, сквозь стены и ящики нельзя; Ctrl —
+// присед, Space — прыжок, числа — CS2 (D-68). Всё здесь — без SDL: рисует
+// программа (app/peek_view.h).
 
 #include <array>
 #include <cstdint>
@@ -48,10 +50,16 @@ struct View {
     friend bool operator==(const View&, const View&) = default;
 };
 
-/// Где стоит игрок: точка пола (x, z).
+/// Глаза стоящего игрока над полом, м. Это 64 единицы CS2 — отсюда перевод
+/// единиц CS2 в метры (kCs2Unit, D-68).
+inline constexpr double kEyeHeight = 1.6;
+inline constexpr double kCs2Unit = kEyeHeight / 64.0;
+
+/// Где стоит игрок: точка пола (x, z) и глаза над полом.
 struct Spot {
     double x = 0.0;
     double z = 0.0;
+    double eye = kEyeHeight;  ///< ниже в приседе, выше в прыжке (D-68)
 
     friend bool operator==(const Spot&, const Spot&) = default;
 };
@@ -67,8 +75,6 @@ inline constexpr double kMaxSensitivity = 10.0;
 inline constexpr double kSensitivityStep = 0.05;
 inline constexpr double kDefaultSensitivity = 1.0;
 
-/// Глаза игрока над полом, м.
-inline constexpr double kEyeHeight = 1.6;
 /// Тангенс половины вертикального поля зрения: 90° по горизонтали при 4:3.
 inline constexpr double kHalfFovTan = 0.75;
 /// Ближе этого (по оси взгляда) точки не рисуются, м.
@@ -78,7 +84,7 @@ inline constexpr double kNearPlane = 0.05;
 /// экрану: взгляд опускается); тангаж — в ±kMaxPitch, рыскание — в
 /// (−180, 180].
 View turned(View v, double dx, double dy, double sensitivity);
-/// Глаза игрока, стоящего в at.
+/// Глаза игрока в at.
 Vec3 eye(Spot at = {});
 /// Единичный вектор взгляда.
 Vec3 direction(View v);
@@ -174,9 +180,50 @@ inline constexpr double kWalkSpeed = 5.0;
 inline constexpr double kPlayerRadius = 0.3;
 
 /// Игрок из at через dt с клавишами keys при рыскании yaw: вперёд — по
-/// взгляду на полу; сквозь края и препятствия сцены нельзя, вдоль них —
-/// скользит.
-Spot walked(Spot at, std::uint8_t keys, double yaw, Nanoseconds dt, const Scene& s);
+/// взгляду на полу, со скоростью speed; сквозь края и препятствия сцены
+/// нельзя (на любой высоте), вдоль них — скользит.
+Spot walked(Spot at, std::uint8_t keys, double yaw, Nanoseconds dt, const Scene& s,
+            double speed = kWalkSpeed);
+
+// ---- Присед и прыжок (D-68) ----
+
+/// Клавиши приседа и прыжка — биты рядом с клавишами хода; kWalkMoves —
+/// все клавиши хода (реплеи до версии 6), kWalkKeys — все.
+inline constexpr std::uint8_t kWalkCrouch = 16;
+inline constexpr std::uint8_t kWalkJump = 32;
+inline constexpr std::uint8_t kWalkMoves = 15;
+inline constexpr std::uint8_t kWalkKeys = 63;
+/// Присед: глаза ниже на 18 единиц CS2 (46 против 64), опускаются и
+/// поднимаются за kCrouchTime; шаг — доля kCrouchSpeedShare обычного (CS2:
+/// 85 из 250 единиц/с).
+inline constexpr double kCrouchDrop = 18.0 * kCs2Unit;
+inline constexpr Nanoseconds kCrouchTime = ms(200);
+inline constexpr double kCrouchSpeedShare = 0.34;
+/// Прыжок: скорость вверх и тяжесть — sv_jump_impulse и sv_gravity CS2 в
+/// метрах программы.
+inline constexpr double kJumpSpeed = 301.99338 * kCs2Unit;
+inline constexpr double kGravity = 800.0 * kCs2Unit;
+
+/// Тело игрока по высоте.
+struct Stance {
+    double crouch = 0.0;  ///< 0 — стоит, 1 — присел
+    double lift = 0.0;    ///< ноги над полом, м
+    double rise = 0.0;    ///< скорость вверх, м/с
+    bool jump_held = false;  ///< прыжок был нажат: новый — после отпускания
+
+    friend bool operator==(const Stance&, const Stance&) = default;
+};
+/// Тело из s через dt с клавишами keys: присед — к нажатому или
+/// отпущенному, прыжок — по нажатию на полу, в воздухе — по баллистике.
+Stance stepped(Stance s, std::uint8_t keys, Nanoseconds dt);
+/// Глаза над полом у тела s, м.
+double eye_height(const Stance& s);
+/// Скорость шага у тела s, м/с: в приседе — медленнее.
+double walk_speed(const Stance& s);
+/// Тело в воздухе.
+constexpr bool airborne(const Stance& s) {
+    return s.lift > 0.0 || s.rise > 0.0;
+}
 
 // ---- Противник ----
 

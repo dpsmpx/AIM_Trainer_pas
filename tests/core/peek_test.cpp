@@ -5,6 +5,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <numbers>
 
@@ -301,6 +302,57 @@ TEST(PeekWalk, StepsAtWalkSpeedRelativeToView) {
     EXPECT_EQ(walked({1, 2}, kWalkForward | kWalkBack, 0.0, ms(1000), yard), (Spot{1, 2}))
         << "вперёд и назад разом — стоит";
     EXPECT_EQ(walked({1, 2}, kWalkForward, 0.0, 0, yard), (Spot{1, 2}));
+    EXPECT_NEAR(walked({}, kWalkForward, 0.0, ms(1000), yard, 1.7).z, 1.7, 1e-9)
+        << "скорость — заданная";
+    EXPECT_EQ(walked({0, 0, 1.15}, kWalkForward, 0.0, 0, yard).eye, 1.15) << "глаза — как были";
+}
+
+// ---- Присед и прыжок (D-68) ----
+
+TEST(PeekCrouch, CrouchLowersEyesSmoothlyAndSlowsTheStep) {
+    Stance s;
+    EXPECT_DOUBLE_EQ(eye_height(s), kEyeHeight);
+    EXPECT_DOUBLE_EQ(walk_speed(s), kWalkSpeed);
+    s = stepped(s, kWalkCrouch, ms(100));
+    EXPECT_NEAR(s.crouch, 0.5, 1e-9) << "присед — за 0,2 с";
+    s = stepped(s, kWalkCrouch, ms(200));
+    EXPECT_DOUBLE_EQ(s.crouch, 1.0);
+    EXPECT_NEAR(eye_height(s), 46.0 * kCs2Unit, 1e-9) << "46 единиц CS2 вместо 64";
+    EXPECT_NEAR(walk_speed(s), kWalkSpeed * 0.34, 1e-9) << "CS2: 85 из 250 единиц/с";
+    s = stepped(s, 0, ms(100));
+    EXPECT_NEAR(s.crouch, 0.5, 1e-9) << "встаёт — так же";
+    EXPECT_EQ(stepped(s, 0, ms(1000)), Stance{});
+}
+
+TEST(PeekCrouch, JumpRisesByCs2HeightAndLandsOnce) {
+    // sv_jump_impulse 301,99338 и sv_gravity 800: высота — 57 единиц CS2, в
+    // воздухе — 2v/g ≈ 0,755 с.
+    Stance s = stepped({}, kWalkJump, 0);
+    ASSERT_TRUE(airborne(s));
+    double top = 0.0;
+    Nanoseconds air = 0;
+    while (airborne(s) && air < ms(2000)) {
+        s = stepped(s, kWalkJump, ms(1));  // прыжок зажат
+        top = std::max(top, s.lift);
+        air += ms(1);
+    }
+    EXPECT_NEAR(top, 57.0 * kCs2Unit, 1e-3);
+    EXPECT_NEAR(static_cast<double>(air) / 1e9, 2 * kJumpSpeed / kGravity, 0.002);
+    EXPECT_NEAR(kEyeHeight + top, 121.0 * kCs2Unit, 1e-3) << "глаза в верхней точке";
+    s = stepped(s, kWalkJump, ms(100));
+    EXPECT_FALSE(airborne(s)) << "зажатый прыжок после приземления не повторяется";
+    s = stepped(stepped(s, 0, ms(10)), kWalkJump, ms(10));
+    EXPECT_TRUE(airborne(s)) << "отпустил и нажал — снова";
+    s = stepped(stepped(s, 0, ms(10)), kWalkJump, ms(10));
+    EXPECT_NEAR(s.rise, kJumpSpeed - kGravity * 0.03, 1e-9) << "в воздухе нового прыжка нет";
+    EXPECT_NEAR(eye_height(s), kEyeHeight + s.lift, 1e-12);
+}
+
+TEST(PeekCrouch, CrouchInTheAirLowersEyesFromTheLift) {
+    Stance s = stepped({}, kWalkJump | kWalkCrouch, ms(200));
+    EXPECT_DOUBLE_EQ(s.crouch, 1.0);
+    EXPECT_NEAR(eye_height(s), kEyeHeight - kCrouchDrop + s.lift, 1e-12);
+    EXPECT_GT(s.lift, 0.0);
 }
 
 TEST(PeekWalk, WallsStopAndSlide) {

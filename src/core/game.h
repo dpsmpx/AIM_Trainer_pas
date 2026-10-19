@@ -116,8 +116,8 @@ public:
     void click(MouseButton button, Vec2 point, Nanoseconds t);
 
     /// Кадр на момент now: конец по времени, истечение цели, движение и
-    /// наводка. cursor — курсор в окне (у 3D — взгляд); walk — клавиши хода
-    /// кадра у 3D (kWalkForward…, D-60).
+    /// наводка. cursor — курсор в окне (у 3D — взгляд); walk — клавиши хода,
+    /// приседа и прыжка кадра у 3D (kWalkForward…, D-60, D-68).
     void update(Nanoseconds now, Vec2 cursor, std::uint8_t walk = 0);
 
     /// Кадр, нарисованный на момент frame_time, показан в presented_at (D-12).
@@ -149,10 +149,12 @@ public:
         std::optional<Nanoseconds> shown;
         bool waiting = false;
     };
-    /// 3D: противники (до трёх, D-61); взгляд и место игрока прошлого кадра.
+    /// 3D: противники (до трёх, D-61); взгляд, место и тело игрока прошлого
+    /// кадра (D-68).
     [[nodiscard]] const std::vector<Enemy3D>& enemies() const { return enemies_; }
     [[nodiscard]] View view() const { return view_; }
     [[nodiscard]] Spot spot() const { return spot_; }
+    [[nodiscard]] Stance stance() const { return stance_; }
     /// Первая цель; все цели на поле — targets() (D-56).
     [[nodiscard]] const Target& target() const { return targets_.front(); }
     /// Цели на поле по порядку отрисовки: щелчок берёт верхнюю — последнюю.
@@ -262,10 +264,11 @@ private:
     int catch_clicks_ = 0;
     int cue_false_ = 0;
     int cue_false_clicks_ = 0;
-    // 3D (D-58, D-60, D-61): противники, взгляд и место игрока.
+    // 3D (D-58, D-60, D-61, D-68): противники, взгляд, место и тело игрока.
     std::vector<Enemy3D> enemies_;
     View view_;
     Spot spot_;
+    Stance stance_;
 
     Nanoseconds start_;
     Nanoseconds ends_at_ = 0;  // окончание по времени

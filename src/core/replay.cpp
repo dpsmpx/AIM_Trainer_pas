@@ -8,6 +8,7 @@
 #include <system_error>
 #include <utility>
 
+#include "core/peek.h"
 #include "core/text.h"
 
 namespace aim::core {
@@ -59,8 +60,8 @@ std::optional<ReplayDisplay> parse_display(const std::vector<std::string_view>& 
                          .row_scale = *scale};
 }
 
-// Строка шага; не шаг — пусто.
-std::optional<ReplayStep> parse_step(std::string_view line) {
+// Строка шага; не шаг — пусто. Клавиши — не больше max_walk.
+std::optional<ReplayStep> parse_step(std::string_view line, int max_walk) {
     const std::vector<std::string_view> f = split(line, ',');
     if (f.size() < 3) return std::nullopt;
     ReplayStep step;
@@ -74,10 +75,11 @@ std::optional<ReplayStep> parse_step(std::string_view line) {
         step.kind = ReplayStepKind::Update;
         step.time = step.at;
         step.point = {*x, *y};
-        // Клавиши хода 3D — пятым полем, когда нажаты (D-60).
+        // Клавиши хода 3D — пятым полем, когда нажаты (D-60); присед и
+        // прыжок — с версии 6 (D-68).
         if (f.size() == 5) {
             const std::optional<int> walk = parse_int(f[4]);
-            if (!walk || *walk < 1 || *walk > 15) return std::nullopt;
+            if (!walk || *walk < 1 || *walk > max_walk) return std::nullopt;
             step.walk = static_cast<std::uint8_t>(*walk);
         }
         return step;
@@ -195,7 +197,7 @@ std::optional<Replay> read_replay(std::string_view text) {
             replay.displays.push_back(*d);
             continue;
         }
-        std::optional<ReplayStep> step = parse_step(lines[i]);
+        std::optional<ReplayStep> step = parse_step(lines[i], v6 ? kWalkKeys : kWalkMoves);
         if (!step) return std::nullopt;
         replay.steps.push_back(*step);
     }

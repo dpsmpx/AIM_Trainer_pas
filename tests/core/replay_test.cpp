@@ -58,7 +58,7 @@ struct Played {
 // мимо и раньше времени; у замера на цвет — после показа сигнала, иногда
 // фальстарт. Замер идёт frames кадров, потом Esc, если ещё не кончился.
 Played play(int preset, Ending ending, int frames, std::uint32_t bot_seed, Field field = {},
-            int targets = 1, bool speedup = false) {
+            int targets = 1, bool speedup = false, bool crouch_jump = false) {
     Profile profile;
     testing::ScriptedRandom seeds;
     seeds.ints({123456, 654321});
@@ -105,6 +105,10 @@ Played play(int preset, Ending ending, int frames, std::uint32_t bot_seed, Field
                                                        kWalkRight | kWalkForward};
                 if (game_frames % 90 < 30)
                     walk = keys.at(static_cast<std::size_t>(game_frames / 90) % 4);
+                // Присед и прыжок (D-68): присед — треть времени, прыжок —
+                // нажатием раз в секунду.
+                if (crouch_jump && game_frames % 120 < 40) walk |= kWalkCrouch;
+                if (crouch_jump && game_frames % 60 < 2) walk |= kWalkJump;
             }
             cursor.x += (goal.x - cursor.x) * 0.3 + jitter(bot) * shake;
             cursor.y += (goal.y - cursor.y) * 0.3 + jitter(bot) * shake;
@@ -227,14 +231,38 @@ TEST(ReplayWalk, WalkingAndThreeEnemiesInTheYardReplaySame) {
     EXPECT_EQ(back.value_or(Replay{}).run.summary.options, p.summary.options);
 }
 
+TEST(ReplayWalk, CrouchAndJumpReplaySame) {
+    // Присед и прыжок (D-68): биты 16 и 32 в шаге кадра версии 6, реплей
+    // повторяет замер; в реплее версии 5 таких битов нет — испорченный.
+    const Played p = play(6, Ending::Time, 3000, 13U, {}, 1, false, true);
+    ASSERT_NE(p.replay, nullptr);
+    const std::vector<ReplayStep>& steps = p.replay->steps;
+    EXPECT_TRUE(std::any_of(steps.begin(), steps.end(),
+                            [](const ReplayStep& s) { return (s.walk & kWalkCrouch) != 0; }));
+    EXPECT_TRUE(std::any_of(steps.begin(), steps.end(),
+                            [](const ReplayStep& s) { return (s.walk & kWalkJump) != 0; }));
+    EXPECT_GT(p.summary.hits, 0);
+    expect_same(replay_summary(p.replay, ms(90'000)), p.summary);
+    const std::string text = write_replay(*p.replay);
+    const std::optional<Replay> back = read_replay(text);
+    ASSERT_TRUE(back.has_value());
+    EXPECT_EQ(back.value_or(Replay{}).steps, steps);
+    std::string v5 = text;
+    v5.replace(0, kReplayVersionLine.size() + 1 + kRunsHeader.size(),
+               std::string(kReplayVersionLineV5) + "\n" + std::string(kRunsHeaderV5));
+    drop_tail(v5, 6);
+    EXPECT_FALSE(read_replay(v5));
+}
+
 TEST(ReplayWalk, WalkIgnoredWithoutWalking) {
     // Без ходьбы (D-60) клавиши хода игрока не двигают.
     MeasureOptions o = preset_options(5, {});
     o.walking = false;
     testing::ScriptedRandom rng;
     Game g(o, rng, kT0);
-    g.update(kT0 + ms(500), {}, kWalkForward);
-    EXPECT_EQ(g.spot(), Spot{});
+    g.update(kT0 + ms(500), {}, kWalkForward | kWalkCrouch | kWalkJump);
+    EXPECT_EQ(g.spot(), Spot{}) << "и присед с прыжком (D-68) — тоже";
+    EXPECT_EQ(g.stance(), Stance{});
     o.walking = true;
     Game walking(o, rng, kT0);
     walking.update(kT0 + ms(500), {}, kWalkForward);
@@ -407,7 +435,7 @@ TEST(ReplayFile, BrokenLineRejectsReplay) {
     EXPECT_FALSE(read_replay(text + "u,5,x,1\n")) << "с пропуском шаг замер не повторит";
     EXPECT_FALSE(read_replay(text + "c,5,4,left,1\n"));
     EXPECT_FALSE(read_replay(text + "e,5,4,nope\n"));
-    EXPECT_FALSE(read_replay(text + "u,5,1,1,16\n")) << "клавиш хода — четыре";
+    EXPECT_FALSE(read_replay(text + "u,5,1,1,64\n")) << "клавиш хода, приседа и прыжка — шесть";
     EXPECT_FALSE(read_replay(text + "u,5,1,1,0\n")) << "без клавиш — четыре поля";
     EXPECT_FALSE(read_replay("# DP AIM Trainer replay v2\n"));
     EXPECT_FALSE(read_replay(""));
