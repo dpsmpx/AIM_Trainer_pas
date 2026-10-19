@@ -372,7 +372,7 @@ void Game::update(Nanoseconds now, Vec2 cursor, std::uint8_t walk) {
         }
 
         if (rules_.moves) target.move(dt);
-        if (rules_.hover && target.hover(cursor, dt)) {
+        if (rules_.hover && target.hover(cursor, dt, now)) {
             // Наведение — без множителя серии; попадания и выстрелы не
             // считаются: точность и реакция — меры щелчков.
             const int points = target.points(1.0);

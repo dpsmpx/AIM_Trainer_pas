@@ -147,6 +147,18 @@ TEST(TargetRadius, GrowingIsTriangle) {
     EXPECT_DOUBLE_EQ(t.radius_at(kT0 - 1), 0);
 }
 
+TEST(TargetRadius, DrawnRadiusIsWholePixels) {
+    // На экране — целые пиксели, половина — к чётному, как рисует программа:
+    // растущая цель в первые миллисекунды не нарисована.
+    ScriptedRandom rng;
+    const Target t = classic_at(400, 300, rng);
+    EXPECT_EQ(t.drawn_radius(kT0 + ms(5)), 0) << "0,4 px";
+    EXPECT_EQ(t.drawn_radius(kT0 + ms(6) + 250'000), 0) << "0,5 px — к чётному";
+    EXPECT_EQ(t.drawn_radius(kT0 + ms(7)), 1) << "0,56 px";
+    EXPECT_EQ(t.drawn_radius(kT0 + ms(500)), 40);
+    EXPECT_EQ(t.drawn_radius(kT0 + ms(995)), 0);
+}
+
 TEST(TargetRadius, FlickAndTrackingAreFullSizeAtOnce) {
     ScriptedRandom rng;
     rng.units({0.5}).ints({400, 300});
@@ -164,6 +176,9 @@ TEST(TargetHit, OnlyAfterShownAndWhileAlive) {
     Target t = classic_at(400, 300, rng);
     EXPECT_FALSE(t.hit({400, 300}, MouseButton::Left, kT0 + ms(500)).hit) << "ещё не показана";
     t.mark_shown(kT0, kT0 + ms(5));  // в кадре на момент появления радиус 0
+    EXPECT_FALSE(t.shown_at());
+    // Радиус 0,48 px: на экране цели нет — и реакция не отсюда (D-12).
+    t.mark_shown(kT0 + ms(6), kT0 + ms(8));
     EXPECT_FALSE(t.shown_at());
     t.mark_shown(kT0 + ms(16), kT0 + ms(20));
     ASSERT_TRUE(t.shown_at());
@@ -295,6 +310,19 @@ TEST(TargetMove, BouncesByOwnRadiusAboveHud) {
     }
 }
 
+TEST(TargetMove, BouncesBelowButtonsHint) {
+    // Кнопки «по цвету» с движением: цель не заходит под подсказку кнопок
+    // сверху — ни при появлении, ни при отскоке.
+    TargetRules rules = preset_rules(kTracking, 1000);
+    rules.top_reserve = kDualTopReserve;
+    ScriptedRandom rng;
+    rng.units({0.5, 0.75}).ints({400, 100, 119});  // вверх
+    Target t = Target::spawn(rules, 40, {0, 0}, false, kT0, rng);
+    t.move(ms(1000));
+    EXPECT_DOUBLE_EQ(t.center().y, 40 + kDualTopReserve);
+    EXPECT_GT(t.velocity().y, 0);
+}
+
 TEST(TargetField, SpawnAndBounceUseTheField) {
     // Поле во весь экран (D-52): цели — по всему полю, отскок — от его краёв.
     constexpr Field kBig{.w = 1600, .h = 900};
@@ -324,14 +352,26 @@ TEST(TargetField, SpawnAndBounceUseTheField) {
 TEST(TargetHover, CompletesAfterHoldAndDecaysTwiceAsFast) {
     ScriptedRandom rng;
     Target t = tracking_at(400, 300, 0.0, 60, rng);
-    EXPECT_FALSE(t.hover({400, 300}, ms(500)));
+    const Nanoseconds now = kT0 + ms(100);
+    EXPECT_FALSE(t.hover({400, 300}, ms(500), now));
     EXPECT_EQ(t.hover_progress(), ms(500));
-    EXPECT_FALSE(t.hover({0, 0}, ms(100)));
+    EXPECT_FALSE(t.hover({0, 0}, ms(100), now));
     EXPECT_EQ(t.hover_progress(), ms(300));
-    EXPECT_FALSE(t.hover({0, 0}, ms(1000)));
+    EXPECT_FALSE(t.hover({0, 0}, ms(1000), now));
     EXPECT_EQ(t.hover_progress(), 0U);
-    EXPECT_FALSE(t.hover({420, 300}, ms(899)));
-    EXPECT_TRUE(t.hover({420, 300}, ms(1)));
+    EXPECT_FALSE(t.hover({420, 300}, ms(899), now));
+    EXPECT_TRUE(t.hover({420, 300}, ms(1), now));
+}
+
+TEST(TargetHover, GrowingTargetCountsByItsRadiusNow) {
+    // Наведение с ростом («Свой набор»): на цели — в её радиусе сейчас, как
+    // CurrentRadius образца, а не в пике.
+    ScriptedRandom rng;
+    Target t = classic_at(400, 300, rng);
+    EXPECT_FALSE(t.hover({410, 300}, ms(16), kT0 + ms(50))) << "радиус 4 px, курсор — в 10";
+    EXPECT_EQ(t.hover_progress(), 0U);
+    EXPECT_FALSE(t.hover({410, 300}, ms(16), kT0 + ms(500))) << "радиус 40 px";
+    EXPECT_EQ(t.hover_progress(), ms(16));
 }
 
 }  // namespace

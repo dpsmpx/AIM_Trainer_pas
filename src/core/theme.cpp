@@ -101,11 +101,14 @@ std::optional<Rgba> parse_color(std::string_view text) {
 ParsedTheme read_theme(std::string_view text) {
     const std::vector<std::string_view> lines = split_lines(text);
     ParsedTheme parsed{.theme = kThemes.front().theme, .bad_lines = 0};
+    // Ключ строки «ключ=значение»; пробелы вокруг «=» — как у цветов.
+    const auto key_of = [](std::string_view line) { return trim(line.substr(0, line.find('='))); };
     // Основа — сперва: цвета поверх неё, где бы ни стояла строка base=.
     for (const std::string_view raw : lines) {
         const std::string_view line = trim(raw);
-        if (!line.starts_with("base=")) continue;
-        if (const BuiltinTheme* b = builtin_theme(trim(line.substr(5)))) {
+        const std::size_t eq = line.find('=');
+        if (eq == std::string_view::npos || key_of(line) != "base") continue;
+        if (const BuiltinTheme* b = builtin_theme(trim(line.substr(eq + 1)))) {
             parsed.theme = b->theme;
             parsed.base = b->id;
         } else {
@@ -115,7 +118,7 @@ ParsedTheme read_theme(std::string_view text) {
     for (const std::string_view raw : lines) {
         const std::string_view line = trim(raw);
         if (line.empty() || line.starts_with('#') || line.starts_with(';') ||
-            line.starts_with("base="))
+            (line.find('=') != std::string_view::npos && key_of(line) == "base"))
             continue;
         const std::size_t eq = line.find('=');
         const std::string_view key = trim(line.substr(0, eq));

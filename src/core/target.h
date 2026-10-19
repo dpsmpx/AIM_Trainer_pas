@@ -69,6 +69,9 @@ public:
     /// Радиус в момент t: растущей цели — треугольник 0 → пик → 0 за жизнь,
     /// остальным — пик; до появления и после жизни — 0.
     [[nodiscard]] double radius_at(Nanoseconds t) const;
+    /// Радиус на экране в момент t — целые пиксели, как рисует программа: 0 —
+    /// цель не нарисована (растущая — первые и последние миллисекунды жизни).
+    [[nodiscard]] int drawn_radius(Nanoseconds t) const;
     [[nodiscard]] bool alive_at(Nanoseconds t) const { return t < expires_at_; }
 
     /// Щелчок кнопкой button в точку p в момент t. Цель засчитывается, только
@@ -82,12 +85,13 @@ public:
     /// Движение: сдвиг за dt; от края окна и HUD отскакивает по своему радиусу.
     void move(Nanoseconds dt);
 
-    /// Наведение: курсор за dt. На цели наводка копится, вне — тает вдвое
-    /// быстрее; true — набрано kTrackingHold, цель засчитана.
-    bool hover(Vec2 cursor, Nanoseconds dt);
+    /// Наведение: курсор за dt до момента now. На цели — в её радиусе в now,
+    /// как у образца, — наводка копится, вне — тает вдвое быстрее; true —
+    /// набрано kTrackingHold, цель засчитана.
+    bool hover(Vec2 cursor, Nanoseconds dt, Nanoseconds now);
 
     /// Кадр, нарисованный на момент frame_time, показан в presented_at: если
-    /// цель в нём видна впервые — отсюда реакция (D-12).
+    /// цель в нём нарисована впервые (drawn_radius) — отсюда реакция (D-12).
     void mark_shown(Nanoseconds frame_time, Nanoseconds presented_at);
 
     [[nodiscard]] Vec2 center() const { return center_; }

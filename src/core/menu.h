@@ -95,8 +95,9 @@ public:
     void key(const KeyInput& key) override;
     void wheel(const WheelInput& wheel) override;
 
-    /// Профиль сменился (программа открыла другой файл).
-    void set_profile_number(int number) { profile_number_ = number; }
+    /// Профиль сменился (программа открыла другой файл): номер и выбранный
+    /// пункт — его.
+    void set_profile_number(int number);
     /// Редактор темы — на месте настроек (ответ на EditTheme): правится
     /// theme с основой base, запишется темой name; new_file — файла ещё нет.
     void open_theme_editor(const Theme& theme, std::string base, std::string name, bool new_file);

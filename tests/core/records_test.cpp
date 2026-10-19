@@ -76,13 +76,17 @@ TEST(Records, ReactionAverageSkipsRunsWithoutReactions) {
     ComboStats st = combo_stats(runs, screen, 50);
     EXPECT_EQ(st.average.runs, 2);
     EXPECT_DOUBLE_EQ(st.average.primary.value_or(0), 240);
+    // График — тоже без него: медиана пустого замера — не 0 мс.
+    EXPECT_EQ(recent_primary(runs, screen, 10), std::vector<double>{240});
     runs = {empty};
     st = combo_stats(runs, screen, 50);
     EXPECT_FALSE(st.average.primary.has_value());
+    EXPECT_TRUE(recent_primary(runs, screen, 10).empty());
     const MeasureOptions classic = preset_options(1, {});
     runs = {run(classic, 100), run(classic, 0, 0, 0)};
     EXPECT_DOUBLE_EQ(combo_stats(runs, classic, 50).average.primary.value_or(-1), 50)
         << "очки — по всем замерам";
+    EXPECT_EQ(recent_primary(runs, classic, 10), (std::vector<double>{100, 0}));
 }
 
 TEST(Records, AllCombosFreshFirst) {

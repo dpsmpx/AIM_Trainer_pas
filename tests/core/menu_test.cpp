@@ -100,6 +100,14 @@ TEST_F(MenuTest, QuitPlateClosesOnClickAndOnlyFromBareMenu) {
     EXPECT_EQ(menu_.click(click_at(center(preset_button(0, kLater)))), std::nullopt);
     EXPECT_FALSE(menu_.quit_asked());
     EXPECT_EQ(profile_.settings.menu_effects, effects);
+    // Любой кнопкой мыши — тоже (D-62: щелчок закрывает её, как Esc).
+    for (const MouseButton b : {MouseButton::Right, MouseButton::Middle, MouseButton::X1}) {
+        menu_.key({.key = Key::Escape, .time = kLater});
+        ASSERT_TRUE(menu_.quit_asked());
+        menu_.click(click_at({5, 5}, kLater, b));
+        EXPECT_FALSE(menu_.quit_asked());
+    }
+    EXPECT_EQ(profile_.settings.menu_effects, effects);
     // С открытой панелью Esc закрывает панель, а не спрашивает о выходе.
     menu_.click(click_at(center(mini_button(MiniButton::Help))));
     ASSERT_EQ(menu_.panel(), Panel::Help);
@@ -558,6 +566,11 @@ TEST_F(MenuTest, ProfilesSwitchOnlyToAnother) {
     ASSERT_TRUE(std::holds_alternative<SwitchProfile>(r[0]));
     EXPECT_EQ(std::get<SwitchProfile>(r[0]).number, 3);
     EXPECT_EQ(menu_.panel(), Panel::Profiles) << "панель остаётся";
+    // Программа открыла профиль 3 — выбранный пункт меню из него, не прежний.
+    menu_.hover(center(preset_button(1, kLater)), kLater);
+    profile_.preset = 4;
+    menu_.set_profile_number(3);
+    EXPECT_EQ(menu_.selected_preset(), 4);
     menu_.key({.key = Key::Escape, .time = kLater});
     EXPECT_EQ(menu_.panel(), Panel::None);
     // Щелчок по панели мимо строк её не закрывает, вне панели — закрывает.

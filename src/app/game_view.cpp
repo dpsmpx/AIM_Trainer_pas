@@ -44,7 +44,7 @@ void side_mark(Canvas& c, core::Rgba color, int x, int y, int r, int button) {
 // TCircle.Render.
 void render_target(Canvas& c, const core::Theme& theme, const core::Game& game,
                    const core::Target& t, core::Nanoseconds now) {
-    const int r = round_int(t.radius_at(now));
+    const int r = t.drawn_radius(now);
     if (r <= 0) return;
     const int x = round_int(t.center().x);
     const int y = round_int(t.center().y);

@@ -22,6 +22,8 @@ inline constexpr int kMaxAverageRuns = 500;
 /// реакции (меньше — лучше), у остальных — очки (больше — лучше).
 [[nodiscard]] bool lower_is_better(const MeasureOptions& options);
 [[nodiscard]] double primary_value(const GameSummary& summary);
+/// Главная мера есть: у замера реакции — только с реакциями (D-59).
+[[nodiscard]] bool has_primary(const GameSummary& summary);
 /// Замер годится в рекорд: по реакции — от kRecordMinShots выстрелов и с
 /// попаданиями (D-13); по очкам — с очками.
 [[nodiscard]] bool counts_for_record(const GameSummary& summary);
@@ -57,7 +59,8 @@ ComboStats combo_stats(const std::vector<RunRecord>& runs, const MeasureOptions&
 /// Рекорды всех наборов истории, свежие первыми.
 std::vector<ComboStats> all_combo_stats(const std::vector<RunRecord>& runs, int average_runs);
 
-/// Главные меры последних count замеров набора, старые первыми, — график.
+/// Главные меры последних count замеров набора с ними (has_primary), старые
+/// первыми, — график.
 std::vector<double> recent_primary(const std::vector<RunRecord>& runs,
                                    const MeasureOptions& options, std::size_t count);
 

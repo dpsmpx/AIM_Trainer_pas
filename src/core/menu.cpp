@@ -38,6 +38,11 @@ Nanoseconds Menu::since_entered(Nanoseconds t) const {
     return t > entered_at_ ? t - entered_at_ : 0;
 }
 
+void Menu::set_profile_number(int number) {
+    profile_number_ = number;
+    selected_ = std::clamp(profile_.preset, 0, kMenuItems - 1);
+}
+
 void Menu::close_tutorial() {
     tutorial_ = false;
     profile_.tutorial_seen = true;
@@ -110,13 +115,14 @@ void Menu::click_settings(Vec2 p) {
 }
 
 std::optional<MeasureOptions> Menu::click(const ClickInput& click) {
-    // Меню читает только ЛКМ, как образец.
-    if (click.button != MouseButton::Left) return std::nullopt;
-    // Плашка «Выйти?» (D-62): щелчок — обратно в меню, дальше не идёт.
+    // Плашка «Выйти?» (D-62): щелчок любой кнопкой — обратно в меню, дальше
+    // не идёт.
     if (quit_asked_) {
         quit_asked_ = false;
         return std::nullopt;
     }
+    // Меню читает только ЛКМ, как образец.
+    if (click.button != MouseButton::Left) return std::nullopt;
     const Vec2 p = click.position;
     // Туториал — прежде всего: щелчок листает, на последнем шаге закрывает.
     if (tutorial_) {

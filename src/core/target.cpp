@@ -63,6 +63,10 @@ double Target::radius_at(Nanoseconds t) const {
     return std::max(0.0, peak * rise);
 }
 
+int Target::drawn_radius(Nanoseconds t) const {
+    return round_half_even(radius_at(t));
+}
+
 HitInfo Target::hit(Vec2 p, MouseButton button, Nanoseconds t) const {
     HitInfo info;
     if (!shown_at_ || t < *shown_at_ || !alive_at(t)) return info;
@@ -91,12 +95,12 @@ void Target::move(Nanoseconds dt) {
     const double s = seconds(dt);
     center_.x += velocity_.x * s;
     center_.y += velocity_.y * s;
-    // Граница — по своему радиусу и выше HUD: цель целиком на поле (AUD-18,
-    // D-52).
+    // Граница — по своему радиусу, ниже подсказки кнопок и выше HUD: цель
+    // целиком на поле и не под надписями, как при появлении (AUD-18, D-52).
     const auto r = static_cast<double>(peak_radius_);
     const double left = r;
     const double right = rules_.field.w - r;
-    const double top = r;
+    const double top = r + rules_.top_reserve;
     const double bottom = rules_.field.h - r - kHudReserve;
     if (center_.x < left) velocity_.x = std::abs(velocity_.x);
     if (center_.x > right) velocity_.x = -std::abs(velocity_.x);
@@ -106,9 +110,9 @@ void Target::move(Nanoseconds dt) {
     center_.y = std::clamp(center_.y, top, bottom);
 }
 
-bool Target::hover(Vec2 cursor, Nanoseconds dt) {
+bool Target::hover(Vec2 cursor, Nanoseconds dt, Nanoseconds now) {
     const double dist = std::hypot(cursor.x - center_.x, cursor.y - center_.y);
-    if (dist <= static_cast<double>(peak_radius_)) {
+    if (dist <= radius_at(now)) {
         hover_ += dt;
     } else {
         hover_ = hover_ > 2 * dt ? hover_ - 2 * dt : 0;
@@ -117,7 +121,7 @@ bool Target::hover(Vec2 cursor, Nanoseconds dt) {
 }
 
 void Target::mark_shown(Nanoseconds frame_time, Nanoseconds presented_at) {
-    if (!shown_at_ && radius_at(frame_time) > 0.0) shown_at_ = presented_at;
+    if (!shown_at_ && drawn_radius(frame_time) > 0) shown_at_ = presented_at;
 }
 
 }  // namespace aim::core

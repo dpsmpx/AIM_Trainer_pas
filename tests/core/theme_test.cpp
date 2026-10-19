@@ -46,6 +46,15 @@ TEST(Theme, DefaultBaseIsDarkAndBadBaseCounts) {
     EXPECT_EQ(t.theme.background, kThemes.front().theme.background);
 }
 
+TEST(Theme, BaseWithSpacesLikeColors) {
+    // «base = neon» — как «text = #…»: пробелы вокруг «=» не мешают.
+    const ParsedTheme t = read_theme("base = neon\nbackground = #000000\n");
+    EXPECT_EQ(t.bad_lines, 0);
+    EXPECT_EQ(t.base, kThemes.at(1).id);
+    EXPECT_EQ(t.theme.accent, kThemes.at(1).theme.accent);
+    EXPECT_EQ(t.theme.background, (Rgba{0, 0, 0, 255}));
+}
+
 TEST(Theme, SampleHasEveryKeyAndReadsBack) {
     std::set<std::string_view> keys;
     for (const ThemeKey& k : kThemeKeys)

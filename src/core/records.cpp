@@ -17,6 +17,10 @@ double primary_value(const GameSummary& summary) {
                                             : static_cast<double>(summary.score);
 }
 
+bool has_primary(const GameSummary& summary) {
+    return !lower_is_better(summary.options) || summary.hits > 0;
+}
+
 bool counts_for_record(const GameSummary& summary) {
     if (!lower_is_better(summary.options)) return summary.score > 0;
     return summary.shots >= kRecordMinShots && summary.hits > 0;
@@ -45,7 +49,7 @@ Averages average_of(const std::vector<RunRecord>& runs, const std::vector<std::s
         avg.accuracy += s.accuracy;
         avg.precision += s.precision;
         // Замер реакции без реакций медианы не имеет (D-59).
-        if (!lower_is_better(s.options) || s.hits > 0) {
+        if (has_primary(s)) {
             ++with_primary;
             primary += primary_value(s);
         }
@@ -117,7 +121,8 @@ std::vector<double> recent_primary(const std::vector<RunRecord>& runs,
     const std::string key = options_key(options);
     std::vector<double> out;
     for (auto it = runs.rbegin(); it != runs.rend() && out.size() < count; ++it)
-        if (options_key(it->summary.options) == key) out.push_back(primary_value(it->summary));
+        if (options_key(it->summary.options) == key && has_primary(it->summary))
+            out.push_back(primary_value(it->summary));
     std::reverse(out.begin(), out.end());
     return out;
 }
