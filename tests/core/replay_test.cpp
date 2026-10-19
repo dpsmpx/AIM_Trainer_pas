@@ -167,9 +167,10 @@ void drop_tail(std::string& text, int fields) {
     text.erase(cut, text.find('\n', from) - cut);
 }
 
-// Строка замера без концов версий 6 (D-83) и 5 (D-75) — как у версии 4.
+// Строка замера без концов версий 6 (D-83, D-86) и 5 (D-75) — как у
+// версии 4.
 void drop_net_tail(std::string& text) {
-    drop_tail(text, 3 + 5);
+    drop_tail(text, 6 + 5);
 }
 
 void expect_same(const GameSummary& a, const GameSummary& b) {
@@ -376,16 +377,17 @@ TEST(ReplayFile, RoundTrip) {
     EXPECT_EQ(back.steps, r.steps) << "вещественные — точно, отрицательное время — как было";
     EXPECT_EQ(back.displays, r.displays);
     EXPECT_EQ(run_line(back.run), run_line(r.run));
-    // Реплей версии 5 — строка замера без пустых проб (D-83), шаги вывода
-    // кадра те же.
+    // Реплей версии 5 — строка замера без пустых проб и подсказки (D-83,
+    // D-86), шаги вывода кадра те же.
     std::string v5 = text;
     v5.replace(0, kReplayVersionLine.size() + 2 + kRunsHeader.size(),
                std::string(kReplayVersionLineV5) + "\r\n" + std::string(kRunsHeaderV5));
-    drop_tail(v5, 3);
+    drop_tail(v5, 6);
     const std::optional<Replay> five = read_replay(v5);
     ASSERT_TRUE(five.has_value());
     EXPECT_EQ(five.value_or(Replay{}).displays, r.displays);
     EXPECT_FALSE(five.value_or(Replay{}).run.summary.options.catch_trials);
+    EXPECT_FALSE(five.value_or(Replay{}).run.summary.options.cue);
     // Шаг вывода в реплее версии 4 — не тот формат; вывод раньше показа —
     // испорченная строка.
     std::string v4 = text;

@@ -154,6 +154,11 @@ TEST(ParseFuzz, Runs) {
     r.summary.catch_trials = 3;
     r.summary.catch_clicks = 1;
     csv += run_line(r) + "\n";
+    // И с подсказкой (D-86).
+    r.summary.options.cue = true;
+    r.summary.cue_false = 2;
+    r.summary.cue_false_clicks = 1;
+    csv += run_line(r) + "\n";
     Mutator mutate(3);
     for (int i = 0; i < kRounds; ++i) {
         std::size_t skipped = 0;

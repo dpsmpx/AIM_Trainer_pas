@@ -58,6 +58,11 @@ inline constexpr Nanoseconds kScreenMaxDelay = ms(3000);
 /// сигнала — щелчок в нём «в пустой пробе»; затем новая проба.
 inline constexpr double kCatchShare = 0.1;
 inline constexpr Nanoseconds kCatchWindow = ms(1500);
+/// Подсказка (D-86): рамка за kCueMinLead…kCueMaxLead до сигнала; доля
+/// ложных — сигнала за ними нет, после окна kCatchWindow — новая проба.
+inline constexpr Nanoseconds kCueMinLead = ms(500);
+inline constexpr Nanoseconds kCueMaxLead = ms(1000);
+inline constexpr double kCueFalseShare = 0.2;
 
 struct MeasureOptions {
     Stimulus stimulus = Stimulus::Target;
@@ -79,6 +84,7 @@ struct MeasureOptions {
     Range range = Range::Any;      ///< дальность на площадке (D-61)
     bool walking = true;           ///< ходьба WASD в 3D (D-60)
     bool catch_trials = false;     ///< пустые пробы у смены цвета (D-83)
+    bool cue = false;              ///< подсказка перед сменой цвета (D-86)
 
     friend bool operator==(const MeasureOptions&, const MeasureOptions&) = default;
 };
@@ -87,14 +93,14 @@ struct MeasureOptions {
 /// одинаковые по сути замеры дают один набор. Смена цвета — без цели и её
 /// опций; выглядывание — только движение, жизнь цели (сколько противник на
 /// виду), окончание и ускорение; наведение — без кнопок и бомб; окончание
-/// по жизням — без времени, по времени — без жизней и ускорения; пустые пробы —
-/// только у смены цвета.
+/// по жизням — без времени, по времени — без жизней и ускорения; пустые пробы и
+/// подсказка — только у смены цвета.
 MeasureOptions normalized(const MeasureOptions& options);
 
 /// Ключ набора: одна строка из нормализованных опций — рекорд и среднее
 /// считаются по ней (D-38). Число целей больше одной и ускорение — в конце
 /// ключа, только когда заданы: ключи прежних наборов не меняются (D-56,
-/// D-57); так же пустые пробы (D-83).
+/// D-57); так же пустые пробы (D-83) и подсказка (D-86).
 std::string options_key(const MeasureOptions& options);
 
 /// Параметры замера для игрока, по одному на строку: «Стимул: цель», …
@@ -154,18 +160,19 @@ enum class OptionRow : std::uint8_t {
     Targets,  ///< целей сразу (D-56); у 3D — противников
     Walking,  ///< 3D: ходьба WASD (D-60)
     Catch,    ///< смена цвета: пустые пробы (D-83)
+    Cue,      ///< смена цвета: подсказка перед сигналом (D-86)
     Ending,   ///< по жизням или по времени
     Amount,   ///< жизни или секунды — по окончанию
     Speedup,  ///< ускорение по попаданиям (D-57)
 };
-inline constexpr int kOptionRows = 16;
+inline constexpr int kOptionRows = 17;
 /// Строк конструктора на экране — не больше: видны только те, что
 /// относятся к замеру (shown_rows).
 inline constexpr int kShownRowsMax = 12;
 
 /// Строка влияет на замер (как в normalized): у смены цвета нет цели и её
 /// опций, у наведения — кнопок и бомб, у окончания по времени — ускорения;
-/// пустые пробы — только у смены цвета.
+/// пустые пробы и подсказка — только у смены цвета.
 /// Остальные не правятся.
 bool option_applies(const MeasureOptions& options, OptionRow row);
 /// Строки конструктора на экране по порядку — те, что относятся к замеру.

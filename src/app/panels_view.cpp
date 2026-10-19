@@ -440,6 +440,9 @@ void render_history(Canvas& c, const core::Theme& th, const core::Profile& profi
             // Пустые пробы (D-83): сколько их было и щелчков в них.
             if (g.options.catch_trials)
                 text += core::trf(", пустых {} (щелчков {})", g.catch_trials, g.catch_clicks);
+            // Ложные подсказки (D-86).
+            if (g.options.cue)
+                text += core::trf(", ложных {} (щелчков {})", g.cue_false, g.cue_false_clicks);
         } else {
             text += core::trf("{} очков, {}%, {:.0f} мс", g.score, one_decimal(g.accuracy),
                               g.avg_net_ms);

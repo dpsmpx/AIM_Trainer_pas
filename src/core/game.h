@@ -90,6 +90,8 @@ struct GameSummary {
     double precision = 0.0;  ///< средняя точность попаданий, %
     int catch_trials = 0;  ///< пустых проб (D-83): сигнал так и не загорелся
     int catch_clicks = 0;  ///< щелчков в окне пустой пробы — тоже фальстарты
+    int cue_false = 0;  ///< ложных подсказок (D-86): рамка была, сигнала нет
+    int cue_false_clicks = 0;  ///< щелчков после ложной подсказки — фальстарты
     int duration_ms = 0;  ///< от начала до конца замера
     EndReason end = EndReason::None;
     std::vector<double> reactions_ms;  ///< все реакции замера, по порядку
@@ -159,11 +161,17 @@ public:
     /// ускорения — 0.
     [[nodiscard]] int speed_step() const;
     /// Замер на цвет: окно в момент t — уже другого цвета; в пустой пробе
-    /// (D-83) — нет.
-    [[nodiscard]] bool signal_lit(Nanoseconds t) const { return !catch_ && t >= signal_at_; }
+    /// (D-83) и после ложной подсказки (D-86) — нет.
+    [[nodiscard]] bool signal_lit(Nanoseconds t) const { return !no_signal() && t >= signal_at_; }
+    /// Замер на цвет с подсказкой (D-86): рамка видна в момент t — от
+    /// подсказки до сигнала, у ложной — до конца её окна.
+    [[nodiscard]] bool cue_lit(Nanoseconds t) const;
     /// Пустых проб (D-83), до которых дошёл замер, и щелчков в них.
     [[nodiscard]] int catch_trials() const { return catch_trials_; }
     [[nodiscard]] int catch_clicks() const { return catch_clicks_; }
+    /// Ложных подсказок (D-86), до которых дошёл замер, и щелчков после них.
+    [[nodiscard]] int cue_false() const { return cue_false_; }
+    [[nodiscard]] int cue_false_clicks() const { return cue_false_clicks_; }
 
     [[nodiscard]] int score() const { return score_; }
     [[nodiscard]] int hits() const { return hits_; }
@@ -206,9 +214,12 @@ private:
     /// противника (kScreenMinDelay…kScreenMaxDelay).
     Nanoseconds after_pause(Nanoseconds from);
     void next_signal(Nanoseconds from);
-    /// Пустая проба (D-83) к моменту t: дошёл до несостоявшегося сигнала —
-    /// проба в счёт, кончилось её окно — новая проба.
+    /// Проба без сигнала — пустая (D-83) или с ложной подсказкой (D-86) — к
+    /// моменту t: дошёл до несостоявшегося сигнала (у ложной — до
+    /// подсказки) — проба в счёт, кончилось её окно — новая проба.
     void advance_catch(Nanoseconds t);
+    /// Сигнала в этой пробе не будет.
+    [[nodiscard]] bool no_signal() const { return catch_ || false_cue_; }
     void lose_life(Nanoseconds at);
     void end(EndReason why, Nanoseconds at);
     void record_miss(Vec2 point);
@@ -241,11 +252,16 @@ private:
     // Замер на цвет: когда окно сменит цвет и когда это показано.
     Nanoseconds signal_at_ = 0;
     std::optional<Nanoseconds> signal_shown_;
-    // Пустая проба (D-83): сигнала не будет; в счёт ли она уже.
+    // Пустая проба (D-83), подсказка и ложная ли она (D-86); в счёт ли
+    // проба без сигнала уже.
     bool catch_ = false;
-    bool catch_counted_ = false;
+    std::optional<Nanoseconds> cue_at_;
+    bool false_cue_ = false;
+    bool empty_counted_ = false;
     int catch_trials_ = 0;
     int catch_clicks_ = 0;
+    int cue_false_ = 0;
+    int cue_false_clicks_ = 0;
     // 3D (D-58, D-60, D-61): противники, взгляд и место игрока.
     std::vector<Enemy3D> enemies_;
     View view_;

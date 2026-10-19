@@ -15,13 +15,13 @@ namespace {
 // Полей в строке: версия 1 — без поля замера, версия 2 — с ним (D-52),
 // версия 3 — ещё число целей и ускорение (D-56, D-57), версия 4 — ещё
 // опции 3D (D-60, D-61), версия 5 — ещё чистая реакция и вычет (D-75),
-// версия 6 — ещё пустые пробы (D-83).
+// версия 6 — ещё пустые пробы и подсказка (D-83, D-86).
 constexpr std::size_t kRunFieldsV1 = 27;
 constexpr std::size_t kRunFieldsV2 = 29;
 constexpr std::size_t kRunFieldsV3 = 31;
 constexpr std::size_t kRunFieldsV4 = 34;
 constexpr std::size_t kRunFieldsV5 = 39;
-constexpr std::size_t kRunFields = 42;
+constexpr std::size_t kRunFields = 45;
 // Вычет вывода кадра у реакции — не больше этого: дольше — испорченная
 // строка (D-75; вывод — несколько обновлений монитора).
 constexpr double kMaxDeductionMs = 1000.0;
@@ -90,7 +90,7 @@ std::string run_line(const RunRecord& run) {
     return std::format(
         "{:04}-{:02}-{:02},{:02}:{:02}:{:02},{},{},{},{},{},{},{},{},{},{},{},{},"
         "{},{},{},{},{},{},{},{:.2f},{:.2f},{:.2f},{:.2f},{},{},{},{},{},{},{},{},{},"
-        "{:.2f},{:.2f},{},{:.2f},{:.4f},{},{},{}",
+        "{:.2f},{:.2f},{},{:.2f},{:.4f},{},{},{},{},{},{}",
         w.year, w.month, w.day, w.hour, w.minute, w.second, s.seed, stimulus_word(o.stimulus),
         action_word(o.action), buttons_word(o.buttons), o.moving ? 1 : 0, o.grows ? "grow" : "full",
         o.bombs ? 1 : 0, o.target_size, o.lifetime_ms, ending_word(o.ending), o.lives, o.duration_s,
@@ -98,7 +98,8 @@ std::string run_line(const RunRecord& run) {
         s.precision, s.avg_reaction_ms, s.median_reaction_ms, s.duration_ms, end_word(s.end),
         s.field.w, s.field.h, o.targets, o.speedup ? 1 : 0, arena_word(o.arena),
         range_word(o.range), o.walking ? 1 : 0, s.avg_net_ms, s.median_net_ms, s.display_hits,
-        s.display_ms, s.input_ms, o.catch_trials ? 1 : 0, s.catch_trials, s.catch_clicks);
+        s.display_ms, s.input_ms, o.catch_trials ? 1 : 0, s.catch_trials, s.catch_clicks,
+        o.cue ? 1 : 0, s.cue_false, s.cue_false_clicks);
 }
 
 std::optional<RunRecord> parse_run_line(std::string_view line) {
@@ -139,18 +140,28 @@ std::optional<RunRecord> parse_run_line(std::string_view line) {
         range = *r;
         walking = *walk;
     }
-    // До версии 6 — без пустых проб (D-83).
+    // До версии 6 — без пустых проб (D-83) и подсказки (D-86).
     bool catch_trials = false;
     int catch_count = 0;
     int catch_clicks = 0;
+    bool cue = false;
+    int cue_false = 0;
+    int cue_clicks = 0;
     if (f.size() >= kRunFields) {
         const auto flag = parse_flag(f[39], "1", "0");
         const auto count = parse_int(f[40]);
         const auto clicks = parse_int(f[41]);
-        if (!flag || !count || !clicks) return std::nullopt;
+        const auto cue_flag = parse_flag(f[42], "1", "0");
+        const auto cue_count = parse_int(f[43]);
+        const auto cue_after = parse_int(f[44]);
+        if (!flag || !count || !clicks || !cue_flag || !cue_count || !cue_after)
+            return std::nullopt;
         catch_trials = *flag;
         catch_count = *count;
         catch_clicks = *clicks;
+        cue = *cue_flag;
+        cue_false = *cue_count;
+        cue_clicks = *cue_after;
     }
     RunRecord run;
     const auto when = parse_when(f[0], f[1]);
@@ -211,17 +222,20 @@ std::optional<RunRecord> parse_run_line(std::string_view line) {
                                  .arena = arena,
                                  .range = range,
                                  .walking = walking,
-                                 .catch_trials = catch_trials};
+                                 .catch_trials = catch_trials,
+                                 .cue = cue};
     // Опции вне границ конструктора — испорченная строка: зажатые в
     // границы, они попали бы в рекорды чужого набора (AUD-50); у 3D
     // противников — не больше kMaxEnemies (D-61).
     if (MeasureOptions bounds = written; reset_out_of_range(bounds) > 0) return std::nullopt;
     if (written.stimulus == Stimulus::Peek && written.targets > kMaxEnemies) return std::nullopt;
-    // Пустые пробы — только у смены цвета и с опцией; щелчки в них —
-    // фальстарты (D-83).
-    if (catch_trials && written.stimulus != Stimulus::Screen) return std::nullopt;
-    if (catch_count < 0 || catch_clicks < 0 || catch_clicks > *misses ||
-        (!catch_trials && (catch_count > 0 || catch_clicks > 0)))
+    // Пустые пробы и подсказка — только у смены цвета и с опцией; щелчки в
+    // пустых пробах и после ложных подсказок — фальстарты (D-83, D-86).
+    if ((catch_trials || cue) && written.stimulus != Stimulus::Screen) return std::nullopt;
+    if (catch_count < 0 || catch_clicks < 0 || cue_false < 0 || cue_clicks < 0 ||
+        catch_clicks + cue_clicks > *misses ||
+        (!catch_trials && (catch_count > 0 || catch_clicks > 0)) ||
+        (!cue && (cue_false > 0 || cue_clicks > 0)))
         return std::nullopt;
     s.options = normalized(written);
     s.score = *score;
@@ -243,6 +257,8 @@ std::optional<RunRecord> parse_run_line(std::string_view line) {
     s.median_net_ms = *med;
     s.catch_trials = catch_count;
     s.catch_clicks = catch_clicks;
+    s.cue_false = cue_false;
+    s.cue_false_clicks = cue_clicks;
     if (f.size() >= kRunFieldsV5) {
         const auto net_avg = parse_real(f[34]);
         const auto net_med = parse_real(f[35]);

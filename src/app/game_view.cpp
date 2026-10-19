@@ -232,6 +232,15 @@ void render_game(Canvas& c, const core::Theme& theme, const core::Game& game, Ef
     } else {
         // Замер на цвет: окно целиком — фон или сигнал (D-37).
         c.clear(screen && game.signal_lit(now) ? theme.signal : theme.background);
+        if (screen && game.cue_lit(now)) {
+            // Подсказка (D-86): рамка по краю поля перед сигналом.
+            const core::Field f = game.field();
+            constexpr int kCueFrame = 12;
+            c.fill_rect(0, 0, f.w, kCueFrame, theme.cue);
+            c.fill_rect(0, f.h - kCueFrame, f.w, f.h, theme.cue);
+            c.fill_rect(0, kCueFrame, kCueFrame, f.h - kCueFrame, theme.cue);
+            c.fill_rect(f.w - kCueFrame, kCueFrame, f.w, f.h - kCueFrame, theme.cue);
+        }
         if (!screen) {
             trail.render(c, theme);
             for (const core::Target& t : game.targets())
@@ -344,9 +353,12 @@ void render_measures(Canvas& c, const core::Theme& theme, const core::Game& game
         deduction(true);
         row(core::trf("Реакций: {}", s.hits));
         row(core::trf("Фальстартов: {}", s.misses));
-        // Пустые пробы (D-83): щелчки в них — из числа фальстартов.
+        // Пустые пробы (D-83) и ложные подсказки (D-86): щелчки в них — из
+        // числа фальстартов.
         if (o.catch_trials)
             row(core::trf("Пустых проб: {}, щелчков в них: {}", s.catch_trials, s.catch_clicks));
+        if (o.cue)
+            row(core::trf("Ложных подсказок: {}, щелчков: {}", s.cue_false, s.cue_false_clicks));
     } else {
         row(core::trf("Очки: {}", s.score));
         row(core::trf("Точность: {}%", one_decimal(s.accuracy)));

@@ -123,22 +123,40 @@ Nanoseconds Game::after_pause(Nanoseconds from) {
 void Game::next_signal(Nanoseconds from) {
     signal_at_ = after_pause(from);
     signal_shown_.reset();
-    // Пустая ли проба (D-83) — шаг генератора только с опцией: без неё
-    // прежние реплеи идут прежними шагами.
+    // Пустая ли проба (D-83), когда подсказка и ложная ли она (D-86) —
+    // шаги генератора только с опциями: без них прежние реплеи идут
+    // прежними шагами. У пустой пробы подсказки нет.
     catch_ = options_.catch_trials && rng_.unit() < kCatchShare;
-    catch_counted_ = false;
+    cue_at_.reset();
+    false_cue_ = false;
+    if (options_.cue && !catch_) {
+        const int lead = rng_.between(static_cast<int>(kCueMinLead / ms(1)),
+                                      static_cast<int>(kCueMaxLead / ms(1)));
+        cue_at_ = signal_at_ - ms(static_cast<std::uint64_t>(lead));
+        false_cue_ = rng_.unit() < kCueFalseShare;
+    }
+    empty_counted_ = false;
 }
 
 void Game::advance_catch(Nanoseconds t) {
-    while (catch_ && t >= signal_at_) {
-        if (!catch_counted_) {
-            ++catch_trials_;
-            catch_counted_ = true;
+    while (no_signal()) {
+        // Ложная подсказка — в счёте с её показа, пустая проба — с
+        // несостоявшегося сигнала.
+        const Nanoseconds counts_at = false_cue_ ? cue_at_.value_or(signal_at_) : signal_at_;
+        if (t < counts_at) return;
+        if (!empty_counted_) {
+            ++(false_cue_ ? cue_false_ : catch_trials_);
+            empty_counted_ = true;
         }
         const Nanoseconds closes = signal_at_ + kCatchWindow;
         if (t < closes) return;
         next_signal(closes);
     }
+}
+
+bool Game::cue_lit(Nanoseconds t) const {
+    if (!cue_at_ || t < *cue_at_ || signal_lit(t)) return false;
+    return !no_signal() || t < signal_at_ + kCatchWindow;
 }
 
 void Game::next_peek(std::size_t slot, Nanoseconds from) {
@@ -312,8 +330,10 @@ void Game::click_screen(MouseButton button, Vec2 point, Nanoseconds t) {
     advance_catch(t);
     if (!signal_shown_ || t < *signal_shown_) {
         // Фальстарт: щелчок раньше, чем смена цвета показана (D-12); в окне
-        // пустой пробы — ещё и щелчок в ней (D-83).
+        // пустой пробы — ещё и щелчок в ней (D-83), после ложной подсказки —
+        // щелчок по ложной (D-86).
         if (catch_ && t >= signal_at_) ++catch_clicks_;
+        if (false_cue_ && cue_at_ && t >= *cue_at_) ++cue_false_clicks_;
         combo_ = 0;
         ++misses_;
         events_.push_back({.kind = GameEventKind::FalseStart,
@@ -573,6 +593,8 @@ GameSummary Game::summary() const {
     s.precision = precision();
     s.catch_trials = catch_trials_;
     s.catch_clicks = catch_clicks_;
+    s.cue_false = cue_false_;
+    s.cue_false_clicks = cue_false_clicks_;
     s.end = end_;
     const Nanoseconds until = over() ? ended_at_ : last_update_;
     s.duration_ms = static_cast<int>((until > start_ ? until - start_ : 0) / ms(1));

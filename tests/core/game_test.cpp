@@ -459,15 +459,20 @@ TEST(GameCatch, ClickAfterWindowBeforeUpdateBelongsToNextTrial) {
     EXPECT_EQ(g.misses(), 1);
 }
 
-// Считает обращения к unit(): шаг генератора «пустая ли» — только с опцией.
+// Считает обращения к генератору: шаги «пустая ли» (D-83) и «когда и
+// ложная ли подсказка» (D-86) — только с опцией.
 class CountingRandom final : public Random {
 public:
     double unit() override {
         ++units;
         return 0.5;
     }
-    int between(int lo, int /*hi*/) override { return lo; }
+    int between(int lo, int /*hi*/) override {
+        ++betweens;
+        return lo;
+    }
     int units = 0;
+    int betweens = 0;
 };
 
 TEST(GameCatch, WithoutOptionRandomStepsAreTheSame) {
@@ -506,6 +511,142 @@ TEST(GameCatch, AboutOneTrialInTen) {
     EXPECT_EQ(g.misses(), 0);
     EXPECT_GE(g.catch_trials(), 160);
     EXPECT_LE(g.catch_trials(), 240);
+}
+
+// ---- Подсказка перед сменой цвета (D-86) ----
+
+MeasureOptions with_cue() {
+    MeasureOptions o = preset(kScreen);
+    o.cue = true;
+    o.ending = Ending::Lives;
+    o.lives = 5;
+    return o;
+}
+
+TEST(GameCue, FrameBeforeSignalReactionFromSignal) {
+    ScriptedRandom rng;
+    rng.ints({2000, 700});  // пауза, подсказка за 0,7 с до сигнала
+    rng.units({0.5});       // подсказка настоящая
+    Game g(with_cue(), rng, kT0);
+    EXPECT_FALSE(g.cue_lit(kT0 + ms(1299)));
+    EXPECT_TRUE(g.cue_lit(kT0 + ms(1300)));
+    EXPECT_FALSE(g.signal_lit(kT0 + ms(1999)));
+    EXPECT_TRUE(g.signal_lit(kT0 + ms(2000)));
+    EXPECT_FALSE(g.cue_lit(kT0 + ms(2000))) << "с сигналом рамка гаснет";
+    g.frame_presented(kT0 + ms(2000), kT0 + ms(2002));
+    g.click(MouseButton::Left, {10, 10}, kT0 + ms(2252));
+    EXPECT_EQ(g.hits(), 1);
+    EXPECT_EQ(g.reactions().back(), ms(250)) << "реакция — от показа сигнала, не подсказки";
+    EXPECT_EQ(g.cue_false(), 0);
+    EXPECT_EQ(g.misses(), 0);
+}
+
+TEST(GameCue, FalseCueHasNoSignalClickAfterItIsFalseStart) {
+    ScriptedRandom rng;
+    rng.ints({2000, 600, 1500, 800});
+    rng.units({0.1, 0.9});  // первая подсказка ложная (< 20 %), вторая — нет
+    Game g(with_cue(), rng, kT0);
+    g.update(kT0 + ms(1399), {});
+    EXPECT_EQ(g.cue_false(), 0);
+    g.update(kT0 + ms(1400), {});
+    EXPECT_TRUE(g.cue_lit(kT0 + ms(1400)));
+    EXPECT_EQ(g.cue_false(), 1) << "ложная — в счёте с показа";
+    EXPECT_FALSE(g.signal_lit(kT0 + ms(2500))) << "за ложной подсказкой сигнала нет";
+    EXPECT_TRUE(g.cue_lit(kT0 + ms(2500))) << "рамка — до конца окна";
+    g.click(MouseButton::Left, {10, 10}, kT0 + ms(2600));
+    EXPECT_EQ(g.misses(), 1);
+    EXPECT_EQ(g.cue_false_clicks(), 1);
+    EXPECT_EQ(g.lives_left(), 4) << "щелчок после ложной — фальстарт";
+    EXPECT_EQ(g.take_events().at(0).kind, GameEventKind::FalseStart);
+    // После фальстарта — новая проба: рамка погасла, подсказка настоящая.
+    EXPECT_FALSE(g.cue_lit(kT0 + ms(2700)));
+    EXPECT_TRUE(g.cue_lit(kT0 + ms(3300)));
+    EXPECT_TRUE(g.signal_lit(kT0 + ms(4100)));
+    const GameSummary s = g.summary();
+    EXPECT_EQ(s.cue_false, 1);
+    EXPECT_EQ(s.cue_false_clicks, 1);
+}
+
+TEST(GameCue, FalseCueWindowEndsThenNewTrial) {
+    // Окно ложной подсказки — до несостоявшегося сигнала и ещё kCatchWindow.
+    ScriptedRandom rng;
+    rng.ints({2000, 600, 1000, 500});
+    rng.units({0.0, 0.9});
+    Game g(with_cue(), rng, kT0);
+    g.update(kT0 + ms(3499), {});
+    EXPECT_TRUE(g.cue_lit(kT0 + ms(3499)));
+    g.update(kT0 + ms(3500), {});
+    EXPECT_FALSE(g.cue_lit(kT0 + ms(3500)));
+    EXPECT_TRUE(g.cue_lit(kT0 + ms(4000))) << "новая проба — с новой паузой от конца окна";
+    EXPECT_TRUE(g.signal_lit(kT0 + ms(4500)));
+    EXPECT_EQ(g.cue_false(), 1);
+    EXPECT_EQ(g.cue_false_clicks(), 0);
+    EXPECT_EQ(g.misses(), 0);
+}
+
+TEST(GameCue, ClickBeforeCueIsPlainFalseStart) {
+    ScriptedRandom rng;
+    rng.ints({2000, 600});
+    rng.units({0.0});
+    Game g(with_cue(), rng, kT0);
+    g.click(MouseButton::Left, {10, 10}, kT0 + ms(1000));
+    EXPECT_EQ(g.misses(), 1);
+    EXPECT_EQ(g.cue_false(), 0) << "до ложной подсказки не дошёл";
+    EXPECT_EQ(g.cue_false_clicks(), 0);
+}
+
+TEST(GameCue, EmptyTrialHasNoCue) {
+    ScriptedRandom rng;
+    rng.ints({2000});
+    rng.units({0.05});  // пустая проба (D-83)
+    MeasureOptions o = with_cue();
+    o.catch_trials = true;
+    Game g(o, rng, kT0);
+    for (const unsigned at : {0U, 1000U, 1500U, 2000U, 3000U})
+        EXPECT_FALSE(g.cue_lit(kT0 + ms(at))) << at;
+    g.update(kT0 + ms(2000), {});
+    EXPECT_EQ(g.catch_trials(), 1);
+    EXPECT_EQ(g.cue_false(), 0);
+}
+
+TEST(GameCue, WithoutOptionRandomStepsAreTheSame) {
+    // Без опции генератор идёт прежними шагами: прежние реплеи повторяются.
+    for (const bool with : {false, true}) {
+        CountingRandom rng;
+        MeasureOptions o = with_cue();
+        o.cue = with;
+        Game g(o, rng, kT0);
+        g.frame_presented(kT0 + ms(1000), kT0 + ms(1001));
+        g.click(MouseButton::Left, {10, 10}, kT0 + ms(1300));
+        EXPECT_EQ(g.hits(), 1);
+        EXPECT_EQ(rng.units, with ? 2 : 0) << (with ? "с опцией" : "без опции");
+        EXPECT_EQ(rng.betweens, with ? 4 : 2) << (with ? "с опцией" : "без опции");
+    }
+}
+
+TEST(GameCue, AboutOneFalseCueInFive) {
+    // Доля ложных подсказок — 20 %: на 2000 пробах с заданным началом —
+    // 17–23 %.
+    EngineRandom rng(20261019);
+    MeasureOptions o = with_cue();
+    o.lives = kMaxLives;
+    Game g(o, rng, kT0);
+    Nanoseconds t = kT0;
+    int trials = 0;
+    while (trials < 2000 && !g.over()) {
+        t += ms(10);
+        g.update(t, {});
+        g.frame_presented(t, t);
+        if (g.signal_lit(t)) {
+            g.click(MouseButton::Left, {10, 10}, t + ms(200));
+            t += ms(200);
+        }
+        trials = g.hits() + g.cue_false();
+    }
+    EXPECT_FALSE(g.over());
+    EXPECT_EQ(g.misses(), 0);
+    EXPECT_GE(g.cue_false(), 340);
+    EXPECT_LE(g.cue_false(), 460);
 }
 
 // ---- Вычет задержек оборудования (D-75) ----

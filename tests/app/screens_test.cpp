@@ -226,6 +226,7 @@ public:
     core::Profile& profile() { return profile_; }
     core::Flow& flow() { return flow_; }
     [[nodiscard]] const core::Menu& menu() const { return menu_; }
+    [[nodiscard]] Nanoseconds now() const { return now_; }
     Screens& screens() { return screens_; }
 
 private:
@@ -369,14 +370,22 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         tour.shot("constructor");
         tour.click(center(core::constructor_row(row(core::OptionRow::Stimulus))));
         tour.shot("constructor_screen");
-        // Пустые пробы (D-83): строка у смены цвета; замер и итог со строкой
-        // пустых проб; после замера редактор открыт с теми же опциями.
+        // Пустые пробы (D-83) и подсказка (D-86): строки у смены цвета; замер
+        // и итог со строками пустых проб и ложных подсказок; после замера
+        // редактор открыт с теми же опциями.
         tour.click(center(core::constructor_row(row(core::OptionRow::Catch))));
         ASSERT_TRUE(tour.menu().draft().catch_trials);
+        tour.click(center(core::constructor_row(row(core::OptionRow::Cue))));
+        ASSERT_TRUE(tour.menu().draft().cue);
         tour.shot("constructor_screen_catch");
         tour.click(center(core::editor_button(core::EditorButton::Start)));
         tour.wait(core::kCountdown);
         ASSERT_EQ(tour.flow().screen(), core::Screen::Game);
+        // Рамка подсказки — снимок, как только загорелась.
+        for (int i = 0; i < 600 && !tour.flow().game()->cue_lit(tour.now()); ++i)
+            tour.frame();
+        ASSERT_TRUE(tour.flow().game()->cue_lit(tour.now()));
+        tour.shot("custom_cue_game");
         tour.play(core::ms(8'000));
         tour.key(core::Key::Escape);
         tour.wait(core::kResultButtonsDelay);
@@ -387,6 +396,8 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         ASSERT_EQ(tour.menu().panel(), core::Panel::Constructor);
         tour.click(center(core::constructor_row(row(core::OptionRow::Catch))));
         ASSERT_FALSE(tour.menu().draft().catch_trials);
+        tour.click(center(core::constructor_row(row(core::OptionRow::Cue))));
+        ASSERT_FALSE(tour.menu().draft().cue);
         tour.click(center(core::constructor_row(row(core::OptionRow::Stimulus))));
         tour.shot("constructor_peek");
         tour.click(center(core::constructor_row(row(core::OptionRow::Arena))));
