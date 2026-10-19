@@ -53,6 +53,19 @@ std::string fit_text(Canvas& c, std::string_view s, int width) {
 }
 
 // Образец цвета на шахматке цветов текста и фона: непрозрачность видна.
+// Полоса прокрутки списка: first — первый видимый из total, visible —
+// сколько видно. Всё видно — полосы нет.
+void list_bar(Canvas& c, const core::Theme& th, const Rect& track, int first, int visible,
+              int total) {
+    if (total <= visible) return;
+    c.fill_round_rect(track, 3, 3, th.row);
+    const int track_h = track.y2 - track.y1;
+    const int thumb_h = std::max(16, round_int(static_cast<double>(track_h) * visible / total));
+    const int thumb_y =
+        track.y1 + round_int(static_cast<double>(track_h - thumb_h) * first / (total - visible));
+    c.fill_round_rect(track.x1, thumb_y, track.x2, thumb_y + thumb_h, 3, 3, th.accent);
+}
+
 void color_sample(Canvas& c, const core::Theme& th, const Rect& r, core::Rgba color) {
     constexpr int kCell = 6;
     c.fill_rect(r.x1, r.y1, r.x2, r.y2, th.text);
@@ -132,11 +145,12 @@ void render_settings(Canvas& c, const core::Theme& th, const core::Settings& s,
     panel_back(c, th, p);
     panel_title(c, th, p, 12, "Настройки");
 
-    // Один размер шрифта во всех рядах (D-43).
-    const auto stepper = [&](int row, const std::string& text) {
+    // Один размер шрифта во всех рядах (D-43); widest — строка с самым
+    // длинным значением: число меняется, а подпись стоит (D-43).
+    const auto stepper = [&](int row, const std::string& text, const std::string& widest) {
         const int y = core::settings_row_y(row);
         c.pair_centered(p.x1 + 20, y, p.x2 - 120, y + core::kSettingsButton, text, kText, th.label,
-                        th.text);
+                        th.text, widest);
         steppers(c, th, core::settings_minus(row), core::settings_plus(row));
     };
     const auto toggle = [&](int row, const std::string& text) {
@@ -146,15 +160,20 @@ void render_settings(Canvas& c, const core::Theme& th, const core::Settings& s,
     };
     const auto on_off = [](bool on) { return on ? "ON" : "OFF"; };
     const core::PresetSettings& ps = s.preset;
-    stepper(core::kSettingsSizeRow, core::trf("Размер цели: {} px", ps.target_size));
-    stepper(core::kSettingsLifetimeRow, core::trf("Жизнь цели: {} мс", ps.lifetime_ms));
-    stepper(core::kSettingsLivesRow, core::trf("Жизни: {}", ps.lives));
+    stepper(core::kSettingsSizeRow, core::trf("Размер цели: {} px", ps.target_size),
+            core::trf("Размер цели: {} px", core::kMaxTargetSize));
+    stepper(core::kSettingsLifetimeRow, core::trf("Жизнь цели: {} мс", ps.lifetime_ms),
+            core::trf("Жизнь цели: {} мс", core::kMaxBaseLifetimeMs));
+    stepper(core::kSettingsLivesRow, core::trf("Жизни: {}", ps.lives),
+            core::trf("Жизни: {}", core::kMaxLives));
     toggle(core::kSettingsEndingRow,
            ps.ending == core::Ending::Lives
                ? std::string(core::tr("Окончание: по жизням"))
                : core::trf("Окончание: {} с", core::MeasureOptions{}.duration_s));
-    stepper(core::kSettingsAverageRow, core::trf("Среднее за N замеров: {}", s.average_runs));
-    stepper(core::kSettingsSensitivityRow, core::trf("Чувствительность 3D: {:.2f}", s.sensitivity));
+    stepper(core::kSettingsAverageRow, core::trf("Среднее за N замеров: {}", s.average_runs),
+            core::trf("Среднее за N замеров: {}", core::kMaxAverageRuns));
+    stepper(core::kSettingsSensitivityRow, core::trf("Чувствительность 3D: {:.2f}", s.sensitivity),
+            core::trf("Чувствительность 3D: {:.2f}", core::kMaxSensitivity));
     toggle(core::kSettingsSoundRow, core::trf("Звук: {}", on_off(s.sound)));
     // «Тема» — по кругу, «Изменить» — редактор (D-51); длинное имя темы
     // игрока — с «…».
@@ -308,7 +327,7 @@ void render_constructor(Canvas& c, const core::Theme& th, const core::Profile& p
 // Свежие наборы первыми; у строки с реплеем — «▶»: щелчок проигрывает его
 // (D-39).
 void render_records(Canvas& c, const core::Theme& th, const core::Profile& profile,
-                    const PlayerFiles& files) {
+                    const PlayerFiles& files, int scroll) {
     const Rect p = core::records_panel();
     panel_back(c, th, p);
     panel_title(c, th, p, 12, "Рекорды наборов");
@@ -318,8 +337,9 @@ void render_records(Canvas& c, const core::Theme& th, const core::Profile& profi
         c.text_centered(p.x1, p.y1 + 120, p.x2, p.y1 + 150, core::tr("Пока нет замеров"), kText,
                         th.text_dim);
     bool any_replay = false;
-    for (int i = 0; i < std::min(core::kRecordsRows, static_cast<int>(all.size())); ++i) {
-        const core::ComboStats& st = all.at(static_cast<std::size_t>(i));
+    const auto total = static_cast<int>(all.size());
+    for (int i = 0; i < std::min(core::kRecordsRows, total - scroll); ++i) {
+        const core::ComboStats& st = all.at(static_cast<std::size_t>(scroll + i));
         const Rect row = core::records_row(i);
         const int y = row.y1;
         const bool replay = files.has_replay(st.options);
@@ -351,9 +371,12 @@ void render_records(Canvas& c, const core::Theme& th, const core::Profile& profi
                       st.runs),
             kText, th.gold);
     }
+    list_bar(c, th, core::records_track(), scroll, core::kRecordsRows, total);
+    // Щелчок по строке без «▶» просит реплей, которого нет: «закрыть» — только
+    // мимо строк.
     panel_footer(c, th, p,
                  any_replay ? "Клик по строке с ▶ — реплей рекорда · мимо строк — закрыть"
-                            : "Клик — закрыть");
+                            : "Клик мимо строк — закрыть");
 }
 
 void render_achievements(Canvas& c, const core::Theme& th, const core::Profile& profile) {
@@ -373,21 +396,21 @@ void render_achievements(Canvas& c, const core::Theme& th, const core::Profile& 
     panel_footer(c, th, p, "Клик — закрыть");
 }
 
-// Последние замеры с параметрами (D-38) и экспорт CSV (D-33).
+// Замеры, свежие сверху: меры и строкой ниже — параметры (D-38); листаются;
+// экспорт CSV (D-33).
 void render_history(Canvas& c, const core::Theme& th, const core::Profile& profile,
-                    std::string_view file_name) {
+                    std::string_view file_name, int scroll) {
     const Rect p = core::history_panel();
     panel_back(c, th, p);
     panel_title(c, th, p, 12, "История");
     c.text_centered(p.x1, p.y1 + 42, p.x2, p.y1 + 64,
                     core::trf("Замеров в истории: {}", profile.runs.size()), kText, th.text_dim);
-    constexpr int kRows = 14;
     const auto& runs = profile.runs;
-    const std::size_t from = runs.size() > kRows ? runs.size() - kRows : 0;
-    int y = p.y1 + 70;
-    for (std::size_t i = runs.size(); i > from; --i) {
-        const core::RunRecord& r = runs.at(i - 1);
+    const auto total = static_cast<int>(runs.size());
+    for (int i = 0; i < std::min(core::kHistoryRows, total - scroll); ++i) {
+        const core::RunRecord& r = runs.at(static_cast<std::size_t>(total - 1 - scroll - i));
         const core::GameSummary& g = r.summary;
+        const Rect row = core::history_row(i);
         std::string text = std::format("{:02}.{:02} {:02}:{:02}  {}  ", r.when.day, r.when.month,
                                        r.when.hour, r.when.minute, core::combo_name(g.options));
         // У 3D промахи — и фальстарты, и выстрелы мимо: подпись — как в
@@ -402,9 +425,14 @@ void render_history(Canvas& c, const core::Theme& th, const core::Profile& profi
         }
         // Поле замера — если не 800×600 (D-52).
         if (g.field != core::Field{}) text += core::trf(" · поле {}×{}", g.field.w, g.field.h);
-        c.text_centered(p.x1 + 16, y, p.x2 - 16, y + 22, text, kText, th.text);
-        y += 22;
+        c.text_centered(row.x1, row.y1, row.x2, row.y1 + 19, fit_text(c, text, row.x2 - row.x1),
+                        kText, th.text);
+        // Параметры — все опции замера (D-38); длинные — с «…».
+        c.text_centered(row.x1, row.y1 + 19, row.x2, row.y2,
+                        fit_text(c, core::describe_short(g.options), row.x2 - row.x1), kText,
+                        th.text_dim);
     }
+    list_bar(c, th, core::history_track(), scroll, core::kHistoryRows, total);
     // «Экспорт в CSV» — в папку сохранений (D-33).
     const Rect export_button = core::history_export();
     c.fill_round_rect(export_button, 8, 8, th.control);

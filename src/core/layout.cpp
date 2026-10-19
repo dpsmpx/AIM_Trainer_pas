@@ -202,6 +202,24 @@ Rect records_row(int i) {
     return {p.x1 + 12, y, p.x2 - 12, y + 42};
 }
 
+Rect records_track() {
+    const Rect first = records_row(0);
+    const Rect last = records_row(kRecordsRows - 1);
+    return {first.x2 + 3, first.y1, first.x2 + 9, last.y2};
+}
+
+Rect history_row(int i) {
+    const Rect p = history_panel();
+    const int y = p.y1 + 68 + i * 40;
+    return {p.x1 + 12, y, p.x2 - 12, y + 38};
+}
+
+Rect history_track() {
+    const Rect first = history_row(0);
+    const Rect last = history_row(kHistoryRows - 1);
+    return {first.x2 + 3, first.y1, first.x2 + 9, last.y2};
+}
+
 Rect history_panel() {
     const int x = (kW - kHistoryW) / 2;
     const int y = (kH - kHistoryH) / 2;

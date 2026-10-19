@@ -88,6 +88,7 @@ void Screens::save_theme(const core::SaveTheme& t) {
     }
     profile_.settings.theme = t.name;
     theme_for_.clear();  // тот же файл с новыми цветами — перечитать
+    menu_.theme_saved();
     message(core::trf("Тема «{}» записана", t.name));
     save();
 }

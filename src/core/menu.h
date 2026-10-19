@@ -102,6 +102,9 @@ public:
     /// theme с основой base, запишется темой name; new_file — файла ещё нет.
     void open_theme_editor(const Theme& theme, std::string base, std::string name, bool new_file);
     [[nodiscard]] const ThemeEditor& theme_editor() const { return editor_; }
+    /// Тема из SaveTheme записана: редактор — к настройкам. Не записана —
+    /// редактор открыт с правками.
+    void theme_saved();
 
     /// Пункт под курсором или выбранный последним: набор (kPresets) или
     /// kCustomItem.
@@ -114,6 +117,10 @@ public:
     [[nodiscard]] int tutorial_step() const { return tutorial_step_; }
     /// Справка: первая видимая строка (0…kHelpMaxScroll).
     [[nodiscard]] int help_scroll() const { return help_scroll_; }
+    /// «Рекорды наборов» и «История»: первый видимый набор и замер, свежие
+    /// сверху; листаются, как справка.
+    [[nodiscard]] int records_scroll() const { return records_scroll_; }
+    [[nodiscard]] int history_scroll() const { return history_scroll_; }
     [[nodiscard]] int profile_number() const { return profile_number_; }
     [[nodiscard]] Nanoseconds entered_at() const { return entered_at_; }
 
@@ -135,6 +142,8 @@ private:
     /// Щелчок в конструкторе; «Начать» — опции «Своего набора».
     std::optional<MeasureOptions> click_constructor(Vec2 p);
     void scroll_help(int lines);
+    /// Листать открытый список — «Рекорды» или «Историю» — на rows.
+    void scroll_list(int rows);
     /// Прокрутка по высоте курсора на полосе: верх — начало, низ — конец.
     void scroll_help_to(double y);
     /// Начать выбранный набор: он же — набор профиля.
@@ -148,6 +157,8 @@ private:
     Panel panel_ = Panel::None;
     int selected_ = 0;
     int help_scroll_ = 0;
+    int records_scroll_ = 0;
+    int history_scroll_ = 0;
     bool dragging_help_ = false;  // ЛКМ нажата на полосе и ещё не отпущена
     ThemeEditor editor_;
     int dragging_channel_ = -1;  // ползунок цвета под зажатой ЛКМ; нет — −1

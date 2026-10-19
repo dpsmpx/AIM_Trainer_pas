@@ -38,6 +38,10 @@ Nanoseconds Menu::since_entered(Nanoseconds t) const {
     return t > entered_at_ ? t - entered_at_ : 0;
 }
 
+void Menu::theme_saved() {
+    if (panel_ == Panel::ThemeEditor) panel_ = Panel::Settings;
+}
+
 void Menu::set_profile_number(int number) {
     profile_number_ = number;
     selected_ = std::clamp(profile_.preset, 0, kMenuItems - 1);
@@ -168,7 +172,11 @@ std::optional<MeasureOptions> Menu::click(const ClickInput& click) {
     for (const auto& [button, panel] : kOpens) {
         if (mini_button(button).contains(p)) {
             panel_ = panel;
-            if (panel == Panel::Help) help_scroll_ = 0;
+            // Открытая заново — с начала: справка — сверху, списки — со
+            // свежих.
+            help_scroll_ = 0;
+            records_scroll_ = 0;
+            history_scroll_ = 0;
             return std::nullopt;
         }
     }
@@ -193,6 +201,17 @@ std::optional<MeasureOptions> Menu::click(const ClickInput& click) {
 
 void Menu::scroll_help(int lines) {
     help_scroll_ = std::clamp(help_scroll_ + lines, 0, kHelpMaxScroll);
+}
+
+void Menu::scroll_list(int rows) {
+    if (panel_ == Panel::Records) {
+        const auto sets =
+            static_cast<int>(all_combo_stats(profile_.runs, profile_.settings.average_runs).size());
+        records_scroll_ = std::clamp(records_scroll_ + rows, 0, std::max(0, sets - kRecordsRows));
+    } else if (panel_ == Panel::History) {
+        const auto runs = static_cast<int>(profile_.runs.size());
+        history_scroll_ = std::clamp(history_scroll_ + rows, 0, std::max(0, runs - kHistoryRows));
+    }
 }
 
 std::optional<MeasureOptions> Menu::click_constructor(Vec2 p) {
@@ -235,10 +254,11 @@ void Menu::click_records(Vec2 p) {
     // Строки — как на панели: наборы истории, свежие сверху (core/records.h).
     const std::vector<ComboStats> all =
         all_combo_stats(profile_.runs, profile_.settings.average_runs);
-    const int rows = std::min(kRecordsRows, static_cast<int>(all.size()));
+    const int rows = std::min(kRecordsRows, static_cast<int>(all.size()) - records_scroll_);
     for (int i = 0; i < rows; ++i) {
         if (records_row(i).contains(p)) {
-            requests_.emplace_back(PlayReplay{all.at(static_cast<std::size_t>(i)).options});
+            const auto at = static_cast<std::size_t>(records_scroll_ + i);
+            requests_.emplace_back(PlayReplay{all.at(at).options});
             return;
         }
     }
@@ -302,10 +322,13 @@ void Menu::click_theme_editor(Vec2 p) {
         editor_.reset_role();
     } else if (theme_editor_save().contains(p)) {
         // Не менялось — и писать нечего; новая тема из встроенной — копия.
+        // Редактор закроет запись (theme_saved): не записалась — правки на
+        // месте, можно повторить (D-51).
         if (editor_.changed() || editor_.new_file())
             requests_.emplace_back(SaveTheme{
                 .name = editor_.name(), .theme = editor_.theme(), .base = editor_.base()});
-        panel_ = Panel::Settings;
+        else
+            panel_ = Panel::Settings;
     } else if (theme_editor_cancel().contains(p)) {
         panel_ = Panel::Settings;
     }
@@ -344,6 +367,11 @@ void Menu::wheel(const WheelInput& wheel) {
         wheel_theme_editor(notches);
         return;
     }
+    // Списки — по набору и замеру на щелчок колёсика.
+    if (panel_ == Panel::Records || panel_ == Panel::History) {
+        scroll_list(-notches);
+        return;
+    }
     if (panel_ != Panel::Help) return;
     // Щелчок колёсика — три строки.
     constexpr int kLinesPerNotch = 3;
@@ -376,6 +404,20 @@ void Menu::key(const KeyInput& key) {
             case Key::Down: scroll_help(1); return;
             case Key::PageUp: scroll_help(-kHelpVisibleLines); return;
             case Key::PageDown: scroll_help(kHelpVisibleLines); return;
+            case Key::Escape:
+            case Key::Space:
+            case Key::R:
+            case Key::M:
+            case Key::Enter: break;
+        }
+    }
+    if ((panel_ == Panel::Records || panel_ == Panel::History) && !tutorial_) {
+        const int page = panel_ == Panel::Records ? kRecordsRows : kHistoryRows;
+        switch (key.key) {
+            case Key::Up: scroll_list(-1); return;
+            case Key::Down: scroll_list(1); return;
+            case Key::PageUp: scroll_list(-page); return;
+            case Key::PageDown: scroll_list(page); return;
             case Key::Escape:
             case Key::Space:
             case Key::R:

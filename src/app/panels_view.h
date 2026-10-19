@@ -27,13 +27,15 @@ void render_constructor(Canvas& c, const core::Theme& th, const core::Profile& p
 /// Редактор темы (D-51): роли с образцами, цвет выбранной — ползунками;
 /// th — тема из редактора: правки видны сразу.
 void render_theme_editor(Canvas& c, const core::Theme& th, const core::ThemeEditor& e);
-/// Рекорды наборов: лучший замер и среднее за N; «▶» — у набора с реплеем.
+/// Рекорды наборов: лучший замер и среднее за N; «▶» — у набора с реплеем;
+/// scroll — первый видимый набор.
 void render_records(Canvas& c, const core::Theme& th, const core::Profile& profile,
-                    const PlayerFiles& files);
+                    const PlayerFiles& files, int scroll);
 void render_achievements(Canvas& c, const core::Theme& th, const core::Profile& profile);
-/// Последние замеры с параметрами и «Экспорт в CSV»; file_name — файл истории.
+/// Замеры с параметрами и «Экспорт в CSV»; file_name — файл истории,
+/// scroll — первый видимый замер от свежего.
 void render_history(Canvas& c, const core::Theme& th, const core::Profile& profile,
-                    std::string_view file_name);
+                    std::string_view file_name, int scroll);
 /// Профили; current — открытый.
 void render_profiles(Canvas& c, const core::Theme& th, int current);
 /// Туториал первого запуска: шаг step (0…kTutorialSteps − 1).

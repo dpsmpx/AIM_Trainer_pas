@@ -386,12 +386,15 @@ void Canvas::text_box(int x1, int y1, int x2, int y2, std::string_view s, Font f
 }
 
 void Canvas::pair_centered(int x1, int y1, int x2, int y2, std::string_view s, Font font,
-                           core::Rgba label, core::Rgba value) {
+                           core::Rgba label, core::Rgba value, std::string_view widest) {
     const std::size_t sep = s.find(": ");
     const std::string_view head = sep == std::string_view::npos ? "" : s.substr(0, sep + 2);
     const std::string_view tail = sep == std::string_view::npos ? s : s.substr(sep + 2);
     const int head_w = text_.measure(head, font);
-    const int total = head_w + text_.measure(tail, font);
+    int tail_w = text_.measure(tail, font);
+    if (const std::size_t at = widest.find(": "); at != std::string_view::npos)
+        tail_w = std::max(tail_w, text_.measure(widest.substr(at + 2), font));
+    const int total = head_w + tail_w;
     const int line_h = text_.height(font);
     if (total > x2 - x1 || line_h > y2 - y1) {
         text_centered(x1, y1, x2, y2, s, font, value);

@@ -153,16 +153,24 @@ Rect theme_editor_cancel();
 // ---- Рекорды наборов ----
 inline constexpr int kRecordsW = 760;
 inline constexpr int kRecordsH = 540;
-inline constexpr int kRecordsRows = 10;  ///< строк наборов на панели
+inline constexpr int kRecordsRows = 10;  ///< строк наборов на панели сразу
 Rect records_panel();
-/// Строка набора i (0…kRecordsRows − 1), свежие сверху: щелчок — реплей
-/// лучшего замера набора (D-39).
+/// Видимая строка набора i (0…kRecordsRows − 1), свежие сверху: щелчок —
+/// реплей лучшего замера набора (D-39). Наборов больше — листаются.
 Rect records_row(int i);
+/// Полоса прокрутки списка наборов — справа от строк.
+Rect records_track();
 
 // ---- История и профили ----
 inline constexpr int kHistoryW = 760;  ///< строка замера Mono с полем — до ~75 знаков (D-43, D-52)
 inline constexpr int kHistoryH = 460;
+inline constexpr int kHistoryRows = 8;  ///< замеров на панели сразу: меры и параметры
 Rect history_panel();
+/// Видимый замер i (0…kHistoryRows − 1), свежие сверху: две строки — меры
+/// и параметры (D-38). Замеров больше — листаются.
+Rect history_row(int i);
+/// Полоса прокрутки истории — справа от замеров.
+Rect history_track();
 Rect history_export();
 inline constexpr int kAchievementsW = 560;
 inline constexpr int kAchievementsH = 470;

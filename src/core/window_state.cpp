@@ -29,12 +29,38 @@ std::optional<Area> place_window(const Area& saved, std::span<const Area> displa
     const auto it = std::find_if(displays.begin(), displays.end(), seen);
     const bool lost = it == displays.end();
     const Area& d = lost ? displays.front() : *it;
+    // Окно на стыке мониторов остаётся, где было (D-53): к монитору d —
+    // соседние, вплотную или внахлёст, на которые окно заходит: справа и
+    // слева на высоте заголовка, снизу — под окном. Верх — монитора d:
+    // заголовок на нём.
+    int left = d.x;
+    int right = d.x + d.w;
+    int bottom = d.y + d.h;
+    for (bool grown = !lost; grown;) {
+        grown = false;
+        for (const Area& e : displays) {
+            const bool beside = overlap(saved.y, saved.y + grab_h, e.y, e.y + e.h) >= grab_h &&
+                                overlap(saved.x, saved.x + saved.w, e.x, e.x + e.w) > 0 &&
+                                e.x <= right && e.x + e.w >= left;
+            if (beside && (e.x < left || e.x + e.w > right)) {
+                left = std::min(left, e.x);
+                right = std::max(right, e.x + e.w);
+                grown = true;
+            }
+            const bool below = overlap(saved.x, saved.x + saved.w, e.x, e.x + e.w) >= grab_w &&
+                               saved.y + saved.h > e.y && e.y <= bottom && e.y + e.h > bottom;
+            if (below) {
+                bottom = e.y + e.h;
+                grown = true;
+            }
+        }
+    }
     // Область окна — внутри рабочей области без рамки: заголовок — на
     // мониторе, за него окно тянут.
-    const Area inner{.x = d.x + borders.left,
+    const Area inner{.x = left + borders.left,
                      .y = d.y + borders.top,
-                     .w = std::max(1, d.w - borders.left - borders.right),
-                     .h = std::max(1, d.h - borders.top - borders.bottom)};
+                     .w = std::max(1, right - left - borders.left - borders.right),
+                     .h = std::max(1, bottom - d.y - borders.top - borders.bottom)};
     Area placed = saved;
     placed.w = std::clamp(placed.w, std::min(min_w, inner.w), inner.w);
     placed.h = std::clamp(placed.h, std::min(min_h, inner.h), inner.h);

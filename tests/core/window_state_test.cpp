@@ -60,6 +60,24 @@ TEST(PlaceWindow, TooBigShrinksToDisplayAndMovesInside) {
               (Area{.x = 1120, .y = 30, .w = 800, .h = 600}));
 }
 
+TEST(PlaceWindow, WindowAcrossTwoDisplaysStays) {
+    // Мониторы рядом: окно на стыке — где было, а не на одном из них.
+    constexpr std::array<Area, 2> side{
+        {{.x = 0, .y = 0, .w = 1920, .h = 1040}, {.x = 1920, .y = 0, .w = 1920, .h = 1040}}};
+    const Area across{.x = 1500, .y = 80, .w = 800, .h = 600};
+    EXPECT_EQ(place_window(across, side, 400, 300), across);
+    const Area left{.x = -200, .y = 50, .w = 800, .h = 600};
+    EXPECT_EQ(place_window(left, kDisplays, 400, 300), left) << "второй — слева";
+    // Один над другим: заголовок на верхнем, низ — на нижнем.
+    constexpr std::array<Area, 2> stacked{
+        {{.x = 0, .y = 0, .w = 1920, .h = 1040}, {.x = 0, .y = 1040, .w = 1920, .h = 1040}}};
+    const Area down{.x = 100, .y = 800, .w = 800, .h = 600};
+    EXPECT_EQ(place_window(down, stacked, 400, 300), down);
+    // За краем, где монитора нет, — по-прежнему внутрь.
+    EXPECT_EQ(place_window({.x = 3500, .y = 80, .w = 800, .h = 600}, side, 400, 300),
+              (Area{.x = 3040, .y = 80, .w = 800, .h = 600}));
+}
+
 TEST(PlaceWindow, TooSmallGrowsToMinimum) {
     EXPECT_EQ(place_window({.x = 100, .y = 80, .w = 200, .h = 100}, kDisplays, 400, 300),
               (Area{.x = 100, .y = 80, .w = 400, .h = 300}));

@@ -259,6 +259,50 @@ TEST_F(MenuTest, RecordsRowAsksForItsReplay) {
     EXPECT_EQ(menu_.panel(), Panel::None);
 }
 
+TEST_F(MenuTest, RecordsAndHistoryScrollLikeHelp) {
+    // 12 наборов «Классики» разного размера цели: на панели — 10, остальные
+    // листаются (D-38, D-39); 12 замеров в «Истории» — видно 8.
+    for (int i = 0; i < 12; ++i) {
+        RunRecord r;
+        r.summary.options = preset_options(1, {.target_size = 20 + 2 * i});
+        profile_.runs.push_back(r);
+    }
+    const std::vector<ComboStats> all = all_combo_stats(profile_.runs, 50);
+    ASSERT_EQ(all.size(), 12U);
+    menu_.click(click_at(center(mini_button(MiniButton::Records))));
+    ASSERT_EQ(menu_.panel(), Panel::Records);
+    menu_.key({.key = Key::PageDown, .time = kLater});
+    EXPECT_EQ(menu_.records_scroll(), 2) << "до последнего набора, не дальше";
+    menu_.wheel({.y = 1, .time = kLater});  // от себя — к свежим
+    EXPECT_EQ(menu_.records_scroll(), 1);
+    menu_.key({.key = Key::Down, .time = kLater});
+    menu_.key({.key = Key::Down, .time = kLater});
+    EXPECT_EQ(menu_.records_scroll(), 2);
+    menu_.take_requests();
+    menu_.click(click_at(center(records_row(0))));
+    const std::vector<MenuRequest> requests = menu_.take_requests();
+    ASSERT_EQ(requests.size(), 1U);
+    const auto* play = std::get_if<PlayReplay>(&requests.front());
+    ASSERT_NE(play, nullptr);
+    EXPECT_EQ(play->options, all.at(2).options) << "первая видимая строка — третий набор";
+    menu_.key({.key = Key::Escape, .time = kLater});
+    menu_.click(click_at(center(mini_button(MiniButton::Records))));
+    EXPECT_EQ(menu_.records_scroll(), 0) << "открыта заново — со свежих";
+    menu_.key({.key = Key::Escape, .time = kLater});
+
+    menu_.click(click_at(center(mini_button(MiniButton::History))));
+    ASSERT_EQ(menu_.panel(), Panel::History);
+    menu_.key({.key = Key::PageDown, .time = kLater});
+    EXPECT_EQ(menu_.history_scroll(), 12 - kHistoryRows);
+    menu_.key({.key = Key::Up, .time = kLater});
+    EXPECT_EQ(menu_.history_scroll(), 12 - kHistoryRows - 1);
+    menu_.wheel({.y = -3, .time = kLater});
+    EXPECT_EQ(menu_.history_scroll(), 12 - kHistoryRows);
+    menu_.key({.key = Key::PageUp, .time = kLater});
+    EXPECT_EQ(menu_.history_scroll(), 0);
+    EXPECT_EQ(menu_.panel(), Panel::History) << "клавиши листают, а не закрывают";
+}
+
 TEST_F(MenuTest, HelpScrollsByArrowsWheelAndBar) {
     menu_.click(click_at(center(mini_button(MiniButton::Help))));
     ASSERT_EQ(menu_.panel(), Panel::Help);
@@ -481,7 +525,7 @@ TEST_F(ThemeEditorMenuTest, SaveAsksToWriteEditedTheme) {
     menu_.click(click_at(
         {static_cast<double>(theme_editor_slider(0).x1), center(theme_editor_slider(0)).y}));
     menu_.click(click_at(center(theme_editor_save())));
-    EXPECT_EQ(menu_.panel(), Panel::Settings);
+    EXPECT_EQ(menu_.panel(), Panel::ThemeEditor) << "закроет запись, а не щелчок";
     const std::vector<MenuRequest> r = menu_.take_requests();
     ASSERT_EQ(r.size(), 1U);
     const auto* save = std::get_if<SaveTheme>(&r.front());
@@ -490,6 +534,13 @@ TEST_F(ThemeEditorMenuTest, SaveAsksToWriteEditedTheme) {
     EXPECT_EQ(save->base, "dark");
     EXPECT_EQ(save->theme.accent.r, 0);
     EXPECT_EQ(save->theme.background, kThemes.front().theme.background);
+    // Не записалась — правки на месте, «Сохранить» ещё раз; записалась —
+    // к настройкам.
+    EXPECT_EQ(editor().channel(0), 0);
+    menu_.click(click_at(center(theme_editor_save())));
+    EXPECT_EQ(count<SaveTheme>(menu_.take_requests()), 1);
+    menu_.theme_saved();
+    EXPECT_EQ(menu_.panel(), Panel::Settings);
 }
 
 TEST_F(ThemeEditorMenuTest, UnchangedPlayerThemeIsNotRewrittenCancelCloses) {
@@ -501,6 +552,7 @@ TEST_F(ThemeEditorMenuTest, UnchangedPlayerThemeIsNotRewrittenCancelCloses) {
     menu_.open_theme_editor(kThemes.front().theme, "dark", "Своя 1", true);
     menu_.click(click_at(center(theme_editor_save())));
     EXPECT_EQ(count<SaveTheme>(menu_.take_requests()), 1);
+    menu_.theme_saved();
     menu_.open_theme_editor(kThemes.front().theme, "dark", "Своя 1", true);
     menu_.click(click_at(center(theme_editor_cancel())));
     EXPECT_EQ(menu_.panel(), Panel::Settings);

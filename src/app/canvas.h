@@ -118,8 +118,10 @@ public:
     /// «Подпись: значение» одной строкой по центру прямоугольника (D-43):
     /// подпись — цветом label, значение — value; без «: » — вся строка
     /// цветом value. Не помещается в ширину — переносом, как text_centered.
+    /// widest — та же строка с самым длинным значением: значение — в поле
+    /// его ширины, и подпись не сдвигается при смене числа.
     void pair_centered(int x1, int y1, int x2, int y2, std::string_view s, Font font,
-                       core::Rgba label, core::Rgba value);
+                       core::Rgba label, core::Rgba value, std::string_view widest = {});
     void pair_centered(const core::Rect& r, std::string_view s, Font font, core::Rgba label,
                        core::Rgba value) {
         pair_centered(r.x1, r.y1, r.x2, r.y2, s, font, label, value);

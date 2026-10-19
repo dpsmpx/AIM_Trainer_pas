@@ -514,6 +514,14 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         ASSERT_EQ(tour.flow().screen(), core::Screen::Menu);
         tour.wait(core::ms(900));  // кнопки меню на месте
         tour.shot("menu_graph_curve");
+        // «История» длиннее панели: листается, у замера — меры и параметры
+        // (D-38).
+        tour.click(center(core::mini_button(core::MiniButton::History)));
+        ASSERT_GT(tour.profile().runs.size(), static_cast<std::size_t>(core::kHistoryRows));
+        tour.key(core::Key::PageDown);
+        ASSERT_GT(tour.menu().history_scroll(), 0);
+        tour.shot("history_scrolled");
+        tour.key(core::Key::Escape);
 
         tour.screens().shutdown();
         EXPECT_EQ(tour.screens().clipped_texts(), 0U) << "надписи не поместились — журнал теста";

@@ -405,10 +405,13 @@ void MenuView::render(Canvas& c, Toasts& toasts, const core::Theme& theme, const
         case core::Panel::Settings:
             render_settings(c, theme, profile.settings, files.folder());
             break;
-        case core::Panel::Records: render_records(c, theme, profile, files); break;
+        case core::Panel::Records:
+            render_records(c, theme, profile, files, menu.records_scroll());
+            break;
         case core::Panel::Achievements: render_achievements(c, theme, profile); break;
         case core::Panel::History:
-            render_history(c, theme, profile, core::runs_file_name(menu.profile_number()));
+            render_history(c, theme, profile, core::runs_file_name(menu.profile_number()),
+                           menu.history_scroll());
             break;
         case core::Panel::Profiles: render_profiles(c, theme, menu.profile_number()); break;
         case core::Panel::Constructor: render_constructor(c, theme, profile); break;
