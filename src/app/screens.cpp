@@ -273,7 +273,10 @@ void Screens::after_update(core::Flow& flow, core::Vec2 mouse, core::Nanoseconds
     }
     for (const core::MenuRequest& r : menu_.take_requests())
         menu_request(r, flow, now);
-    take_folder_choice();
+    // Ответ диалога папки посреди замера ждёт его конца: копирование и
+    // запись файлов — не в кадре замера (AUD-40, D-41). На Linux диалог не
+    // модальный — замер можно начать, пока он открыт.
+    if (!in_run_) take_folder_choice();
     switch (flow.screen()) {
         case core::Screen::Menu: menu_view_.update(now); break;
         case core::Screen::Game:

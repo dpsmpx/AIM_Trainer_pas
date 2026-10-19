@@ -66,6 +66,8 @@ constexpr auto kEnglish = std::to_array<Translation>({
     {"Программа остановилась из-за ошибки: {}", "The program stopped because of an error: {}"},
     {"Программа остановилась из-за неизвестной ошибки",
      "The program stopped because of an unknown error"},
+    {"Видеокарта недоступна — программа закрывается",
+     "The graphics device is unavailable — the program will close"},
     {"Жми!", "Click!"},
     {"Свой набор", "Custom set"},
     {"Свои опции: {}.", "Your options: {}."},

@@ -229,6 +229,9 @@ public:
 private:
     /// Очередь SDL — в ввод кадра inputs_.
     void poll_events();
+    /// Видеокарта потеряна (SDL_EVENT_RENDER_DEVICE_LOST) или текст после
+    /// сброса не восстановился: окно с сообщением, выход.
+    void device_lost(const std::string& why);
     /// Нажатие кнопки мыши: точка — в логических 800×600, время — D-24.
     void on_mouse_down(SDL_Event& event);
     /// F11: полный экран рабочего стола и обратно (D-50).
@@ -539,6 +542,16 @@ void App::save_window() {
     if (!files_.save_window(state, error)) SDL_Log("окно не записано: %s", error.c_str());
 }
 
+void App::device_lost(const std::string& why) {
+    // Рисовать нечем: сказать окном и закрыться, как по крестику окна, —
+    // профиль и окно пишутся при выходе.
+    SDL_Log("видеокарта недоступна: %s", why.c_str());
+    const std::string text(core::tr("Видеокарта недоступна — программа закрывается"));
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, kWindowTitle, text.c_str(), window_);
+    running_ = false;
+    status_ = 1;
+}
+
 void App::poll_events() {
     inputs_.clear();
     SDL_Event event;
@@ -592,6 +605,14 @@ void App::poll_events() {
                 break;
             }
             case SDL_EVENT_MOUSE_BUTTON_DOWN: on_mouse_down(event); break;
+            // Видеокарта сброшена (драйвер, TDR; Direct3D — §10): текстуры, и
+            // знаки шрифта, пусты — текст заново; не вышло — как потеря.
+            case SDL_EVENT_RENDER_DEVICE_RESET: {
+                std::string problem;
+                if (!text_.reset_device(problem)) device_lost(problem);
+                break;
+            }
+            case SDL_EVENT_RENDER_DEVICE_LOST: device_lost(SDL_GetError()); break;
             default: break;
         }
     }
@@ -632,9 +653,10 @@ void App::frame() {
         status_ = 1;
     }
     SDL_RenderPresent(renderer_);
-    text_.end_frame();
     // Кадр нарисован на момент now и показан сейчас: отсюда реакция (D-12).
+    // Метка — сразу за показом, уборка кэша надписей — после неё.
     flow_.frame_presented(now, SDL_GetTicksNS());
+    text_.end_frame();
     fps_.frame(now);
     // Выход из меню, подтверждённый Enter (D-62), — как по крестику окна:
     // окно и профиль пишутся при закрытии.

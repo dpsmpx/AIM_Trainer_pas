@@ -373,7 +373,10 @@ void MenuView::render_plate(Canvas& c, const core::Theme& theme, std::string_vie
             0.5 + 0.5 * std::sin(static_cast<double>(timer % 1500) / 1500.0 * 2 * std::numbers::pi);
         bg_alpha = round_int(45 + 30 * pulse);
     }
-    c.fill_round_rect(plate, 12, 12, faded(theme.plate, bg_alpha / 45.0));
+    // Прозрачность темы — у плашки без курсора, под курсором — плотнее, до
+    // 5/3 её (faded плотнее темы не делает).
+    c.fill_round_rect(plate, 12, 12,
+                      with_alpha(theme.plate, round_int(theme.plate.a * bg_alpha / 45.0)));
     c.text(x + (w - c.text_width(title, kTitleBold)) / 2, y + 14, title, kTitleBold, theme.text);
 
     render_preview(c, theme, kind, x + w / 2, y + h / 2 + 12, static_cast<long long>(anim_ms_));

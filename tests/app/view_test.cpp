@@ -175,6 +175,31 @@ TEST_F(ViewTest, TextIsRedrawnAtNewScaleInsideField) {
     EXPECT_NEAR(b2.h(), 1.5 * b1.h(), 3.0);
 }
 
+TEST_F(ViewTest, TextDrawsAfterDeviceReset) {
+    // Сброс устройства (Direct3D, §10): движок текста и надписи — заново;
+    // надпись из прежнего кэша рисуется новыми знаками на том же месте.
+    const auto draw = [&] {
+        Canvas c(renderer_, *text_);
+        c.clear(kBlack);
+        text_->out(100, 100, "ШЖШ", Font{.size = 14}, kWhite);
+    };
+    draw();
+    const auto before = read_window();
+    ASSERT_NE(before, nullptr) << SDL_GetError();
+    std::string problem;
+    ASSERT_TRUE(text_->reset_device(problem)) << problem;
+    draw();
+    const auto after = read_window();
+    ASSERT_NE(after, nullptr) << SDL_GetError();
+    const Box b1 = ink(before.get());
+    const Box b2 = ink(after.get());
+    ASSERT_GE(b1.w(), 10);
+    EXPECT_EQ(b2.x1, b1.x1);
+    EXPECT_EQ(b2.y1, b1.y1);
+    EXPECT_EQ(b2.w(), b1.w());
+    EXPECT_EQ(b2.h(), b1.h());
+}
+
 // Окна разного размера: масштаб 1,25 (Windows 125 %), 1,28 (1024×768),
 // 1,5, 1,75 и 2 — нарисованная строка не шире своей меры в масштабе: раскладка
 // и проверка «помещается» верны при любом масштабе (D-43, D-50).

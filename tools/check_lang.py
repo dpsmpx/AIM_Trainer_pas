@@ -61,6 +61,11 @@ def tokens(text):
         elif c in ";{},":
             out.append((c, c, line))
             i += 1
+        elif c.isdigit():
+            # Число целиком, с разделителями разрядов «1'000'000»: их «'» —
+            # не начало символьного литерала.
+            m = re.match(r"\d(?:[\w.]|'(?=\w))*", text[i:])
+            i += len(m.group(0))
         else:
             m = re.match(r"[A-Za-z_]\w*", text[i:])
             if m:

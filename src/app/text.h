@@ -69,6 +69,11 @@ public:
     int height(Font font);
     /// Кадр показан: давно не рисованные надписи — из кэша.
     void end_frame();
+    /// Устройство рендера сброшено (SDL_EVENT_RENDER_DEVICE_RESET, Direct3D —
+    /// docs/ARCHITECTURE.md, §10): текстуры знаков пусты, SDL3_ttf их сам не
+    /// восстанавливает — движок текста и надписи заново. false — движок не
+    /// создался, problem — почему.
+    bool reset_device(std::string& problem);
     /// Строки текста по ширине max_width — core::wrap_lines с мерой этого
     /// шрифта.
     std::vector<std::string> wrap(std::string_view s, Font font, int max_width);

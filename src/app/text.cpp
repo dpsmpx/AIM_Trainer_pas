@@ -74,6 +74,19 @@ Text::~Text() {
     TTF_Quit();
 }
 
+bool Text::reset_device(std::string& problem) {
+    // Надписи держат движок: сперва они, затем он; шрифты и меры строк от
+    // устройства не зависят.
+    for (const auto& [key, cached] : cache_)
+        TTF_DestroyText(cached.text);
+    cache_.clear();
+    TTF_DestroyRendererTextEngine(engine_);
+    engine_ = TTF_CreateRendererTextEngine(renderer_);
+    if (engine_ != nullptr) return true;
+    problem = std::string("SDL_ttf: ") + SDL_GetError();
+    return false;
+}
+
 void Text::set_scale(float x, float y) {
     if (x == scale_x_ && y == scale_y_) return;
     // Надписи разложены и измерены шрифтами прежнего масштаба: всё — прочь.
