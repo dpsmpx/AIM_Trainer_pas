@@ -89,6 +89,11 @@ inline constexpr auto kHelp = std::to_array<HelpLine>({
     {"строки «ключ=#RRGGBB», выбор — «Тема» в настройках"},
     {"О программе", true},
     {"DP AIM Trainer, версия ", false, true},
+    {"© 2026 dpsmpx. Все права защищены."},
+    // Строка, которую требует лицензия FreeType (FTL, D-91), — не переводится.
+    {"Portions of this software are copyright © 2026"},
+    {"The FreeType Project (https://freetype.org)."},
+    {"All rights reserved."},
 });
 
 /// Строк справки на панели сразу.

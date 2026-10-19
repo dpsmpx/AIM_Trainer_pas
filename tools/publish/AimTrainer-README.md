@@ -1,5 +1,12 @@
 # DP AIM Trainer — сборка для Windows
 
+© 2026 dpsmpx. Все права защищены (D-91): сборка — для проверки у
+автора, не для распространения.
+
+Portions of this software are copyright © 2026 The FreeType Project
+(https://freetype.org). All rights reserved. Шрифты DejaVu — со своей
+лицензией в `fonts/`.
+
 Отладочная сборка C++-версии для проверки у автора (D-23, D-34 в
 `docs/direction/DECISIONS.md`). Из какого коммита и какой ветки —
 `BUILD.md` рядом: решения, сценарии и устройство — в той ветке, пока она

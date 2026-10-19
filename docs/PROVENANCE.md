@@ -11,7 +11,10 @@
   подписаны им.
 - Репозиторий `dpsmpx/AIM_Trainer_pas` — публичный, создан 5 июля 2026;
   первый коммит `9857adf` — `LICENSE` (GNU GPL v3) и заголовок README
-  (D-03).
+  (D-03). С 19 октября 2026 — закрытая лицензия: «© 2026 dpsmpx. Все
+  права защищены» (D-91); версии до неё — под GPL v3 у тех, кто их
+  получил. Чужие части ниже — с лицензиями, разрешающими закрытое
+  коммерческое распространение.
 
 ## 2. Как писался код
 
@@ -35,18 +38,18 @@
 |---|---|---|---|
 | среда и компилятор PascalABC.NET, модуль GraphABC | поставка PascalABC.NET (pascalabc.net) | нет — ставится отдельно; модуль подключается `uses GraphABC` | аудитом не сверялась: **сверить до выпуска собранного `.exe`**, если модули среды входят в сборку |
 | компилятор PascalABC.NET 4.0.0.3882 для эталона в сессии | исходники `pascalabcnet/pascalabcnet`, коммит `643514c2d9b8` (D-26) | нет — `tools/setup_env.sh` собирает его в каталоге инструментов; сборка эталона в репозиторий не попадает (`build/`) | GNU LGPL v3 с оговорками авторов (`doc/License_en.txt` поставки); только инструмент, не распространяется |
-| заплатка компилятора для Mono 6.8 `tools/pabcnet/mono68-generic-array-ctors.patch` | TrueJointTileMaker `tools/pabcnet/`, тот же автор; файл скопирован без изменений | да | правка исходников PascalABC.NET — их лицензия (LGPL v3); заплатка в репозитории — GPL v3 TrueJointTileMaker |
+| заплатка компилятора для Mono 6.8 `tools/pabcnet/mono68-generic-array-ctors.patch` | TrueJointTileMaker `tools/pabcnet/`, тот же автор; файл скопирован без изменений | да | правка исходников PascalABC.NET — их лицензия (LGPL v3); заплатка в репозитории — GPL v3 TrueJointTileMaker; инструмент сессии, в программу не входит |
 | шрифт Consolas | системный шрифт Windows | нет — берётся по имени | не распространяется проектом |
 | звук | `System.Console.Beep` (.NET) — тон, а не файл | нет | — |
 | графика | рисуется примитивами GraphABC; растровых файлов нет | нет | — |
-| значок C++-версии «прицел» `src/app/aim_trainer.ico` | свой: рисует `tools/helpers/make_icon.py` (Pillow) — круг, перекрестие и точка в цветах темы «Тёмная» (D-49) | да, с генератором | GNU GPL v3, как программа |
+| значок C++-версии «прицел» `src/app/aim_trainer.ico` | свой: рисует `tools/helpers/make_icon.py` (Pillow) — круг, перекрестие и точка в цветах темы «Тёмная» (D-49) | да, с генератором | как программа: © dpsmpx (D-91) |
 | снимки экрана в README | вложения GitHub (`user-attachments`) | ссылки | снимки собственной программы |
-| SDL 3.4.18 | архив выпуска `libsdl-org/SDL`, SHA-256 — D-18 | нет — CMake качает и сверяет его при сборке (`tools/cmake/dependencies.cmake`); в C++-версию входит статически | zlib: совместима с GPL v3 (D-03) |
-| SDL3_ttf 3.2.2 | архив выпуска `libsdl-org/SDL_ttf`, SHA-256 и подпись — D-31 | нет — CMake качает и сверяет его при сборке; в C++-версию входит статически | zlib: совместима с GPL v3 |
-| FreeType 2.15.0 | архив выпуска с `download.savannah.gnu.org`, SHA-256 и подпись — D-31 | нет — CMake качает и сверяет его при сборке; внутри SDL3_ttf, статически | на выбор FTL или GPL v2 «или любой более поздней» (`LICENSE.TXT`); проект берёт GPL — совместима с GPL v3 (D-03) |
-| шрифты DejaVu 2.37: Sans Condensed (`DejaVuSansCondensed.ttf`, `DejaVuSansCondensed-Bold.ttf`, D-43) и Sans Mono (`DejaVuSansMono.ttf`, `DejaVuSansMono-Bold.ttf`) | архив выпуска `dejavu-fonts/dejavu-fonts`, SHA-256 — D-31 | нет — сборка кладёт файлы и `LICENSE` в `fonts/` рядом с программой (D-22) | Bitstream Vera, изменения DejaVu — общественное достояние: шрифт идёт отдельными файлами со своей лицензией рядом (D-22) |
+| SDL 3.4.18 | архив выпуска `libsdl-org/SDL`, SHA-256 — D-18 | нет — CMake качает и сверяет его при сборке (`tools/cmake/dependencies.cmake`); в C++-версию входит статически | zlib: разрешает закрытое распространение, в сборке указывать не требует (D-91) |
+| SDL3_ttf 3.2.2 | архив выпуска `libsdl-org/SDL_ttf`, SHA-256 и подпись — D-31 | нет — CMake качает и сверяет его при сборке; в C++-версию входит статически | zlib: разрешает закрытое распространение (D-91) |
+| FreeType 2.15.0 | архив выпуска с `download.savannah.gnu.org`, SHA-256 и подпись — D-31 | нет — CMake качает и сверяет его при сборке; внутри SDL3_ttf, статически | на выбор FTL или GPL v2 «или любой более поздней» (`LICENSE.TXT`); проект берёт FTL (D-91): закрытое коммерческое распространение разрешено, строка «Portions of this software are copyright © 2026 The FreeType Project (https://freetype.org). All rights reserved.» — в справке программы, «О программе» (`core/help.h`) |
+| шрифты DejaVu 2.37: Sans Condensed (`DejaVuSansCondensed.ttf`, `DejaVuSansCondensed-Bold.ttf`, D-43) и Sans Mono (`DejaVuSansMono.ttf`, `DejaVuSansMono-Bold.ttf`) | архив выпуска `dejavu-fonts/dejavu-fonts`, SHA-256 — D-31 | нет — сборка кладёт файлы и `LICENSE` в `fonts/` рядом с программой (D-22) | Bitstream Vera, изменения DejaVu — общественное достояние: шрифт идёт отдельными файлами со своей лицензией рядом (D-22); вместе с программой продавать можно, сам шрифт отдельно — нельзя (D-91) |
 | GoogleTest 1.14.0 | пакет Ubuntu 24.04 или тег `google/googletest` `v1.14.0`, коммит `f8d7d77c0693` (D-19) | нет; только в тестах, в программу не входит | BSD-3-Clause |
-| SDL 3.4.18, SDL 2.32.10, GLFW 3.5.1, raylib 6.0, SFML 3.1.0, Allegro 5.2.11.3 | исходники с GitHub, закреплены суммой архива или коммитом тега (`docs/LIB_PROBES.md`, §6) | нет — CMake качает их при сборке замерщиков `tools/lib_probes/`; в EXE замерщиков входят статически | zlib (SDL, Allegro), zlib/libpng (GLFW, raylib, SFML): совместимы с GPL v3 (D-03) |
+| SDL 3.4.18, SDL 2.32.10, GLFW 3.5.1, raylib 6.0, SFML 3.1.0, Allegro 5.2.11.3 | исходники с GitHub, закреплены суммой архива или коммитом тега (`docs/LIB_PROBES.md`, §6) | нет — CMake качает их при сборке замерщиков `tools/lib_probes/`; в EXE замерщиков входят статически | zlib (SDL, Allegro), zlib/libpng (GLFW, raylib, SFML): разрешают закрытое распространение (D-91) |
 | среда выполнения llvm-mingw 20261006: libc++, libunwind, compiler-rt, CRT mingw-w64 | выпуск `mstorsjo/llvm-mingw` (D-17) | нет; в EXE замерщиков и C++-версии — статически | Apache-2.0 с исключением LLVM (для двоичных сборок условий не ставит); CRT mingw-w64 — ZPL и общественное достояние |
 
 Чужого кода, скопированного в исходники, аудит 13 октября 2026 не нашёл:

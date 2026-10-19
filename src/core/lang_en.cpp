@@ -331,6 +331,7 @@ constexpr auto kEnglish = std::to_array<Translation>({
     {"строки «ключ=#RRGGBB», выбор — «Тема» в настройках",
      "lines “key=#RRGGBB”, chosen with “Theme” in the settings"},
     {"О программе", "About"},
+    {"© 2026 dpsmpx. Все права защищены.", "© 2026 dpsmpx. All rights reserved."},
     {"DP AIM Trainer, версия ", "DP AIM Trainer, version "},
     {"без Git", "without Git"},
     {"Реакция на цвет", "Color reaction"},

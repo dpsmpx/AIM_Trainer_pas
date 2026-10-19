@@ -22,7 +22,7 @@ BEGIN
             VALUE "FileDescription", "DP AIM Trainer — замер реакции"
             VALUE "FileVersion", "@AIM_VERSION@"
             VALUE "InternalName", "AimTrainer"
-            VALUE "LegalCopyright", "GNU GPL v3"
+            VALUE "LegalCopyright", "© 2026 dpsmpx. Все права защищены"
             VALUE "OriginalFilename", "AimTrainer.exe"
             VALUE "ProductName", "DP AIM Trainer"
             VALUE "ProductVersion", "@AIM_VERSION@"
