@@ -446,10 +446,10 @@ void MenuView::render(Canvas& c, Toasts& toasts, const core::Theme& theme, const
     }
     if (menu.tutorial_shown()) render_tutorial(c, theme, menu.tutorial_step());
     if (menu.quit_asked()) render_quit(c, theme);
-    if (menu.delete_asked() && menu.editing())
+    if (const std::optional<int> editing = menu.editing(); menu.delete_asked() && editing)
         render_delete(
             c, theme,
-            core::scenario_title(profile.scenarios.at(static_cast<std::size_t>(*menu.editing()))));
+            core::scenario_title(profile.scenarios.at(static_cast<std::size_t>(*editing))));
     // Уведомления — поверх панелей: ответ на действие в панели виден (AUD-33).
     toasts.render(c, theme, now);
 }

@@ -108,7 +108,7 @@ TEST(Profile, SelectedOptionsAreScenarioOptionsNormalized) {
     Profile p;
     p.scenarios = builtin_scenarios({.target_size = 30, .lifetime_ms = 2000});
     p.selected = 4;  // «Флик»
-    MeasureOptions o = selected_options(p);
+    const MeasureOptions o = selected_options(p);
     EXPECT_EQ(o.lifetime_ms, 1400) << "жизнь цели Флика — ×0,7 (D-21)";
     EXPECT_EQ(o.target_size, 30);
     EXPECT_FALSE(o.grows);

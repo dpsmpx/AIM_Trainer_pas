@@ -289,9 +289,9 @@ bool apply(std::string_view key, std::string_view value, Profile& p, Reading& r)
 
 // Список профиля этой версии: сценарии 1…count по порядку; встроенные,
 // которых программа, писавшая файл, ещё не знала, — в конец.
-void build_list(Reading& r, Profile& p, std::vector<std::string>& reset) {
+void build_list(Reading& r, int count, Profile& p, std::vector<std::string>& reset) {
     p.scenarios.clear();
-    for (int n = 1; n <= *r.count; ++n) {
+    for (int n = 1; n <= count; ++n) {
         const auto it = r.entries.find(n);
         if (it == r.entries.end()) {
             reset.push_back(std::format("scenario.{}", n));
@@ -364,7 +364,7 @@ LoadedProfile read_profile(std::string_view text) {
         if (!apply(key, raw.substr(eq + 1), p, reading)) loaded.reset_fields.emplace_back(key);
     }
     if (reading.count)
-        build_list(reading, p, loaded.reset_fields);
+        build_list(reading, *reading.count, p, loaded.reset_fields);
     else
         migrate_list(reading, p, loaded.reset_fields);
     if (reset_out_of_range(p.settings) > 0) loaded.reset_fields.emplace_back("settings");

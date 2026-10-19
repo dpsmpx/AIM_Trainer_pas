@@ -416,7 +416,7 @@ TEST_F(MenuTest, SelectedScenarioIsScrolledIntoView) {
     for (int i = 0; i < 10; ++i)
         profile_.scenarios.push_back(builtin_scenario(1));
     profile_.selected = 15;
-    Menu menu(profile_, 1, false);
+    const Menu menu(profile_, 1, false);
     EXPECT_EQ(menu.selected(), 15);
     EXPECT_EQ(menu.list_scroll(), 15 - kMenuRows + 1);
 }
