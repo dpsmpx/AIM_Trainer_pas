@@ -436,11 +436,10 @@ void render_replay(Canvas& c, const core::Theme& theme, const core::ReplayPlayer
     const int x1 = (game.field().w - kW) / 2 + 200;
     const int x2 = (game.field().w + kW) / 2 - 140;
     c.fill_round_rect(x1, 6, x2, 56, 8, 8, theme.overlay);
-    c.text_centered(
-        x1, 8, x2, 30,
-        core::trf("РЕПЛЕЙ · {} · {:02}.{:02}.{:04} {:02}:{:02}", title, w.day, w.month, w.year,
-                  w.hour, w.minute),
-        kText, theme.good);
+    c.text_centered(x1, 8, x2, 30,
+                    core::trf("РЕПЛЕЙ · {} · {:02}.{:02}.{:04} {:02}:{:02}", title, w.day, w.month,
+                              w.year, w.hour, w.minute),
+                    kText, theme.good);
     const std::string_view exit =
         core::tr(back == core::Screen::GameOver ? "Esc, Space или M — к итогу"
                                                 : "Esc, Space или M — в меню");

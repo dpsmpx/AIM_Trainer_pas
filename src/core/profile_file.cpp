@@ -67,8 +67,7 @@ void write_options(std::string& out, std::string_view prefix, const MeasureOptio
 }
 
 // Значение опции key; не опция — пусто, значение вне смысла — false.
-std::optional<bool> apply_option(std::string_view key, std::string_view value,
-                                 MeasureOptions& o) {
+std::optional<bool> apply_option(std::string_view key, std::string_view value, MeasureOptions& o) {
     const auto as_int = [&](int& out) {
         const std::optional<int> v = parse_int(value);
         if (v) out = *v;
@@ -301,16 +300,17 @@ void build_list(Reading& r, Profile& p, std::vector<std::string>& reset) {
         Scenario sc = std::move(it->second);
         if (reset_out_of_range(sc.options) > 0) reset.push_back(std::format("scenario.{}", n));
         if (sc.name.empty()) {
-            sc.name = sc.builtin ? std::string(kPresets.at(static_cast<std::size_t>(*sc.builtin)).name)
-                                 : unique_name(p.scenarios, kCustomScenarioName);
+            sc.name = sc.builtin
+                          ? std::string(kPresets.at(static_cast<std::size_t>(*sc.builtin)).name)
+                          : unique_name(p.scenarios, kCustomScenarioName);
             reset.push_back(std::format("scenario.{}.name", n));
         }
         p.scenarios.push_back(std::move(sc));
     }
     const std::vector<std::string_view> known =
-        r.builtins ? split(*r.builtins, ',') : std::vector<std::string_view>(kBuiltinWords.begin(), kBuiltinWords.end());
-    for (int i = 0; i < kPresetCount && static_cast<int>(p.scenarios.size()) < kMaxScenarios;
-         ++i) {
+        r.builtins ? split(*r.builtins, ',')
+                   : std::vector<std::string_view>(kBuiltinWords.begin(), kBuiltinWords.end());
+    for (int i = 0; i < kPresetCount && static_cast<int>(p.scenarios.size()) < kMaxScenarios; ++i) {
         if (std::ranges::find(known, kBuiltinWords.at(static_cast<std::size_t>(i))) == known.end())
             p.scenarios.push_back(builtin_scenario(i));
     }
@@ -334,9 +334,8 @@ void migrate_list(Reading& r, Profile& p, std::vector<std::string>& reset) {
     if (reset_out_of_range(r.old_custom) > 0) reset.emplace_back("custom");
     p.scenarios = builtin_scenarios(r.old_settings);
     const std::string custom_key = options_key(r.old_custom);
-    const auto same = std::ranges::find_if(p.scenarios, [&](const Scenario& s) {
-        return options_key(s.options) == custom_key;
-    });
+    const auto same = std::ranges::find_if(
+        p.scenarios, [&](const Scenario& s) { return options_key(s.options) == custom_key; });
     const auto custom_at = static_cast<int>(same - p.scenarios.begin());
     if (same == p.scenarios.end())
         p.scenarios.push_back(
