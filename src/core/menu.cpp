@@ -547,9 +547,9 @@ void Menu::key_editor(Key key) {
     }
 }
 
-void Menu::text(const TextInput& input) {
+void Menu::text(const TextInput& text) {
     if (!wants_text()) return;
-    name_ = append_name(name_, input.text);
+    name_ = append_name(name_, text.text);
 }
 
 void Menu::key(const KeyInput& key) {

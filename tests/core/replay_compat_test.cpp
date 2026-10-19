@@ -607,7 +607,7 @@ TEST(ReplayCompat, PeekV3FromAdafa94PlaysTheSame) {
 
 TEST(ReplayCompat, ClassicV4From5c6ade2PlaysTheSame) {
     // Цели, щелчки, попадания и конец — как записаны. Реакция — не длиннее:
-    // с 20 октября 2026 растущая цель показана с кадра, где она нарисована
+    // с 19 октября 2026 растущая цель показана с кадра, где она нарисована
     // (радиус от 0,5 px, Target::drawn_radius), а не с кадра, где её радиус
     // меньше пикселя (D-12), — на кадр записи позже.
     const std::optional<Replay> read = read_replay(kClassicV4);
