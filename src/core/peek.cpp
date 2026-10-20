@@ -238,6 +238,16 @@ std::optional<Vec2> project(Vec3 p, View v, Field f, Spot at) {
     return project_view(to_view(p, v, at), f);
 }
 
+double angle_to(View v, Vec3 p, Spot at) {
+    const Vec3 e = eye(at);
+    const Vec3 to{p.x - e.x, p.y - e.y, p.z - e.z};
+    const double d = length(to);
+    if (d <= 0.0) return 0.0;
+    const Vec3 dir = direction(v);
+    const double cos = std::clamp((dir.x * to.x + dir.y * to.y + dir.z * to.z) / d, -1.0, 1.0);
+    return std::acos(cos) * 180.0 / std::numbers::pi;
+}
+
 Vec3 nearest_on(const Box& b, Vec3 p) {
     return {std::clamp(p.x, b.min.x, b.max.x), std::clamp(p.y, b.min.y, b.max.y),
             std::clamp(p.z, b.min.z, b.max.z)};
@@ -461,6 +471,14 @@ double Peek::x_at(Nanoseconds t) const {
     const double from = standing_x(back_at_);
     const double share = seconds(t - back_at_) / seconds(gone_at_ - back_at_);
     return from + (hidden_x_ - from) * share;
+}
+
+Vec3 Peek::exit_corner() const {
+    if (arena_ == Arena::Yard) {
+        const Crate& c = kCrates.at(static_cast<std::size_t>(std::max(crate_, 0)));
+        return {c.x + side_ * kCrateHalfWidth, kBodyHeight, c.z - kCrateHalfDepth};
+    }
+    return {door_ * kDoorsOffset + side_ * kGapHalf, kBodyHeight, kWallNear};
 }
 
 bool Peek::overlaps(const Peek& other) const {

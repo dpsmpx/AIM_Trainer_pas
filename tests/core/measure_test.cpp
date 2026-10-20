@@ -16,8 +16,8 @@ TEST(Constructor, RowsApplyLikeNormalized) {
     MeasureOptions o;
     for (int r = 0; r < kOptionRows; ++r) {
         const auto row = static_cast<OptionRow>(r);
-        const bool only_3d =
-            row == OptionRow::Arena || row == OptionRow::Range || row == OptionRow::Walking;
+        const bool only_3d = row == OptionRow::Arena || row == OptionRow::Range ||
+                             row == OptionRow::Walking || row == OptionRow::Prefire;
         const bool only_screen = row == OptionRow::Catch || row == OptionRow::Cue;
         EXPECT_EQ(option_applies(o, row), !only_3d && !only_screen)
             << "у цели со щелчком — все, кроме 3D и смены цвета";
@@ -153,7 +153,8 @@ TEST(Constructor, PeekRowsAndShownOrder) {
     EXPECT_EQ(doorway,
               (std::vector<OptionRow>{OptionRow::Stimulus, OptionRow::Arena, OptionRow::Moving,
                                       OptionRow::Lifetime, OptionRow::Targets, OptionRow::Walking,
-                                      OptionRow::Ending, OptionRow::Amount, OptionRow::Speedup}));
+                                      OptionRow::Prefire, OptionRow::Ending, OptionRow::Amount,
+                                      OptionRow::Speedup}));
     EXPECT_FALSE(shown_row(o, OptionRow::Range));
     o.arena = Arena::Yard;
     EXPECT_EQ(shown_row(o, OptionRow::Range), 2) << "сразу под сценой";

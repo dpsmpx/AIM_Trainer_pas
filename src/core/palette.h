@@ -51,6 +51,7 @@ struct Theme {
     Rgba scene_wall;   ///< стена с проходом
     Rgba scene_far;    ///< дальняя стена
     Rgba enemy;        ///< противник
+    Rgba prefire;      ///< префайр: метка места выхода (D-67)
     // Панели и кнопки.
     Rgba dim;           ///< затемнение под панелью
     Rgba panel;         ///< панель
@@ -112,6 +113,7 @@ constexpr Theme dark_theme() {
     t.scene_wall = {150, 140, 120};
     t.scene_far = {96, 100, 110};
     t.enemy = {200, 60, 50};
+    t.prefire = {80, 220, 255};
     t.dim = {15, 15, 18, 215};
     t.panel = {45, 45, 50, 238};
     t.panel_border = {90, 90, 95};
@@ -133,7 +135,8 @@ constexpr Theme dark_theme() {
                   {150, 120, 90},
                   {110, 140, 80},
                   {60, 150, 160},
-                  {130, 100, 150}}};
+                  {130, 100, 150},
+                  {150, 80, 110}}};
     t.custom = {110, 110, 130};
     return t;
 }
@@ -150,6 +153,7 @@ constexpr Theme neon_theme() {
     t.cue = {255, 220, 0};
     t.particles = {180, 80, 255};
     t.trail = {0, 255, 220};
+    t.prefire = {255, 240, 0};
     t.panel = {30, 20, 50, 238};
     t.panel_border = {120, 70, 180};
     return t;
@@ -167,6 +171,7 @@ constexpr Theme minimal_theme() {
     t.cue = {120, 120, 125};
     t.particles = {150, 150, 155};
     t.trail = {170, 170, 175};
+    t.prefire = {210, 210, 215};
     return t;
 }
 

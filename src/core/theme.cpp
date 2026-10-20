@@ -12,7 +12,7 @@
 
 namespace aim::core {
 
-const std::array<ThemeKey, 48> kThemeKeys{{
+const std::array<ThemeKey, 50> kThemeKeys{{
     {"background", &Theme::background, -1, "фон окна"},
     {"accent", &Theme::accent, -1, "акцент: разделы справки, полоса прокрутки, график, рамки"},
     {"text", &Theme::text, -1, "основной текст"},
@@ -38,6 +38,7 @@ const std::array<ThemeKey, 48> kThemeKeys{{
     {"scene_wall", &Theme::scene_wall, -1, "3D: укрытия — стены и ящики"},
     {"scene_far", &Theme::scene_far, -1, "3D: края сцены"},
     {"enemy", &Theme::enemy, -1, "3D: противник"},
+    {"prefire", &Theme::prefire, -1, "3D: метка префайра на краю укрытия"},
     {"dim", &Theme::dim, -1, "затемнение под панелью"},
     {"panel", &Theme::panel, -1, "панель"},
     {"panel_border", &Theme::panel_border, -1, "рамка панели"},
@@ -60,6 +61,7 @@ const std::array<ThemeKey, 48> kThemeKeys{{
     {"preset_range", nullptr, 6, "строки вида «Дальность»"},
     {"preset_sound", nullptr, 7, "строки вида «Реакция на звук»"},
     {"preset_doors", nullptr, 8, "строки вида «Два прохода»"},
+    {"preset_prefire", nullptr, 9, "строки вида «Префайр»"},
     {"preset_custom", &Theme::custom, -1, "строка «Новый сценарий»"},
 }};
 

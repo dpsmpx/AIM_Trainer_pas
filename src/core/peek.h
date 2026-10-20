@@ -99,6 +99,9 @@ Vec3 to_view(Vec3 p, View v, Spot at = {});
 std::optional<Vec2> project_view(Vec3 c, Field f);
 /// Точка мира p на экране поля f при взгляде v игрока в at.
 std::optional<Vec2> project(Vec3 p, View v, Field f, Spot at = {});
+/// Угол от взгляда v игрока в at до точки p, градусы: 0 — прицел точно на
+/// ней (префайр, D-67).
+double angle_to(View v, Vec3 p, Spot at = {});
 /// Ближайшая к p точка коробки b.
 Vec3 nearest_on(const Box& b, Vec3 p);
 /// Луч из origin по dir: расстояние до коробки b (dir — единичный); мимо —
@@ -304,6 +307,10 @@ public:
     /// Проход выхода у двух проходов: −1 — левый, +1 — правый; у прохода и
     /// площадки — 0.
     [[nodiscard]] int door() const { return door_; }
+    /// Префайр (D-67): угол укрытия, из-за которого выйдет противник, — край
+    /// стены прохода или ящика со стороны выхода, ближний к игроку; низ и
+    /// верх метки — от kBodyHeight до kHeadTop.
+    [[nodiscard]] Vec3 exit_corner() const;
     /// Из at противник в момент t виден хоть одной точкой при каком-нибудь
     /// взгляде: его не закрывает сцена.
     [[nodiscard]] bool in_sight(Nanoseconds t, Spot at) const;

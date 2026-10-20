@@ -491,6 +491,8 @@ std::string run_measures(const core::GameSummary& g) {
     // с пометкой.
     if (g.options.stimulus == core::Stimulus::Peek) {
         text += core::trf("{:.0f} мс, промахов {}", g.median_net_ms, g.misses);
+        // Префайр (D-67): средний угол наводки.
+        if (g.options.prefire) text += core::trf(", наводка {:.1f}°", g.aim_angle_deg);
     } else if (core::lower_is_better(g.options)) {
         text += core::trf("{:.0f} мс, фальстартов {}", g.median_net_ms, g.misses - g.choice_errors);
         // Ошибки выбора кнопки (D-84).

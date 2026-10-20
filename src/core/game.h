@@ -99,6 +99,9 @@ struct GameSummary {
     int cue_false = 0;  ///< ложных подсказок (D-86): рамка была, сигнала нет
     int cue_false_clicks = 0;  ///< щелчков после ложной подсказки — фальстарты
     int choice_errors = 0;  ///< не той кнопкой по сигналу (D-84) — промахи
+    /// Префайр (D-67): средний угол от прицела до головы противника в кадре
+    /// его показа, градусы; показов не было или без префайра — 0.
+    double aim_angle_deg = 0.0;
     int duration_ms = 0;  ///< от начала до конца замера
     EndReason end = EndReason::None;
     std::vector<double> reactions_ms;  ///< все реакции замера, по порядку
@@ -196,6 +199,9 @@ public:
     /// Ложных подсказок (D-86), до которых дошёл замер, и щелчков после них.
     [[nodiscard]] int cue_false() const { return cue_false_; }
     [[nodiscard]] int cue_false_clicks() const { return cue_false_clicks_; }
+    /// Префайр (D-67): средний угол наводки на голову в кадре показа;
+    /// показов не было или без префайра — пусто.
+    [[nodiscard]] std::optional<double> aim_angle() const;
     /// Выбор кнопки (D-84): цвет сигнала этой пробы (как у целей: 0 — ЛКМ,
     /// 1 — ПКМ, 2, 3 — кнопки 4 и 5) и ошибок выбора.
     [[nodiscard]] int signal_color() const { return signal_color_; }
@@ -292,6 +298,9 @@ private:
     int catch_clicks_ = 0;
     int cue_false_ = 0;
     int cue_false_clicks_ = 0;
+    // Префайр (D-67): сумма углов наводки у показов и их число.
+    double aim_angle_sum_ = 0.0;
+    int aim_shows_ = 0;
     // Выбор кнопки (D-84): цвет сигнала пробы и ошибок выбора.
     int signal_color_ = 0;
     int choice_errors_ = 0;

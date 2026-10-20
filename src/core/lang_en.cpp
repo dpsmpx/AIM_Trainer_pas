@@ -373,6 +373,9 @@ constexpr auto kEnglish = std::to_array<Translation>({
      "5–50 m away; the editor has near, mid, far"},
     {"«Два прохода» — 3D: выходит из любого из двух",
      "“Two doorways” — 3D: comes out of either one"},
+    {"«Префайр» — 3D: метка — откуда выйдет; в итоге —",
+     "“Prefire” — 3D: a mark shows the exit; the result has"},
+    {"и угол наводки на голову в кадре показа", "the aim angle to the head when shown"},
     {"«Чувствительность 3D» — в настройках, как в CS2",
      "“3D sensitivity” — in Settings, same as in CS2"},
     {"«Флик» — круг сразу полный и живёт недолго",
@@ -445,6 +448,18 @@ constexpr auto kEnglish = std::to_array<Translation>({
     {"Реакция на цвет", "Color reaction"},
     {"Реакция на звук", "Sound reaction"},
     {"Два прохода", "Two doorways"},
+    {"Префайр", "Prefire"},
+    {"3D: метка на краю прохода — оттуда выйдет противник. Наведись заранее: в итоге — реакция и "
+     "угол наводки.",
+     "3D: a mark on the doorway edge — the enemy comes out there. Aim in advance: the result has "
+     "reaction and aim angle."},
+    {"Префайр: да", "Prefire: yes"},
+    {", префайр", ", prefire"},
+    {"Угол наводки: {:.1f}°", "Aim angle: {:.1f}°"},
+    {"Угол наводки: —", "Aim angle: —"},
+    {", наводка {:.1f}°", ", aim {:.1f}°"},
+    {"3D: метка префайра на краю укрытия", "3D: prefire mark on the cover edge"},
+    {"строки вида «Префайр»", "rows of the “Prefire” kind"},
     {"3D: стена с двумя проходами — противник выходит из любого. Взгляд — мышью, WASD — шаг, "
      "выстрел — ЛКМ.",
      "3D: a wall with two doorways — the enemy comes out of either. Look with the mouse, WASD — "

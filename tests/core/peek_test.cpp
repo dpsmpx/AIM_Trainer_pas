@@ -254,6 +254,20 @@ TEST(PeekEnemy, DoorsFairFromInFrontOfTheWall) {
     EXPECT_FALSE(doors_peek(0, 1, 0.0, 0.5, false, {3.0, 3.0}).fair_from({3.0, 3.0}));
 }
 
+TEST(PeekEnemy, ExitCornerIsOnTheSideOfTheExit) {
+    // Префайр (D-67): метка — у края укрытия со стороны выхода.
+    EXPECT_EQ(right_peek().exit_corner(), (Vec3{kGapHalf, kBodyHeight, kWallNear}));
+    EXPECT_EQ(doors_peek(1, 0, 0.5, 0.5).exit_corner(),
+              (Vec3{kDoorsOffset - kGapHalf, kBodyHeight, kWallNear}));
+    const Crate& c = kCrates.at(3);
+    EXPECT_EQ(yard_peek(3, -1, 0.0).exit_corner(),
+              (Vec3{c.x - kCrateHalfWidth, kBodyHeight, c.z - kCrateHalfDepth}));
+    // Угол от взгляда: прямо — 0°, вбок — 90°.
+    const Vec3 ahead{0.0, kEyeHeight, 5.0};
+    EXPECT_NEAR(angle_to(look_at(ahead), ahead), 0.0, 1e-9);
+    EXPECT_NEAR(angle_to({.yaw = 90.0}, ahead), 90.0, 1e-9);
+}
+
 TEST(PeekEnemy, FairFromAsideInFrontOfTheCover) {
     // Укрытие и выход — с места игрока: сбоку перед стеной прохода любой
     // выход честен, как из начала замера.

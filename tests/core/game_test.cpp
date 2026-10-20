@@ -1042,6 +1042,7 @@ TEST(Median, OddEvenAndEmpty) {
 constexpr int kPeek = 5;
 constexpr int kRange = 6;
 constexpr int kDoors = 8;
+constexpr int kPrefire = 9;
 
 Vec2 look(View v) {
     return {v.yaw, v.pitch};
@@ -1095,6 +1096,55 @@ TEST(GamePeek, DoorsHitFromEveryEdge) {
             EXPECT_EQ(events.front().kind, GameEventKind::Hit) << door << side;
             EXPECT_EQ(events.front().reaction, ms(198));
         }
+}
+
+TEST(GamePrefire, AimAngleAtTheShownFrame) {
+    // Префайр (D-67): угол от прицела до головы в кадре показа; взгляд прямо
+    // на голову — 0°, на 10° в сторону — 10°; в итоге — среднее.
+    for (const double off : {0.0, 10.0}) {
+        ScriptedRandom rng;
+        Game g(preset(kPrefire), rng, kT0);
+        ASSERT_TRUE(g.options().prefire);
+        EXPECT_FALSE(g.aim_angle()) << "показов ещё не было";
+        const Nanoseconds t = kT0 + ms(1500);
+        const Vec2 head = at_head(g, 0, t);
+        g.update(t, {head.x + off, head.y});
+        g.frame_presented(t, t + ms(2));
+        ASSERT_TRUE(g.enemies().front().shown) << off;
+        EXPECT_NEAR(g.aim_angle().value_or(-1), off, 1e-6);
+        EXPECT_NEAR(g.summary().aim_angle_deg, off, 1e-6);
+    }
+    // Без префайра угла нет.
+    ScriptedRandom rng;
+    Game plain(preset(kPeek), rng, kT0);
+    const Nanoseconds t = kT0 + ms(1500);
+    plain.update(t, at_head(plain, 0, t));
+    plain.frame_presented(t, t + ms(2));
+    ASSERT_TRUE(plain.enemies().front().shown);
+    EXPECT_FALSE(plain.aim_angle());
+    EXPECT_DOUBLE_EQ(plain.summary().aim_angle_deg, 0.0);
+}
+
+TEST(GamePrefire, MarkIsAtTheCornerOfTheExit) {
+    // Метка — угол укрытия со стороны выхода, ближний к игроку: выход —
+    // из-за него, и голова в кадре показа — рядом с ним.
+    for (const int side : {0, 1}) {
+        ScriptedRandom rng;
+        rng.ints({1000, side});
+        Game g(preset(kPrefire), rng, kT0);
+        const Peek& p = g.enemies().front().peek;
+        const Vec3 corner = p.exit_corner();
+        EXPECT_DOUBLE_EQ(corner.x, side == 0 ? -kGapHalf : kGapHalf);
+        EXPECT_DOUBLE_EQ(corner.z, kWallNear);
+        // Прицел — на середине метки (высота головы); кадры — каждые 16 мс.
+        const Vec2 mark = look(view_at({corner.x, (kBodyHeight + kHeadTop) / 2, corner.z}));
+        for (Nanoseconds t = kT0; t < kT0 + ms(2000) && !g.enemies().front().shown; t += ms(16)) {
+            g.update(t, mark);
+            g.frame_presented(t, t + ms(2));
+        }
+        ASSERT_TRUE(g.enemies().front().shown) << side;
+        EXPECT_LT(g.aim_angle().value_or(99), 3.0) << "прицел на метке — голова рядом";
+    }
 }
 
 TEST(GamePeek, ShotWhenNobodyIsVisibleIsFalseStart) {

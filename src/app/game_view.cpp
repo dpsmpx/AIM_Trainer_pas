@@ -394,6 +394,12 @@ void render_measures(Canvas& c, const core::Theme& theme, const core::Game& game
         row(core::trf("Точность: {}%", one_decimal(s.accuracy)));
         row(core::trf("Точность попадания: {}%", one_decimal(s.precision)));
         row(core::trf("Пропущено противников: {}", s.expired));
+        // Префайр (D-67): средний угол от прицела до головы в кадре показа.
+        if (o.prefire) {
+            const std::optional<double> aim = game.aim_angle();
+            row(aim ? core::trf("Угол наводки: {:.1f}°", *aim)
+                    : std::string(core::tr("Угол наводки: —")));
+        }
     } else if (game.signal_stimulus()) {
         row(core::trf("Медиана реакции: {:.0f} мс", s.median_net_ms));
         row(core::trf("Средняя реакция: {:.0f} мс", s.avg_net_ms));

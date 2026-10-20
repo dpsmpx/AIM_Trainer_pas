@@ -189,9 +189,9 @@ std::string write_replay(const Replay& replay, std::string_view newline) {
 std::optional<Replay> read_replay(std::string_view text) {
     const std::vector<std::string_view> lines = split_lines(text);
     if (lines.size() < 3) return std::nullopt;
-    // Версия 7 — те же шаги, что у 6 (D-66).
-    const bool v6 = (lines[0] == kReplayVersionLine || lines[0] == kReplayVersionLineV6) &&
-                    lines[1] == kRunsHeader;
+    // Версия 7 — те же шаги, что у 6, строка замера — с префайром (D-66, D-67).
+    const bool v6 = (lines[0] == kReplayVersionLine && lines[1] == kRunsHeader) ||
+                    (lines[0] == kReplayVersionLineV6 && lines[1] == kRunsHeaderV6);
     const bool v5 = lines[0] == kReplayVersionLineV5 && lines[1] == kRunsHeaderV5;
     const bool v4 = lines[0] == kReplayVersionLineV4 && lines[1] == kRunsHeaderV4;
     const bool v3 = lines[0] == kReplayVersionLineV3 && lines[1] == kRunsHeaderV3;

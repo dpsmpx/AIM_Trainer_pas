@@ -103,7 +103,8 @@ void render_preview(Canvas& c, const core::Theme& theme, int kind, int ax, int a
             target(ax + offset, kR, with_alpha(theme.target_left, 220), theme.text);
             break;
         }
-        case 5: {  // 3D: противник выходит из-за угла и уходит (D-58)
+        case 5:  // 3D: противник выходит из-за угла и уходит (D-58)
+        case 9: {  // префайр (D-67) — с меткой на углу, откуда выйдет
             c.fill_round_rect(ax - 110, ay - 60, ax + 110, ay + 60, 8, 8, theme.scene_far);
             c.fill_rect(ax - 110, ay + 34, ax + 110, ay + 60, theme.scene_floor);
             const double cycle = timer_mod(2400) / 2400;
@@ -116,6 +117,8 @@ void render_preview(Canvas& c, const core::Theme& theme, int kind, int ax, int a
             c.fill_circle(ex, ay - 15, 7, theme.enemy);
             c.fill_rect(ax - 110, ay - 60, ax - 25, ay + 60, theme.scene_wall);
             c.fill_rect(ax + 25, ay - 60, ax + 110, ay + 60, theme.scene_wall);
+            if (kind == 9)
+                c.line(ax + 25, ay - 24, ax + 25, ay - 6, {.color = theme.prefire, .width = 4});
             cross(ax, ay, theme.text);
             break;
         }
@@ -222,9 +225,11 @@ void render_list(Canvas& c, const core::Theme& theme, const core::Menu& menu,
         c.text(b.x1 + (core::kButtonW - tw) / 2, b.y1 + (core::kButtonH - 16) / 2, name, kTextBold,
                with_alpha(theme.text, entry));
         if (!add) {
+            // Значок выше строки в 18 px: рамка надписи — на строку шрифта.
+            const auto icon_box = [](Rect r) { return Rect{r.x1, r.y1 - 2, r.x2, r.y2 + 2}; };
             const core::Rgba icon = with_alpha(theme.text, chosen ? entry : entry / 2);
-            c.text_centered(core::menu_row_page(i, since), "★", kText, icon);
-            c.text_centered(core::menu_row_edit(i, since), "✎", kText, icon);
+            c.text_centered(icon_box(core::menu_row_page(i, since)), "★", kText, icon);
+            c.text_centered(icon_box(core::menu_row_edit(i, since)), "✎", kText, icon);
         }
     }
     list_bar(c, theme, core::menu_track(), first, core::kMenuRows, scenarios + 1);

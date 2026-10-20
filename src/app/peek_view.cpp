@@ -131,6 +131,20 @@ void render_peek(Canvas& c, const core::Theme& theme, const core::Game& game,
         draw_box(c, item.box, item.color, view, f, at);
         if (item.head) draw_box(c, *item.head, shaded(theme.enemy, {0, -1, 0}), view, f, at);
     }
+    // Префайр (D-67): метка на углу укрытия, из-за которого выйдет
+    // противник, — на высоте головы; у ждущего выхода нет.
+    if (game.options().prefire) {
+        for (const core::Game::Enemy3D& e : game.enemies()) {
+            if (e.waiting) continue;
+            const Vec3 corner = e.peek.exit_corner();
+            const std::optional<core::Vec2> low = core::project(corner, view, f, at);
+            const std::optional<core::Vec2> high =
+                core::project({corner.x, core::kHeadTop, corner.z}, view, f, at);
+            if (!low || !high) continue;
+            c.line(round_int(low->x), round_int(low->y), round_int(high->x), round_int(high->y),
+                   {.color = theme.prefire, .width = 4});
+        }
+    }
     // Прицел: крест с промежутком и точка, с тёмной обводкой.
     const int x = f.w / 2;
     const int y = f.h / 2;

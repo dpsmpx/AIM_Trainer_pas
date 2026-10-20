@@ -157,6 +157,11 @@ void Game::advance_catch(Nanoseconds t) {
     }
 }
 
+std::optional<double> Game::aim_angle() const {
+    if (aim_shows_ == 0) return std::nullopt;
+    return aim_angle_sum_ / aim_shows_;
+}
+
 bool Game::cue_lit(Nanoseconds t) const {
     if (!cue_at_ || t < *cue_at_ || signal_lit(t)) return false;
     return !no_signal() || t < signal_at_ + kCatchWindow;
@@ -569,6 +574,13 @@ void Game::frame_presented(Nanoseconds frame_time, Nanoseconds presented_at) {
             if (!e.shown && e.peek.visible(frame_time, view_, rules_.field, spot_)) {
                 e.shown = presented_at;
                 note_shown(presented_at);
+                // Префайр (D-67): насколько прицел был на голове в кадре
+                // показа.
+                if (options_.prefire) {
+                    aim_angle_sum_ +=
+                        angle_to(view_, head_center(e.peek.enemy_at(frame_time)), spot_);
+                    ++aim_shows_;
+                }
             }
         return;
     }
@@ -660,6 +672,7 @@ GameSummary Game::summary() const {
     s.cue_false = cue_false_;
     s.cue_false_clicks = cue_false_clicks_;
     s.choice_errors = choice_errors_;
+    s.aim_angle_deg = aim_angle().value_or(0.0);
     s.end = end_;
     const Nanoseconds until = over() ? ended_at_ : last_update_;
     s.duration_ms = static_cast<int>((until > start_ ? until - start_ : 0) / ms(1));
