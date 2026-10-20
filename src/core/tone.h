@@ -25,4 +25,17 @@ inline constexpr Beep kSignalBeep{1000, 200};
 /// плавные по 2 мс, без щелчка.
 std::vector<float> tone(Beep beep, int sample_rate, float volume);
 
+/// Стерео из моно: левый и правый отсчёты по очереди; панорама pan (−1 —
+/// слева, 0 — посередине, +1 — справа): ближний канал — как моно, дальний —
+/// тише, у края — тишина; посередине оба — как моно (тон слышен, как был).
+std::vector<float> stereo(const std::vector<float>& mono, double pan = 0.0);
+
+/// Шаги противника перед выходом (D-86): kFootsteps глухих ударов шума через
+/// kFootstepGapMs, каждый — kFootstepMs с затуханием; моно, громкость
+/// volume. Шум — свой простой генератор: одни отсчёты на всех системах.
+inline constexpr int kFootsteps = 3;
+inline constexpr int kFootstepGapMs = 220;
+inline constexpr int kFootstepMs = 60;
+std::vector<float> footsteps(int sample_rate, float volume);
+
 }  // namespace aim::core

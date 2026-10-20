@@ -1,6 +1,7 @@
 // Звук через SDL3 (platform/sound.h): тон уходит в поток и вызов не ждёт
 // звука (AUD-06); тон сигнала замера на звук — с забором потоком
-// устройства (D-85). Драйвер — dummy: устройства вывода у теста нет.
+// устройства (D-85); шаги признака 3D — так же (D-86). Драйвер — dummy:
+// устройства вывода у теста нет.
 
 #include "platform/sound.h"
 
@@ -56,8 +57,21 @@ TEST_F(SoundTest, NewBeepReplacesQueued) {
     ASSERT_TRUE(sound.active()) << sound.problem();
     sound.beep(core::kGameOverBeep);
     sound.beep(core::kHitBeep);
-    // В очереди — не больше короткого тона: длинный оборван.
-    EXPECT_LE(sound.queued_bytes(), 1'440 * static_cast<int>(sizeof(float)));
+    // В очереди — не больше короткого тона (стерео — два канала): длинный
+    // оборван.
+    EXPECT_LE(sound.queued_bytes(), 2 * 1'440 * static_cast<int>(sizeof(float)));
+}
+
+TEST_F(SoundTest, StepsAreQueuedWithoutWaiting) {
+    // Шаги признака 3D (D-86) — как тон: вызов не ждёт, новый звук обрывает.
+    Sound sound;
+    ASSERT_TRUE(sound.active()) << sound.problem();
+    const Uint64 start = SDL_GetTicksNS();
+    sound.steps(-0.7);
+    EXPECT_LT(SDL_GetTicksNS() - start, 20'000'000U) << "вызов ждал звук";
+    EXPECT_GT(sound.queued_bytes(), 2 * 1'440 * static_cast<int>(sizeof(float)));
+    sound.beep(core::kHitBeep);
+    EXPECT_LE(sound.queued_bytes(), 2 * 1'440 * static_cast<int>(sizeof(float)));
 }
 
 }  // namespace

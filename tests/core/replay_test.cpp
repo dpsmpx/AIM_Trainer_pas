@@ -29,13 +29,14 @@ constexpr Nanoseconds kFrame = 6'944'444;  // 144 Гц
 class PresetMenu final : public MenuInput {
 public:
     explicit PresetMenu(int preset, PresetSettings settings = {}, int targets = 1,
-                        bool speedup = false)
-        : preset_(preset), settings_(settings), targets_(targets), speedup_(speedup) {}
+                        bool speedup = false, bool cue = false)
+        : preset_(preset), settings_(settings), targets_(targets), speedup_(speedup), cue_(cue) {}
 
     std::optional<MeasureOptions> click(const ClickInput& /*click*/) override {
         MeasureOptions o = preset_options(preset_, settings_);
         o.targets = targets_;
         o.speedup = speedup_;
+        o.cue = cue_;
         return o;
     }
     void key(const KeyInput& /*key*/) override {}
@@ -47,6 +48,7 @@ private:
     PresetSettings settings_;
     int targets_;
     bool speedup_;
+    bool cue_;
 };
 
 struct Played {
@@ -58,11 +60,11 @@ struct Played {
 // мимо и раньше времени; у замера на цвет — после показа сигнала, иногда
 // фальстарт. Замер идёт frames кадров, потом Esc, если ещё не кончился.
 Played play(int preset, Ending ending, int frames, std::uint32_t bot_seed, Field field = {},
-            int targets = 1, bool speedup = false, bool crouch_jump = false) {
+            int targets = 1, bool speedup = false, bool crouch_jump = false, bool cue = false) {
     Profile profile;
     testing::ScriptedRandom seeds;
     seeds.ints({123456, 654321});
-    PresetMenu menu(preset, {.lives = 5, .ending = ending}, targets, speedup);
+    PresetMenu menu(preset, {.lives = 5, .ending = ending}, targets, speedup, cue);
     Flow flow(profile, seeds, menu);
     flow.set_field(field);
     // Вычет (D-75): опрос мыши 1000 Гц, вывод кадра — через кадр.
@@ -451,6 +453,37 @@ TEST(ReplayFile, VersionSixReadsAsSeven) {
     ASSERT_TRUE(read.has_value());
     expect_same(replay_summary(std::make_shared<const Replay>(read.value_or(Replay{})), kT0),
                 p.summary);
+}
+
+TEST(ReplayFile, VersionSevenReadsAsEight) {
+    // Версия 8 (D-86) — те же шаги и столбцы: файл версии 7 читается, как был.
+    const Played p = play(9, Ending::Lives, 1500, 11U);
+    ASSERT_NE(p.replay, nullptr);
+    std::string text = write_replay(*p.replay);
+    ASSERT_TRUE(text.starts_with(kReplayVersionLine));
+    text.replace(0, kReplayVersionLine.size(), kReplayVersionLineV7);
+    const std::optional<Replay> read = read_replay(text);
+    ASSERT_TRUE(read.has_value());
+    expect_same(replay_summary(std::make_shared<const Replay>(read.value_or(Replay{})), kT0),
+                p.summary);
+}
+
+TEST(ReplayCue, PeekCuesReplaySame) {
+    // Признаки 3D (D-86): их шаги генератора — в реплее те же; ложные
+    // признаки, выстрелы после них и угол наводки — как в замере.
+    const Played p = play(5, Ending::Time, 6000, 17U, {}, 1, false, false, true);
+    ASSERT_NE(p.replay, nullptr);
+    EXPECT_TRUE(p.summary.options.cue);
+    EXPECT_GT(p.summary.cue_false, 0);
+    EXPECT_GT(p.summary.hits, 0);
+    const GameSummary back = replay_summary(p.replay, ms(90'000));
+    expect_same(back, p.summary);
+    EXPECT_EQ(back.cue_false, p.summary.cue_false);
+    EXPECT_EQ(back.cue_false_clicks, p.summary.cue_false_clicks);
+    EXPECT_DOUBLE_EQ(back.aim_angle_deg, p.summary.aim_angle_deg);
+    const std::optional<Replay> file = read_replay(write_replay(*p.replay));
+    ASSERT_TRUE(file.has_value());
+    EXPECT_EQ(file.value_or(Replay{}).run.summary.options, p.summary.options);
 }
 
 TEST(ReplayFile, ToneStepsOnlyInVersionSix) {

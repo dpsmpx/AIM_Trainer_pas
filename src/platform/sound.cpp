@@ -18,7 +18,8 @@ Sound::Sound() {
         return;
     }
     subsystem_ = true;
-    const SDL_AudioSpec spec{.format = SDL_AUDIO_F32, .channels = 1, .freq = kSampleRate};
+    // Стерео: шаги признака 3D — со стороны (D-86); тоны — в оба канала.
+    const SDL_AudioSpec spec{.format = SDL_AUDIO_F32, .channels = 2, .freq = kSampleRate};
     stream_ = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
     if (stream_ == nullptr) {
         problem_ = SDL_GetError();
@@ -45,7 +46,15 @@ Sound::~Sound() {
 
 void Sound::beep(core::Beep beep) {
     if (stream_ == nullptr) return;
-    const std::vector<float> samples = core::tone(beep, kSampleRate, kVolume);
+    play(core::stereo(core::tone(beep, kSampleRate, kVolume)));
+}
+
+void Sound::steps(double pan) {
+    if (stream_ == nullptr) return;
+    play(core::stereo(core::footsteps(kSampleRate, kVolume), pan));
+}
+
+void Sound::play(const std::vector<float>& samples) {
     SDL_LockAudioStream(stream_);
     // Новый звук обрывает прежний: очередь не копится, тон — вовремя; тон
     // сигнала, ещё не забранный, — тоже.
@@ -58,7 +67,7 @@ void Sound::beep(core::Beep beep) {
 
 std::optional<core::Nanoseconds> Sound::signal(core::Beep beep) {
     if (stream_ == nullptr) return std::nullopt;
-    const std::vector<float> samples = core::tone(beep, kSampleRate, kVolume);
+    const std::vector<float> samples = core::stereo(core::tone(beep, kSampleRate, kVolume));
     // Под замком: поток устройства не заберёт данные между очисткой,
     // подачей и отметкой.
     SDL_LockAudioStream(stream_);

@@ -34,14 +34,16 @@ struct RunRecord {
 };
 
 /// Первая строка файла — версия формата; вторая — заголовок столбцов.
+/// Версия 8 — столбцы версии 7; новое — признаки у 3D (опция `cue`, ложных и
+/// выстрелов после них в тех же столбцах) и угол наводки у них (D-86).
 /// Версия 7 — с префайром и перебежкой в конце строки: опция и средний
 /// угол наводки (D-67), перебежка (D-66), и новое значение сцены «два
-/// прохода» (`doors`, D-66); строки до неё — без них. Версия 6 — с пустыми пробами, подсказкой и
-/// выбором кнопки в конце строки: опция, пустых проб и щелчков в них (D-83), опция подсказки,
-/// ложных подсказок и щелчков после них (D-86), кнопки у смены цвета и
-/// ошибок выбора (D-84), набор оборудования и его поправка (D-89); строки до
-/// неё — без них. Версия 5 — с
-/// чистой реакцией и вычетом в конце строки: средняя и медиана
+/// прохода» (`doors`, D-66); строки до неё — без них. Версия 6 — с пустыми
+/// пробами, подсказкой и выбором кнопки в конце строки: опция, пустых проб
+/// и щелчков в них (D-83), опция подсказки, ложных подсказок и щелчков
+/// после них (D-86), кнопки у смены цвета и ошибок выбора (D-84), набор
+/// оборудования и его поправка (D-89); строки до неё — без них. Версия 5 —
+/// с чистой реакцией и вычетом в конце строки: средняя и медиана
 /// чистой, реакций с вычетом вывода кадра, средний вывод, опрос мыши (D-75);
 /// строки до неё — без вычета, чистая — как измеренная. Версия 4 — с опциями
 /// 3D: сцена, дальность, ходьба (D-60, D-61); версия 3 — с числом целей и
@@ -49,7 +51,7 @@ struct RunRecord {
 /// умолчанию (набор прежних 3D-замеров не меняется); версия 2 — с полем
 /// замера (D-52), одна цель без ускорения; строки версии 1 — ещё и без
 /// поля, поле 800×600.
-inline constexpr std::string_view kRunsVersionLine = "# DP AIM Trainer runs v7";
+inline constexpr std::string_view kRunsVersionLine = "# DP AIM Trainer runs v8";
 inline constexpr std::string_view kRunsHeader =
     "date,time,seed,stimulus,action,buttons,moving,appear,bombs,size,lifetime_ms,ending,lives,"
     "duration_s,score,hits,shots,misses,expired,tracked,max_combo,accuracy,precision,"
@@ -57,6 +59,8 @@ inline constexpr std::string_view kRunsHeader =
     "walking,net_avg_ms,net_median_ms,display_hits,display_ms,input_ms,catch,catch_trials,"
     "catch_clicks,cue,cue_false,cue_false_clicks,choice,choice_errors,hardware,correction_ms,"
     "prefire,aim_angle,dash";
+/// Заголовок версии 7 — тот же kRunsHeader.
+inline constexpr std::string_view kRunsVersionLineV7 = "# DP AIM Trainer runs v7";
 inline constexpr std::string_view kRunsVersionLineV6 = "# DP AIM Trainer runs v6";
 inline constexpr std::string_view kRunsHeaderV6 =
     "date,time,seed,stimulus,action,buttons,moving,appear,bombs,size,lifetime_ms,ending,lives,"

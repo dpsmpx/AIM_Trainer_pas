@@ -132,6 +132,60 @@ void render_shoot(Canvas& c, const core::Shoot& shoot, core::Field field, core::
                     number > 0 ? kBlack : kDim);
 }
 
+void render_sensor(Canvas& c, const core::Sensor& s, core::Field field, core::Nanoseconds now) {
+    // Чёрное и белое — не цвета темы: датчику нужна наибольшая разница, в
+    // любой теме (D-89).
+    constexpr core::Rgba kBlack{0, 0, 0};
+    constexpr core::Rgba kWhite{255, 255, 255};
+    constexpr core::Rgba kDim{150, 150, 150};
+    c.clear(kBlack);
+    // Полосы по kSensorStripe; смена — сдвиг на полосу: датчик видит
+    // движение.
+    const core::Rect sq = core::sensor_square(field);
+    constexpr int kStripe = core::kSensorStripe;
+    const int shift = s.shifted(now) ? kStripe : 0;
+    for (int x = sq.x1 - 2 * kStripe + shift; x < sq.x2; x += 2 * kStripe) {
+        const int x1 = std::max(x, sq.x1);
+        const int x2 = std::min(x + kStripe, sq.x2);
+        if (x2 > x1) c.fill_rect(x1, sq.y1, x2, sq.y2, kWhite);
+    }
+    c.stroke_round_rect(sq.x1 - 6, sq.y1 - 6, sq.x2 + 6, sq.y2 + 6, 6, 6,
+                        {.color = kDim, .width = 2});
+    std::string first;
+    std::string second;
+    switch (s.step()) {
+        case core::SensorStep::Choose:
+            first = core::tr("Вторая мышь — датчик. Нажми любую её кнопку:");
+            second = core::tr("так программа узнает, какая мышь — датчик");
+            break;
+        case core::SensorStep::Poll:
+            first = core::tr("Поводи этой мышью по столу, пока не сменится надпись:");
+            second = core::tr("программа узнаёт частоту её опроса");
+            break;
+        case core::SensorStep::Place:
+            first = core::tr("Положи её датчиком на квадрат с полосами и не трогай");
+            second = core::tr("Пробел — начать; яркость экрана — побольше");
+            break;
+        case core::SensorStep::Flips:
+            first = core::trf("Не трогай мышь. Смен: {} из {}, замечено: {}", s.flips_done(now),
+                              core::kSensorFlips, s.seen());
+            second = core::tr("полосы сдвигаются, программа ждёт отчётов мыши");
+            break;
+        case core::SensorStep::Done: {
+            first = core::trf("Готово: замечено {} из {}", s.seen(), core::kSensorFlips);
+            const std::optional<double> corr = s.correction_ms();
+            second = corr ? core::trf("Поправка монитора: {:.1f} мс · Esc — к калибровке", *corr)
+                          : std::string(core::tr("Замечено мало: проверь мышь и яркость · Esc"));
+            break;
+        }
+    }
+    c.text_centered(0, sq.y2 + 20, field.w, sq.y2 + 44, first, kText, kWhite);
+    c.text_centered(0, sq.y2 + 46, field.w, sq.y2 + 70, second, kText, kDim);
+    if (s.step() != core::SensorStep::Done)
+        c.text_centered(0, field.h - 34, field.w, field.h - 10, core::tr("Esc — к калибровке"),
+                        kText, kDim);
+}
+
 void render_countdown(Canvas& c, const core::Theme& theme, const core::Flow& flow,
                       std::string_view title, core::Nanoseconds now) {
     c.clear(theme.background);
@@ -394,12 +448,16 @@ void render_measures(Canvas& c, const core::Theme& theme, const core::Game& game
         row(core::trf("Точность: {}%", one_decimal(s.accuracy)));
         row(core::trf("Точность попадания: {}%", one_decimal(s.precision)));
         row(core::trf("Пропущено противников: {}", s.expired));
-        // Префайр (D-67): средний угол от прицела до головы в кадре показа.
-        if (o.prefire) {
+        // Префайр (D-67) и признаки (D-86): средний угол от прицела до
+        // головы в кадре показа; ложные признаки и выстрелы после них — из
+        // числа промахов.
+        if (o.prefire || o.cue) {
             const std::optional<double> aim = game.aim_angle();
             row(aim ? core::trf("Угол наводки: {:.1f}°", *aim)
                     : std::string(core::tr("Угол наводки: —")));
         }
+        if (o.cue)
+            row(core::trf("Ложных признаков: {}, выстрелов: {}", s.cue_false, s.cue_false_clicks));
     } else if (game.signal_stimulus()) {
         row(core::trf("Медиана реакции: {:.0f} мс", s.median_net_ms));
         row(core::trf("Средняя реакция: {:.0f} мс", s.avg_net_ms));

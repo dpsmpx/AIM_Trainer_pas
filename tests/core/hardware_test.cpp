@@ -33,7 +33,8 @@ TEST(Hardware, CorrectionIsClampedToStepAndBounds) {
     EXPECT_DOUBLE_EQ(clamp_correction(std::numeric_limits<double>::quiet_NaN(), kMaxMouseMs), 0.0);
     EXPECT_EQ(parse_method(method_word(HardwareMethod::Numbers)), HardwareMethod::Numbers);
     EXPECT_EQ(parse_method(method_word(HardwareMethod::Camera)), HardwareMethod::Camera);
-    EXPECT_FALSE(parse_method("sensor"));
+    EXPECT_EQ(parse_method("sensor"), HardwareMethod::Sensor) << "вторая мышь (D-89)";
+    EXPECT_FALSE(parse_method("arduino")) << "фотодатчика ещё нет";
 }
 
 }  // namespace

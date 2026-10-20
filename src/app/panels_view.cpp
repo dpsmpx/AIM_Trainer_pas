@@ -239,6 +239,64 @@ constexpr std::array<std::string_view, core::kShootHintLines> kShootHint{
     "по номерам — хотя бы трёх; программа вычтет то, что видит сама.",
 };
 
+// Вторая мышь на экране (D-89, способ 3; Casiez и др., 2015): какая мышь,
+// куда положить, что программа мерит.
+constexpr std::array<std::string_view, core::kSensorHintLines> kSensorHint{
+    "Вторая оптическая мышь со светодиодом (не лазерная) ложится",
+    "датчиком на экран; программа сдвигает под ней полосы, а мышь",
+    "замечает сдвиг и шлёт движение. От показа кадра до движения —",
+    "задержка экрана; программа вычтет вывод кадра и опрос мыши.",
+    "Экран — на полную яркость, окно — как при замерах; мышь —",
+    "на ровном месте, не трогать. Нужен Windows: свой сырой ввод.",
+};
+constexpr std::array<std::string_view, core::kSensorMouseHintLines> kSensorMouseHint{
+    "Кнопку мыши этот способ не меряет: число — из обзора, как",
+    "на вкладке «Ввод чисел»; не знаешь — оставь 0.",
+};
+
+// Вкладка второй мыши: инструкция, «Экран замера», итог, мышь из обзоров.
+void render_sensor_tab(Canvas& c, const core::Theme& th, const core::Menu& menu) {
+    const Rect p = core::calibration_panel();
+    for (int k = 0; k < core::kSensorHintLines; ++k) {
+        const int y = core::shoot_hint_y() + k * core::kCalibrationHintH;
+        c.text_centered(p.x1 + 16, y, p.x2 - 16, y + core::kCalibrationHintH,
+                        core::tr(kSensorHint.at(static_cast<std::size_t>(k))), kText, th.text_dim);
+    }
+    // Без своего потока сырого ввода мыши не различить — кнопка бледная.
+    const bool can = menu.sensor_available();
+    const Rect start = core::calibration_shoot_button();
+    c.fill_round_rect(start, 8, 8, can ? th.button : th.control);
+    c.text_centered(start, core::tr("Экран замера"), kTextBold, can ? th.button_text : th.text_dim);
+    std::string result;
+    core::Rgba color = th.text_dim;
+    if (!can) {
+        result = core::tr("Нет своего сырого ввода мыши: замер — только на Windows");
+    } else if (menu.sensor_flips() == 0) {
+        result = core::tr("Сначала — «Экран замера»");
+    } else if (const std::optional<double> corr = menu.sensor_correction()) {
+        result = core::trf("Монитор: {:.1f} мс · замечено {} из {}", *corr, menu.sensor_seen(),
+                           menu.sensor_flips());
+        color = th.text;
+    } else {
+        result = core::trf("Замечено {} из {} — мало: проверь мышь и яркость", menu.sensor_seen(),
+                           menu.sensor_flips());
+    }
+    const int y = core::sensor_result_y();
+    c.text_centered(p.x1 + 16, y, p.x2 - 16, y + 20, result, kText, color);
+    const Rect r = core::sensor_mouse_row();
+    c.fill_round_rect(r, 8, 8, th.row);
+    c.pair_centered(r.x1 + 12, r.y1, core::sensor_mouse_minus().x1 - 12, r.y2,
+                    core::trf("Мышь: {:.1f} мс", menu.calibration().mouse_ms), kText, th.label,
+                    th.text, core::trf("Мышь: {:.1f} мс", core::kMaxMouseMs));
+    steppers(c, th, core::sensor_mouse_minus(), core::sensor_mouse_plus());
+    for (int k = 0; k < core::kSensorMouseHintLines; ++k) {
+        const int hy = r.y2 + 6 + k * core::kCalibrationHintH;
+        c.text_centered(r.x1, hy, r.x2, hy + core::kCalibrationHintH,
+                        core::tr(kSensorMouseHint.at(static_cast<std::size_t>(k))), kText,
+                        th.text_dim);
+    }
+}
+
 // Вкладка съёмки: инструкция, «Экран съёмки», кадры у вспышек и итог.
 void render_shoot_tab(Canvas& c, const core::Theme& th, const core::Menu& menu) {
     const Rect p = core::calibration_panel();
@@ -290,10 +348,10 @@ void render_calibration(Canvas& c, const core::Theme& th, const core::Menu& menu
     panel_title(c, th, p, 8, "Калибровка оборудования");
     const core::HardwareSet& set = menu.calibration();
     // Вкладки способа (D-89): выбранная — ярче.
-    const bool camera = set.method == core::HardwareMethod::Camera;
-    for (const auto& [i, name] : {std::pair{0, "Ввод чисел"}, std::pair{1, "Съёмка телефоном"}}) {
+    for (const auto& [i, name] : {std::pair{0, "Ввод чисел"}, std::pair{1, "Съёмка телефоном"},
+                                  std::pair{2, "Вторая мышь"}}) {
         const Rect tab = core::calibration_tab(i);
-        const bool on = (i == 1) == camera;
+        const bool on = i == static_cast<int>(set.method);
         c.fill_round_rect(tab, 8, 8, on ? th.button : th.control);
         c.text_centered(tab, core::tr(name), kText, on ? th.button_text : th.text_dim);
     }
@@ -324,8 +382,10 @@ void render_calibration(Canvas& c, const core::Theme& th, const core::Menu& menu
                             y + (k + 1) * core::kCalibrationHintH,
                             core::tr(hint.at(static_cast<std::size_t>(k))), kText, th.text_dim);
     };
-    if (camera) {
+    if (set.method == core::HardwareMethod::Camera) {
         render_shoot_tab(c, th, menu);
+    } else if (set.method == core::HardwareMethod::Sensor) {
+        render_sensor_tab(c, th, menu);
     } else {
         row(core::kCalibrationMonitor, core::trf("Монитор: {:.1f} мс", set.monitor_ms),
             core::trf("Монитор: {:.1f} мс", core::kMaxMonitorMs), kMonitorHint);
@@ -419,6 +479,73 @@ void render_theme_editor(Canvas& c, const core::Theme& th, const core::ThemeEdit
     c.text_centered(cancel, core::tr("Отмена"), kText, th.text);
 }
 
+namespace {
+
+std::string_view preset_name(int i) {
+    return core::tr(core::kPresets.at(static_cast<std::size_t>(i)).name);
+}
+
+/// Строка «Заготовки: …» (D-92): отмеченные через «+»; не влезают — первая
+/// и сколько ещё; справа — стрелка списка.
+void render_presets_line(Canvas& c, const core::Theme& th, const core::Menu& menu) {
+    const Rect line = core::constructor_presets();
+    c.fill_round_rect(line, 8, 8, menu.presets_open() ? th.control : th.row);
+    const std::string_view label = core::tr("Заготовки: ");
+    const int ty = line.y1 + (line.y2 - line.y1 - c.line_height(kText)) / 2;
+    c.text(line.x1 + 12, ty, label, kText, th.label);
+    const int x = line.x1 + 12 + c.text_width(label, kText);
+    const int room = line.x2 - 36 - x;
+    const std::vector<int>& marks = menu.preset_marks();
+    std::string text;
+    for (const int i : marks)
+        text += (text.empty() ? "" : " + ") + std::string(preset_name(i));
+    if (marks.empty()) {
+        c.text(x, ty, "—", kText, th.text_dim);
+    } else {
+        if (c.text_width(text, kTextBold) > room)
+            text = core::trf("{} + ещё {}", preset_name(marks.front()), marks.size() - 1);
+        c.text(x, ty, text, kTextBold, th.text);
+    }
+    // Стрелка: вниз — список закрыт, вверх — открыт.
+    const int ax = line.x2 - 20;
+    const int ay = (line.y1 + line.y2) / 2;
+    const int dy = menu.presets_open() ? -4 : 4;
+    const std::array<IntPoint, 3> arrow{{{ax - 6, ay - dy}, {ax + 6, ay - dy}, {ax, ay + dy}}};
+    c.fill_polygon(arrow, th.text);
+}
+
+/// Список заготовок с отметками (D-92): цвет вида, как у строк меню;
+/// заготовка, которая не подходит к отмеченным, — бледная.
+void render_presets_list(Canvas& c, const core::Theme& th, const core::Menu& menu) {
+    const Rect list = core::constructor_presets_list();
+    // Непрозрачный: строки опций под ним не просвечивают.
+    c.fill_round_rect(list, 8, 8, th.background);
+    c.fill_round_rect(list, 8, 8, th.panel);
+    c.stroke_round_rect(list, 8, 8, {.color = th.accent});
+    const std::vector<int>& marks = menu.preset_marks();
+    for (int i = 0; i < core::kPresetCount; ++i) {
+        const Rect r = core::constructor_preset_item(i);
+        const bool marked = std::ranges::find(marks, i) != marks.end();
+        const double share = marked || core::preset_fits(marks, i) ? 1.0 : 0.35;
+        if (marked) c.fill_round_rect(r, 6, 6, th.row);
+        const int cy = (r.y1 + r.y2) / 2;
+        const Rect box{r.x1 + 8, cy - 7, r.x1 + 22, cy + 7};
+        if (marked) {
+            c.fill_round_rect(box, 3, 3, th.accent);
+            const Pen tick{.color = th.text, .width = 2};
+            c.line(box.x1 + 3, cy, box.x1 + 6, cy + 4, tick);
+            c.line(box.x1 + 6, cy + 4, box.x2 - 3, cy - 4, tick);
+        } else {
+            c.stroke_round_rect(box, 3, 3, {.color = faded(th.text_dim, share)});
+        }
+        c.fill_circle(r.x1 + 34, cy, 4, faded(th.presets.at(static_cast<std::size_t>(i)), share));
+        const int ty = r.y1 + (r.y2 - r.y1 - c.line_height(kText)) / 2;
+        c.text(r.x1 + 46, ty, preset_name(i), marked ? kTextBold : kText, faded(th.text, share));
+    }
+}
+
+}  // namespace
+
 // Строки — только те, что относятся к замеру (shown_rows).
 void render_editor(Canvas& c, const core::Theme& th, const core::Menu& menu) {
     const Rect p = core::constructor_panel();
@@ -437,15 +564,7 @@ void render_editor(Canvas& c, const core::Theme& th, const core::Menu& menu) {
     c.fill_rect(caret, field.y1 + 6, caret + 2, field.y2 - 6, th.accent);
 
     const core::MeasureOptions& o = menu.draft();
-    // Заготовки: встроенный того же вида — ярче.
-    const std::optional<int> same = core::preset_index(o);
-    for (int i = 0; i < core::kPresetCount; ++i) {
-        const Rect r = core::constructor_preset(i);
-        c.fill_round_rect(
-            r, 6, 6, faded(th.presets.at(static_cast<std::size_t>(i)), same == i ? 1.0 : 0.45));
-        c.text_centered(r, core::tr(core::kPresets.at(static_cast<std::size_t>(i)).name), kText,
-                        th.text);
-    }
+    render_presets_line(c, th, menu);
     const std::vector<core::OptionRow> rows = core::shown_rows(o);
     for (int r = 0; r < static_cast<int>(rows.size()); ++r) {
         const core::OptionRow row = rows.at(static_cast<std::size_t>(r));
@@ -478,6 +597,8 @@ void render_editor(Canvas& c, const core::Theme& th, const core::Menu& menu) {
         button(core::EditorButton::Delete, "Удалить", th.warn, true);
     }
     panel_footer(c, th, p, "«Начать» — без записи · Enter — сохранить · Esc — закрыть");
+    // Открытый список — поверх строк и кнопок.
+    if (menu.presets_open()) render_presets_list(c, th, menu);
 }
 
 namespace {
@@ -491,8 +612,12 @@ std::string run_measures(const core::GameSummary& g) {
     // с пометкой.
     if (g.options.stimulus == core::Stimulus::Peek) {
         text += core::trf("{:.0f} мс, промахов {}", g.median_net_ms, g.misses);
-        // Префайр (D-67): средний угол наводки.
-        if (g.options.prefire) text += core::trf(", наводка {:.1f}°", g.aim_angle_deg);
+        // Префайр (D-67) и признаки (D-86): средний угол наводки; ложные
+        // признаки и выстрелы после них.
+        if (g.options.prefire || g.options.cue)
+            text += core::trf(", наводка {:.1f}°", g.aim_angle_deg);
+        if (g.options.cue)
+            text += core::trf(", ложных {} (выстрелов {})", g.cue_false, g.cue_false_clicks);
     } else if (core::lower_is_better(g.options)) {
         text += core::trf("{:.0f} мс, фальстартов {}", g.median_net_ms, g.misses - g.choice_errors);
         // Ошибки выбора кнопки (D-84).

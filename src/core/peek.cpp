@@ -534,6 +534,18 @@ Vec3 Peek::exit_corner() const {
     return {door_ * kDoorsOffset + side_ * kGapHalf, kBodyHeight, kWallNear};
 }
 
+Box Peek::shadow() const {
+    // Полоса вдоль края укрытия со стороны выхода (exit_corner): наружу на
+    // kShadowOut, от kShadowFront перед углом до спины противника. Тень
+    // только за укрытием на полу почти не видна: пол — под скользящим
+    // углом. Перебежка — со стороны второго ящика.
+    const double toward = out_x_ >= hidden_x_ ? 1.0 : -1.0;
+    const Vec3 corner = exit_corner();
+    const double out = corner.x + toward * kShadowOut;
+    return {{std::min(corner.x, out), 0.0, corner.z - kShadowFront},
+            {std::max(corner.x, out), kShadowHeight, z_ + kBodyHalfDepth}};
+}
+
 bool Peek::overlaps(const Peek& other) const {
     if (start_ >= other.gone_at_ || other.start_ >= gone_at_) return false;
     if (arena_ != other.arena_) return false;

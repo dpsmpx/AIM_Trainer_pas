@@ -23,6 +23,10 @@ namespace aim::app {
 /// вспышка с номером; внизу — подсказка.
 void render_shoot(Canvas& canvas, const core::Shoot& shoot, core::Field field,
                   core::Nanoseconds now);
+/// Экран замера второй мышью (D-89): чёрное поле, посредине — квадрат
+/// полос под мышь-датчик; под ним — что делать на этом шаге.
+void render_sensor(Canvas& canvas, const core::Sensor& sensor, core::Field field,
+                   core::Nanoseconds now);
 void render_countdown(Canvas& canvas, const core::Theme& theme, const core::Flow& flow,
                       std::string_view title, core::Nanoseconds now);
 

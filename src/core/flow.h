@@ -42,14 +42,16 @@
 #include "core/profile.h"
 #include "core/random.h"
 #include "core/replay.h"
+#include "core/sensor.h"
 #include "core/shoot.h"
 #include "core/target.h"
 #include "core/time.h"
 
 namespace aim::core {
 
-/// Shoot — экран съёмки калибровки (D-89, core/shoot.h).
-enum class Screen : std::uint8_t { Menu, Countdown, Game, GameOver, Replay, Shoot };
+/// Shoot — экран съёмки калибровки (D-89, core/shoot.h); Sensor — экран
+/// замера второй мышью (D-89, core/sensor.h).
+enum class Screen : std::uint8_t { Menu, Countdown, Game, GameOver, Replay, Shoot, Sensor };
 
 /// Клавиши, которые читают экраны; остальные программа не передаёт.
 enum class Key : std::uint8_t {
@@ -136,8 +138,15 @@ struct SoundMissing {};
 struct ShootFinished {
     std::vector<std::optional<double>> visible;
 };
+/// Замер второй мышью окончен (D-89): поправка монитора (Sensor::correction_ms)
+/// и замечено смен из скольких.
+struct SensorFinished {
+    std::optional<double> correction;
+    int seen = 0;
+    int flips = 0;
+};
 using FlowEvent = std::variant<ScreenChanged, GameEvent, AchievementUnlocked, RunFinished,
-                               SoundMissing, ShootFinished>;
+                               SoundMissing, ShootFinished, SensorFinished>;
 
 class Flow {
 public:
@@ -179,6 +188,14 @@ public:
     void start_shoot();
     /// Экран съёмки сейчас; не он — пусто.
     [[nodiscard]] const Shoot* shoot() const { return shoot_ ? &*shoot_ : nullptr; }
+    /// Из меню — экран замера второй мышью (D-89): мышь-датчик — по
+    /// отчётам сырого ввода (sensor_reports), Пробел — смены полос, Esc или
+    /// M — обратно в меню с SensorFinished; не в меню — ничего.
+    void start_sensor();
+    /// Отчёты сырого ввода мышей кадра — экрану замера второй мышью.
+    void sensor_reports(std::span<const RawReport> reports);
+    /// Экран замера второй мышью сейчас; не он — пусто.
+    [[nodiscard]] const Sensor* sensor() const { return sensor_ ? &*sensor_ : nullptr; }
     /// Поле окна сейчас (D-52): замер берёт его при начале отсчёта.
     void set_field(Field field) { field_ = field; }
     /// Поле экрана: у отсчёта и замера — поле замера, у реплея — записанное;
@@ -234,6 +251,7 @@ private:
     bool sound_ready_ = true;  // есть устройство вывода звука (D-85)
     std::optional<HardwareSet> hardware_;  // набор оборудования (D-89)
     std::optional<Shoot> shoot_;           // экран съёмки калибровки (D-89)
+    std::optional<Sensor> sensor_;         // экран замера второй мышью (D-89)
     bool finished_ = false;                // замер уже записан в профиль
     Screen screen_ = Screen::Menu;
     MeasureOptions options_;

@@ -25,6 +25,7 @@ std::string_view method_word(HardwareMethod m) {
     switch (m) {
         case HardwareMethod::Numbers: return "numbers";
         case HardwareMethod::Camera: return "camera";
+        case HardwareMethod::Sensor: return "sensor";
     }
     return "numbers";
 }
@@ -32,6 +33,7 @@ std::string_view method_word(HardwareMethod m) {
 std::optional<HardwareMethod> parse_method(std::string_view word) {
     if (word == "numbers") return HardwareMethod::Numbers;
     if (word == "camera") return HardwareMethod::Camera;
+    if (word == "sensor") return HardwareMethod::Sensor;
     return std::nullopt;
 }
 

@@ -107,6 +107,10 @@ void render_peek(Canvas& c, const core::Theme& theme, const core::Game& game,
     draw_box(c, scene.floor, theme.scene_floor, view, f, at);
     for (const Box& b : scene.bounds)
         draw_box(c, b, theme.scene_far, view, f, at);
+    // Признак (D-86): тень на полу — до укрытий, часть за углом они закроют.
+    for (const core::Game::Enemy3D& e : game.enemies())
+        if (e.cue_peek && game.cue_shown(e, now))
+            draw_box(c, e.cue_peek->shadow(), shaded(theme.scene_floor, {0, -1, 0}), view, f, at);
     // Препятствия и противники — от дальних к ближним (порядок художника):
     // коробки не пересекаются, и ближняя точка коробки задаёт порядок.
     struct Item {

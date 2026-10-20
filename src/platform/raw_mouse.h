@@ -61,6 +61,13 @@ public:
     /// пусто.
     [[nodiscard]] std::optional<core::Nanoseconds> polling_period() const;
 
+    /// Калибровка второй мышью (D-89): копить отчёты всех мышей — время,
+    /// устройство (hDevice), движение, нажатие — для drain_reports; выключено
+    /// — не копятся, накопленные забываются. Без потока — ничего.
+    void watch(bool on);
+    /// Дописать в out отчёты с прошлого вызова, по порядку времени.
+    void drain_reports(std::vector<core::RawReport>& out);
+
     /// Ждать нажатия не дольше timeout, нс: true — есть нажатия для drain.
     /// Поток будит ожидание сразу, как поставил метку. Без потока — сразу false.
     bool wait_for_press(core::Nanoseconds timeout);

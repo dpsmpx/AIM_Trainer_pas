@@ -30,6 +30,18 @@ struct RawPress {
     RawMotion motion;  ///< движение с запуска потока — по это нажатие включительно
 };
 
+/// Отчёт сырого ввода одной мыши (калибровка второй мышью, D-89): время,
+/// устройство (hDevice), движение и было ли нажатие кнопки.
+struct RawReport {
+    Nanoseconds time = 0;
+    std::uint64_t device = 0;
+    int dx = 0;
+    int dy = 0;
+    bool pressed = false;
+
+    friend bool operator==(const RawReport&, const RawReport&) = default;
+};
+
 enum class ClickTimeSource : std::uint8_t {
     RawInput,  ///< свой поток сырого ввода (D-24)
     Event,  ///< событие SDL: сырого нажатия нет или оно не нашлось

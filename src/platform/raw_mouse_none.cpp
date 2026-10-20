@@ -32,6 +32,10 @@ std::optional<core::Nanoseconds> RawMouse::polling_period() const {
     return std::nullopt;
 }
 
+void RawMouse::watch(bool /*on*/) {}
+
+void RawMouse::drain_reports(std::vector<core::RawReport>& /*out*/) {}
+
 bool RawMouse::wait_for_press(core::Nanoseconds /*timeout*/) {
     return false;
 }

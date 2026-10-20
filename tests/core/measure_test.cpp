@@ -5,6 +5,8 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <string>
 #include <vector>
 
 #include "core/rules.h"
@@ -79,15 +81,67 @@ TEST(Constructor, CueOnlyOnScreenKeyOnlyWhenOn) {
     EXPECT_NE(describe_short(o).find("подсказка"), std::string::npos);
     toggle_option(o, OptionRow::Catch);
     EXPECT_EQ(options_key(o), plain + ";catch;cue");
-    // У цели и 3D подсказки нет: опция сбрасывается, ключ прежний.
-    for (const int preset : {1, 5}) {
-        MeasureOptions other = preset_options(preset, {});
-        const std::string key = options_key(other);
-        other.cue = true;
-        EXPECT_FALSE(normalized(other).cue);
-        EXPECT_EQ(options_key(other), key);
-        EXPECT_FALSE(option_applies(other, OptionRow::Cue));
+    // У цели подсказки нет: опция сбрасывается, ключ прежний.
+    MeasureOptions target = preset_options(1, {});
+    const std::string key = options_key(target);
+    target.cue = true;
+    EXPECT_FALSE(normalized(target).cue);
+    EXPECT_EQ(options_key(target), key);
+    EXPECT_FALSE(option_applies(target, OptionRow::Cue));
+    // У 3D та же опция — признаки перед выходом (D-86): ключ — с ней.
+    MeasureOptions peek = preset_options(5, {});
+    const std::string peek_key = options_key(peek);
+    EXPECT_TRUE(option_applies(peek, OptionRow::Cue));
+    EXPECT_EQ(option_label(peek, OptionRow::Cue), "Признаки");
+    toggle_option(peek, OptionRow::Cue);
+    EXPECT_TRUE(normalized(peek).cue);
+    EXPECT_EQ(options_key(peek), peek_key + ";cue");
+    EXPECT_FALSE(preset_index(peek).has_value());
+    const std::vector<std::string> lines = describe(peek);
+    EXPECT_NE(std::ranges::find(lines, "Признаки: да"), lines.end());
+    EXPECT_NE(describe_short(peek).find("признаки"), std::string::npos);
+}
+
+TEST(Presets, SumOfBaseAndPresetIsThePreset) {
+    // Сумма заготовок (D-92): одна — она сама; основа стимула и заготовка —
+    // заготовка (каждое её отличие переносится: новое поле опций — в
+    // each_option).
+    EXPECT_FALSE(preset_sum({}));
+    for (int i = 0; i < kPresetCount; ++i) {
+        const std::vector<int> one{i};
+        const std::vector<int> two{preset_base(preset_options(i, {}).stimulus), i};
+        EXPECT_EQ(preset_sum(one), preset_options(i, {})) << i;
+        EXPECT_EQ(preset_sum(two), preset_options(i, {})) << i;
+        EXPECT_TRUE(preset_fits(two, i));
     }
+}
+
+TEST(Presets, FitWhenSameStimulusAndNoConflict) {
+    const auto fits = [](std::vector<int> marks, int i) { return preset_fits(marks, i); };
+    // «Два прохода» + «Префайр» — да; + «Дальность» и «Перебежка» — нет:
+    // другая сцена; «Дальность» + «Перебежка» — да (площадка у обеих).
+    EXPECT_TRUE(fits({8}, 9));
+    EXPECT_FALSE(fits({8}, 6));
+    EXPECT_FALSE(fits({8, 9}, 10));
+    EXPECT_TRUE(fits({6}, 10));
+    EXPECT_TRUE(fits({10}, 9)) << "перебежка с префайром";
+    // Другой стимул — нет; уже отмеченная и первая — да.
+    EXPECT_FALSE(fits({1}, 0));
+    EXPECT_FALSE(fits({5}, 1));
+    EXPECT_FALSE(fits({0}, 7));
+    EXPECT_TRUE(fits({}, 7));
+    EXPECT_TRUE(fits({7}, 7));
+    // «Две кнопки» + «Флик» — да; у «Слежения» кнопок нет, и жизнь цели у
+    // него с «Фликом» спорит.
+    EXPECT_TRUE(fits({2}, 4));
+    EXPECT_FALSE(fits({3}, 2));
+    EXPECT_FALSE(fits({3}, 4));
+    const MeasureOptions flick_two = preset_sum(std::vector<int>{2, 4}).value_or(MeasureOptions{});
+    EXPECT_EQ(flick_two.buttons, Buttons::Two);
+    EXPECT_FALSE(flick_two.grows);
+    EXPECT_EQ(flick_two.lifetime_ms, preset_options(4, {}).lifetime_ms);
+    // Порядок — по отметке: первая задаёт всё, следующие — отличия.
+    EXPECT_EQ(preset_sum(std::vector<int>{9, 8}), preset_sum(std::vector<int>{8, 9}));
 }
 
 TEST(Constructor, ChoiceOnlyOnScreenKeyOnlyWhenOn) {
@@ -154,8 +208,8 @@ TEST(Constructor, PeekRowsAndShownOrder) {
     EXPECT_EQ(doorway,
               (std::vector<OptionRow>{OptionRow::Stimulus, OptionRow::Arena, OptionRow::Moving,
                                       OptionRow::Lifetime, OptionRow::Targets, OptionRow::Walking,
-                                      OptionRow::Prefire, OptionRow::Ending, OptionRow::Amount,
-                                      OptionRow::Speedup}));
+                                      OptionRow::Prefire, OptionRow::Cue, OptionRow::Ending,
+                                      OptionRow::Amount, OptionRow::Speedup}));
     EXPECT_FALSE(shown_row(o, OptionRow::Range));
     o.arena = Arena::Yard;
     EXPECT_EQ(shown_row(o, OptionRow::Range), 2) << "сразу под сценой";

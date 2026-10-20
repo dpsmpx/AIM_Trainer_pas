@@ -25,6 +25,7 @@ add_executable(aim_core_tests
     core/game_test.cpp
     core/hardware_test.cpp
     core/shoot_test.cpp
+    core/sensor_test.cpp
     core/lang_test.cpp
     core/latency_test.cpp
     core/measure_test.cpp

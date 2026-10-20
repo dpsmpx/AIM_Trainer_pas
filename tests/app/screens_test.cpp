@@ -13,12 +13,14 @@
 #include <SDL3/SDL.h>
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <format>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -239,6 +241,7 @@ public:
     core::Profile& profile() { return profile_; }
     core::Flow& flow() { return flow_; }
     [[nodiscard]] const core::Menu& menu() const { return menu_; }
+    core::Menu& menu() { return menu_; }
     [[nodiscard]] Nanoseconds now() const { return now_; }
     Screens& screens() { return screens_; }
 
@@ -383,6 +386,21 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         start_row(new_row());
         ASSERT_EQ(tour.menu().panel(), core::Panel::Constructor);
         tour.shot("constructor");
+        // Заготовки (D-92): список с отметками; «Две кнопки» + «Флик» —
+        // сумма, снятые — снова «Классика»; Esc закрывает только список.
+        tour.click(center(core::constructor_presets()));
+        ASSERT_TRUE(tour.menu().presets_open());
+        tour.shot("constructor_presets");
+        tour.click(center(core::constructor_preset_item(2)));
+        tour.click(center(core::constructor_preset_item(4)));
+        ASSERT_EQ(tour.menu().preset_marks(), (std::vector<int>{1, 2, 4}));
+        tour.shot("constructor_presets_sum");
+        tour.click(center(core::constructor_preset_item(2)));
+        tour.click(center(core::constructor_preset_item(4)));
+        tour.key(core::Key::Escape);
+        ASSERT_FALSE(tour.menu().presets_open());
+        ASSERT_EQ(tour.menu().draft(), core::preset_options(1, {}));
+        tour.shot("constructor_presets_closed");
         tour.click(center(core::constructor_row(row(core::OptionRow::Stimulus))));
         tour.shot("constructor_screen");
         // Пустые пробы (D-83) и подсказка (D-86): строки у смены цвета; замер
@@ -589,6 +607,75 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         tour.wait(core::ms(400));
         tour.shot("settings_hardware_camera");
         tour.key(core::Key::Escape);
+        // Вторая мышь (D-89, способ 3): без своего сырого ввода — кнопка
+        // бледная; с ним — экран замера: датчик — нажатием его кнопки,
+        // опрос, смены полос с отчётами датчика через 20 мс после показа,
+        // итог — в калибровке, набор записан.
+        for (int i = 0; i < 3 && tour.menu().panel() != core::Panel::None; ++i)
+            tour.key(core::Key::Escape);
+        tour.click(center(core::mini_button(core::MiniButton::Settings)));
+        tour.click(center(core::settings_hardware_calibrate()));
+        tour.click(center(core::calibration_tab(2)));
+        ASSERT_EQ(tour.menu().calibration().method, core::HardwareMethod::Sensor);
+        tour.type("Sensor mouse");
+        tour.shot("calibration_sensor_off");
+        tour.click(center(core::calibration_shoot_button()));
+        ASSERT_EQ(tour.flow().screen(), core::Screen::Menu) << "без сырого ввода — нет замера";
+        tour.menu().set_sensor_available(true);
+        tour.click(center(core::calibration_shoot_button()));
+        ASSERT_EQ(tour.flow().screen(), core::Screen::Sensor);
+        tour.shot("sensor_choose");
+        constexpr std::uint64_t kSensorDevice = 7;
+        const Nanoseconds pressed = tour.now();
+        const core::RawReport press{
+            .time = pressed, .device = kSensorDevice, .dx = 0, .dy = 0, .pressed = true};
+        tour.flow().sensor_reports(std::span(&press, 1));
+        tour.frame();
+        tour.shot("sensor_poll");
+        std::vector<core::RawReport> moves;
+        for (int i = 1; i <= 250; ++i)
+            moves.push_back({.time = pressed + core::ms(static_cast<std::uint64_t>(i)),
+                             .device = kSensorDevice,
+                             .dx = 1,
+                             .dy = 0,
+                             .pressed = false});
+        tour.flow().sensor_reports(moves);
+        tour.frame();
+        tour.shot("sensor_place");
+        tour.key(core::Key::Space);
+        std::size_t reported = 0;
+        for (int i = 0; i < 3'000 && tour.flow().sensor() != nullptr &&
+                        tour.flow().sensor()->step() != core::SensorStep::Done;
+             ++i) {
+            tour.frame(kFrame, false);
+            const core::Sensor& sensor = *tour.flow().sensor();
+            std::vector<core::RawReport> seen;
+            for (; reported < sensor.flips().size() && sensor.flips()[reported].presented;
+                 ++reported)
+                seen.push_back(
+                    {.time = sensor.flips()[reported].presented.value_or(0) + core::ms(20),
+                     .device = kSensorDevice,
+                     .dx = 1,
+                     .dy = 0,
+                     .pressed = false});
+            tour.flow().sensor_reports(seen);
+            if (reported == 30 && seen.size() == 1) {
+                tour.frame();
+                tour.shot("sensor_flips");
+            }
+        }
+        ASSERT_EQ(tour.flow().sensor()->step(), core::SensorStep::Done);
+        tour.frame();
+        tour.shot("sensor_done");
+        tour.key(core::Key::Escape);
+        ASSERT_EQ(tour.flow().screen(), core::Screen::Menu);
+        ASSERT_TRUE(tour.menu().sensor_correction().has_value());
+        for (int i = 0; i < 3; ++i)
+            tour.click(center(core::sensor_mouse_plus()));
+        tour.shot("calibration_sensor");
+        tour.click(center(core::calibration_button(core::CalibrationButton::Save)));
+        ASSERT_EQ(tour.menu().panel(), core::Panel::Settings);
+        tour.key(core::Key::Escape);
 
         // Свой сценарий с четырьмя кнопками (D-55): подсказка — четыре
         // кружка; имя — набранное (D-65), длинное.
@@ -674,13 +761,36 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         for (int i = 0; i < 3; ++i)
             tour.click(center(core::constructor_row(row(core::OptionRow::Range))));
         tour.click(center(core::constructor_row(row(core::OptionRow::Walking))));
+        // Признаки перед выходом (D-86): тень у ящика и шаги.
+        tour.click(center(core::constructor_row(row(core::OptionRow::Cue))));
         ASSERT_EQ(tour.menu().draft().range, core::Range::Far);
         ASSERT_FALSE(tour.menu().draft().walking);
+        ASSERT_TRUE(tour.menu().draft().cue);
         ASSERT_EQ(tour.menu().draft().targets, 3) << "три цели — три противника";
         tour.shot("constructor_yard_far");
         tour.click(center(core::editor_button(core::EditorButton::Start)));
         tour.wait(core::kCountdown);
         ASSERT_EQ(tour.flow().screen(), core::Screen::Game);
+        // Тень признака — снимок, как только появилась у кого-нибудь.
+        const auto cue_shown = [&] {
+            const core::Game& g = *tour.flow().game();
+            return std::ranges::any_of(g.enemies(), [&](const core::Game::Enemy3D& e) {
+                return g.cue_shown(e, tour.now());
+            });
+        };
+        for (int i = 0; i < 600 && !cue_shown(); ++i)
+            tour.frame();
+        ASSERT_TRUE(cue_shown());
+        // Взгляд — на угол ящика с тенью.
+        for (const core::Game::Enemy3D& e : tour.flow().game()->enemies()) {
+            if (!e.cue_peek || !tour.flow().game()->cue_shown(e, tour.now())) continue;
+            const core::Vec3 corner = e.cue_peek->exit_corner();
+            const core::View v =
+                core::view_at({corner.x, 0.0, corner.z}, tour.flow().game()->spot());
+            tour.move({v.yaw, v.pitch});
+            break;
+        }
+        tour.shot("custom_yard_cue");
         tour.play(core::ms(6'000));
         EXPECT_EQ(tour.flow().game()->enemies().size(), 3U);
         EXPECT_EQ(tour.flow().game()->spot(), core::Spot{}) << "без ходьбы — на месте";

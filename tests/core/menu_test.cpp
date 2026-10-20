@@ -189,6 +189,42 @@ int new_row(const Profile& p) {
     return static_cast<int>(p.scenarios.size());
 }
 
+TEST_F(MenuTest, TickedPresetsAddUpUnfitAreSkipped) {
+    // Заготовки — списком с отметками (D-92): «Два прохода» + «Префайр» —
+    // два прохода с меткой; «Дальность» (другая сцена) и «Классика»
+    // (другой стимул) не отмечаются; снята — сумма оставшихся; Esc
+    // закрывает только список.
+    menu_.click(click_at(center(menu_row_edit(1, kLater))));
+    ASSERT_EQ(menu_.panel(), Panel::Constructor);
+    menu_.click(click_at(center(constructor_presets())));
+    menu_.click(click_at(center(constructor_preset_item(1))));
+    EXPECT_TRUE(menu_.preset_marks().empty());
+    EXPECT_EQ(menu_.draft(), builtin_scenario(1).options) << "снята последняя — опции как были";
+    menu_.click(click_at(center(constructor_preset_item(8))));
+    menu_.click(click_at(center(constructor_preset_item(9))));
+    EXPECT_EQ(menu_.draft().arena, Arena::Doors);
+    EXPECT_TRUE(menu_.draft().prefire);
+    const MeasureOptions doors_prefire = menu_.draft();
+    for (const int unfit : {6, 1}) {
+        menu_.click(click_at(center(constructor_preset_item(unfit))));
+        EXPECT_EQ(menu_.preset_marks(), (std::vector<int>{8, 9})) << unfit;
+        EXPECT_EQ(menu_.draft(), doors_prefire) << unfit;
+    }
+    menu_.click(click_at(center(constructor_preset_item(8))));
+    EXPECT_EQ(menu_.draft(), builtin_scenario(9).options) << "остался «Префайр»";
+    menu_.key({.key = Key::Escape, .time = kLater});
+    EXPECT_FALSE(menu_.presets_open());
+    EXPECT_EQ(menu_.panel(), Panel::Constructor);
+    menu_.key({.key = Key::Escape, .time = kLater});
+    EXPECT_EQ(menu_.panel(), Panel::None);
+    // Новый сценарий — по умолчанию «Классика»: она и отмечена.
+    menu_.click(click_at(center(menu_row(new_row(profile_), kLater))));
+    menu_.click(click_at(center(menu_row(new_row(profile_), kLater))));
+    ASSERT_EQ(menu_.panel(), Panel::Constructor);
+    ASSERT_FALSE(menu_.editing());
+    EXPECT_EQ(menu_.preset_marks(), std::vector<int>{1});
+}
+
 TEST_F(MenuTest, PencilOpensEditorRowsChangeOnlyDraft) {
     // «✎» у «Классики» — редактор с её именем и опциями; щелчок по строке
     // мимо «✎» — замер (выше). Строки — только действующие, подряд (D-61).
@@ -199,8 +235,19 @@ TEST_F(MenuTest, PencilOpensEditorRowsChangeOnlyDraft) {
     EXPECT_EQ(menu_.draft_name(), "Классика");
     EXPECT_EQ(menu_.draft(), profile_.scenarios[1].options);
     EXPECT_TRUE(menu_.wants_text()) << "имя набирается сразу";
-    // Заготовка «Флик» заполняет опции, ничего не запуская.
-    menu_.click(click_at(center(constructor_preset(4))));
+    // Заготовки (D-92): «Классика» отмечена сразу; строка «Заготовки»
+    // открывает список, отметка «Флика» — сумма с «Классикой», то есть
+    // «Флик»; ничего не запускается. Щелчок мимо списка закрывает его и
+    // больше ничего.
+    EXPECT_EQ(menu_.preset_marks(), std::vector<int>{1});
+    menu_.click(click_at(center(constructor_presets())));
+    ASSERT_TRUE(menu_.presets_open());
+    menu_.click(click_at(center(constructor_preset_item(4))));
+    EXPECT_EQ(menu_.draft(), builtin_scenario(4).options);
+    EXPECT_EQ(menu_.preset_marks(), (std::vector<int>{1, 4}));
+    menu_.click(click_at({5, 5}));
+    EXPECT_FALSE(menu_.presets_open());
+    EXPECT_EQ(menu_.panel(), Panel::Constructor);
     EXPECT_EQ(menu_.draft(), builtin_scenario(4).options);
     // Переключатель и шаги.
     menu_.click(click_at(center(constructor_row(row(OptionRow::Ending)))));
@@ -711,6 +758,43 @@ TEST_F(MenuTest, CalibrationByVideoUsesShotsAndFrames) {
     EXPECT_EQ(saved->set.method, HardwareMethod::Camera);
     EXPECT_DOUBLE_EQ(saved->set.monitor_ms, 21.5) << "общая поправка — на шаге 0,5 мс";
     EXPECT_DOUBLE_EQ(saved->set.mouse_ms, 0.0);
+}
+
+TEST_F(MenuTest, CalibrationBySensorNeedsRawInputAndUsesItsResult) {
+    // Вторая мышь (D-89, способ 3): замер — только со своим сырым вводом;
+    // монитор — из замера, мышь — «−»/«+», как в обзорах.
+    menu_.click(click_at(center(mini_button(MiniButton::Settings))));
+    menu_.click(click_at(center(settings_hardware_calibrate())));
+    menu_.click(click_at(center(calibration_tab(2))));
+    EXPECT_EQ(menu_.calibration().method, HardwareMethod::Sensor);
+    menu_.take_requests();
+    menu_.click(click_at(center(calibration_shoot_button())));
+    EXPECT_TRUE(menu_.take_requests().empty()) << "сырого ввода нет — замера нет";
+    menu_.set_sensor_available(true);
+    menu_.click(click_at(center(calibration_shoot_button())));
+    EXPECT_EQ(count<StartSensor>(menu_.take_requests()), 1);
+    menu_.text({.text = "Мышь на экране", .time = kLater});
+    EXPECT_FALSE(menu_.can_save_hardware()) << "замера ещё не было";
+    menu_.set_sensor_result(std::nullopt, 12, 60);
+    EXPECT_FALSE(menu_.can_save_hardware()) << "замечено мало";
+    menu_.set_sensor_result(12.3, 40, 60);
+    ASSERT_TRUE(menu_.can_save_hardware());
+    menu_.click(click_at(center(sensor_mouse_plus())));
+    menu_.click(click_at(center(sensor_mouse_plus())));
+    menu_.click(click_at(center(sensor_mouse_minus())));
+    EXPECT_DOUBLE_EQ(menu_.calibration().mouse_ms, 0.5);
+    menu_.click(click_at(center(calibration_button(CalibrationButton::Save))));
+    std::vector<MenuRequest> requests = menu_.take_requests();
+    ASSERT_EQ(requests.size(), 1U);
+    const auto* saved = std::get_if<SaveHardware>(&requests.front());
+    ASSERT_NE(saved, nullptr);
+    EXPECT_EQ(saved->set.method, HardwareMethod::Sensor);
+    EXPECT_DOUBLE_EQ(saved->set.monitor_ms, 12.5) << "на шаге 0,5 мс";
+    EXPECT_DOUBLE_EQ(saved->set.mouse_ms, 0.5);
+    // Калибровка заново — итог прошлого замера забыт.
+    menu_.click(click_at(center(settings_hardware_calibrate())));
+    EXPECT_EQ(menu_.sensor_flips(), 0);
+    EXPECT_FALSE(menu_.sensor_correction());
 }
 
 TEST_F(MenuTest, SettingsStepToggleResetAndClose) {

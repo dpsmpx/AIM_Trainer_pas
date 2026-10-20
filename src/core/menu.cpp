@@ -53,9 +53,20 @@ std::optional<double> Menu::shot_correction() const {
     return camera_correction(shot_visible_, shot_frames_);
 }
 
+void Menu::set_sensor_result(std::optional<double> correction, int seen, int flips) {
+    sensor_correction_ = correction;
+    sensor_seen_ = seen;
+    sensor_flips_ = flips;
+}
+
 bool Menu::can_save_hardware() const {
     if (clean_hardware_name(calibration_.name).empty()) return false;
-    return calibration_.method != HardwareMethod::Camera || shot_correction().has_value();
+    switch (calibration_.method) {
+        case HardwareMethod::Camera: return shot_correction().has_value();
+        case HardwareMethod::Sensor: return sensor_correction_.has_value();
+        case HardwareMethod::Numbers: break;
+    }
+    return true;
 }
 
 void Menu::save_hardware() {
@@ -67,13 +78,17 @@ void Menu::save_hardware() {
         set.monitor_ms = clamp_correction(shot_correction().value_or(0.0), kMaxMonitorMs);
         set.mouse_ms = 0.0;
     }
+    // Вторая мышь мерит монитор; мышь — из обзоров, как при вводе чисел.
+    if (set.method == HardwareMethod::Sensor)
+        set.monitor_ms = clamp_correction(sensor_correction_.value_or(0.0), kMaxMonitorMs);
     requests_.emplace_back(SaveHardware{.set = std::move(set)});
     panel_ = Panel::Settings;
 }
 
 void Menu::click_calibration(Vec2 p) {
-    // Вкладки способа: ввод чисел и съёмка (D-89).
-    for (const HardwareMethod m : {HardwareMethod::Numbers, HardwareMethod::Camera}) {
+    // Вкладки способа: ввод чисел, съёмка и вторая мышь (D-89).
+    for (const HardwareMethod m :
+         {HardwareMethod::Numbers, HardwareMethod::Camera, HardwareMethod::Sensor}) {
         if (calibration_tab(static_cast<int>(m)).contains(p)) {
             calibration_.method = m;
             return;
@@ -104,6 +119,16 @@ void Menu::click_calibration(Vec2 p) {
     const auto step = [](double& value, double max_ms, int delta) {
         value = clamp_correction(value + delta * kHardwareStepMs, max_ms);
     };
+    if (calibration_.method == HardwareMethod::Sensor) {
+        // Замер — только со своим потоком сырого ввода (Windows, D-24).
+        if (calibration_shoot_button().contains(p) && sensor_available_)
+            requests_.emplace_back(StartSensor{});
+        else if (sensor_mouse_minus().contains(p))
+            step(calibration_.mouse_ms, kMaxMouseMs, -1);
+        else if (sensor_mouse_plus().contains(p))
+            step(calibration_.mouse_ms, kMaxMouseMs, 1);
+        return;
+    }
     if (calibration_minus(kCalibrationMonitor).contains(p)) {
         step(calibration_.monitor_ms, kMaxMonitorMs, -1);
     } else if (calibration_plus(kCalibrationMonitor).contains(p)) {
@@ -208,7 +233,23 @@ void Menu::open_editor(std::optional<int> index) {
         draft_ = MeasureOptions{};
         name_ = unique_name(profile_.scenarios, tr("Новый сценарий"));
     }
+    // Заготовка, равная сценарию, отмечена сразу (D-92).
+    presets_open_ = false;
+    preset_marks_.clear();
+    if (const std::optional<int> same = preset_index(draft_)) preset_marks_.push_back(*same);
     panel_ = Panel::Constructor;
+}
+
+void Menu::toggle_preset(int i) {
+    if (const auto it = std::ranges::find(preset_marks_, i); it != preset_marks_.end()) {
+        preset_marks_.erase(it);
+    } else if (preset_fits(preset_marks_, i)) {
+        preset_marks_.push_back(i);
+    } else {
+        return;
+    }
+    // Снята последняя — опции как были.
+    if (const std::optional<MeasureOptions> sum = preset_sum(preset_marks_)) draft_ = *sum;
 }
 
 bool Menu::can_save(bool as_new) const {
@@ -308,6 +349,7 @@ void Menu::click_settings(Vec2 p) {
         calibration_ = {};
         shot_visible_.clear();
         shot_frames_.clear();
+        set_sensor_result(std::nullopt, 0, 0);
         panel_ = Panel::Calibration;
     } else if (settings_hardware_cycle().contains(p)) {
         requests_.emplace_back(NextHardware{});
@@ -453,12 +495,22 @@ int Menu::list_page() const {
 
 std::optional<MeasureOptions> Menu::click_constructor(Vec2 p) {
     MeasureOptions& o = draft_;
-    // Заготовка — встроенный сценарий: только заполняет опции.
-    for (int i = 0; i < kPresetCount; ++i) {
-        if (constructor_preset(i).contains(p)) {
-            o = builtin_scenario(i).options;
-            return std::nullopt;
+    // Заготовки (D-92): открытый список — щелчок по заготовке ставит или
+    // снимает отметку, мимо — закрывает его и больше ничего; строка
+    // «Заготовки» открывает список.
+    if (presets_open_) {
+        for (int i = 0; i < kPresetCount; ++i) {
+            if (constructor_preset_item(i).contains(p)) {
+                toggle_preset(i);
+                return std::nullopt;
+            }
         }
+        presets_open_ = false;
+        return std::nullopt;
+    }
+    if (constructor_presets().contains(p)) {
+        presets_open_ = true;
+        return std::nullopt;
     }
     // Строки — только те, что относятся к замеру (shown_rows).
     const std::vector<OptionRow> rows = shown_rows(o);
@@ -670,6 +722,11 @@ void Menu::key_theme_editor(Key key) {
 }
 
 void Menu::key_editor(Key key) {
+    // Открытый список заготовок (D-92): Esc закрывает только его.
+    if (presets_open_ && key == Key::Escape) {
+        presets_open_ = false;
+        return;
+    }
     switch (key) {
         // Esc — к меню без записи.
         case Key::Escape:

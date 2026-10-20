@@ -167,8 +167,7 @@ std::optional<RunRecord> parse_run_line(std::string_view line) {
         const auto flag = parse_flag(f[49], "1", "0");
         const auto angle = parse_real(f[50]);
         const auto dash_value = parse_dash(f[51]);
-        if (!flag || !angle || !dash_value || *angle < 0.0 || *angle > kMaxAimAngle ||
-            (!*flag && *angle > 0.0))
+        if (!flag || !angle || !dash_value || *angle < 0.0 || *angle > kMaxAimAngle)
             return std::nullopt;
         prefire = *flag;
         aim_angle = *angle;
@@ -273,13 +272,18 @@ std::optional<RunRecord> parse_run_line(std::string_view line) {
     // противников — не больше kMaxEnemies (D-61).
     if (MeasureOptions bounds = written; reset_out_of_range(bounds) > 0) return std::nullopt;
     if (written.stimulus == Stimulus::Peek && written.targets > kMaxEnemies) return std::nullopt;
-    // Пустые пробы, подсказка и выбор кнопки — только у смены цвета и с
-    // опцией; щелчки в пустых пробах и после ложных подсказок — фальстарты,
-    // ошибки выбора — промахи (D-83, D-86, D-84).
-    if ((catch_trials || cue || choice != Buttons::Left) && written.stimulus != Stimulus::Screen)
+    // Пустые пробы и выбор кнопки — только у смены цвета, подсказка — у неё
+    // и у 3D (признаки, с версии 8), и с опцией; щелчки в пустых пробах и
+    // после ложных подсказок — фальстарты, ошибки выбора — промахи (D-83,
+    // D-86, D-84).
+    const bool peek = written.stimulus == Stimulus::Peek;
+    if ((catch_trials || choice != Buttons::Left) && written.stimulus != Stimulus::Screen)
         return std::nullopt;
-    // Префайр — только у 3D (D-67), перебежка — только на площадке (D-66).
-    if (prefire && written.stimulus != Stimulus::Peek) return std::nullopt;
+    if (cue && written.stimulus != Stimulus::Screen && !peek) return std::nullopt;
+    // Префайр — только у 3D (D-67), угол наводки — у префайра и признаков
+    // 3D (D-86); перебежка — только на площадке (D-66).
+    if (prefire && !peek) return std::nullopt;
+    if (aim_angle > 0.0 && !prefire && !(cue && peek)) return std::nullopt;
     if (dash != Dash::None && (written.stimulus != Stimulus::Peek || written.arena != Arena::Yard))
         return std::nullopt;
     if (catch_count < 0 || catch_clicks < 0 || cue_false < 0 || cue_clicks < 0 ||
@@ -372,7 +376,8 @@ std::optional<std::string> upgrade_runs_header(std::string_view csv, std::string
     const bool v4 = first == kRunsVersionLineV4 && second == kRunsHeaderV4;
     const bool v5 = first == kRunsVersionLineV5 && second == kRunsHeaderV5;
     const bool v6 = first == kRunsVersionLineV6 && second == kRunsHeaderV6;
-    if (!v1 && !v2 && !v3 && !v4 && !v5 && !v6) return std::nullopt;
+    const bool v7 = first == kRunsVersionLineV7 && second == kRunsHeader;
+    if (!v1 && !v2 && !v3 && !v4 && !v5 && !v6 && !v7) return std::nullopt;
     return std::format("{}{}{}{}{}", kRunsVersionLine, newline, kRunsHeader, newline, rest);
 }
 

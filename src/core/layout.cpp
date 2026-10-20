@@ -114,9 +114,11 @@ Rect calibration_panel() {
 
 Rect calibration_tab(int i) {
     const Rect p = calibration_panel();
-    constexpr int kTab = 220;
+    constexpr int kTab = 200;
     constexpr int kGap = 12;
-    const int x = p.x1 + (kCalibrationW - 2 * kTab - kGap) / 2 + i * (kTab + kGap);
+    const int x = p.x1 +
+                  (kCalibrationW - kCalibrationTabs * kTab - (kCalibrationTabs - 1) * kGap) / 2 +
+                  i * (kTab + kGap);
     return {x, p.y1 + 46, x + kTab, p.y1 + 74};
 }
 
@@ -168,6 +170,26 @@ int calibration_result_y() {
     return calibration_shot(4).y2 + 8;
 }
 
+int sensor_result_y() {
+    return calibration_shoot_button().y2 + 10;
+}
+
+Rect sensor_mouse_row() {
+    const Rect p = calibration_panel();
+    const int y = sensor_result_y() + 32;
+    return {p.x1 + 16, y, p.x2 - 16, y + 30};
+}
+
+Rect sensor_mouse_minus() {
+    const Rect r = sensor_mouse_row();
+    return {r.x2 - 2 * kSettingsButton - 70, r.y1 + 1, r.x2 - kSettingsButton - 70, r.y2 - 1};
+}
+
+Rect sensor_mouse_plus() {
+    const Rect r = sensor_mouse_row();
+    return {r.x2 - kSettingsButton - 4, r.y1 + 1, r.x2 - 4, r.y2 - 1};
+}
+
 Rect calibration_minus(int i) {
     const Rect r = calibration_row(i);
     return {r.x2 - 2 * kSettingsButton - 70, r.y1 + 1, r.x2 - kSettingsButton - 70, r.y2 - 1};
@@ -215,19 +237,38 @@ Rect editor_name() {
     return {p.x1 + 16, p.y1 + 12, p.x2 - 16, p.y1 + 40};
 }
 
-Rect constructor_preset(int i) {
+namespace {
+
+// Строки опций — под строкой заготовок (D-92).
+constexpr int kPresetsTop = 48;
+constexpr int kPresetsH = 28;
+constexpr int kOptionsTop = kPresetsTop + kPresetsH + 10;
+// Список заготовок: пункт — шаг kPresetItemH, ширина kPresetsListW.
+constexpr int kPresetItemH = 26;
+constexpr int kPresetsListW = 300;
+
+}  // namespace
+
+Rect constructor_presets() {
     const Rect p = constructor_panel();
-    constexpr int kGap = 6;
-    constexpr int kPerRow = 4;
-    constexpr int kChipW = (kConstructorW - 32 - (kPerRow - 1) * kGap) / kPerRow;
-    const int x = p.x1 + 16 + (i % kPerRow) * (kChipW + kGap);
-    const int y = p.y1 + 48 + (i / kPerRow) * 34;
-    return {x, y, x + kChipW, y + 28};
+    return {p.x1 + 16, p.y1 + kPresetsTop, p.x2 - 16, p.y1 + kPresetsTop + kPresetsH};
+}
+
+Rect constructor_presets_list() {
+    const Rect line = constructor_presets();
+    return {line.x1, line.y2 + 2, line.x1 + kPresetsListW,
+            line.y2 + 2 + 8 + kPresetCount * kPresetItemH};
+}
+
+Rect constructor_preset_item(int i) {
+    const Rect list = constructor_presets_list();
+    const int y = list.y1 + 4 + i * kPresetItemH;
+    return {list.x1 + 4, y, list.x2 - 4, y + kPresetItemH - 2};
 }
 
 Rect constructor_row(int row) {
     const Rect p = constructor_panel();
-    const int y = p.y1 + 124 + row * kConstructorRowH;
+    const int y = p.y1 + kOptionsTop + row * kConstructorRowH;
     return {p.x1 + 16, y, p.x2 - 16, y + kConstructorRowH - 4};
 }
 
@@ -246,7 +287,7 @@ Rect editor_button(EditorButton b) {
     constexpr int kGap = 16;
     constexpr int kButton = (kConstructorW - 32 - 3 * kGap) / 4;
     const int x = p.x1 + 16 + static_cast<int>(b) * (kButton + kGap);
-    const int y = p.y1 + 124 + kShownRowsMax * kConstructorRowH + 6;
+    const int y = p.y1 + kOptionsTop + kShownRowsMax * kConstructorRowH + 6;
     return {x, y, x + kButton, y + 34};
 }
 

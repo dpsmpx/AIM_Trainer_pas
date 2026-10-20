@@ -158,8 +158,32 @@ TEST(Runs, CueRoundTripOldLinesAreWithout) {
     for (const std::string_view bad : {",0,0,0,2,5,2", ",0,0,0,1,x,2", ",0,0,0,1,5,",
                                        ",1,0,2,1,5,2", ",0,0,0,0,5,0", ",0,0,0,0,0,1"})
         EXPECT_FALSE(parse_run_line(v5_of(line) + std::string(bad) + ",left,0,,0.0000")) << bad;
-    // Подсказка — только у смены цвета.
+    // Подсказка — только у смены цвета и у 3D (признаки, версия 8).
     EXPECT_FALSE(parse_run_line(v5_of(run_line(sample())) + ",0,0,0,1,0,0,left,0,,0.0000"));
+}
+
+TEST(Runs, PeekCueRoundTripWithAimAngle) {
+    // Версия 8 (D-86): признаки у 3D — та же опция cue, ложных и выстрелов
+    // после них — в тех же столбцах; угол наводки — и без префайра.
+    RunRecord r = sample();
+    r.summary.options = preset_options(5, {});
+    r.summary.options.cue = true;
+    r.summary.cue_false = 2;
+    r.summary.cue_false_clicks = 1;
+    r.summary.aim_angle_deg = 4.5;
+    const std::string line = run_line(r);
+    EXPECT_TRUE(line.ends_with(",0,0,0,1,2,1,left,0,,0.0000,0,4.50,none")) << line;
+    const GameSummary back = parse_run_line(line).value_or(RunRecord{}).summary;
+    EXPECT_TRUE(back.options.cue);
+    EXPECT_FALSE(back.options.prefire);
+    EXPECT_EQ(back.cue_false, 2);
+    EXPECT_EQ(back.cue_false_clicks, 1);
+    EXPECT_DOUBLE_EQ(back.aim_angle_deg, 4.5);
+    EXPECT_EQ(run_line({.when = r.when, .summary = back}), line);
+    // Без признаков угол у 3D — только с префайром.
+    std::string plain = line;
+    plain.replace(plain.find(",0,0,0,1,2,1,"), 13, ",0,0,0,0,0,0,");
+    EXPECT_FALSE(parse_run_line(plain)) << plain;
 }
 
 TEST(Runs, ChoiceRoundTripOldLinesAreWithout) {
@@ -381,7 +405,14 @@ TEST(Runs, OldHeaderIsUpgradedLinesKept) {
     EXPECT_EQ(up6.value_or(""), std::string(kRunsVersionLine) + "\n" + std::string(kRunsHeader) +
                                     "\n" + v6_of(run_line(sample())) + "\n");
     EXPECT_EQ(read_runs(up6.value_or("")).size(), 1U);
-    EXPECT_FALSE(upgrade_runs_header(runs_file_header("\n"), "\n")) << "уже версия 7";
+    // Версия 7 — те же столбцы: меняется только строка версии.
+    const std::string v7 = std::string(kRunsVersionLineV7) + "\n" + std::string(kRunsHeader) +
+                           "\n" + run_line(sample()) + "\n";
+    const std::optional<std::string> up7 = upgrade_runs_header(v7, "\n");
+    ASSERT_TRUE(up7.has_value());
+    EXPECT_EQ(up7.value_or(""), std::string(kRunsVersionLine) + "\n" + std::string(kRunsHeader) +
+                                    "\n" + run_line(sample()) + "\n");
+    EXPECT_FALSE(upgrade_runs_header(runs_file_header("\n"), "\n")) << "уже версия 8";
     EXPECT_FALSE(upgrade_runs_header("", "\n"));
 }
 

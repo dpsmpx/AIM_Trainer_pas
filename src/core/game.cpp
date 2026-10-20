@@ -195,6 +195,29 @@ void Game::next_peek(std::size_t slot, Nanoseconds from) {
     enemy.peek = found.value_or(Peek::idle(options_.arena, start));
     enemy.waiting = !found;
     enemy.shown.reset();
+    enemy.cue_at.reset();
+    enemy.cue_peek.reset();
+    enemy.false_cue = false;
+    enemy.cue_sounded = false;
+    // Признаки (D-86): шаги генератора — только с опцией и найденным
+    // выходом, после него: без опции прежние реплеи идут прежними шагами.
+    if (options_.cue && found) {
+        const int lead = rng_.between(static_cast<int>(kCueMinLead / ms(1)),
+                                      static_cast<int>(kCueMaxLead / ms(1)));
+        enemy.cue_at = start - ms(static_cast<std::uint64_t>(lead));
+        enemy.cue_peek = found;
+        enemy.false_cue = rng_.unit() < kCueFalseShare;
+        // Ложный — никто не выходит: противник ждёт конца окна без штрафа.
+        if (enemy.false_cue) {
+            enemy.peek = Peek::idle(options_.arena, start + kCatchWindow);
+            enemy.waiting = true;
+        }
+    }
+}
+
+bool Game::cue_shown(const Enemy3D& e, Nanoseconds t) const {
+    if (!e.cue_at || t < *e.cue_at) return false;
+    return e.false_cue ? !e.peek.gone(t) : !e.shown;
 }
 
 void Game::lose_life(Nanoseconds at) {
@@ -317,6 +340,18 @@ void Game::click_peek(MouseButton button, View view, Nanoseconds t) {
         // шаги генератора, что до D-61: прежние реплеи повторяются.
         combo_ = 0;
         ++misses_;
+        // Выстрел после ложного признака (D-86) — и в его счёт; щелчки кадра
+        // разбираются раньше update — сам признак в счёт и здесь.
+        bool after_false = false;
+        for (Enemy3D& e : enemies_) {
+            if (!e.false_cue || !e.cue_at || t < *e.cue_at) continue;
+            after_false = true;
+            if (!e.cue_sounded) {
+                e.cue_sounded = true;
+                ++cue_false_;
+            }
+        }
+        if (after_false) ++cue_false_clicks_;
         events_.push_back({.kind = GameEventKind::FalseStart,
                            .position = crosshair,
                            .combo = combo_,
@@ -502,6 +537,20 @@ void Game::update(Nanoseconds now, Vec2 cursor, std::uint8_t walk) {
             spot_.eye = eye_height(stance_);
         }
         for (std::size_t i = 0; i < enemies_.size() && !over(); ++i) {
+            // Признак (D-86): шаги — со стороны выхода от взгляда игрока;
+            // ложный — в счёт с его показа.
+            Enemy3D& e = enemies_[i];
+            if (e.cue_at && e.cue_peek && now >= *e.cue_at && !e.cue_sounded) {
+                e.cue_sounded = true;
+                if (e.false_cue) ++cue_false_;
+                const Vec3 c = to_view(e.cue_peek->exit_corner(), view_, spot_);
+                const double across = std::hypot(c.x, c.z);
+                events_.push_back({.kind = GameEventKind::Cue,
+                                   .position = {rules_.field.w / 2.0, rules_.field.h / 2.0},
+                                   .combo = combo_,
+                                   .score = score_,
+                                   .pan = across > 0.0 ? c.x / across : 0.0});
+            }
             if (!enemies_[i].peek.gone(now)) continue;
             if (enemies_[i].waiting) {
                 // Ждал честного выхода — пробует снова, без штрафа.
@@ -577,9 +626,9 @@ void Game::frame_presented(Nanoseconds frame_time, Nanoseconds presented_at) {
             if (!e.shown && e.peek.visible(frame_time, view_, rules_.field, spot_)) {
                 e.shown = presented_at;
                 note_shown(presented_at);
-                // Префайр (D-67): насколько прицел был на голове в кадре
-                // показа.
-                if (options_.prefire) {
+                // Префайр (D-67) и признаки (D-86): насколько прицел был на
+                // голове в кадре показа.
+                if (options_.prefire || options_.cue) {
                     aim_angle_sum_ +=
                         angle_to(view_, head_center(e.peek.enemy_at(frame_time)), spot_);
                     ++aim_shows_;
