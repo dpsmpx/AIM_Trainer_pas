@@ -1,10 +1,13 @@
 // Звук через SDL3 (platform/sound.h): тон уходит в поток и вызов не ждёт
-// звука (AUD-06). Драйвер — dummy: устройства вывода у теста нет.
+// звука (AUD-06); тон сигнала замера на звук — с забором потоком
+// устройства (D-85). Драйвер — dummy: устройства вывода у теста нет.
 
 #include "platform/sound.h"
 
 #include <SDL3/SDL.h>
 #include <gtest/gtest.h>
+
+#include <optional>
 
 namespace aim::platform {
 namespace {
@@ -26,6 +29,25 @@ TEST_F(SoundTest, BeepDoesNotWaitForTheSound) {
     const Uint64 spent = SDL_GetTicksNS() - start;
     EXPECT_LT(spent, 20'000'000U) << "вызов ждал звук";
     EXPECT_GT(sound.queued_bytes(), 0);
+}
+
+TEST_F(SoundTest, SignalToneIsPulledByTheDevice) {
+    // Тон сигнала (D-85): поток устройства забирает его не раньше подачи;
+    // у dummy — раз в 21 мс. Забор отдаётся один раз.
+    Sound sound;
+    ASSERT_TRUE(sound.active()) << sound.problem();
+    const std::optional<core::Nanoseconds> put = sound.signal(core::kSignalBeep);
+    ASSERT_TRUE(put.has_value());
+    std::optional<Sound::Output> out;
+    for (int i = 0; i < 100 && !out; ++i) {
+        SDL_Delay(5);
+        out = sound.take_output();
+    }
+    ASSERT_TRUE(out.has_value()) << "тон не забран";
+    EXPECT_EQ(out->put_at, *put);
+    EXPECT_GE(out->out_at, out->put_at);
+    EXPECT_LT(out->out_at - out->put_at, 200'000'000U);
+    EXPECT_FALSE(sound.take_output().has_value());
 }
 
 TEST_F(SoundTest, NewBeepReplacesQueued) {

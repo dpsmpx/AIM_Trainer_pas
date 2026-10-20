@@ -91,6 +91,18 @@ std::optional<ReplayStep> parse_step(std::string_view line, int max_walk) {
         step.kind = ReplayStepKind::Shown;
         return step;
     }
+    if (f[0] == "a" && f.size() == 3) {
+        step.kind = ReplayStepKind::Tone;
+        return step;
+    }
+    if (f[0] == "o" && f.size() == 4) {
+        // Вывод тона (D-85) — не раньше подачи.
+        const std::optional<std::int64_t> until = parse_i64(f[3]);
+        if (!until || *until < step.time) return std::nullopt;
+        step.kind = ReplayStepKind::ToneOut;
+        step.until = *until;
+        return step;
+    }
     if (f[0] == "c" && f.size() == 6) {
         const auto button = parse_button(f[3]);
         const auto x = parse_real(f[4]);
@@ -154,6 +166,10 @@ std::string write_replay(const Replay& replay, std::string_view newline) {
                 }
                 break;
             case ReplayStepKind::Shown: line(std::format("p,{},{}", s.at, s.time)); break;
+            case ReplayStepKind::Tone: line(std::format("a,{},{}", s.at, s.time)); break;
+            case ReplayStepKind::ToneOut:
+                line(std::format("o,{},{},{}", s.at, s.time, s.until));
+                break;
             case ReplayStepKind::Finish:
                 line(std::format("e,{},{},{}", s.at, s.time, end_word(s.reason)));
                 break;
@@ -198,7 +214,10 @@ std::optional<Replay> read_replay(std::string_view text) {
             continue;
         }
         std::optional<ReplayStep> step = parse_step(lines[i], v6 ? kWalkKeys : kWalkMoves);
-        if (!step) return std::nullopt;
+        // Тон и его вывод — с версии 6 (D-85).
+        if (!step ||
+            ((step->kind == ReplayStepKind::Tone || step->kind == ReplayStepKind::ToneOut) && !v6))
+            return std::nullopt;
         replay.steps.push_back(*step);
     }
     return replay;
@@ -253,6 +272,21 @@ void ReplayRecorder::displayed(Nanoseconds frame_time, const FrameDisplay& displ
                                  .row_scale = display.row_scale});
 }
 
+void ReplayRecorder::tone(Nanoseconds frame_time, Nanoseconds put_at) {
+    replay_->steps.push_back({.kind = ReplayStepKind::Tone,
+                              .at = offset(frame_time),
+                              .time = offset(put_at),
+                              .point = {}});
+}
+
+void ReplayRecorder::tone_output(Nanoseconds frame_time, Nanoseconds put_at, Nanoseconds out_at) {
+    replay_->steps.push_back({.kind = ReplayStepKind::ToneOut,
+                              .at = offset(frame_time),
+                              .time = offset(put_at),
+                              .point = {},
+                              .until = offset(out_at)});
+}
+
 void ReplayRecorder::finish(EndReason why, Nanoseconds t, Nanoseconds frame) {
     replay_->steps.push_back({.kind = ReplayStepKind::Finish,
                               .at = offset(frame),
@@ -299,6 +333,10 @@ void ReplayPlayer::advance(Nanoseconds now) {
                 frame_time_ = clock(s.at);
                 break;
             case ReplayStepKind::Shown: game_.frame_presented(clock(s.at), clock(s.time)); break;
+            case ReplayStepKind::Tone: game_.tone_played(clock(s.time)); break;
+            case ReplayStepKind::ToneOut:
+                (void)game_.tone_output(clock(s.time), clock(s.until));
+                break;
             case ReplayStepKind::Finish: game_.finish(s.reason, clock(s.time)); break;
             case ReplayStepKind::Displayed: {
                 if (next_display_ >= replay_->displays.size()) break;

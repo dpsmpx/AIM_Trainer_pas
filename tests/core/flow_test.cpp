@@ -188,6 +188,19 @@ TEST(Flow, SpaceRightAfterWalking3DIsAJumpNotMenu) {
     EXPECT_EQ(flow.screen(), Screen::Menu);
 }
 
+TEST(Flow, SoundRunNeedsOutputDevice) {
+    // Без устройства вывода замер на звук не начинается (D-85).
+    Fixture f;
+    f.menu.preset = 7;
+    f.flow.set_sound_ready(false);
+    f.send({click_at(500, 50, kT0)}, kT0);
+    EXPECT_EQ(f.flow.screen(), Screen::Menu);
+    EXPECT_EQ(count_of<SoundMissing>(f.flow.take_events()), 1);
+    f.flow.set_sound_ready(true);
+    f.send({click_at(500, 50, kT0 + ms(10))}, kT0 + ms(10));
+    EXPECT_EQ(f.flow.screen(), Screen::Countdown);
+}
+
 Vec2 center_of(ResultButton b, bool with_replay) {
     const Rect r = result_button(b, with_replay);
     return {(r.x1 + r.x2) / 2.0, (r.y1 + r.y2) / 2.0};

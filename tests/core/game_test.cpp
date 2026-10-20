@@ -732,6 +732,58 @@ TEST(GameChoice, WithoutOptionRandomStepsAreTheSame) {
     EXPECT_EQ(any.hits(), 1);
 }
 
+// ---- Замер на звук (D-85) ----
+
+constexpr int kSound = 7;
+
+MeasureOptions with_sound() {
+    MeasureOptions o = preset(kSound);
+    o.ending = Ending::Lives;
+    o.lives = 5;
+    return o;
+}
+
+TEST(GameSound, ToneAfterPauseReactionFromPutOutputDeducted) {
+    ScriptedRandom rng;
+    rng.ints({1500});
+    Game g(with_sound(), rng, kT0);
+    EXPECT_TRUE(g.sound_stimulus());
+    EXPECT_FALSE(g.tone_due(kT0 + ms(1499)));
+    EXPECT_TRUE(g.tone_due(kT0 + ms(1500)));
+    g.frame_presented(kT0 + ms(1500), kT0 + ms(1502));
+    EXPECT_TRUE(g.tone_due(kT0 + ms(1502))) << "кадр звука не подаёт";
+    g.tone_played(kT0 + ms(1503));
+    EXPECT_FALSE(g.tone_due(kT0 + ms(1504)));
+    EXPECT_EQ(g.take_events().at(0).kind, GameEventKind::Tone);
+    g.click(MouseButton::Left, {10, 10}, kT0 + ms(1753));
+    EXPECT_EQ(g.hits(), 1);
+    EXPECT_EQ(g.reactions().back(), ms(250)) << "от подачи тона";
+    // Забор тона узнан после щелчка — вычет задним числом.
+    EXPECT_TRUE(g.tone_output(kT0 + ms(1503), kT0 + ms(1515)));
+    EXPECT_EQ(g.net_reactions().back(), ms(238));
+    const GameSummary s = g.summary();
+    EXPECT_EQ(s.display_hits, 1);
+    EXPECT_DOUBLE_EQ(s.display_ms, 12.0);
+    EXPECT_FALSE(g.tone_output(kT0 + ms(1600), kT0 + ms(1610))) << "чужой тон";
+}
+
+TEST(GameSound, OutputBeforeClickAndFalseStartBeforeTone) {
+    ScriptedRandom rng;
+    rng.ints({1500, 2000});
+    Game g(with_sound(), rng, kT0);
+    // Пора, но тон ещё не подан — щелчок раньше сигнала: фальстарт.
+    g.click(MouseButton::Left, {10, 10}, kT0 + ms(1501));
+    EXPECT_EQ(g.misses(), 1);
+    EXPECT_EQ(g.take_events().at(0).kind, GameEventKind::FalseStart);
+    EXPECT_FALSE(g.tone_due(kT0 + ms(3500)));
+    EXPECT_TRUE(g.tone_due(kT0 + ms(3501)));
+    g.tone_played(kT0 + ms(3501));
+    EXPECT_TRUE(g.tone_output(kT0 + ms(3501), kT0 + ms(3511)));
+    g.click(MouseButton::Right, {10, 10}, kT0 + ms(3801));
+    EXPECT_EQ(g.hits(), 1);
+    EXPECT_EQ(g.net_reactions().back(), ms(290));
+}
+
 // ---- Вычет задержек оборудования (D-75) ----
 
 TEST(GameNet, ScreenNetIsMeasuredMinusDisplayAndPolling) {

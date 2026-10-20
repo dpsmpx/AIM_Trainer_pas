@@ -37,6 +37,7 @@ enum class GameEventKind : std::uint8_t {
     Expired,  ///< обычная цель истекла: серия обнулена, по жизням — минус жизнь (D-14)
     Tracked,  ///< цель засчитана наведением
     FalseStart,  ///< замер на цвет: щелчок раньше смены цвета — промах
+    Tone,  ///< замер на звук (D-85): тон сигнала подан
 };
 
 struct GameEvent {
@@ -129,6 +130,14 @@ public:
     /// Кадр, показанный в display.presented_at, выведен на экран (D-75):
     /// true — в нём впервые показан стимул, вывод идёт в вычет его реакции.
     bool frame_displayed(const FrameDisplay& display);
+    /// Замер на звук (D-85): к now пора подать тон сигнала.
+    [[nodiscard]] bool tone_due(Nanoseconds now) const;
+    /// Тон сигнала подан в поток в put_at: реакция — от подачи.
+    void tone_played(Nanoseconds put_at);
+    /// Тон, поданный в put_at, к динамику уходит не раньше out_at (D-85):
+    /// вывод звука — в вычет, как вывод кадра; щелчок раньше — задним
+    /// числом. true — тон этого замера.
+    bool tone_output(Nanoseconds put_at, Nanoseconds out_at);
 
     /// Конец по слову игрока: Esc или M.
     void finish(EndReason why, Nanoseconds now);
@@ -139,6 +148,10 @@ public:
     /// Поле замера в логических пикселях (D-52).
     [[nodiscard]] Field field() const { return rules_.field; }
     [[nodiscard]] bool screen_stimulus() const { return options_.stimulus == Stimulus::Screen; }
+    /// Замер на звук (D-85): окно не меняется, сигнал — тон.
+    [[nodiscard]] bool sound_stimulus() const { return options_.stimulus == Stimulus::Sound; }
+    /// Сигнал после паузы — смена цвета или звук: пробы, фальстарты.
+    [[nodiscard]] bool signal_stimulus() const { return is_signal(options_.stimulus); }
     /// 3D-выглядывание (D-58): «точка» щелчка и курсор кадра — взгляд
     /// (x — рыскание, y — тангаж, градусы).
     [[nodiscard]] bool peek_stimulus() const { return options_.stimulus == Stimulus::Peek; }
@@ -256,9 +269,11 @@ private:
     Random& rng_;
     std::vector<Target> targets_;
     int spawned_ = 0;
-    // Замер на цвет: когда окно сменит цвет и когда это показано.
+    // Замер на цвет: когда окно сменит цвет и когда это показано; у звука
+    // — когда тон подан и когда выйдет (D-85).
     Nanoseconds signal_at_ = 0;
     std::optional<Nanoseconds> signal_shown_;
+    std::optional<Nanoseconds> tone_out_;
     // Пустая проба (D-83), подсказка и ложная ли она (D-86); в счёт ли
     // проба без сигнала уже.
     bool catch_ = false;

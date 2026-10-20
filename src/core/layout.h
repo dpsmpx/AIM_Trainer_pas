@@ -31,14 +31,17 @@ inline constexpr int kH = kWindowHeight;
 // ---- Меню ----
 inline constexpr Rect kPlate{50, 40, 50 + 330, 40 + 240};  ///< плашка-превью сценария
 // Список сценариев (D-65): kMenuRows строк сразу — сценарии и последней
-// «Новый сценарий»; длиннее — листается.
+// «Новый сценарий»; длиннее — листается. Девять строк — все встроенные с
+// «Реакцией на звук» (D-85) и «Новый сценарий» над описанием.
 inline constexpr int kButtonsX = 420;
 inline constexpr int kButtonsY = 34;
 inline constexpr int kButtonW = 330;
-inline constexpr int kButtonH = 22;
-inline constexpr int kButtonGap = 3;
-inline constexpr int kMenuRows = 8;
+inline constexpr int kButtonH = 20;
+inline constexpr int kButtonGap = 2;
+inline constexpr int kMenuRows = 9;
 inline constexpr Rect kDescription{420, 234, 420 + 330, 234 + 90};
+// Список — над описанием.
+static_assert(kButtonsY + kMenuRows * (kButtonH + kButtonGap) - kButtonGap <= kDescription.y1);
 
 /// Видимая строка i списка (0…kMenuRows − 1) через since_enter после входа
 /// в меню: появляется каскадом — через i·80 мс, за 400 мс, снизу на 20 px.

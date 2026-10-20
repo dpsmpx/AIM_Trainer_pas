@@ -126,7 +126,8 @@ void render_countdown(Canvas& c, const core::Theme& theme, const core::Flow& flo
     c.text_centered(
         0, cy + 114, w, cy + 148,
         core::tr(o.stimulus == core::Stimulus::Screen ? "Жми, как только окно сменит цвет"
-                                                      : "Приготовься!"),
+                 : o.stimulus == core::Stimulus::Sound ? "Жми, как только услышишь тон"
+                                                       : "Приготовься!"),
         kTitle, theme.text);
 }
 
@@ -150,9 +151,9 @@ std::vector<HudCell> hud_cells(const core::Game& game, int fps, core::Nanosecond
                       core::tr("300 с")}
             : HudCell{std::string(core::tr("Жизни")),
                       std::to_string(std::max(game.lives_left(), 0)), "30"};
-    if (game.screen_stimulus() || game.peek_stimulus()) {
-        // Замеры реакции: на цвет и 3D-выглядывание (D-58); реакция — чистая
-        // (D-75).
+    if (game.signal_stimulus() || game.peek_stimulus()) {
+        // Замеры реакции: на цвет, на звук (D-85) и 3D-выглядывание (D-58);
+        // реакция — чистая (D-75).
         const std::vector<core::Nanoseconds> net = game.net_reactions();
         const double last = net.empty() ? 0.0 : core::to_ms(net.back());
         std::vector<HudCell> cells{
@@ -347,8 +348,12 @@ void render_measures(Canvas& c, const core::Theme& theme, const core::Game& game
         }
         if (with_measured)
             row(core::trf("Измерено (медиана): {:.0f} мс", s.median_reaction_ms), theme.text_dim);
+        // У звука вычет — вывод тона (D-85), у остальных — вывод кадра.
         if (s.display_hits > 0)
-            row(core::trf("Вывод кадра: −{} мс", one_decimal(s.display_ms)), theme.text_dim);
+            row(core::trf(o.stimulus == core::Stimulus::Sound ? "Вывод звука: −{} мс"
+                                                              : "Вывод кадра: −{} мс",
+                          one_decimal(s.display_ms)),
+                theme.text_dim);
         if (s.input_ms > 0.0)
             row(core::trf("Опрос мыши: −{} мс", one_decimal(s.input_ms)), theme.text_dim);
     };
@@ -364,7 +369,7 @@ void render_measures(Canvas& c, const core::Theme& theme, const core::Game& game
         row(core::trf("Точность: {}%", one_decimal(s.accuracy)));
         row(core::trf("Точность попадания: {}%", one_decimal(s.precision)));
         row(core::trf("Пропущено противников: {}", s.expired));
-    } else if (game.screen_stimulus()) {
+    } else if (game.signal_stimulus()) {
         row(core::trf("Медиана реакции: {:.0f} мс", s.median_net_ms));
         row(core::trf("Средняя реакция: {:.0f} мс", s.avg_net_ms));
         deduction(true);
@@ -464,7 +469,7 @@ void render_game_over(Canvas& c, const core::Theme& theme, const core::Game& gam
 
     render_params(c, theme, o, game.field());
     render_measures(c, theme, game, flow.last_run(), profile);
-    if (!game.screen_stimulus() && !game.peek_stimulus()) render_heatmap(c, theme, game);
+    if (!game.signal_stimulus() && !game.peek_stimulus()) render_heatmap(c, theme, game);
     render_result_buttons(c, theme, flow, mouse, now);
 }
 

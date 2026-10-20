@@ -111,6 +111,12 @@ public:
         flow_.input(inputs_, now_);
         inputs_.clear();
         flow_.update(now_, mouse_, walk_);
+        // Замер на звук (D-85): тон — в кадре, где пора, забран — через 5 мс,
+        // как у программы (App::frame).
+        if (flow_.tone_due()) {
+            flow_.tone_played(now_);
+            flow_.tone_output(now_, now_ + core::ms(5));
+        }
         screens_.after_update(flow_, mouse_, now_);
         if (draw) screens_.render(flow_, mouse_, 60, now_);
         flow_.frame_presented(now_, now_ + core::ms(1));
@@ -193,7 +199,7 @@ public:
                 frame(kFrame, t % (kFrame * 6) == 0);
                 continue;
             }
-            if (g.screen_stimulus()) {
+            if (g.signal_stimulus()) {
                 if (!false_start) {
                     false_start = true;
                     inputs_.emplace_back(core::ClickInput{.position = {400, 300}, .time = now_});

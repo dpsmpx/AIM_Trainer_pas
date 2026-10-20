@@ -71,7 +71,7 @@ Game::Game(const MeasureOptions& options, Random& rng, Nanoseconds start, Field 
     rules_.field = field;
     if (options_.ending == Ending::Time)
         ends_at_ = start + ms(static_cast<std::uint64_t>(options_.duration_s) * 1000);
-    if (screen_stimulus()) {
+    if (signal_stimulus()) {
         next_signal(start);
     } else if (peek_stimulus()) {
         enemies_.resize(static_cast<std::size_t>(options_.targets));
@@ -246,6 +246,35 @@ bool Game::frame_displayed(const FrameDisplay& display) {
     return true;
 }
 
+bool Game::tone_due(Nanoseconds now) const {
+    return sound_stimulus() && !over() && !signal_shown_ && !no_signal() && now >= signal_at_;
+}
+
+void Game::tone_played(Nanoseconds put_at) {
+    if (!sound_stimulus() || over() || signal_shown_) return;
+    signal_shown_ = put_at;
+    tone_out_.reset();
+    events_.push_back(
+        {.kind = GameEventKind::Tone, .position = {}, .combo = combo_, .score = score_});
+}
+
+bool Game::tone_output(Nanoseconds put_at, Nanoseconds out_at) {
+    if (!sound_stimulus()) return false;
+    const Nanoseconds out = std::max(out_at, put_at);
+    bool known = false;
+    if (signal_shown_ == put_at && !tone_out_) {
+        tone_out_ = out;
+        known = true;
+    }
+    // Щелчок раньше, чем узнали вывод, — вычет задним числом.
+    for (HitTiming& h : hit_timing_)
+        if (!h.display && h.presented == put_at) {
+            h.display = out - put_at;
+            known = true;
+        }
+    return known;
+}
+
 void Game::click(MouseButton button, Vec2 point, Nanoseconds t) {
     if (over()) return;
     if (options_.ending == Ending::Time && t >= ends_at_) {
@@ -253,7 +282,7 @@ void Game::click(MouseButton button, Vec2 point, Nanoseconds t) {
         end(EndReason::Time, ends_at_);
         return;
     }
-    if (screen_stimulus()) {
+    if (signal_stimulus()) {
         click_screen(button, point, t);
     } else if (peek_stimulus()) {
         click_peek(button, {.yaw = point.x, .pitch = point.y}, t);
@@ -363,8 +392,10 @@ void Game::click_screen(MouseButton button, Vec2 point, Nanoseconds t) {
         next_signal(t);
         return;
     }
-    // Окно сменило цвет целиком: строки — всё поле.
+    // Окно сменило цвет целиком: строки — всё поле. У звука вычет — вывод
+    // тона (D-85).
     hit(*signal_shown_, {.top = 0, .bottom = static_cast<double>(rules_.field.h)}, t);
+    if (sound_stimulus() && tone_out_) hit_timing_.back().display = *tone_out_ - *signal_shown_;
     events_.push_back({.kind = GameEventKind::Hit,
                        .position = point,
                        .reaction = reactions_.back(),
@@ -443,7 +474,7 @@ void Game::update(Nanoseconds now, Vec2 cursor, std::uint8_t walk) {
     }
     const Nanoseconds dt = now > last_update_ ? now - last_update_ : 0;
     last_update_ = std::max(last_update_, now);
-    if (screen_stimulus()) {
+    if (signal_stimulus()) {
         advance_catch(now);
         return;
     }
@@ -519,8 +550,9 @@ void Game::update(Nanoseconds now, Vec2 cursor, std::uint8_t walk) {
 
 void Game::frame_presented(Nanoseconds frame_time, Nanoseconds presented_at) {
     if (over()) return;
-    if (screen_stimulus()) {
-        if (!signal_shown_ && signal_lit(frame_time)) {
+    if (signal_stimulus()) {
+        // У звука кадр сигнала не несёт: сигнал — подача тона (tone_played).
+        if (screen_stimulus() && !signal_shown_ && signal_lit(frame_time)) {
             signal_shown_ = presented_at;
             note_shown(presented_at);
         }
@@ -585,7 +617,7 @@ double Game::median_net_ms() const {
 }
 
 double Game::precision() const {
-    return hits_ > 0 && !screen_stimulus() ? 100.0 * precision_sum_ / hits_ : 0.0;
+    return hits_ > 0 && !signal_stimulus() ? 100.0 * precision_sum_ / hits_ : 0.0;
 }
 
 std::vector<GameEvent> Game::take_events() {

@@ -31,6 +31,7 @@
 #include "core/random.h"
 #include "core/screen.h"
 #include "core/time.h"
+#include "core/tone.h"
 #include "core/window_state.h"
 #include "platform/display_timing.h"
 #include "platform/raw_mouse.h"
@@ -342,6 +343,7 @@ App::App(const Options& options, SDL_Window* window, SDL_Renderer* renderer, Tex
                                .c_str());
     if (files_.available()) SDL_Log("папка сохранений: %s", files_.folder().c_str());
     if (!sound_.active()) SDL_Log("звука нет: %s", sound_.problem().c_str());
+    flow_.set_sound_ready(sound_.active());
     // Язык — из aim_trainer.ini; первый запуск — язык системы, и он
     // записывается (D-54).
     const std::optional<core::Lang> saved = files_.language();
@@ -678,6 +680,13 @@ void App::frame() {
         if (keys[SDL_SCANCODE_SPACE]) walk |= core::kWalkJump;
     }
     flow_.update(now, looking_ ? core::Vec2{look_.yaw, look_.pitch} : mouse, walk);
+    // Замер на звук (D-85): тон сигнала — сразу после логики кадра, по
+    // настоящим часам; устройство пропало — сигнал без звука и без вычета.
+    // Забор тона потоком устройства — в вычет, когда стал известен.
+    if (flow_.tone_due())
+        flow_.tone_played(sound_.signal(core::kSignalBeep).value_or(SDL_GetTicksNS()));
+    if (const std::optional<platform::Sound::Output> out = sound_.take_output())
+        flow_.tone_output(out->put_at, out->out_at);
     screens_.after_update(flow_, mouse, now);
     screens_.render(flow_, mouse, fps_.fps(), now);
     ++frame_;
@@ -708,7 +717,8 @@ void App::track_budget(Nanoseconds frame_begin) {
         if (const auto& run = flow_.last_run()) {
             const core::GameSummary& s = run->record.summary;
             report +=
-                "; " + core::describe_deduction(s.display_ms, s.display_hits, s.hits, s.input_ms);
+                "; " + core::describe_deduction(s.display_ms, s.display_hits, s.hits, s.input_ms,
+                                                s.options.stimulus == core::Stimulus::Sound);
         }
         SDL_Log("%s", report.c_str());
         if (options_.debug_title)

@@ -22,6 +22,11 @@ void Flow::go(Screen to) {
 }
 
 void Flow::start_countdown(Nanoseconds now) {
+    // Без устройства вывода замер на звук не начинается (D-85).
+    if (options_.stimulus == Stimulus::Sound && !sound_ready_) {
+        events_.emplace_back(SoundMissing{});
+        return;
+    }
     game_.reset();
     recorder_.reset();
     countdown_started_ = now;
@@ -262,6 +267,23 @@ void Flow::frame_presented(Nanoseconds frame_time, Nanoseconds presented_at) {
 void Flow::frame_displayed(Nanoseconds frame_time, const FrameDisplay& display) {
     if (screen_ != Screen::Game || !game_) return;
     if (game_->frame_displayed(display) && recorder_) recorder_->displayed(frame_time, display);
+}
+
+bool Flow::tone_due() const {
+    return screen_ == Screen::Game && game_ && game_->tone_due(now_);
+}
+
+void Flow::tone_played(Nanoseconds put_at) {
+    if (screen_ != Screen::Game || !game_) return;
+    if (recorder_) recorder_->tone(now_, put_at);
+    game_->tone_played(put_at);
+    pass_game_events();
+}
+
+void Flow::tone_output(Nanoseconds put_at, Nanoseconds out_at) {
+    if (screen_ != Screen::Game || !game_) return;
+    if (game_->tone_output(put_at, out_at) && recorder_)
+        recorder_->tone_output(now_, put_at, out_at);
 }
 
 void Flow::start_replay(std::shared_ptr<const Replay> replay, Nanoseconds now) {

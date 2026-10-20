@@ -114,6 +114,8 @@ TEST(Latency, PollingPeriodNeedsSamplesAndIgnoresPauses) {
 TEST(Latency, DescribeDeductionForJournal) {
     EXPECT_EQ(describe_deduction(7.8, 25, 26, 0.5),
               "вычет: вывод кадра 7.80 мс (у 25 из 26 реакций), опрос мыши 0.50 мс");
+    EXPECT_EQ(describe_deduction(3.0, 4, 5, 0.5, true),
+              "вычет: вывод звука 3.00 мс (у 4 из 5 реакций), опрос мыши 0.50 мс");
 }
 
 }  // namespace

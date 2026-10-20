@@ -125,6 +125,25 @@ TEST(Constructor, ChoiceOnlyOnScreenKeyOnlyWhenOn) {
     }
 }
 
+TEST(Constructor, SoundIsSignalWithoutTargetOptions) {
+    // Звук (D-85): только окончание; опции цели и смены цвета сброшены.
+    MeasureOptions o = preset_options(7, {});
+    EXPECT_EQ(o.stimulus, Stimulus::Sound);
+    EXPECT_EQ(options_key(o), "sound;time=60");
+    EXPECT_EQ(preset_like(o), 7);
+    EXPECT_EQ(describe(o).at(0), "Стимул: звук");
+    EXPECT_EQ(describe_short(o), "звук, 60 с");
+    EXPECT_EQ(option_value(o, OptionRow::Stimulus), "звук");
+    o.cue = true;
+    o.catch_trials = true;
+    o.choice = Buttons::Two;
+    o.buttons = Buttons::Four;
+    o.target_size = 70;
+    EXPECT_EQ(options_key(o), "sound;time=60");
+    EXPECT_EQ(normalized(o), normalized(preset_options(7, {})));
+    EXPECT_TRUE(is_signal(Stimulus::Sound));
+}
+
 TEST(Constructor, PeekRowsAndShownOrder) {
     // 3D (D-61): сцена, ходьба, противников сразу; дальность — только на
     // площадке. Конструктор показывает только действующие строки подряд.
@@ -197,6 +216,8 @@ TEST(Constructor, TogglesFlipAndKeepTheRest) {
     EXPECT_EQ(o.stimulus, Stimulus::Screen);
     toggle_option(o, OptionRow::Stimulus);
     EXPECT_EQ(o.stimulus, Stimulus::Peek) << "третье значение — 3D (D-58)";
+    toggle_option(o, OptionRow::Stimulus);
+    EXPECT_EQ(o.stimulus, Stimulus::Sound) << "четвёртое — звук (D-85)";
     toggle_option(o, OptionRow::Stimulus);
     EXPECT_EQ(o.stimulus, Stimulus::Target);
     EXPECT_EQ(o.target_size, 30) << "опции цели не теряются, пока стимул — цвет";

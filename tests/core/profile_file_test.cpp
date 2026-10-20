@@ -80,6 +80,20 @@ TEST(ProfileFile, EmptyListStaysEmpty) {
     EXPECT_TRUE(loaded.reset_fields.empty());
 }
 
+TEST(ProfileFile, SoundBuiltinComesToOldProfiles) {
+    // Профиль версии до звука (D-85): «Реакция на звук» — в конце списка.
+    const std::string text = std::string(kProfileVersionLine) +
+                             "\nbuiltins=color,classic,dual,tracking,flick,peek,range\n"
+                             "scenarios=1\nselected=1\n"
+                             "scenario.1.name=Классика\nscenario.1.builtin=classic\n";
+    const LoadedProfile loaded = read_profile(text);
+    const std::vector<Scenario>& list = loaded.profile.scenarios;
+    ASSERT_EQ(list.size(), 2U);
+    EXPECT_EQ(list.back(), builtin_scenario(7));
+    EXPECT_EQ(list.back().name, "Реакция на звук");
+    EXPECT_NE(write_profile(loaded.profile, "\n").find("builtin=sound"), std::string::npos);
+}
+
 TEST(ProfileFile, BuiltinsUnknownToWriterAreAppended) {
     // Файл программы, знавшей два встроенных: остальные — новые, в конец;
     // «Реакцию на цвет» игрок удалил — она не возвращается.
@@ -101,7 +115,7 @@ TEST(ProfileFile, BadScenarioValuesAreReset) {
                              "\nscenarios=3\nselected=9\n"
                              "scenario.1.name=\nscenario.1.builtin=flick\n"
                              "scenario.2.name=Мой\nscenario.2.builtin=laser\nscenario.2.size=500\n"
-                             "scenario.2.stimulus=sound\nscenario.2.lives=7\n"
+                             "scenario.2.stimulus=noise\nscenario.2.lives=7\n"
                              "scenario.4.name=Лишний\nscenario.0.name=Ноль\n";
     const LoadedProfile loaded = read_profile(text);
     const std::vector<Scenario>& list = loaded.profile.scenarios;

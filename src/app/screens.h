@@ -64,7 +64,7 @@ private:
     void screen_changed(const core::ScreenChanged& s, core::Nanoseconds now);
     /// Событие замера: эффекты и звук.
     void game_event(const core::GameEvent& g, core::Stimulus stimulus, core::Field field,
-                    const core::Theme& th, core::Nanoseconds now);
+                    const core::Theme& th, bool replay, core::Nanoseconds now);
     /// Замер записан в профиль: строка истории, реплей рекорда, профиль.
     void run_finished(const core::RunFinished& run);
     /// Запрос меню: файлы, папка, тема, реплей.

@@ -17,8 +17,12 @@
 namespace aim::core {
 
 /// Что меняется на экране: цель на поле, цвет всего окна или противник
-/// в 3D-сцене (D-58).
-enum class Stimulus : std::uint8_t { Target, Screen, Peek };
+/// в 3D-сцене (D-58); или звучит тон (D-85).
+enum class Stimulus : std::uint8_t { Target, Screen, Peek, Sound };
+/// Стимул — сигнал без цели после паузы: смена цвета или звук.
+constexpr bool is_signal(Stimulus s) {
+    return s == Stimulus::Screen || s == Stimulus::Sound;
+}
 /// Как берётся цель: щелчком или наведением (удержанием курсора).
 enum class Action : std::uint8_t { Click, Hover };
 /// Когда замер кончается: по жизням или по времени.
@@ -122,7 +126,7 @@ struct Preset {
     double lifetime_factor = 1.0;
 };
 
-inline constexpr int kPresetCount = 7;
+inline constexpr int kPresetCount = 8;
 /// Наборы по порядку списка: первым — замер на цвет (D-37).
 extern const std::array<Preset, kPresetCount> kPresets;
 

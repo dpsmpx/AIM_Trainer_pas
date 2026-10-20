@@ -77,6 +77,7 @@ Played play(int preset, Ending ending, int frames, std::uint32_t bot_seed, Field
     Nanoseconds now = kT0;
     Vec2 cursor{400, 300};
     int game_frames = 0;
+    std::optional<Nanoseconds> pending_tone;  // тон подан, забор — в следующем кадре
     for (int i = 0; i < 100'000 && flow.screen() != Screen::GameOver; ++i) {
         now += kFrame;
         std::vector<Input> in;
@@ -118,7 +119,7 @@ Played play(int preset, Ending ending, int frames, std::uint32_t bot_seed, Field
             if (g->peek_stimulus()) {
                 if ((enemy_shown && roll < 12) || roll == 99)
                     in.emplace_back(ClickInput{.position = cursor, .time = when});
-            } else if (g->screen_stimulus()) {
+            } else if (g->signal_stimulus()) {
                 if ((g->signal_lit(now - kFrame) && roll < 30) || roll == 99)
                     in.emplace_back(ClickInput{.position = cursor, .time = when});
             } else if (t.shown_at() && roll < 12) {
@@ -131,6 +132,14 @@ Played play(int preset, Ending ending, int frames, std::uint32_t bot_seed, Field
         }
         flow.input(in, now);
         flow.update(now, cursor, walk);
+        // Замер на звук (D-85): тон — как у программы, забран через 3 мс —
+        // в следующем кадре.
+        if (pending_tone) flow.tone_output(*pending_tone, *pending_tone + ms(3));
+        pending_tone.reset();
+        if (flow.tone_due()) {
+            flow.tone_played(now);
+            pending_tone = now;
+        }
         const Nanoseconds presented = now + ms(4) + static_cast<Nanoseconds>(i % 3) * 100'000;
         flow.frame_presented(now, presented);
         // Вывод прошлого кадра узнан в этом: монитор 144 Гц, 1125 строк.
@@ -424,6 +433,24 @@ TEST(ReplayFile, RoundTrip) {
     std::string early = text;
     early.replace(early.find(",6000000,"), 9, ",4000000,");
     EXPECT_FALSE(read_replay(early));
+}
+
+TEST(ReplayFile, ToneStepsOnlyInVersionSix) {
+    // Шаги тона (D-85): подача и забор, вывод — не раньше подачи.
+    Replay r;
+    r.run.summary.options = preset_options(7, {});
+    r.steps = {{.kind = ReplayStepKind::Tone, .at = 10, .time = 12, .point = {}},
+               {.kind = ReplayStepKind::ToneOut, .at = 20, .time = 12, .point = {}, .until = 30}};
+    const std::string text = write_replay(r);
+    EXPECT_NE(text.find("\na,10,12\n"), std::string::npos) << text;
+    EXPECT_NE(text.find("\no,20,12,30\n"), std::string::npos) << text;
+    EXPECT_EQ(read_replay(text).value_or(Replay{}).steps, r.steps);
+    EXPECT_FALSE(read_replay(text + "o,40,12,11\n")) << "вывод раньше подачи";
+    std::string v5 = text;
+    v5.replace(0, kReplayVersionLine.size() + 1 + kRunsHeader.size(),
+               std::string(kReplayVersionLineV5) + "\n" + std::string(kRunsHeaderV5));
+    drop_tail(v5, 8);
+    EXPECT_FALSE(read_replay(v5)) << "в версии 5 звука нет";
 }
 
 TEST(ReplayFile, BrokenLineRejectsReplay) {

@@ -84,8 +84,9 @@ inline constexpr Nanoseconds kMaxPollingGap = ms(12);
 }
 
 /// Сводка для журнала и отладочного заголовка: «вычет: вывод кадра 7.80 мс
-/// (у 25 из 26 реакций), опрос 0.50 мс».
+/// (у 25 из 26 реакций), опрос 0.50 мс»; у замера на звук (sound, D-85) —
+/// «вывод звука».
 [[nodiscard]] std::string describe_deduction(double display_ms, int display_hits, int hits,
-                                             double input_ms);
+                                             double input_ms, bool sound = false);
 
 }  // namespace aim::core

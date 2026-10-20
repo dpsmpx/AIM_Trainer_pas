@@ -152,7 +152,7 @@ void Screens::screen_changed(const core::ScreenChanged& s, core::Nanoseconds now
 }
 
 void Screens::game_event(const core::GameEvent& g, core::Stimulus stimulus, core::Field field,
-                         const core::Theme& th, core::Nanoseconds now) {
+                         const core::Theme& th, bool replay, core::Nanoseconds now) {
     const int x = core::round_half_even(g.position.x);
     const int y = core::round_half_even(g.position.y);
     const core::Rgba color = th.target(g.color);
@@ -184,6 +184,11 @@ void Screens::game_event(const core::GameEvent& g, core::Stimulus stimulus, core
             if (stimulus == core::Stimulus::Screen)
                 effects_.label(field.w / 2, label_y, std::string(core::tr("Не та кнопка")), th.warn,
                                now);
+            break;
+        // Тон сигнала замера на звук (D-85) в замере подаёт программа сама
+        // (App::frame); в реплее — здесь. Это стимул: звучит и при «Звук: OFF».
+        case core::GameEventKind::Tone:
+            if (replay) sound_.beep(core::kSignalBeep);
             break;
         // Подрыв — итогом «ПОДРЫВ!» и звуком конца (D-48).
         case core::GameEventKind::Bomb:
@@ -261,12 +266,17 @@ void Screens::after_update(core::Flow& flow, core::Vec2 mouse, core::Nanoseconds
     // Без интерфейса замера — без надписей эффектов; реплей — как был (D-45).
     effects_.show_text(profile_.settings.hud || flow.screen() != core::Screen::Game);
     const core::Stimulus stimulus = flow.options().stimulus;
+    const bool replay = flow.screen() == core::Screen::Replay;
     const core::Field field = flow.field().value_or(core::Field{});
     for (const core::FlowEvent& e : flow.take_events()) {
         std::visit(
             core::Overload{
                 [&](const core::ScreenChanged& s) { screen_changed(s, now); },
-                [&](const core::GameEvent& g) { game_event(g, stimulus, field, th, now); },
+                [&](const core::GameEvent& g) { game_event(g, stimulus, field, th, replay, now); },
+                [&](const core::SoundMissing&) {
+                    message(std::string(
+                        core::tr("Нет устройства вывода звука — замер на звук не начат")));
+                },
                 [&](const core::AchievementUnlocked& a) {
                     message(core::trf(
                         "Достижение: {}",

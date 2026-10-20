@@ -233,6 +233,10 @@ TEST_F(MenuTest, PencilOpensEditorRowsChangeOnlyDraft) {
     menu_.click(click_at(center(constructor_row(row(OptionRow::Walking)))));
     EXPECT_FALSE(menu_.draft().walking);
     menu_.click(click_at(center(constructor_row(row(OptionRow::Stimulus)))));
+    EXPECT_EQ(menu_.draft().stimulus, Stimulus::Sound) << "четвёртый — звук (D-85)";
+    EXPECT_EQ(shown_rows(menu_.draft()),
+              (std::vector<OptionRow>{OptionRow::Stimulus, OptionRow::Ending, OptionRow::Amount}));
+    menu_.click(click_at(center(constructor_row(row(OptionRow::Stimulus)))));
     EXPECT_EQ(menu_.draft().stimulus, Stimulus::Target);
     // Правки — только в редакторе: список и файл — по «Сохранить».
     EXPECT_EQ(profile_.scenarios[1], builtin_scenario(1));
@@ -360,13 +364,13 @@ TEST_F(MenuTest, DeleteAsksPlateEnterDeletesEscAndClickKeep) {
 }
 
 TEST_F(MenuTest, DeletingLastSelectsPrevious) {
-    const int last = new_row(profile_) - 1;  // «Дальность»
+    const int last = new_row(profile_) - 1;  // «Реакция на звук»
     menu_.click(click_at(center(menu_row_edit(last, kLater))));
     menu_.click(click_at(center(editor_button(EditorButton::Delete))));
     menu_.key({.key = Key::Enter, .time = kLater});
     EXPECT_EQ(menu_.selected(), last - 1) << "не «Новый сценарий», а сценарий перед ним";
     EXPECT_EQ(profile_.selected, last - 1);
-    EXPECT_EQ(profile_.scenarios.back().name, "Выглядывание");
+    EXPECT_EQ(profile_.scenarios.back().name, "Дальность");
 }
 
 TEST_F(MenuTest, EmptyListShowsOnlyNewRow) {
@@ -382,7 +386,7 @@ TEST_F(MenuTest, EmptyListShowsOnlyNewRow) {
 TEST_F(MenuTest, LongListScrollsByWheelKeysAndBar) {
     for (int i = 0; i < 10; ++i)
         profile_.scenarios.push_back(builtin_scenario(1));
-    const int rows = new_row(profile_) + 1;  // 18
+    const int rows = new_row(profile_) + 1;  // 19
     const int max = rows - kMenuRows;
     menu_.wheel({.y = -2, .time = kLater});
     EXPECT_EQ(menu_.list_scroll(), 2);

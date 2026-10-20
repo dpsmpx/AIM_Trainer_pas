@@ -68,6 +68,7 @@ TEST(Records, ScreenBestIsLowestMedianFromTwentyShots) {
     EXPECT_DOUBLE_EQ(st.average.primary.value_or(0), (150 + 280 + 260 + 300) / 4.0)
         << "в среднее идут все замеры";
     EXPECT_TRUE(lower_is_better(screen));
+    EXPECT_TRUE(lower_is_better(preset_options(7, {}))) << "звук — тоже по медиане (D-85)";
 }
 
 TEST(Records, DecisionIsMedianMinusSimpleRecord) {
