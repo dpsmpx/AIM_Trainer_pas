@@ -537,6 +537,39 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         tour.wait(core::ms(400));
         tour.shot("settings_hardware");
         tour.key(core::Key::Escape);
+        // Съёмка телефоном (D-89, способ 2): три вспышки, кадры от щелчка до
+        // вспышки — общая поправка, новый набор выбран.
+        for (int i = 0; i < 3 && tour.menu().panel() != core::Panel::None; ++i)
+            tour.key(core::Key::Escape);
+        tour.click(center(core::mini_button(core::MiniButton::Settings)));
+        tour.click(center(core::settings_hardware_calibrate()));
+        tour.click(center(core::calibration_tab(1)));
+        ASSERT_EQ(tour.menu().calibration().method, core::HardwareMethod::Camera);
+        tour.type("Phone 240 fps");
+        tour.shot("calibration_camera");
+        tour.click(center(core::calibration_shoot_button()));
+        ASSERT_EQ(tour.flow().screen(), core::Screen::Shoot);
+        tour.shot("shoot");
+        for (int i = 0; i < 3; ++i) {
+            tour.click(center(core::calibration_shoot_button()));
+            if (i == 0) tour.shot("shoot_flash");
+            tour.wait(core::kFlashTime);
+        }
+        tour.key(core::Key::Escape);
+        ASSERT_EQ(tour.flow().screen(), core::Screen::Menu);
+        ASSERT_EQ(tour.menu().panel(), core::Panel::Calibration);
+        ASSERT_EQ(tour.menu().shot_visible().size(), 3U);
+        for (int i = 0; i < 3; ++i)
+            for (int k = 0; k < 8; ++k)
+                tour.click(center(core::calibration_shot_plus(i)));
+        ASSERT_TRUE(tour.menu().shot_correction().has_value());
+        tour.shot("calibration_camera_shots");
+        tour.click(center(core::calibration_button(core::CalibrationButton::Save)));
+        ASSERT_EQ(tour.menu().panel(), core::Panel::Settings);
+        tour.frame();  // уведомление «Набор … записан и выбран»
+        tour.wait(core::ms(400));
+        tour.shot("settings_hardware_camera");
+        tour.key(core::Key::Escape);
 
         // Свой сценарий с четырьмя кнопками (D-55): подсказка — четыре
         // кружка; имя — набранное (D-65), длинное.

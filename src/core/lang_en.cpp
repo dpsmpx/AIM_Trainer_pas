@@ -152,7 +152,7 @@ constexpr auto kEnglish = std::to_array<Translation>({
     {"Телефон — на замедленную съёмку 240 к/с; в кадре — палец на",
      "Set the phone to 240 fps slow motion; frame your finger on"},
     {"кнопке мыши и экран. Свет — дневной или лампа без мерцания.",
-     "the mouse button and the screen; daylight or a flicker-free lamp."},
+     "the mouse button and the screen; daylight or a steady lamp."},
     {"«Экран съёмки»: нажимай кнопку — на каждое нажатие вспышка с",
      "“Video screen”: press the button — each press shows a flash"},
     {"номером. На видео считай кадры: от первого, где кнопка нажата",
