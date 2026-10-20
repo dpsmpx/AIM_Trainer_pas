@@ -12,6 +12,7 @@
 // Файлы меню не трогает: что записать и что прочитать, программа берёт из
 // take_requests.
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -22,6 +23,7 @@
 #include "core/hardware.h"
 #include "core/layout.h"
 #include "core/profile.h"
+#include "core/scenario_replays.h"
 #include "core/shoot.h"
 #include "core/theme_editor.h"
 
@@ -79,6 +81,34 @@ struct StartSensor {};
 struct PlayReplay {
     MeasureOptions options;
 };
+/// «▶» у замера when в списке страницы сценария id — его реплей из каталога
+/// сценария (D-95).
+struct PlayRunReplay {
+    int scenario = 0;
+    LocalTime when;
+};
+/// «☆/★» у замера when страницы сценария id — в избранные и обратно; keep —
+/// «Хранить последних» сценария (D-87, D-95).
+struct ToggleFavorite {
+    int scenario = 0;
+    LocalTime when;
+    int keep = kDefaultReplayKeep;
+};
+/// «Хранить последних» сценария id сменилось на keep: лишние старые — вон.
+struct KeepReplays {
+    int scenario = 0;
+    int keep = kDefaultReplayKeep;
+};
+/// Параметры сценария id сменились с old («Сохранить», D-95): реплей
+/// рекорда прежних параметров — другому сценарию или в replays/.
+struct ScenarioChanged {
+    int scenario = 0;
+    MeasureOptions old;
+};
+/// Сценарий id удалён — с каталогом реплеев (D-87).
+struct ScenarioDeleted {
+    int scenario = 0;
+};
 /// «Изменить» у темы в настройках: открыть редактор темой из настроек —
 /// какая она и куда запишется, знает программа (D-51).
 struct EditTheme {};
@@ -91,7 +121,8 @@ struct SaveTheme {
 };
 using MenuRequest =
     std::variant<SaveProfile, SwitchProfile, ExportHistory, OpenDataFolder, ChooseDataFolder,
-                 PlayReplay, NextTheme, EditTheme, SaveTheme, NextLanguage, Quit, NextHardware,
+                 PlayReplay, PlayRunReplay, ToggleFavorite, KeepReplays, ScenarioChanged,
+                 ScenarioDeleted, NextTheme, EditTheme, SaveTheme, NextLanguage, Quit, NextHardware,
                  SaveHardware, StartShoot, StartSensor>;
 
 /// Шагов туториала первого запуска.
@@ -120,6 +151,19 @@ public:
     /// Профиль сменился (программа открыла другой файл): номер и выбранный
     /// сценарий — его.
     void set_profile_number(int number);
+    /// Где реплеи сценариев (D-95): у каких замеров страницы есть реплей.
+    /// Нет — реплеев замеров на странице нет.
+    void set_replay_shelf(const ReplayShelf* shelf) { shelf_ = shelf; }
+    /// Сценарий последнего начатого замера (D-95): строка списка или
+    /// плашка — выбранный; «Начать» в редакторе — редактируемый, если
+    /// параметры равны его записанным; иначе — пусто, замер без сценария.
+    [[nodiscard]] std::optional<int> run_scenario() const { return run_scenario_; }
+    /// Страница сценария (D-95): «Избранные» вместо «Все» и её замеры —
+    /// индексы profile.runs, свежие первыми.
+    [[nodiscard]] bool page_favorites() const { return page_favorites_; }
+    [[nodiscard]] std::vector<std::size_t> page_runs() const;
+    /// Реплеи сценария страницы; нет каталога или полки — пусто.
+    [[nodiscard]] ScenarioReplays page_replays() const;
     /// Редактор темы — на месте настроек (ответ на EditTheme): правится
     /// theme с основой base, запишется темой name; new_file — файла ещё нет.
     void open_theme_editor(const Theme& theme, std::string base, std::string name, bool new_file);
@@ -264,6 +308,9 @@ private:
     std::optional<int> editing_;
     MeasureOptions draft_;
     std::string name_;
+    const ReplayShelf* shelf_ = nullptr;  // реплеи сценариев (D-95)
+    std::optional<int> run_scenario_;     // сценарий начатого замера
+    bool page_favorites_ = false;         // страница: «Избранные»
     bool presets_open_ = false;  // заготовки редактора (D-92): список открыт
     std::vector<int> preset_marks_;  // и отмеченные по порядку отметки
     HardwareSet calibration_;        // калибровка: набор до записи (D-89)

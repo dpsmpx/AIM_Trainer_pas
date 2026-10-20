@@ -244,6 +244,7 @@ public:
     core::Menu& menu() { return menu_; }
     [[nodiscard]] Nanoseconds now() const { return now_; }
     Screens& screens() { return screens_; }
+    PlayerFiles& files() { return files_; }
 
 private:
     static core::Profile load(PlayerFiles& files) {
@@ -805,6 +806,25 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         ASSERT_EQ(tour.menu().panel(), core::Panel::None);
         tour.wait(kMenuSettled);  // кнопки меню на месте
         tour.shot("menu_custom_yard");
+        // Удаление сценария с реплеями (D-87): первая видимая строка —
+        // встроенный, сыгранный выше из списка; плашка считает реплеи; Esc —
+        // оставить.
+        tour.click(center(core::menu_row_edit(0, core::ms(10'000))));
+        tour.click(center(core::editor_button(core::EditorButton::Delete)));
+        ASSERT_TRUE(tour.menu().delete_asked());
+        ASSERT_GT(
+            tour.files()
+                .replays_of(
+                    tour.profile()
+                        .scenarios.at(static_cast<std::size_t>(tour.menu().editing().value_or(0)))
+                        .id)
+                .total(),
+            0);
+        tour.shot("delete_plate_replays");
+        tour.key(core::Key::Escape);
+        tour.key(core::Key::Escape);
+        ASSERT_EQ(tour.menu().panel(), core::Panel::None);
+        tour.wait(kMenuSettled);
         // Список листается колёсиком (D-65).
         tour.wheel(-3.0F);
         ASSERT_GT(tour.menu().list_scroll(), 0);

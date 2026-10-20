@@ -497,9 +497,7 @@ void MenuView::render(Canvas& c, Toasts& toasts, const core::Theme& theme, const
         case core::Panel::Settings:
             render_settings(c, theme, profile, files.folder(), files.current_hardware());
             break;
-        case core::Panel::Scenario:
-            render_page(c, theme, profile, files, menu.page_scenario(), menu.page_scroll());
-            break;
+        case core::Panel::Scenario: render_page(c, theme, profile, files, menu); break;
         case core::Panel::Achievements: render_achievements(c, theme, profile); break;
         case core::Panel::History:
             render_history(c, theme, profile, files, core::runs_file_name(menu.profile_number()),
@@ -513,10 +511,10 @@ void MenuView::render(Canvas& c, Toasts& toasts, const core::Theme& theme, const
     }
     if (menu.tutorial_shown()) render_tutorial(c, theme, menu.tutorial_step());
     if (menu.quit_asked()) render_quit(c, theme);
-    if (const std::optional<int> editing = menu.editing(); menu.delete_asked() && editing)
-        render_delete(
-            c, theme,
-            core::scenario_title(profile.scenarios.at(static_cast<std::size_t>(*editing))));
+    if (const std::optional<int> editing = menu.editing(); menu.delete_asked() && editing) {
+        const core::Scenario& gone = profile.scenarios.at(static_cast<std::size_t>(*editing));
+        render_delete(c, theme, core::scenario_title(gone), files.replays_of(gone.id));
+    }
     // Уведомления — поверх панелей: ответ на действие в панели виден (AUD-33).
     toasts.render(c, theme, now);
 }

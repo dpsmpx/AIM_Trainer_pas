@@ -28,7 +28,10 @@ Screens::Screens(SDL_Window* window, SDL_Renderer* renderer, Text& text, core::P
       files_(files),
       rng_(rng),
       menu_(menu),
-      sound_(sound) {}
+      sound_(sound) {
+    // У каких замеров страницы сценария есть реплей — знают файлы (D-95).
+    menu_.set_replay_shelf(&files_);
+}
 
 void Screens::shutdown() {
     in_run_ = false;
@@ -203,8 +206,10 @@ void Screens::run_finished(const core::RunFinished& run) {
     std::string error;
     if (!files_.log_run(run.record, error))
         message(core::trf("Замер не записан в историю: {}", error));
-    // Лучший замер набора — реплеем вместо прежнего (D-39).
-    if (run.new_best && run.replay && !files_.save_replay(*run.replay, error))
+    // Реплей замера — в каталог сценария, которым играли; лучший замер
+    // набора — реплеем рекорда вместо прежнего (D-39, D-87, D-95).
+    if (run.replay && !files_.save_run(*run.replay, profile_.scenarios, menu_.run_scenario(),
+                                       run.new_best, error))
         message(core::trf("Реплей не записан: {}", error));
     save();
 }
@@ -274,12 +279,43 @@ void Screens::menu_request(const core::MenuRequest& r, core::Flow& flow, core::N
             [&](const core::Quit&) { quit_requested_ = true; },
             [&](const core::PlayReplay& p) {
                 std::string error;
-                std::optional<core::Replay> replay = files_.load_replay(p.options, error);
+                std::optional<core::Replay> replay =
+                    files_.load_record(profile_.scenarios, p.options, error);
                 if (!replay) {
                     message(error);
                     return;
                 }
                 flow.start_replay(std::make_shared<const core::Replay>(std::move(*replay)), now);
+            },
+            // Реплеи сценария на его странице (D-87, D-95).
+            [&](const core::PlayRunReplay& p) {
+                std::string error;
+                std::optional<core::Replay> replay = files_.load_run(p.scenario, p.when, error);
+                if (!replay) {
+                    message(error);
+                    return;
+                }
+                flow.start_replay(std::make_shared<const core::Replay>(std::move(*replay)), now);
+            },
+            [&](const core::ToggleFavorite& t) {
+                std::string error;
+                if (!files_.toggle_favorite(t.scenario, t.when, t.keep, error))
+                    message(core::trf("Избранное не отмечено: {}", error));
+            },
+            [&](const core::KeepReplays& k) {
+                std::string error;
+                if (!files_.keep_last(k.scenario, k.keep, error))
+                    message(core::trf("Лишние реплеи не удалены: {}", error));
+            },
+            [&](const core::ScenarioChanged& c) {
+                std::string error;
+                if (!files_.scenario_changed(profile_.scenarios, c.scenario, c.old, error))
+                    message(core::trf("Реплей рекорда прежних параметров не перенесён: {}", error));
+            },
+            [&](const core::ScenarioDeleted& d) {
+                std::string error;
+                if (!files_.delete_scenario(d.scenario, error))
+                    message(core::trf("Реплеи сценария не удалены: {}", error));
             },
         },
         r);

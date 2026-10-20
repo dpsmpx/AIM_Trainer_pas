@@ -219,6 +219,7 @@ std::optional<MeasureOptions> Menu::start_selected() {
         profile_.selected = i;
         requests_.emplace_back(SaveProfile{});
     }
+    run_scenario_ = profile_.scenarios.at(static_cast<std::size_t>(i)).id;
     return scenario_options(profile_, i);
 }
 
@@ -267,10 +268,15 @@ void Menu::save_draft(bool as_new) {
         // Имя не правилось — прежнее: имя встроенного остаётся на языке
         // интерфейса.
         if (name != scenario_title(s)) s.name = unique_name(list, name, *editing_);
+        const MeasureOptions old = s.options;
         s.options = draft_;
+        // Параметры сменились — реплей рекорда прежних не его (D-95).
+        if (options_key(old) != options_key(draft_))
+            requests_.emplace_back(ScenarioChanged{.scenario = s.id, .old = old});
         selected_ = *editing_;
     } else {
         list.push_back({.name = unique_name(list, name), .options = draft_, .builtin = {}});
+        number_scenarios(list);
         selected_ = static_cast<int>(list.size()) - 1;
     }
     profile_.selected = selected_;
@@ -284,6 +290,8 @@ void Menu::delete_edited() {
     if (!editing_) return;
     std::vector<Scenario>& list = profile_.scenarios;
     const int gone = *editing_;
+    // Каталог реплеев — вместе со сценарием (D-87).
+    requests_.emplace_back(ScenarioDeleted{.scenario = list.at(static_cast<std::size_t>(gone)).id});
     list.erase(list.begin() + gone);
     const auto size = static_cast<int>(list.size());
     // Выбранный — тот же сценарий; удалён он сам — следующий за ним.
@@ -476,10 +484,7 @@ void Menu::scroll_help(int lines) {
 
 void Menu::scroll_list(int rows) {
     if (panel_ == Panel::Scenario) {
-        const auto runs = static_cast<int>(
-            combo_runs(profile_.runs,
-                       profile_.scenarios.at(static_cast<std::size_t>(page_)).options)
-                .size());
+        const auto runs = static_cast<int>(page_runs().size());
         page_scroll_ = std::clamp(page_scroll_ + rows, 0, std::max(0, runs - kPageRows));
     } else if (panel_ == Panel::History) {
         const auto total = static_cast<int>(
@@ -528,7 +533,16 @@ std::optional<MeasureOptions> Menu::click_constructor(Vec2 p) {
     }
     // «Начать» — замер с опциями редактора без записи; редактор остаётся
     // открытым: после замера правки на месте.
-    if (editor_button(EditorButton::Start).contains(p)) return draft_;
+    if (editor_button(EditorButton::Start).contains(p)) {
+        // Замер редактируемого сценария — если параметры те же, что записаны
+        // (D-95); иначе — без сценария.
+        run_scenario_.reset();
+        if (editing_) {
+            const Scenario& s = profile_.scenarios.at(static_cast<std::size_t>(*editing_));
+            if (options_key(s.options) == options_key(draft_)) run_scenario_ = s.id;
+        }
+        return draft_;
+    }
     if (editor_button(EditorButton::Save).contains(p)) {
         save_draft(false);
     } else if (editing_ && editor_button(EditorButton::SaveNew).contains(p)) {
@@ -544,15 +558,67 @@ void Menu::open_page(int index) {
     select(index);
     page_ = index;
     page_scroll_ = 0;
+    page_favorites_ = false;
     panel_ = Panel::Scenario;
 }
 
+ScenarioReplays Menu::page_replays() const {
+    if (shelf_ == nullptr || page_ < 0 || page_ >= static_cast<int>(profile_.scenarios.size()))
+        return {};
+    return shelf_->replays_of(profile_.scenarios.at(static_cast<std::size_t>(page_)).id);
+}
+
+std::vector<std::size_t> Menu::page_runs() const {
+    if (page_ < 0 || page_ >= static_cast<int>(profile_.scenarios.size())) return {};
+    // «Избранные» — и прежних параметров сценария (D-95).
+    if (page_favorites_) return favorite_runs(profile_.runs, page_replays());
+    return combo_runs(profile_.runs,
+                      profile_.scenarios.at(static_cast<std::size_t>(page_)).options);
+}
+
 void Menu::click_page(Vec2 p) {
+    Scenario& sc = profile_.scenarios.at(static_cast<std::size_t>(page_));
     // «▶» — реплей рекорда сценария: есть ли он, знает программа (D-39).
-    const MeasureOptions& options = profile_.scenarios.at(static_cast<std::size_t>(page_)).options;
+    const MeasureOptions& options = sc.options;
     if (page_replay().contains(p)) {
         if (combo_stats(profile_.runs, options, profile_.settings.average_runs).best)
             requests_.emplace_back(PlayReplay{options});
+        return;
+    }
+    // Реплеи сценария (D-95): «Все» и «Избранные», «▶» и «☆/★» у замера с
+    // реплеем, «Хранить последних».
+    for (int tab = 0; tab < 2; ++tab) {
+        if (page_filter(tab).contains(p)) {
+            page_favorites_ = tab == 1;
+            page_scroll_ = 0;
+            return;
+        }
+    }
+    const std::vector<std::size_t> runs = page_runs();
+    const ScenarioReplays replays = page_replays();
+    const auto shown = static_cast<int>(runs.size()) - page_scroll_;
+    for (int i = 0; i < std::min(kPageRows, shown); ++i) {
+        const int at = page_scroll_ + i;
+        const LocalTime& when = profile_.runs.at(runs.at(static_cast<std::size_t>(at))).when;
+        if (replays.find(when) == nullptr) continue;
+        if (page_run_play(i).contains(p)) {
+            requests_.emplace_back(PlayRunReplay{.scenario = sc.id, .when = when});
+            return;
+        }
+        if (page_run_star(i).contains(p)) {
+            requests_.emplace_back(
+                ToggleFavorite{.scenario = sc.id, .when = when, .keep = sc.keep});
+            return;
+        }
+    }
+    for (const int step : {-1, 1}) {
+        if (!(step < 0 ? page_keep_minus() : page_keep_plus()).contains(p)) continue;
+        const int keep = std::clamp(sc.keep + step * kReplayKeepStep, 0, kMaxReplayKeep);
+        if (keep != sc.keep) {
+            sc.keep = keep;
+            requests_.emplace_back(SaveProfile{});
+            requests_.emplace_back(KeepReplays{.scenario = sc.id, .keep = keep});
+        }
         return;
     }
     // Мимо панели — в меню; сценарий под панелью не выбирается.

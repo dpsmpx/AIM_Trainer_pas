@@ -22,6 +22,8 @@ inline constexpr int kMaxScenarioName = 40;
 /// больше (D-87, D-95: «Хранить последних» на странице сценария).
 inline constexpr int kDefaultReplayKeep = 20;
 inline constexpr int kMaxReplayKeep = 100;
+/// Шаг «−»/«+» у «Хранить последних».
+inline constexpr int kReplayKeepStep = 5;
 /// Номер сценария — не больше: каталог с таким именем короткий.
 inline constexpr int kMaxScenarioId = 999'999;
 /// Имя «Своего набора» прежних профилей в списке и замера, параметров

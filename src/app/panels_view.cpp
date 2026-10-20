@@ -667,7 +667,7 @@ bool render_sets(Canvas& c, const core::Theme& th, const core::Profile& profile,
         const int at = scroll + i;
         const core::ComboStats& st = all.at(static_cast<std::size_t>(at));
         const Rect row = core::history_row(i);
-        const bool replay = files.has_replay(st.options);
+        const bool replay = files.has_record(profile.scenarios, st.options);
         any_replay = any_replay || replay;
         c.fill_round_rect(row, 8, 8, th.row);
         if (replay) play_mark(c, row.x1 + 14, (row.y1 + row.y2) / 2, th.good);
@@ -702,11 +702,13 @@ bool render_sets(Canvas& c, const core::Theme& th, const core::Profile& profile,
 }  // namespace
 
 // Страница сценария (D-90): параметры, рекорд с датой и «▶», среднее за N,
-// лучшие замеры слева, все его замеры справа — листаются.
+// лучшие замеры слева, все его замеры справа — листаются; у замеров с
+// реплеем — «▶» и «☆/★», «Все / Избранные», «Хранить последних» (D-95).
 void render_page(Canvas& c, const core::Theme& th, const core::Profile& profile,
-                 const PlayerFiles& files, int index, int scroll) {
+                 const PlayerFiles& files, const core::Menu& menu) {
     const Rect p = core::page_panel();
-    const core::Scenario& sc = profile.scenarios.at(static_cast<std::size_t>(index));
+    const int scroll = menu.page_scroll();
+    const core::Scenario& sc = profile.scenarios.at(static_cast<std::size_t>(menu.page_scenario()));
     const core::MeasureOptions& o = sc.options;
     panel_back(c, th, p);
     c.text_centered(p.x1 + 20, p.y1 + 10, p.x2 - 20, p.y1 + 44,
@@ -731,21 +733,40 @@ void render_page(Canvas& c, const core::Theme& th, const core::Profile& profile,
                      st.runs),
            kText, th.text);
     // «▶ Реплей рекорда» — только когда он есть (D-39).
-    const bool replay = st.best && files.has_replay(o);
+    const bool replay = st.best && files.has_record(profile.scenarios, o);
     if (replay) {
         const Rect b = core::page_replay();
         c.fill_round_rect(b, 8, 8, th.control);
         c.text_centered(b, core::tr("▶ Реплей рекорда"), kText, th.text);
     }
-    const std::vector<std::size_t> runs = core::combo_runs(profile.runs, o);
-    if (runs.empty()) {
+    const std::vector<std::size_t> runs = menu.page_runs();
+    const core::ScenarioReplays replays = menu.page_replays();
+    // «Все» и «Избранные» (D-95): выбранный — ярче.
+    for (int tab = 0; tab < 2; ++tab) {
+        const Rect r = core::page_filter(tab);
+        const bool on = menu.page_favorites() == (tab == 1);
+        c.fill_round_rect(r, 6, 6, on ? th.control : th.row);
+        c.text_centered(r, core::tr(tab == 0 ? "Все" : "★ Избранные"), kText,
+                        on ? th.text : th.text_dim);
+    }
+    // «Хранить последних: N» — реплеев последних замеров сценария.
+    const Rect keep = core::page_keep();
+    const Rect minus = core::page_keep_minus();
+    const Rect plus = core::page_keep_plus();
+    c.text(keep.x1, keep.y1 + 3, core::tr("Хранить реплеев последних замеров:"), kText,
+           th.text_dim);
+    steppers(c, th, minus, plus);
+    c.text_centered(minus.x2, keep.y1, plus.x1, keep.y2, std::to_string(sc.keep), kText, th.text);
+    if (runs.empty() && core::combo_runs(profile.runs, o).empty()) {
         c.text_centered(p.x1, p.y1 + 250, p.x2, p.y1 + 280, core::tr("Пока нет замеров"), kText,
                         th.text_dim);
     } else {
         const Rect best0 = core::page_best_row(0);
         const Rect run0 = core::page_run_row(0);
         c.text(best0.x1, best0.y1 - 26, core::tr("Лучшие замеры"), kTextBold, th.label);
-        c.text(run0.x1, run0.y1 - 26, core::tr("Все замеры сценария"), kTextBold, th.label);
+        c.text(run0.x1, run0.y1 - 26,
+               core::tr(menu.page_favorites() ? "Избранные реплеи" : "Все замеры сценария"),
+               kTextBold, th.label);
         const std::vector<std::size_t> top = core::best_runs(profile.runs, o, core::kPageBest);
         for (int i = 0; i < static_cast<int>(top.size()); ++i) {
             const Rect r = core::page_best_row(i);
@@ -764,8 +785,21 @@ void render_page(Canvas& c, const core::Theme& th, const core::Profile& profile,
             const core::RunRecord& run = profile.runs.at(runs.at(static_cast<std::size_t>(at)));
             const std::string text =
                 std::format("{}  {}", run_when(run), run_measures(run.summary));
-            c.text(r.x1, r.y1 + 2, fit_text(c, text, r.x2 - r.x1), kText, th.text);
+            // Замер с реплеем в каталоге сценария: «▶» — смотреть, «☆/★» —
+            // избранное (D-95).
+            const core::ReplayEntry* entry = replays.find(run.when);
+            const int room = r.x2 - r.x1 - (entry != nullptr ? 56 : 0);
+            c.text(r.x1, r.y1 + 2, fit_text(c, text, room), kText, th.text);
+            if (entry == nullptr) continue;
+            const Rect play = core::page_run_play(i);
+            const Rect star = core::page_run_star(i);
+            play_mark(c, (play.x1 + play.x2) / 2, (play.y1 + play.y2) / 2, th.good);
+            c.text_centered(star, entry->favorite ? "★" : "☆", kText,
+                            entry->favorite ? th.gold : th.text_dim);
         }
+        if (runs.empty())
+            c.text_centered(run0.x1, run0.y1 + 40, run0.x2, run0.y1 + 64,
+                            core::tr("Нет избранных: ☆ у замера с реплеем"), kText, th.text_dim);
         list_bar(c, th, core::page_track(), scroll, core::kPageRows, total);
     }
     panel_footer(c, th, p, "Esc или клик вне панели — в меню");
@@ -862,10 +896,12 @@ void render_quit(Canvas& c, const core::Theme& th) {
     panel_footer(c, th, plate, "Enter — выйти · Esc — остаться");
 }
 
-void render_delete(Canvas& c, const core::Theme& th, std::string_view name) {
+void render_delete(Canvas& c, const core::Theme& th, std::string_view name,
+                   const core::ScenarioReplays& replays) {
     constexpr int kHalfW = 260;
-    constexpr int kHalfH = 52;
-    const Rect plate{kW / 2 - kHalfW, kH / 2 - kHalfH, kW / 2 + kHalfW, kH / 2 + kHalfH};
+    // Строка реплеев — только когда они есть.
+    const int half_h = replays.total() > 0 ? 62 : 52;
+    const Rect plate{kW / 2 - kHalfW, kH / 2 - half_h, kW / 2 + kHalfW, kH / 2 + half_h};
     panel_back(c, th, plate);
     // Имя — как ввёл игрок, длинное — с «…» внутри кавычек.
     const int room =
@@ -873,6 +909,12 @@ void render_delete(Canvas& c, const core::Theme& th, std::string_view name) {
     c.text_centered(plate.x1 + 12, plate.y1 + 18, plate.x2 - 12, plate.y1 + 52,
                     core::trf("Удалить сценарий «{}»?", fit_text(c, name, room, kTitle)), kTitle,
                     th.text);
+    // Реплеи уходят вместе со сценарием (D-87): сколько и сколько избранных.
+    if (replays.total() > 0)
+        c.text_centered(
+            plate.x1 + 12, plate.y1 + 56, plate.x2 - 12, plate.y1 + 78,
+            core::trf("И его реплеи: {}, избранных — {}", replays.total(), replays.favorites()),
+            kText, th.warn);
     panel_footer(c, th, plate, "Enter — удалить · Esc — оставить");
 }
 

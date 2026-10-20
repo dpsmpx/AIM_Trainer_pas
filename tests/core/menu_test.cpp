@@ -557,6 +557,145 @@ TEST_F(MenuTest, ScenarioPageFromStarAndPlateRecord) {
               profile_.scenarios[1].options);
 }
 
+// Полка реплеев для меню (D-95): каталог сценария id — заданный тестом.
+class FakeShelf final : public ReplayShelf {
+public:
+    [[nodiscard]] ScenarioReplays replays_of(int id) const override {
+        return id == id_ ? replays_ : ScenarioReplays{};
+    }
+    int id_ = 0;
+    ScenarioReplays replays_;
+};
+
+LocalTime hour_of(int hour) {
+    return {.year = 2026, .month = 10, .day = 20, .hour = hour, .minute = 0, .second = 0};
+}
+
+TEST_F(MenuTest, PageRunReplaysFavoritesAndKeep) {
+    // Реплеи сценария на его странице (D-95): у замера с реплеем «▶» и
+    // «☆/★»; «Избранные» — замеры избранных реплеев; «Хранить последних» —
+    // шагом 5 в 0…100.
+    const Scenario& classic = profile_.scenarios[1];
+    for (const int hour : {9, 10, 11}) {
+        RunRecord r;
+        r.when = hour_of(hour);
+        r.summary.options = classic.options;
+        profile_.runs.push_back(r);
+    }
+    FakeShelf shelf;
+    shelf.id_ = classic.id;
+    shelf.replays_ =
+        scenario_replays({"last_20261020-110000.replay", "fav_20261020-090000.replay"});
+    menu_.set_replay_shelf(&shelf);
+    menu_.click(click_at(center(menu_row_page(1, kLater))));
+    ASSERT_EQ(menu_.panel(), Panel::Scenario);
+    menu_.take_requests();
+    ASSERT_EQ(menu_.page_runs(), (std::vector<std::size_t>{2, 1, 0})) << "свежие сверху";
+    // Строка 0 — замер 11:00 с реплеем: «▶» и «☆».
+    menu_.click(click_at(center(page_run_play(0))));
+    std::vector<MenuRequest> requests = menu_.take_requests();
+    ASSERT_EQ(requests.size(), 1U);
+    const auto* play = std::get_if<PlayRunReplay>(&requests.front());
+    ASSERT_NE(play, nullptr);
+    EXPECT_EQ(play->scenario, classic.id);
+    EXPECT_EQ(play->when, hour_of(11));
+    menu_.click(click_at(center(page_run_star(0))));
+    requests = menu_.take_requests();
+    ASSERT_EQ(requests.size(), 1U);
+    const auto* star = std::get_if<ToggleFavorite>(&requests.front());
+    ASSERT_NE(star, nullptr);
+    EXPECT_EQ(star->when, hour_of(11));
+    EXPECT_EQ(star->keep, kDefaultReplayKeep);
+    // Строка 1 — замер 10:00 без реплея: «▶» там нет.
+    menu_.click(click_at(center(page_run_play(1))));
+    EXPECT_TRUE(menu_.take_requests().empty());
+    // «Избранные» — только замер 9:00.
+    menu_.click(click_at(center(page_filter(1))));
+    EXPECT_TRUE(menu_.page_favorites());
+    EXPECT_EQ(menu_.page_runs(), (std::vector<std::size_t>{0}));
+    menu_.click(click_at(center(page_run_play(0))));
+    requests = menu_.take_requests();
+    ASSERT_EQ(requests.size(), 1U);
+    ASSERT_NE(std::get_if<PlayRunReplay>(&requests.front()), nullptr);
+    EXPECT_EQ(std::get_if<PlayRunReplay>(&requests.front())->when, hour_of(9));
+    menu_.click(click_at(center(page_filter(0))));
+    EXPECT_FALSE(menu_.page_favorites());
+    // «Хранить последних»: «+» — 25, запись и вытеснение; у края — ничего.
+    menu_.click(click_at(center(page_keep_plus())));
+    EXPECT_EQ(profile_.scenarios[1].keep, kDefaultReplayKeep + kReplayKeepStep);
+    requests = menu_.take_requests();
+    EXPECT_EQ(count<SaveProfile>(requests), 1);
+    ASSERT_EQ(count<KeepReplays>(requests), 1);
+    for (int i = 0; i < 10; ++i)
+        menu_.click(click_at(center(page_keep_minus())));
+    EXPECT_EQ(profile_.scenarios[1].keep, 0);
+    menu_.take_requests();
+    menu_.click(click_at(center(page_keep_minus())));
+    EXPECT_TRUE(menu_.take_requests().empty()) << "меньше нуля — нет";
+    // Открыта заново — «Все».
+    menu_.key({.key = Key::Escape, .time = kLater});
+    menu_.click(click_at(center(page_filter(1))));
+    menu_.click(click_at(center(menu_row_page(1, kLater))));
+    EXPECT_FALSE(menu_.page_favorites());
+}
+
+TEST_F(MenuTest, RunScenarioIsThePlayedOne) {
+    // Сценарий замера (D-95): из списка — выбранный; «Начать» в редакторе —
+    // редактируемый, если параметры как записаны; иначе — без сценария.
+    const int classic = profile_.scenarios[1].id;
+    menu_.click(click_at(center(menu_row(1, kLater - kEntered))));
+    ASSERT_TRUE(menu_.click(click_at(center(menu_row(1, kLater)))).has_value());
+    EXPECT_EQ(menu_.run_scenario(), classic);
+    menu_.click(click_at(center(menu_row_edit(1, kLater))));
+    ASSERT_EQ(menu_.panel(), Panel::Constructor);
+    menu_.click(click_at(center(editor_button(EditorButton::Start))));
+    EXPECT_EQ(menu_.run_scenario(), classic);
+    const auto row = [&](OptionRow r) { return shown_row(menu_.draft(), r).value_or(-1); };
+    menu_.click(click_at(center(constructor_row(row(OptionRow::Ending)))));
+    menu_.click(click_at(center(editor_button(EditorButton::Start))));
+    EXPECT_EQ(menu_.run_scenario(), std::nullopt) << "параметры не как записаны";
+}
+
+TEST_F(MenuTest, ChangedParamsAndDeletionReachTheReplays) {
+    // «Сохранить» с другими параметрами — ScenarioChanged с прежними;
+    // новый — с номером; удаление — ScenarioDeleted (D-87, D-95).
+    const int classic = profile_.scenarios[1].id;
+    const MeasureOptions old = profile_.scenarios[1].options;
+    menu_.click(click_at(center(menu_row_edit(1, kLater))));
+    const auto row = [&](OptionRow r) { return shown_row(menu_.draft(), r).value_or(-1); };
+    menu_.click(click_at(center(constructor_row(row(OptionRow::Ending)))));
+    menu_.take_requests();
+    menu_.click(click_at(center(editor_button(EditorButton::Save))));
+    std::vector<MenuRequest> requests = menu_.take_requests();
+    ASSERT_EQ(count<ScenarioChanged>(requests), 1);
+    for (const MenuRequest& r : requests)
+        if (const auto* c = std::get_if<ScenarioChanged>(&r)) {
+            EXPECT_EQ(c->scenario, classic);
+            EXPECT_EQ(c->old, old);
+        }
+    // Имя поменялось, параметры те же — не смена.
+    menu_.click(click_at(center(menu_row_edit(1, kLater))));
+    menu_.text({.text = "x", .time = kLater});
+    menu_.click(click_at(center(editor_button(EditorButton::Save))));
+    EXPECT_EQ(count<ScenarioChanged>(menu_.take_requests()), 0);
+    // «Сохранить новым» — новый номер.
+    menu_.click(click_at(center(menu_row_edit(1, kLater))));
+    menu_.click(click_at(center(editor_button(EditorButton::SaveNew))));
+    EXPECT_GT(profile_.scenarios.back().id, kPresetCount);
+    // Удаление — с каталогом.
+    menu_.click(click_at(center(menu_row_edit(1, kLater))));
+    menu_.click(click_at(center(editor_button(EditorButton::Delete))));
+    menu_.take_requests();
+    menu_.key({.key = Key::Enter, .time = kLater});
+    requests = menu_.take_requests();
+    ASSERT_EQ(count<ScenarioDeleted>(requests), 1);
+    for (const MenuRequest& r : requests) {
+        if (const auto* d = std::get_if<ScenarioDeleted>(&r)) {
+            EXPECT_EQ(d->scenario, classic);
+        }
+    }
+}
+
 TEST_F(MenuTest, PageSetsAndHistoryScrollLikeHelp) {
     // 12 наборов «Классики» разного размера цели: в «Всех наборах» — 8,
     // остальные листаются (D-38, D-39, D-90); 12 замеров в «Истории» —
