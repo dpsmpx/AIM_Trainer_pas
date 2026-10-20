@@ -327,6 +327,40 @@ TEST(ProfileFile, AppStateKeepsWindow) {
     EXPECT_EQ(plain.last_profile, 3);
 }
 
+TEST(ProfileFile, AppStateKeepsHardwareSets) {
+    // Наборы оборудования (D-89) — у компьютера, в aim_trainer.ini.
+    AppState state;
+    state.hardware = {{.name = "Монитор + мышь",
+                       .monitor_ms = 6.5,
+                       .mouse_ms = 2.0,
+                       .method = HardwareMethod::Numbers,
+                       .date = {.year = 2026, .month = 10, .day = 20}},
+                      {.name = "Ноутбук",
+                       .monitor_ms = 0.0,
+                       .mouse_ms = 1.5,
+                       .method = HardwareMethod::Numbers,
+                       .date = {.year = 2026, .month = 10, .day = 21}}};
+    state.hardware_selected = 2;
+    const std::string text = write_app_state(state, "\r\n");
+    EXPECT_NE(text.find("Hardware.1.Name=Монитор + мышь\r\n"), std::string::npos) << text;
+    EXPECT_NE(text.find("Hardware.2.Date=2026-10-21\r\n"), std::string::npos);
+    EXPECT_NE(text.find("HardwareSelected=2\r\n"), std::string::npos);
+    EXPECT_EQ(read_app_state(text), state);
+    // Без имени — не набор, номер выбранного — за набором; поправки — в
+    // границах на шаге; выбранный вне списка — без поправки.
+    const AppState odd = read_app_state(
+        "Hardware.1.MonitorMs=5\nHardware.3.Name=Мой\nHardware.3.MonitorMs=999\n"
+        "Hardware.3.MouseMs=1.26\nHardware.3.Date=2026-13-01\nHardware.9.Name=Лишний\n"
+        "HardwareSelected=3\n");
+    ASSERT_EQ(odd.hardware.size(), 1U);
+    EXPECT_EQ(odd.hardware[0].name, "Мой");
+    EXPECT_DOUBLE_EQ(odd.hardware[0].monitor_ms, kMaxMonitorMs);
+    EXPECT_DOUBLE_EQ(odd.hardware[0].mouse_ms, 1.5);
+    EXPECT_EQ(odd.hardware[0].date, LocalTime{}) << "дата вне смысла — по умолчанию";
+    EXPECT_EQ(odd.hardware_selected, 1);
+    EXPECT_EQ(read_app_state("Hardware.1.Name=A\nHardwareSelected=4\n").hardware_selected, 0);
+}
+
 TEST(ProfileFile, AppStateKeepsLanguage) {
     // Язык — один на все профили (D-54); не записан или не тот — пусто.
     EXPECT_EQ(read_app_state("Language=en\n").language, Lang::En);

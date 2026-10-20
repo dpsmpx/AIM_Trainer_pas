@@ -5,6 +5,7 @@
 #include <format>
 #include <system_error>
 
+#include "core/hardware.h"
 #include "core/latency.h"
 #include "core/text.h"
 
@@ -15,14 +16,14 @@ namespace {
 // Полей в строке: версия 1 — без поля замера, версия 2 — с ним (D-52),
 // версия 3 — ещё число целей и ускорение (D-56, D-57), версия 4 — ещё
 // опции 3D (D-60, D-61), версия 5 — ещё чистая реакция и вычет (D-75),
-// версия 6 — ещё пустые пробы, подсказка и выбор кнопки (D-83, D-86,
-// D-84).
+// версия 6 — ещё пустые пробы, подсказка, выбор кнопки и набор
+// оборудования (D-83, D-86, D-84, D-89).
 constexpr std::size_t kRunFieldsV1 = 27;
 constexpr std::size_t kRunFieldsV2 = 29;
 constexpr std::size_t kRunFieldsV3 = 31;
 constexpr std::size_t kRunFieldsV4 = 34;
 constexpr std::size_t kRunFieldsV5 = 39;
-constexpr std::size_t kRunFields = 47;
+constexpr std::size_t kRunFields = 49;
 // Вычет вывода кадра у реакции — не больше этого: дольше — испорченная
 // строка (D-75; вывод — несколько обновлений монитора).
 constexpr double kMaxDeductionMs = 1000.0;
@@ -91,7 +92,7 @@ std::string run_line(const RunRecord& run) {
     return std::format(
         "{:04}-{:02}-{:02},{:02}:{:02}:{:02},{},{},{},{},{},{},{},{},{},{},{},{},"
         "{},{},{},{},{},{},{},{:.2f},{:.2f},{:.2f},{:.2f},{},{},{},{},{},{},{},{},{},"
-        "{:.2f},{:.2f},{},{:.2f},{:.4f},{},{},{},{},{},{},{},{}",
+        "{:.2f},{:.2f},{},{:.2f},{:.4f},{},{},{},{},{},{},{},{},{},{:.4f}",
         w.year, w.month, w.day, w.hour, w.minute, w.second, s.seed, stimulus_word(o.stimulus),
         action_word(o.action), buttons_word(o.buttons), o.moving ? 1 : 0, o.grows ? "grow" : "full",
         o.bombs ? 1 : 0, o.target_size, o.lifetime_ms, ending_word(o.ending), o.lives, o.duration_s,
@@ -100,7 +101,8 @@ std::string run_line(const RunRecord& run) {
         s.field.w, s.field.h, o.targets, o.speedup ? 1 : 0, arena_word(o.arena),
         range_word(o.range), o.walking ? 1 : 0, s.avg_net_ms, s.median_net_ms, s.display_hits,
         s.display_ms, s.input_ms, o.catch_trials ? 1 : 0, s.catch_trials, s.catch_clicks,
-        o.cue ? 1 : 0, s.cue_false, s.cue_false_clicks, buttons_word(o.choice), s.choice_errors);
+        o.cue ? 1 : 0, s.cue_false, s.cue_false_clicks, buttons_word(o.choice), s.choice_errors,
+        s.hardware, s.correction_ms);
 }
 
 std::optional<RunRecord> parse_run_line(std::string_view line) {
@@ -151,6 +153,8 @@ std::optional<RunRecord> parse_run_line(std::string_view line) {
     int cue_clicks = 0;
     Buttons choice = Buttons::Left;
     int choice_errors = 0;
+    std::string hardware;
+    double correction_ms = 0.0;
     if (f.size() >= kRunFields) {
         const auto flag = parse_flag(f[39], "1", "0");
         const auto count = parse_int(f[40]);
@@ -160,8 +164,17 @@ std::optional<RunRecord> parse_run_line(std::string_view line) {
         const auto cue_after = parse_int(f[44]);
         const auto choice_word = parse_buttons(f[45]);
         const auto errors = parse_int(f[46]);
+        const auto corr = parse_real(f[48]);
         if (!flag || !count || !clicks || !cue_flag || !cue_count || !cue_after || !choice_word ||
-            !errors)
+            !errors || !corr)
+            return std::nullopt;
+        // Набор (D-89): имя — как пишет программа; поправка — в границах, без
+        // набора — 0.
+        hardware = std::string(f[47]);
+        correction_ms = *corr;
+        if (clean_hardware_name(hardware) != hardware || correction_ms < 0.0 ||
+            correction_ms > kMaxMonitorMs + kMaxMouseMs ||
+            (hardware.empty() && correction_ms > 0.0))
             return std::nullopt;
         catch_trials = *flag;
         catch_count = *count;
@@ -273,6 +286,8 @@ std::optional<RunRecord> parse_run_line(std::string_view line) {
     s.cue_false = cue_false;
     s.cue_false_clicks = cue_clicks;
     s.choice_errors = choice_errors;
+    s.hardware = hardware;
+    s.correction_ms = correction_ms;
     if (f.size() >= kRunFieldsV5) {
         const auto net_avg = parse_real(f[34]);
         const auto net_med = parse_real(f[35]);

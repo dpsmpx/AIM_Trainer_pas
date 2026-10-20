@@ -81,7 +81,7 @@ inline constexpr Nanoseconds kResultButtonsDelay = ms(500);
 
 // ---- Настройки ----
 inline constexpr int kSettingsW = 480;
-inline constexpr int kSettingsH = 490;
+inline constexpr int kSettingsH = 520;
 inline constexpr int kSettingsRowH = 30;
 inline constexpr int kSettingsButton = 28;
 // Ряды настроек по порядку.
@@ -97,7 +97,8 @@ inline constexpr int kSettingsReplaysRow = 8;      ///< запись репле�
 inline constexpr int kSettingsOpenFolderRow = 9;  ///< открыть папку сохранений (D-33)
 inline constexpr int kSettingsChooseFolderRow = 10;  ///< выбрать её (D-33)
 inline constexpr int kSettingsBuiltinsRow = 11;  ///< «Вернуть встроенные» сценарии (D-65)
-inline constexpr int kSettingsResetRow = 12;
+inline constexpr int kSettingsHardwareRow = 12;  ///< набор оборудования и калибровка (D-89)
+inline constexpr int kSettingsResetRow = 13;
 Rect settings_panel();
 int settings_row_y(int row);
 Rect settings_minus(int row);
@@ -109,6 +110,32 @@ Rect settings_reset();
 /// (редактор темы, D-51).
 Rect settings_theme_cycle();
 Rect settings_theme_edit();
+/// Строка «Оборудование» (D-89): слева — следующий набор по кругу, справа —
+/// «Калибровка» (мастер калибровки).
+Rect settings_hardware_cycle();
+Rect settings_hardware_calibrate();
+
+// ---- Калибровка (D-89): ввод чисел ----
+inline constexpr int kCalibrationW = 680;
+inline constexpr int kCalibrationH = 500;
+/// Поправки по порядку: монитор, мышь.
+inline constexpr int kCalibrationMonitor = 0;
+inline constexpr int kCalibrationMouse = 1;
+Rect calibration_panel();
+/// Поле имени набора.
+Rect calibration_name();
+/// Строка поправки i: подпись и «−»/«+»; подсказка — под ней
+/// (calibration_hint_y).
+Rect calibration_row(int i);
+Rect calibration_minus(int i);
+Rect calibration_plus(int i);
+/// Верх первой строки подсказки к поправке i.
+int calibration_hint_y(int i);
+/// Строк подсказки у поправки и их шаг.
+inline constexpr int kCalibrationHintLines = 5;
+inline constexpr int kCalibrationHintH = 19;
+enum class CalibrationButton : unsigned char { Save, Cancel };
+Rect calibration_button(CalibrationButton b);
 
 // ---- Справка ----
 inline constexpr int kHelpW = 620;

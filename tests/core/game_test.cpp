@@ -1219,6 +1219,32 @@ TEST(GamePeek, ShotFromTheJumpGoesFromRaisedEyes) {
     EXPECT_EQ(events.back().reaction, ms(198));
 }
 
+TEST(GameNet, HardwareCorrectionIsDeductedOnTop) {
+    // Поправка набора (D-89) — сверх вывода кадра и опроса, не меньше нуля.
+    ScriptedRandom rng;
+    rng.ints({1500, 2000});
+    Game g(preset(kScreen), rng, kT0);
+    g.set_input_delay(polling_delay(ms(1)));
+    g.set_correction("Монитор + мышь", ms(8));
+    g.frame_presented(kT0 + ms(1500), kT0 + ms(1502));
+    g.click(MouseButton::Left, {10, 10}, kT0 + ms(1752));
+    EXPECT_EQ(g.net_reactions().back(), ms(250) - ms(1) / 2 - ms(8));
+    const GameSummary s = g.summary();
+    EXPECT_EQ(s.hardware, "Монитор + мышь");
+    EXPECT_DOUBLE_EQ(s.correction_ms, 8.0);
+    GameSummary only_correction;
+    only_correction.correction_ms = 3.0;
+    EXPECT_TRUE(deducted(only_correction)) << "поправка — тоже вычет";
+    // Поправка больше реакции — чистая 0.
+    ScriptedRandom fast;
+    fast.ints({1500});
+    Game g2(preset(kScreen), fast, kT0);
+    g2.set_correction("X", ms(500));
+    g2.frame_presented(kT0 + ms(1500), kT0 + ms(1502));
+    g2.click(MouseButton::Left, {10, 10}, kT0 + ms(1752));
+    EXPECT_EQ(g2.net_reactions().back(), 0U);
+}
+
 TEST(GameNet, PeekLightsAtEarliestRow) {
     // У 3D строки противника не считаются: свет — с начала вывода.
     ScriptedRandom rng;

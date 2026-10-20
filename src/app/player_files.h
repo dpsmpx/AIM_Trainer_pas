@@ -103,6 +103,17 @@ public:
     [[nodiscard]] std::optional<core::Lang> language() const { return remembered_.language; }
     /// Записать язык в aim_trainer.ini; не изменился — не писать.
     bool save_language(core::Lang language, std::string& error);
+    /// Наборы оборудования компьютера (D-89).
+    [[nodiscard]] const std::vector<core::HardwareSet>& hardware() const {
+        return remembered_.hardware;
+    }
+    /// Выбранный набор; без поправки — пусто.
+    [[nodiscard]] std::optional<core::HardwareSet> current_hardware() const;
+    /// Следующий набор по кругу, после последнего — без поправки; записать.
+    bool next_hardware(std::string& error);
+    /// Новый набор — в конец, и он выбран (наборов уже kMaxHardwareSets —
+    /// первый, самый старый, уходит); записать.
+    bool add_hardware(const core::HardwareSet& set, std::string& error);
 
     [[nodiscard]] int profile_number() const { return number_; }
     [[nodiscard]] bool available() const { return storage_.has_value(); }

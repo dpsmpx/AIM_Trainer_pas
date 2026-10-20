@@ -9,6 +9,7 @@
 #include <gtest/gtest.h>
 
 #include <filesystem>
+#include <format>
 #include <optional>
 #include <string>
 #include <vector>
@@ -325,6 +326,30 @@ TEST_F(PlayerFilesTest, LanguageIsSavedAndReadBack) {
     again.load(messages_);
     EXPECT_EQ(again.language(), core::Lang::En);
     EXPECT_EQ(again.profile_number(), 2) << "последний профиль — как был";
+}
+
+TEST_F(PlayerFilesTest, HardwareSetsAreSavedCycledAndReadBack) {
+    // Наборы оборудования (D-89) — в aim_trainer.ini: новый выбран, по кругу
+    // — следующий, после последнего — без поправки; старше восьми — уходят.
+    PlayerFiles f = files();
+    f.load(messages_);
+    EXPECT_FALSE(f.current_hardware());
+    ASSERT_TRUE(f.add_hardware({.name = "Первый", .monitor_ms = 4.0}, error_)) << error_;
+    ASSERT_TRUE(f.add_hardware({.name = "Второй", .mouse_ms = 1.5}, error_)) << error_;
+    EXPECT_EQ(f.current_hardware().value_or(core::HardwareSet{}).name, "Второй");
+    ASSERT_TRUE(f.next_hardware(error_));
+    EXPECT_FALSE(f.current_hardware()) << "после последнего — без поправки";
+    ASSERT_TRUE(f.next_hardware(error_));
+    EXPECT_EQ(f.current_hardware().value_or(core::HardwareSet{}).name, "Первый");
+    PlayerFiles again = files();
+    again.load(messages_);
+    EXPECT_EQ(again.hardware().size(), 2U);
+    EXPECT_EQ(again.current_hardware().value_or(core::HardwareSet{}).name, "Первый");
+    for (int i = 0; i < core::kMaxHardwareSets; ++i)
+        ASSERT_TRUE(again.add_hardware({.name = std::format("Набор {}", i)}, error_));
+    EXPECT_EQ(again.hardware().size(), static_cast<std::size_t>(core::kMaxHardwareSets));
+    EXPECT_EQ(again.hardware().front().name, "Набор 0") << "самые старые ушли";
+    EXPECT_EQ(again.current_hardware().value_or(core::HardwareSet{}).name, "Набор 7");
 }
 
 TEST_F(PlayerFilesTest, LanguageIsKnownBeforeTheProfileLoads) {

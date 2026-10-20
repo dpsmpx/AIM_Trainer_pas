@@ -229,6 +229,9 @@ void Flow::update(Nanoseconds now, Vec2 cursor, std::uint8_t walk) {
                 run_random_ = make_random_(seed_);
                 game_.emplace(options_, *run_random_, countdown_started_ + kCountdown, run_field_);
                 game_->set_input_delay(input_delay_);
+                if (hardware_)
+                    game_->set_correction(hardware_->name,
+                                          correction(*hardware_, options_.stimulus));
                 // Запись реплеев выключена — вход не пишется (D-45).
                 if (profile_.settings.replays)
                     recorder_.emplace(options_, seed_, countdown_started_ + kCountdown);

@@ -188,6 +188,30 @@ TEST(Flow, SpaceRightAfterWalking3DIsAJumpNotMenu) {
     EXPECT_EQ(flow.screen(), Screen::Menu);
 }
 
+TEST(Flow, RunTakesHardwareCorrectionAtStart) {
+    // Набор оборудования (D-89): замер берёт поправку при начале; у звука
+    // — только мыши.
+    for (const int preset : {1, 7}) {
+        Profile profile;
+        ScriptedRandom seeds;
+        FakeMenu menu;
+        menu.preset = preset;
+        Flow flow{profile, seeds, menu,
+                  [](std::uint64_t) -> std::unique_ptr<Random> {
+                      return std::make_unique<ScriptedRandom>();
+                  },
+                  [] { return LocalTime{.year = 2026}; }};
+        flow.set_hardware(HardwareSet{.name = "Набор", .monitor_ms = 5.0, .mouse_ms = 1.5});
+        const std::vector<Input> start{click_at(500, 50, kT0)};
+        flow.input(start, kT0);
+        flow.update(kT0 + kCountdown, {});
+        ASSERT_NE(flow.game(), nullptr);
+        const GameSummary s = flow.game()->summary();
+        EXPECT_EQ(s.hardware, "Набор");
+        EXPECT_DOUBLE_EQ(s.correction_ms, preset == 7 ? 1.5 : 6.5) << preset;
+    }
+}
+
 TEST(Flow, SoundRunNeedsOutputDevice) {
     // Без устройства вывода замер на звук не начинается (D-85).
     Fixture f;

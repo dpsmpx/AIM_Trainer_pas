@@ -404,8 +404,69 @@ std::string write_app_state(const AppState& state, std::string_view newline) {
         out += std::format("WindowMaximized={}{}WindowFullscreen={}{}", w->maximized ? 1 : 0,
                            newline, w->fullscreen ? 1 : 0, newline);
     }
+    // Наборы оборудования (D-89): по номеру с 1.
+    for (std::size_t i = 0; i < state.hardware.size(); ++i) {
+        const HardwareSet& h = state.hardware[i];
+        const std::size_t n = i + 1;
+        out +=
+            std::format("Hardware.{}.Name={}{}Hardware.{}.MonitorMs={}{}Hardware.{}.MouseMs={}{}",
+                        n, h.name, newline, n, h.monitor_ms, newline, n, h.mouse_ms, newline);
+        out += std::format("Hardware.{}.Method={}{}Hardware.{}.Date={:04}-{:02}-{:02}{}", n,
+                           method_word(h.method), newline, n, h.date.year, h.date.month, h.date.day,
+                           newline);
+    }
+    if (state.hardware_selected > 0)
+        out += std::format("HardwareSelected={}{}", state.hardware_selected, newline);
     return out;
 }
+
+namespace {
+
+// Наборы оборудования (D-89): Hardware.N.Ключ=значение, N — 1…kMaxHardwareSets;
+// без имени — не набор; выбранный — HardwareSelected.
+void read_hardware(std::string_view text, AppState& state) {
+    std::map<int, HardwareSet> sets;
+    std::optional<int> selected;
+    for (const std::string_view raw : split_lines(text)) {
+        if (raw.starts_with("HardwareSelected=")) {
+            selected = parse_int(raw.substr(17));
+            continue;
+        }
+        if (!raw.starts_with("Hardware.")) continue;
+        const std::string_view rest = raw.substr(9);
+        const std::size_t dot = rest.find('.');
+        const std::size_t eq = rest.find('=');
+        if (dot == std::string_view::npos || eq == std::string_view::npos || eq < dot) continue;
+        const std::optional<int> n = parse_int(rest.substr(0, dot));
+        if (!n || *n < 1 || *n > kMaxHardwareSets) continue;
+        const std::string_view key = rest.substr(dot + 1, eq - dot - 1);
+        const std::string_view value = rest.substr(eq + 1);
+        HardwareSet& h = sets[*n];
+        if (key == "Name") {
+            h.name = clean_hardware_name(value);
+        } else if (key == "MonitorMs") {
+            h.monitor_ms = clamp_correction(parse_real(value).value_or(0.0), kMaxMonitorMs);
+        } else if (key == "MouseMs") {
+            h.mouse_ms = clamp_correction(parse_real(value).value_or(0.0), kMaxMouseMs);
+        } else if (key == "Method") {
+            h.method = parse_method(value).value_or(HardwareMethod::Numbers);
+        } else if (key == "Date" && value.size() == 10 && value[4] == '-' && value[7] == '-') {
+            const std::optional<int> y = parse_int(value.substr(0, 4));
+            const std::optional<int> m = parse_int(value.substr(5, 2));
+            const std::optional<int> d = parse_int(value.substr(8, 2));
+            if (y && m && d && *m >= 1 && *m <= 12 && *d >= 1 && *d <= 31)
+                h.date = {.year = *y, .month = *m, .day = *d};
+        }
+    }
+    // Номер выбранного — в файле; наборы без имени выпадают, номер — за ним.
+    for (const auto& [n, h] : sets) {
+        if (h.name.empty()) continue;
+        state.hardware.push_back(h);
+        if (selected == n) state.hardware_selected = static_cast<int>(state.hardware.size());
+    }
+}
+
+}  // namespace
 
 AppState read_app_state(std::string_view text) {
     AppState state;
@@ -451,6 +512,7 @@ AppState read_app_state(std::string_view text) {
         window.window = {.x = *x, .y = *y, .w = *w, .h = *h};
         state.window = window;
     }
+    read_hardware(text, state);
     return state;
 }
 

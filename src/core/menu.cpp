@@ -40,7 +40,57 @@ MeasureOptions Menu::selected_options() const {
 }
 
 bool Menu::wants_text() const {
-    return panel_ == Panel::Constructor && !tutorial_ && !delete_asked_;
+    return (panel_ == Panel::Constructor || panel_ == Panel::Calibration) && !tutorial_ &&
+           !delete_asked_;
+}
+
+bool Menu::can_save_hardware() const {
+    return !clean_hardware_name(calibration_.name).empty();
+}
+
+void Menu::save_hardware() {
+    if (!can_save_hardware()) return;
+    HardwareSet set = calibration_;
+    set.name = clean_hardware_name(set.name);
+    requests_.emplace_back(SaveHardware{.set = std::move(set)});
+    panel_ = Panel::Settings;
+}
+
+void Menu::click_calibration(Vec2 p) {
+    // Поправки — шагом kHardwareStepMs в своих границах (D-89).
+    const auto step = [](double& value, double max_ms, int delta) {
+        value = clamp_correction(value + delta * kHardwareStepMs, max_ms);
+    };
+    if (calibration_minus(kCalibrationMonitor).contains(p)) {
+        step(calibration_.monitor_ms, kMaxMonitorMs, -1);
+    } else if (calibration_plus(kCalibrationMonitor).contains(p)) {
+        step(calibration_.monitor_ms, kMaxMonitorMs, 1);
+    } else if (calibration_minus(kCalibrationMouse).contains(p)) {
+        step(calibration_.mouse_ms, kMaxMouseMs, -1);
+    } else if (calibration_plus(kCalibrationMouse).contains(p)) {
+        step(calibration_.mouse_ms, kMaxMouseMs, 1);
+    } else if (calibration_button(CalibrationButton::Save).contains(p)) {
+        save_hardware();
+    } else if (calibration_button(CalibrationButton::Cancel).contains(p)) {
+        panel_ = Panel::Settings;
+    }
+    // Мимо панели — ничего: набранное не теряется от случайного щелчка.
+}
+
+void Menu::key_calibration(Key key) {
+    switch (key) {
+        case Key::Escape: panel_ = Panel::Settings; return;
+        case Key::Enter: save_hardware(); return;
+        case Key::Backspace: calibration_.name = drop_last_char(calibration_.name); return;
+        // Буквы и пробел — текстом (text), не клавишами.
+        case Key::Space:
+        case Key::R:
+        case Key::M:
+        case Key::Up:
+        case Key::Down:
+        case Key::PageUp:
+        case Key::PageDown: return;
+    }
 }
 
 void Menu::scroll_menu(int rows) {
@@ -214,6 +264,12 @@ void Menu::click_settings(Vec2 p) {
     } else if (settings_toggle(kSettingsBuiltinsRow).contains(p)) {
         // Встроенные, которых в списке нет, — в конец (D-65).
         if (restore_builtins(profile_.scenarios) > 0) requests_.emplace_back(SaveProfile{});
+    } else if (settings_hardware_calibrate().contains(p)) {
+        // Калибровка (D-89): новый набор — с чистого листа.
+        calibration_ = {};
+        panel_ = Panel::Calibration;
+    } else if (settings_hardware_cycle().contains(p)) {
+        requests_.emplace_back(NextHardware{});
     } else if (settings_reset().contains(p)) {
         reset_settings(profile_.settings);
         requests_.emplace_back(SaveProfile{});
@@ -264,6 +320,7 @@ std::optional<MeasureOptions> Menu::click(const ClickInput& click) {
         case Panel::Settings: click_settings(p); return std::nullopt;
         case Panel::Constructor: return click_constructor(p);
         case Panel::ThemeEditor: click_theme_editor(p); return std::nullopt;
+        case Panel::Calibration: click_calibration(p); return std::nullopt;
         case Panel::None: break;
     }
     constexpr std::array<std::pair<MiniButton, Panel>, 6> kOpens{{
@@ -549,6 +606,10 @@ void Menu::key_editor(Key key) {
 
 void Menu::text(const TextInput& text) {
     if (!wants_text()) return;
+    if (panel_ == Panel::Calibration) {
+        calibration_.name = append_name(calibration_.name, text.text);
+        return;
+    }
     name_ = append_name(name_, text.text);
 }
 
@@ -566,6 +627,10 @@ void Menu::key(const KeyInput& key) {
     }
     if (panel_ == Panel::ThemeEditor && !tutorial_) {
         key_theme_editor(key.key);
+        return;
+    }
+    if (panel_ == Panel::Calibration && !tutorial_) {
+        key_calibration(key.key);
         return;
     }
     if (panel_ == Panel::Help && !tutorial_) {

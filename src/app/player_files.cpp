@@ -266,6 +266,28 @@ bool PlayerFiles::save_language(core::Lang language, std::string& error) {
     return write_state(state, error);
 }
 
+std::optional<core::HardwareSet> PlayerFiles::current_hardware() const {
+    const int n = remembered_.hardware_selected;
+    if (n < 1 || n > static_cast<int>(remembered_.hardware.size())) return std::nullopt;
+    return remembered_.hardware.at(static_cast<std::size_t>(n - 1));
+}
+
+bool PlayerFiles::next_hardware(std::string& error) {
+    core::AppState state = remembered_;
+    const int count = static_cast<int>(state.hardware.size());
+    state.hardware_selected = count == 0 ? 0 : (state.hardware_selected + 1) % (count + 1);
+    return write_state(state, error);
+}
+
+bool PlayerFiles::add_hardware(const core::HardwareSet& set, std::string& error) {
+    core::AppState state = remembered_;
+    if (static_cast<int>(state.hardware.size()) >= core::kMaxHardwareSets)
+        state.hardware.erase(state.hardware.begin());
+    state.hardware.push_back(set);
+    state.hardware_selected = static_cast<int>(state.hardware.size());
+    return write_state(state, error);
+}
+
 bool PlayerFiles::save_window(const core::WindowState& window, std::string& error) {
     core::AppState state = remembered_;
     state.window = window;

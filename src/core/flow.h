@@ -30,10 +30,12 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <utility>
 #include <variant>
 #include <vector>
 
 #include "core/game.h"
+#include "core/hardware.h"
 #include "core/layout.h"
 #include "core/measure.h"
 #include "core/mouse.h"
@@ -150,6 +152,9 @@ public:
     void frame_displayed(Nanoseconds frame_time, const FrameDisplay& display);
     /// Вычет опроса мыши сейчас (D-75): замер берёт его при начале.
     void set_input_delay(Nanoseconds delay) { input_delay_ = delay; }
+    /// Набор оборудования игрока (D-89): замер берёт его поправку при
+    /// начале; нет — без поправки.
+    void set_hardware(std::optional<HardwareSet> set) { hardware_ = std::move(set); }
     /// Есть устройство вывода звука: без него замер на звук не начинается
     /// (D-85).
     void set_sound_ready(bool ready) { sound_ready_ = ready; }
@@ -215,7 +220,8 @@ private:
     std::function<LocalTime()> clock_;
     Nanoseconds now_ = 0;      // время разбираемого кадра
     bool sound_ready_ = true;  // есть устройство вывода звука (D-85)
-    bool finished_ = false;    // замер уже записан в профиль
+    std::optional<HardwareSet> hardware_;  // набор оборудования (D-89)
+    bool finished_ = false;                // замер уже записан в профиль
     Screen screen_ = Screen::Menu;
     MeasureOptions options_;
     Nanoseconds countdown_started_ = 0;

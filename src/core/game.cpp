@@ -57,7 +57,7 @@ double median(std::vector<double> values) {
 }
 
 bool deducted(const GameSummary& summary) {
-    return summary.display_hits > 0 || summary.input_ms > 0.0;
+    return summary.display_hits > 0 || summary.input_ms > 0.0 || summary.correction_ms > 0.0;
 }
 
 Game::Game(const MeasureOptions& options, Random& rng, Nanoseconds start, Field field)
@@ -222,7 +222,7 @@ void Game::hit(Nanoseconds shown, Rows rows, Nanoseconds t) {
 
 Nanoseconds Game::net_of(const HitTiming& hit) const {
     const Nanoseconds measured = hit.click > hit.presented ? hit.click - hit.presented : 0;
-    const Nanoseconds cut = hit.display.value_or(0) + input_delay_;
+    const Nanoseconds cut = hit.display.value_or(0) + input_delay_ + correction_;
     return measured > cut ? measured - cut : 0;
 }
 
@@ -244,6 +244,11 @@ bool Game::frame_displayed(const FrameDisplay& display) {
         if (!h.display && h.presented == display.presented_at)
             h.display = display_delay(display, h.rows);
     return true;
+}
+
+void Game::set_correction(std::string hardware, Nanoseconds correction) {
+    hardware_ = std::move(hardware);
+    correction_ = correction;
 }
 
 bool Game::tone_due(Nanoseconds now) const {
@@ -647,6 +652,8 @@ GameSummary Game::summary() const {
     s.display_hits = static_cast<int>(display.size());
     s.display_ms = mean_ms(display);
     s.input_ms = to_ms(input_delay_);
+    s.hardware = hardware_;
+    s.correction_ms = to_ms(correction_);
     s.precision = precision();
     s.catch_trials = catch_trials_;
     s.catch_clicks = catch_clicks_;

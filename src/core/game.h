@@ -17,6 +17,7 @@
 #include <array>
 #include <cstdint>
 #include <optional>
+#include <string>
 #include <vector>
 
 #include "core/latency.h"
@@ -88,6 +89,10 @@ struct GameSummary {
     int display_hits = 0;     ///< реакций с вычетом вывода кадра
     double display_ms = 0.0;  ///< средний вычет вывода кадра у них, мс
     double input_ms = 0.0;  ///< вычет опроса мыши у каждой реакции, мс
+    /// Набор оборудования игрока и его поправка у каждой реакции, мс (D-89);
+    /// без набора — пусто и 0.
+    std::string hardware = {};
+    double correction_ms = 0.0;
     double precision = 0.0;  ///< средняя точность попаданий, %
     int catch_trials = 0;  ///< пустых проб (D-83): сигнал так и не загорелся
     int catch_clicks = 0;  ///< щелчков в окне пустой пробы — тоже фальстарты
@@ -102,7 +107,7 @@ struct GameSummary {
 /// Медиана; пусто — 0.
 double median(std::vector<double> values);
 
-/// У замера что-то вычтено (D-75); нет — он «без вычета».
+/// У замера что-то вычтено (D-75, D-89); нет — он «без вычета».
 [[nodiscard]] bool deducted(const GameSummary& summary);
 
 class Game {
@@ -127,6 +132,9 @@ public:
     /// Вычет опроса мыши у каждой реакции замера (D-75) — до первого щелчка.
     void set_input_delay(Nanoseconds delay) { input_delay_ = delay; }
     [[nodiscard]] Nanoseconds input_delay() const { return input_delay_; }
+    /// Поправка набора оборудования hardware у каждой реакции (D-89) — сверх
+    /// вычета D-75; до первого щелчка.
+    void set_correction(std::string hardware, Nanoseconds correction);
     /// Кадр, показанный в display.presented_at, выведен на экран (D-75):
     /// true — в нём впервые показан стимул, вывод идёт в вычет его реакции.
     bool frame_displayed(const FrameDisplay& display);
@@ -314,6 +322,9 @@ private:
     // Вычет (D-75): опрос мыши, попадания, кадры со стимулом без вывода и
     // вывод последних из них.
     Nanoseconds input_delay_ = 0;
+    // Набор оборудования и его поправка (D-89).
+    std::string hardware_;
+    Nanoseconds correction_ = 0;
     std::vector<HitTiming> hit_timing_;
     std::vector<Nanoseconds> shown_frames_;
     std::vector<FrameDisplay> displays_;

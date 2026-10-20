@@ -37,7 +37,8 @@ struct RunRecord {
 /// Версия 6 — с пустыми пробами, подсказкой и выбором кнопки в конце
 /// строки: опция, пустых проб и щелчков в них (D-83), опция подсказки,
 /// ложных подсказок и щелчков после них (D-86), кнопки у смены цвета и
-/// ошибок выбора (D-84); строки до неё — без них. Версия 5 — с
+/// ошибок выбора (D-84), набор оборудования и его поправка (D-89); строки до
+/// неё — без них. Версия 5 — с
 /// чистой реакцией и вычетом в конце строки: средняя и медиана
 /// чистой, реакций с вычетом вывода кадра, средний вывод, опрос мыши (D-75);
 /// строки до неё — без вычета, чистая — как измеренная. Версия 4 — с опциями
@@ -52,7 +53,7 @@ inline constexpr std::string_view kRunsHeader =
     "duration_s,score,hits,shots,misses,expired,tracked,max_combo,accuracy,precision,"
     "avg_reaction_ms,median_reaction_ms,run_ms,end,field_w,field_h,targets,speedup,arena,range,"
     "walking,net_avg_ms,net_median_ms,display_hits,display_ms,input_ms,catch,catch_trials,"
-    "catch_clicks,cue,cue_false,cue_false_clicks,choice,choice_errors";
+    "catch_clicks,cue,cue_false,cue_false_clicks,choice,choice_errors,hardware,correction_ms";
 inline constexpr std::string_view kRunsVersionLineV5 = "# DP AIM Trainer runs v5";
 inline constexpr std::string_view kRunsHeaderV5 =
     "date,time,seed,stimulus,action,buttons,moving,appear,bombs,size,lifetime_ms,ending,lives,"

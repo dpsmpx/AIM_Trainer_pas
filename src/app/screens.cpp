@@ -246,6 +246,25 @@ void Screens::menu_request(const core::MenuRequest& r, core::Flow& flow, core::N
                     message(core::trf("Язык не записан: {}", error));
             },
             [&](const core::SaveTheme& t) { save_theme(t); },
+            // Наборы оборудования (D-89) — у компьютера: aim_trainer.ini;
+            // замер берёт выбранный при начале.
+            [&](const core::NextHardware&) {
+                std::string error;
+                if (!files_.next_hardware(error))
+                    message(core::trf("Набор оборудования не записан: {}", error));
+                flow.set_hardware(files_.current_hardware());
+            },
+            [&](const core::SaveHardware& h) {
+                core::HardwareSet set = h.set;
+                const core::LocalTime t = local_now();
+                set.date = {.year = t.year, .month = t.month, .day = t.day};
+                std::string error;
+                if (files_.add_hardware(set, error))
+                    message(core::trf("Набор «{}» записан и выбран", set.name));
+                else
+                    message(core::trf("Набор оборудования не записан: {}", error));
+                flow.set_hardware(files_.current_hardware());
+            },
             // Выход (D-62): программа закрывается, как по крестику окна.
             [&](const core::Quit&) { quit_requested_ = true; },
             [&](const core::PlayReplay& p) {

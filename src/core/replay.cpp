@@ -312,6 +312,10 @@ ReplayPlayer::ReplayPlayer(std::shared_ptr<const Replay> replay, const RandomFac
     // четырёх знаках строки замера (D-75).
     game_.set_input_delay(
         static_cast<Nanoseconds>(std::llround(replay_->run.summary.input_ms * 1e6)));
+    // Поправка набора оборудования — как у записи (D-89).
+    game_.set_correction(
+        replay_->run.summary.hardware,
+        static_cast<Nanoseconds>(std::llround(replay_->run.summary.correction_ms * 1e6)));
 }
 
 Nanoseconds ReplayPlayer::clock(std::int64_t offset) const {

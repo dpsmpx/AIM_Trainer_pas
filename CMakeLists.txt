@@ -105,6 +105,7 @@ add_library(aim_core STATIC
     src/core/flow.cpp
     src/core/frame_budget.cpp
     src/core/game.cpp
+    src/core/hardware.cpp
     src/core/lang.cpp
     src/core/lang_en.cpp
     src/core/latency.cpp

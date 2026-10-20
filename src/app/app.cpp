@@ -344,6 +344,7 @@ App::App(const Options& options, SDL_Window* window, SDL_Renderer* renderer, Tex
     if (files_.available()) SDL_Log("папка сохранений: %s", files_.folder().c_str());
     if (!sound_.active()) SDL_Log("звука нет: %s", sound_.problem().c_str());
     flow_.set_sound_ready(sound_.active());
+    flow_.set_hardware(files_.current_hardware());
     // Язык — из aim_trainer.ini; первый запуск — язык системы, и он
     // записывается (D-54).
     const std::optional<core::Lang> saved = files_.language();

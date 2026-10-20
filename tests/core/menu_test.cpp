@@ -582,6 +582,45 @@ TEST_F(MenuTest, HoverDoesNotHighlightUnderPanel) {
     EXPECT_EQ(menu_.selected(), 1);
 }
 
+TEST_F(MenuTest, CalibrationEntersNumbersAndSavesHardwareSet) {
+    // Калибровка (D-89): «Калибровка» в настройках — панель ввода чисел;
+    // набор по кругу листает программа: наборы — у компьютера.
+    menu_.click(click_at(center(mini_button(MiniButton::Settings))));
+    menu_.click(click_at(center(settings_hardware_cycle())));
+    EXPECT_EQ(count<NextHardware>(menu_.take_requests()), 1);
+    menu_.click(click_at(center(settings_hardware_calibrate())));
+    ASSERT_EQ(menu_.panel(), Panel::Calibration);
+    EXPECT_TRUE(menu_.wants_text());
+    EXPECT_FALSE(menu_.can_save_hardware()) << "без имени — нельзя";
+    menu_.click(click_at(center(calibration_button(CalibrationButton::Save))));
+    EXPECT_EQ(menu_.panel(), Panel::Calibration);
+    menu_.text({.text = "LG, G Pro", .time = kLater});
+    for (int i = 0; i < 13; ++i)
+        menu_.click(click_at(center(calibration_plus(kCalibrationMonitor))));
+    menu_.click(click_at(center(calibration_minus(kCalibrationMonitor))));
+    menu_.click(click_at(center(calibration_plus(kCalibrationMouse))));
+    menu_.click(click_at(center(calibration_minus(kCalibrationMouse))));
+    menu_.click(click_at(center(calibration_minus(kCalibrationMouse))));
+    EXPECT_DOUBLE_EQ(menu_.calibration().monitor_ms, 6.0);
+    EXPECT_DOUBLE_EQ(menu_.calibration().mouse_ms, 0.0) << "не меньше нуля";
+    menu_.click(click_at({5, 5}));
+    EXPECT_EQ(menu_.panel(), Panel::Calibration) << "мимо панели — набранное не теряется";
+    menu_.key({.key = Key::Enter, .time = kLater});
+    std::vector<MenuRequest> requests = menu_.take_requests();
+    ASSERT_EQ(requests.size(), 1U);
+    const auto* saved = std::get_if<SaveHardware>(&requests.front());
+    ASSERT_NE(saved, nullptr);
+    EXPECT_EQ(saved->set.name, "LG  G Pro") << "имя — для файлов, без запятых";
+    EXPECT_DOUBLE_EQ(saved->set.monitor_ms, 6.0);
+    EXPECT_EQ(menu_.panel(), Panel::Settings);
+    // Esc — назад к настройкам без записи; новая калибровка — с чистого листа.
+    menu_.click(click_at(center(settings_hardware_calibrate())));
+    EXPECT_TRUE(menu_.calibration().name.empty());
+    menu_.key({.key = Key::Escape, .time = kLater});
+    EXPECT_EQ(menu_.panel(), Panel::Settings);
+    EXPECT_TRUE(menu_.take_requests().empty());
+}
+
 TEST_F(MenuTest, SettingsStepToggleResetAndClose) {
     menu_.click(click_at(center(mini_button(MiniButton::Settings))));
     ASSERT_EQ(menu_.panel(), Panel::Settings);

@@ -517,6 +517,26 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         EXPECT_EQ(tour.profile().settings.theme, custom);
         EXPECT_TRUE(platform::Storage(dir + "themes/").exists(custom + ".ini"));
         tour.key(core::Key::Escape);
+        // Калибровка (D-89): ввод чисел — новый набор, он выбран; дальше
+        // замеры — с поправкой.
+        for (int i = 0; i < 3 && tour.menu().panel() != core::Panel::None; ++i)
+            tour.key(core::Key::Escape);
+        tour.click(center(core::mini_button(core::MiniButton::Settings)));
+        tour.click(center(core::settings_hardware_calibrate()));
+        ASSERT_EQ(tour.menu().panel(), core::Panel::Calibration);
+        tour.shot("calibration_empty");
+        tour.type("LG 27GN800 + G Pro");
+        for (int i = 0; i < 13; ++i)
+            tour.click(center(core::calibration_plus(core::kCalibrationMonitor)));
+        for (int i = 0; i < 3; ++i)
+            tour.click(center(core::calibration_plus(core::kCalibrationMouse)));
+        tour.shot("calibration");
+        tour.click(center(core::calibration_button(core::CalibrationButton::Save)));
+        ASSERT_EQ(tour.menu().panel(), core::Panel::Settings);
+        tour.frame();  // уведомление «Набор … записан и выбран»
+        tour.wait(core::ms(400));
+        tour.shot("settings_hardware");
+        tour.key(core::Key::Escape);
 
         // Свой сценарий с четырьмя кнопками (D-55): подсказка — четыре
         // кружка; имя — набранное (D-65), длинное.

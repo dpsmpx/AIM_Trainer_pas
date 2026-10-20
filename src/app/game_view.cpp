@@ -356,6 +356,9 @@ void render_measures(Canvas& c, const core::Theme& theme, const core::Game& game
                 theme.text_dim);
         if (s.input_ms > 0.0)
             row(core::trf("Опрос мыши: −{} мс", one_decimal(s.input_ms)), theme.text_dim);
+        // Поправка набора оборудования игрока (D-89).
+        if (s.correction_ms > 0.0)
+            row(core::trf("Поправка: −{} мс", one_decimal(s.correction_ms)), theme.text_dim);
     };
     if (o.stimulus == core::Stimulus::Target && o.action == core::Action::Hover) {
         row(core::trf("Очки: {}", s.score));

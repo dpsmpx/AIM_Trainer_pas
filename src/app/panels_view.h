@@ -6,11 +6,13 @@
 // core/menu.h, геометрия — core/layout.h; меню под панелями —
 // app/menu_view.h.
 
+#include <optional>
 #include <string>
 #include <string_view>
 
 #include "app/canvas.h"
 #include "app/player_files.h"
+#include "core/hardware.h"
 #include "core/layout.h"
 #include "core/menu.h"
 #include "core/palette.h"
@@ -22,8 +24,10 @@ namespace aim::app {
 /// Справка: видимые строки с прокрутки scroll и полоса прокрутки.
 void render_help(Canvas& c, const core::Theme& th, int scroll);
 /// Настройки; folder — папка сохранений (D-33).
+/// Калибровка оборудования (D-89): имя набора, поправки и подсказки.
+void render_calibration(Canvas& c, const core::Theme& th, const core::Menu& menu);
 void render_settings(Canvas& c, const core::Theme& th, const core::Profile& profile,
-                     std::string_view folder);
+                     std::string_view folder, const std::optional<core::HardwareSet>& hardware);
 /// Редактор сценария (D-65): имя, заготовки, строки опций (D-37), кнопки.
 void render_editor(Canvas& c, const core::Theme& th, const core::Menu& menu);
 /// Редактор темы (D-51): роли с образцами, цвет выбранной — ползунками;

@@ -23,6 +23,7 @@ add_executable(aim_core_tests
     core/flow_test.cpp
     core/frame_budget_test.cpp
     core/game_test.cpp
+    core/hardware_test.cpp
     core/lang_test.cpp
     core/latency_test.cpp
     core/measure_test.cpp
