@@ -54,6 +54,14 @@ public:
     /// Имена файлов папки (без вложенных папок); папка не читается — пусто
     /// и error.
     [[nodiscard]] std::optional<std::vector<std::string>> files(std::string& error) const;
+    /// Имена вложенных папок; папка не читается — пусто и error.
+    [[nodiscard]] std::optional<std::vector<std::string>> folders(std::string& error) const;
+    /// Удалить файл или пустую папку; уже нет — тоже удалено (SDL_RemovePath,
+    /// §10). false — error.
+    bool remove(std::string_view name, std::string& error) const;
+    /// Переименовать from в to той же папки; файл to заменяется
+    /// (SDL_RenamePath, §10). false — error.
+    bool rename(std::string_view from, std::string_view to, std::string& error) const;
     /// В папку можно писать: пробный файл записан и удалён.
     bool writable(std::string& error) const;
 

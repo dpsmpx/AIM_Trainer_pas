@@ -10,6 +10,8 @@
 
 #include "core/lang.h"
 #include "core/profile_file.h"
+#include "core/scenario_replays.h"
+#include "core/text.h"
 #include "core/theme.h"
 
 namespace aim::app {
@@ -133,6 +135,7 @@ core::Profile PlayerFiles::open(int number, std::vector<std::string>& messages) 
                                          number_, skipped));
     }
     scan_replays();
+    adopt_replays(profile.scenarios, messages);
     scan_themes();
     return profile;
 }
@@ -176,13 +179,253 @@ bool PlayerFiles::save_theme(std::string_view name, std::string_view text, std::
 
 void PlayerFiles::scan_replays() {
     replays_.clear();
-    if (!storage_ || !storage_->exists(core::kReplayFolder)) return;
+    shelf_.clear();
+    if (!storage_) return;
     // Папка не читается — реплеев как будто нет: щелчок по набору скажет,
     // что файла нет.
     std::string error;
-    const platform::Storage folder(storage_->path(core::kReplayFolder) + "/");
-    if (const std::optional<std::vector<std::string>> names = folder.files(error))
-        replays_.insert(names->begin(), names->end());
+    if (storage_->exists(core::kReplayFolder)) {
+        const platform::Storage folder(storage_->path(core::kReplayFolder) + "/");
+        if (const std::optional<std::vector<std::string>> names = folder.files(error))
+            replays_.insert(names->begin(), names->end());
+    }
+    // Каталоги сценариев профиля (D-87): имя — номер сценария.
+    const std::string parent = core::scenarios_folder(number_);
+    if (!storage_->exists(parent)) return;
+    const platform::Storage folder(storage_->path(parent) + "/");
+    if (const std::optional<std::vector<std::string>> ids = folder.folders(error)) {
+        for (const std::string& name : *ids)
+            if (const std::optional<int> id = core::parse_int(name); id && *id > 0)
+                scan_scenario(*id);
+    }
+}
+
+void PlayerFiles::scan_scenario(int id) {
+    std::string error;
+    const std::optional<platform::Storage> folder = scenario_storage(id, false, error);
+    const std::optional<std::vector<std::string>> names =
+        folder ? folder->files(error) : std::nullopt;
+    core::ScenarioReplays found =
+        core::scenario_replays(names.value_or(std::vector<std::string>{}));
+    if (found.total() > 0)
+        shelf_[id] = std::move(found);
+    else
+        shelf_.erase(id);
+}
+
+std::optional<platform::Storage> PlayerFiles::scenario_storage(int id, bool create,
+                                                               std::string& error) const {
+    if (!storage_) {
+        error = core::tr("нет папки игрока");
+        return std::nullopt;
+    }
+    const std::string sub = core::scenario_folder(number_, id);
+    if (create) return platform::Storage::open(storage_->path(sub), error);
+    if (!storage_->exists(sub)) return std::nullopt;
+    return platform::Storage(storage_->path(sub) + "/");
+}
+
+bool PlayerFiles::move_file(const platform::Storage& from, std::string_view from_name,
+                            const platform::Storage& to, std::string_view to_name,
+                            std::string& error) {
+    const std::optional<std::string> text = from.read(from_name);
+    if (!text) {
+        error = core::trf("{} не читается", from_name);
+        return false;
+    }
+    return to.write(to_name, *text, error) && from.remove(from_name, error);
+}
+
+void PlayerFiles::adopt_replays(const std::vector<core::Scenario>& scenarios,
+                                std::vector<std::string>& messages) {
+    if (!storage_ || history_locked_) return;
+    const platform::Storage legacy(storage_->path(core::kReplayFolder) + "/");
+    for (const core::Scenario& s : scenarios) {
+        const std::string name = core::replay_file_name(number_, s.options);
+        if (!replays_.contains(name) || replays_of(s.id).record) continue;
+        std::string error;
+        const std::optional<platform::Storage> folder = scenario_storage(s.id, true, error);
+        if (!folder || !move_file(legacy, name, *folder, core::kRecordReplayName, error)) {
+            messages.push_back(
+                core::trf("Реплей рекорда не перенесён в каталог сценария: {}", error));
+            continue;
+        }
+        replays_.erase(name);
+        scan_scenario(s.id);
+    }
+}
+
+core::ScenarioReplays PlayerFiles::replays_of(int id) const {
+    const auto it = shelf_.find(id);
+    return it == shelf_.end() ? core::ScenarioReplays{} : it->second;
+}
+
+bool PlayerFiles::save_run(const core::Replay& replay, const std::vector<core::Scenario>& scenarios,
+                           std::optional<int> scenario, bool new_best, std::string& error) {
+    if (!storage_) {
+        error = core::tr("нет папки игрока");
+        return false;
+    }
+    if (history_locked_) {
+        error = core::tr("история не прочитана");
+        return false;
+    }
+    const core::MeasureOptions& options = replay.run.summary.options;
+    const std::string key = core::options_key(options);
+    const auto same = [&](const core::Scenario& s) { return core::options_key(s.options) == key; };
+    const auto played = std::ranges::find_if(
+        scenarios, [&](const core::Scenario& s) { return scenario == s.id && same(s); });
+    const std::string text = core::write_replay(replay, platform::kNewline);
+    bool ok = true;
+    // Рекорд у набора один (D-87): прежний — у прочих сценариев и в
+    // replays/ — вон.
+    if (new_best) {
+        for (const core::Scenario& s : scenarios) {
+            if (!same(s) || (played != scenarios.end() && s.id == played->id) ||
+                !replays_of(s.id).record)
+                continue;
+            if (const auto folder = scenario_storage(s.id, false, error))
+                ok = folder->remove(core::kRecordReplayName, error) && ok;
+            scan_scenario(s.id);
+        }
+        if (played != scenarios.end()) {
+            const std::string legacy = core::replay_file_name(number_, options);
+            if (replays_.contains(legacy)) {
+                const platform::Storage folder(storage_->path(core::kReplayFolder) + "/");
+                ok = folder.remove(legacy, error) && ok;
+                replays_.erase(legacy);
+            }
+        }
+    }
+    if (played == scenarios.end()) return ok && (!new_best || save_replay(replay, error));
+    const std::optional<platform::Storage> created = scenario_storage(played->id, true, error);
+    if (!created) return false;
+    const platform::Storage& folder = *created;
+    if (new_best) ok = folder.write(core::kRecordReplayName, text, error) && ok;
+    // Последний — если их вообще хранить; вторая запись той же секунды — с
+    // номером попытки.
+    if (played->keep > 0) {
+        int attempt = 1;
+        while (folder.exists(core::run_replay_name(false, replay.run.when, attempt)) ||
+               folder.exists(core::run_replay_name(true, replay.run.when, attempt)))
+            ++attempt;
+        ok =
+            folder.write(core::run_replay_name(false, replay.run.when, attempt), text, error) && ok;
+    }
+    scan_scenario(played->id);
+    return keep_last(played->id, played->keep, error) && ok;
+}
+
+std::optional<core::Replay> PlayerFiles::load_record(const std::vector<core::Scenario>& scenarios,
+                                                     const core::MeasureOptions& options,
+                                                     std::string& error) const {
+    const std::string key = core::options_key(options);
+    for (const core::Scenario& s : scenarios) {
+        if (core::options_key(s.options) != key || !replays_of(s.id).record) continue;
+        const std::optional<platform::Storage> folder = scenario_storage(s.id, false, error);
+        const std::optional<std::string> text =
+            folder ? folder->read(core::kRecordReplayName) : std::nullopt;
+        if (!text) {
+            error = core::tr("Реплей сценария не читается");
+            return std::nullopt;
+        }
+        std::optional<core::Replay> replay = core::read_replay(*text);
+        if (!replay) error = core::tr("Реплей сценария повреждён");
+        return replay;
+    }
+    return load_replay(options, error);
+}
+
+bool PlayerFiles::has_record(const std::vector<core::Scenario>& scenarios,
+                             const core::MeasureOptions& options) const {
+    const std::string key = core::options_key(options);
+    return has_replay(options) || std::ranges::any_of(scenarios, [&](const core::Scenario& s) {
+               return core::options_key(s.options) == key && replays_of(s.id).record;
+           });
+}
+
+std::optional<core::Replay> PlayerFiles::load_run(int id, const core::LocalTime& when,
+                                                  std::string& error) const {
+    const core::ScenarioReplays shelf = replays_of(id);
+    const core::ReplayEntry* entry = shelf.find(when);
+    const std::optional<platform::Storage> folder =
+        entry != nullptr ? scenario_storage(id, false, error) : std::nullopt;
+    const std::optional<std::string> text =
+        folder && entry != nullptr ? folder->read(entry->file) : std::nullopt;
+    if (!text) {
+        error = core::tr("Реплей замера не читается");
+        return std::nullopt;
+    }
+    std::optional<core::Replay> replay = core::read_replay(*text);
+    if (!replay) error = core::tr("Реплей замера повреждён");
+    return replay;
+}
+
+bool PlayerFiles::toggle_favorite(int id, const core::LocalTime& when, int keep,
+                                  std::string& error) {
+    const core::ScenarioReplays shelf = replays_of(id);
+    const core::ReplayEntry* entry = shelf.find(when);
+    const std::optional<platform::Storage> folder =
+        entry != nullptr ? scenario_storage(id, false, error) : std::nullopt;
+    if (!folder || entry == nullptr) {
+        error = core::tr("Реплея замера нет");
+        return false;
+    }
+    // Тот же файл, другая приставка: last_… ↔ fav_….
+    const std::string& name = entry->file;
+    const std::string renamed =
+        entry->favorite ? "last_" + name.substr(4) : "fav_" + name.substr(5);
+    const bool ok = folder->rename(name, renamed, error);
+    scan_scenario(id);
+    return ok && keep_last(id, keep, error);
+}
+
+bool PlayerFiles::keep_last(int id, int keep, std::string& error) {
+    const std::vector<std::string> extra = core::evicted_last(replays_of(id), keep);
+    if (extra.empty()) return true;
+    const std::optional<platform::Storage> folder = scenario_storage(id, false, error);
+    if (!folder) return false;
+    bool ok = true;
+    for (const std::string& name : extra)
+        ok = folder->remove(name, error) && ok;
+    scan_scenario(id);
+    return ok;
+}
+
+bool PlayerFiles::scenario_changed(const std::vector<core::Scenario>& scenarios, int id,
+                                   const core::MeasureOptions& old, std::string& error) {
+    if (!replays_of(id).record) return true;
+    const std::optional<platform::Storage> from = scenario_storage(id, false, error);
+    if (!from || !storage_) return false;
+    const std::string key = core::options_key(old);
+    const auto heir = std::ranges::find_if(scenarios, [&](const core::Scenario& s) {
+        return s.id != id && core::options_key(s.options) == key && !replays_of(s.id).record;
+    });
+    bool ok = false;
+    if (heir != scenarios.end()) {
+        if (const auto to = scenario_storage(heir->id, true, error))
+            ok = move_file(*from, core::kRecordReplayName, *to, core::kRecordReplayName, error);
+        scan_scenario(heir->id);
+    } else if (const auto to =
+                   platform::Storage::open(storage_->path(core::kReplayFolder), error)) {
+        const std::string name = core::replay_file_name(number_, old);
+        ok = move_file(*from, core::kRecordReplayName, *to, name, error);
+        if (ok) replays_.insert(name);
+    }
+    scan_scenario(id);
+    return ok;
+}
+
+bool PlayerFiles::delete_scenario(int id, std::string& error) {
+    const std::optional<platform::Storage> folder = scenario_storage(id, false, error);
+    shelf_.erase(id);
+    if (!folder || !storage_) return true;
+    const std::optional<std::vector<std::string>> names = folder->files(error);
+    if (!names) return false;
+    bool ok = true;
+    for (const std::string& name : *names)
+        ok = folder->remove(name, error) && ok;
+    return ok && storage_->remove(core::scenario_folder(number_, id), error);
 }
 
 bool PlayerFiles::save_replay(const core::Replay& replay, std::string& error) {
@@ -425,6 +668,39 @@ bool PlayerFiles::copy_saves(const platform::Storage& from, const platform::Stor
             return false;
         }
         if (!copy_folder(from_sub, *to_sub, wanted, sub)) return false;
+    }
+    // Каталоги реплеев сценариев всех профилей (D-87):
+    // scenarios/profileN/<номер>/.
+    if (from.exists(core::kScenarioFolder)) {
+        std::string error;
+        const platform::Storage root(from.path(core::kScenarioFolder) + "/");
+        const std::optional<std::vector<std::string>> profiles = root.folders(error);
+        if (!profiles) {
+            messages.push_back(
+                core::trf("Папка сохранений не читается: {} — папка прежняя", error));
+            return false;
+        }
+        for (const std::string& profile : *profiles) {
+            const platform::Storage profile_dir(root.path(profile) + "/");
+            const std::optional<std::vector<std::string>> ids = profile_dir.folders(error);
+            if (!ids) {
+                messages.push_back(
+                    core::trf("Папка сохранений не читается: {} — папка прежняя", error));
+                return false;
+            }
+            for (const std::string& id : *ids) {
+                const std::string sub = std::format("{}/{}/{}", core::kScenarioFolder, profile, id);
+                const platform::Storage src(from.path(sub) + "/");
+                const std::optional<platform::Storage> dst =
+                    platform::Storage::open(target.path(sub), error);
+                if (!dst) {
+                    messages.push_back(
+                        core::trf("Папка {} не создана: {} — папка прежняя", sub, error));
+                    return false;
+                }
+                if (!copy_folder(src, *dst, core::is_scenario_replay_file, sub)) return false;
+            }
+        }
     }
     // Два уведомления, а не одно: длинная строка шире окна.
     messages.push_back(core::trf("Папка сохранений сменилась, файлов скопировано: {}", copied));

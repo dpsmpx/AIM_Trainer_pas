@@ -8,6 +8,7 @@
 #include <SDL3/SDL.h>
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <filesystem>
 #include <format>
 #include <optional>
@@ -210,12 +211,18 @@ TEST_F(PlayerFilesTest, ChangeFolderReplacesSavesThereKeepingCopies) {
     EXPECT_NE(messages_[1].find("backup_20261016_1532"), std::string::npos) << messages_[1];
 }
 
-// Реплей набора preset с одним шагом: курсор в (x, 0).
-core::Replay replay_of(int preset, double x) {
+// Реплей набора preset с одним шагом: курсор в (x, 0); замер — в hour:00.
+core::Replay replay_of(int preset, double x, int hour = 9) {
     core::Replay r;
     r.run.summary.options = core::preset_options(preset, {});
+    r.run.when = {.year = 2026, .month = 10, .day = 20, .hour = hour, .minute = 0, .second = 0};
     r.steps = {{.kind = core::ReplayStepKind::Update, .at = 1, .time = 1, .point = {x, 0}}};
     return r;
+}
+
+// Курсор единственного шага реплея — по нему видно, какой это реплей.
+double cursor_of(const std::optional<core::Replay>& r) {
+    return r ? r->steps.at(0).point.x : -1.0;
 }
 
 TEST_F(PlayerFilesTest, ReplayIsSavedReplacedAndReadBack) {
@@ -233,16 +240,172 @@ TEST_F(PlayerFilesTest, ReplayIsSavedReplacedAndReadBack) {
     }
     const platform::Storage replays(dir_ + "replays/");
     EXPECT_TRUE(replays.exists(core::replay_file_name(1, classic)));
-    // Перезапуск: реплей найден; новый лучший заменил прежний.
+    // Перезапуск: реплей найден — уже рекордом «Классики» (D-87); новый
+    // лучший заменил прежний.
+    PlayerFiles again = files();
+    const core::Profile profile = again.load(messages_);
+    EXPECT_FALSE(again.has_replay(classic)) << "из replays/ — в каталог сценария";
+    ASSERT_TRUE(again.has_record(profile.scenarios, classic));
+    EXPECT_EQ(cursor_of(again.load_record(profile.scenarios, classic, error_)), 20) << error_;
+    // У другого профиля — свои реплеи.
+    const core::Profile second = again.open(2, messages_);
+    EXPECT_FALSE(again.has_record(second.scenarios, classic));
+}
+
+// Сценарий списка по номеру.
+const core::Scenario& with_id(const std::vector<core::Scenario>& list, int id) {
+    return *std::ranges::find_if(list, [&](const core::Scenario& s) { return s.id == id; });
+}
+
+TEST_F(PlayerFilesTest, LastReplaysOfScenarioAreEvictedFavoritesStay) {
+    // Последние — сверх «Хранить последних» старые вон; избранное —
+    // переименование, не вытесняется; номер сценария — каталог (D-87).
+    PlayerFiles f = files();
+    core::Profile p = f.load(messages_);
+    core::Scenario& classic = p.scenarios.at(1);
+    ASSERT_EQ(classic.id, 2);
+    classic.keep = 2;
+    for (int hour = 10; hour <= 12; ++hour)
+        ASSERT_TRUE(f.save_run(replay_of(1, hour, hour), p.scenarios, 2, false, error_)) << error_;
+    const platform::Storage folder(dir_ + "scenarios/profile1/2/");
+    EXPECT_FALSE(folder.exists("last_20261020-100000.replay")) << "третий — сверх двух";
+    EXPECT_TRUE(folder.exists("last_20261020-110000.replay"));
+    const core::LocalTime eleven = replay_of(1, 0, 11).run.when;
+    ASSERT_TRUE(f.toggle_favorite(2, eleven, classic.keep, error_)) << error_;
+    EXPECT_TRUE(folder.exists("fav_20261020-110000.replay"));
+    ASSERT_TRUE(f.save_run(replay_of(1, 13, 13), p.scenarios, 2, false, error_)) << error_;
+    ASSERT_TRUE(f.save_run(replay_of(1, 14, 14), p.scenarios, 2, false, error_)) << error_;
+    const core::ScenarioReplays shelf = f.replays_of(2);
+    ASSERT_EQ(shelf.runs.size(), 3U) << "две последних и избранный";
+    EXPECT_EQ(shelf.favorites(), 1);
+    EXPECT_FALSE(shelf.record);
+    EXPECT_EQ(cursor_of(f.load_run(2, eleven, error_)), 11) << error_;
+    EXPECT_FALSE(f.load_run(2, replay_of(1, 0, 10).run.when, error_)) << "вытеснен";
+    // Перезапуск: тот же каталог; «Хранить последних: 1» — лишний вон.
     PlayerFiles again = files();
     again.load(messages_);
-    ASSERT_TRUE(again.has_replay(classic));
-    const std::optional<core::Replay> read = again.load_replay(classic, error_);
-    ASSERT_TRUE(read.has_value()) << error_;
-    EXPECT_EQ(read.value_or(core::Replay{}).steps.at(0).point.x, 20);
-    // У другого профиля — свои реплеи.
-    again.open(2, messages_);
-    EXPECT_FALSE(again.has_replay(classic));
+    EXPECT_EQ(again.replays_of(2).runs.size(), 3U);
+    ASSERT_TRUE(again.keep_last(2, 1, error_)) << error_;
+    EXPECT_FALSE(folder.exists("last_20261020-130000.replay"));
+    EXPECT_TRUE(folder.exists("last_20261020-140000.replay"));
+    // Снятое избранное — снова последний и вытесняется.
+    ASSERT_TRUE(again.toggle_favorite(2, eleven, 1, error_)) << error_;
+    EXPECT_FALSE(folder.exists("fav_20261020-110000.replay"));
+    EXPECT_FALSE(folder.exists("last_20261020-110000.replay")) << "старше последнего";
+    // Хранить 0 — последних не пишется.
+    classic.keep = 0;
+    ASSERT_TRUE(again.save_run(replay_of(1, 15, 15), p.scenarios, 2, false, error_)) << error_;
+    EXPECT_FALSE(folder.exists("last_20261020-150000.replay"));
+}
+
+TEST_F(PlayerFilesTest, SameSecondRunsGetAttemptNumbers) {
+    PlayerFiles f = files();
+    const core::Profile p = f.load(messages_);
+    ASSERT_TRUE(f.save_run(replay_of(1, 1), p.scenarios, 2, false, error_)) << error_;
+    ASSERT_TRUE(f.save_run(replay_of(1, 2), p.scenarios, 2, false, error_)) << error_;
+    const platform::Storage folder(dir_ + "scenarios/profile1/2/");
+    EXPECT_TRUE(folder.exists("last_20261020-090000.replay"));
+    EXPECT_TRUE(folder.exists("last_20261020-090000_2.replay"));
+}
+
+TEST_F(PlayerFilesTest, RunOfOtherParamsOrWithoutScenarioWritesNoLast) {
+    // Замер не тех параметров, что у сценария, или без сценария — без
+    // последнего; рекорд без сценария — в replays/ (D-95).
+    PlayerFiles f = files();
+    const core::Profile p = f.load(messages_);
+    ASSERT_TRUE(f.save_run(replay_of(4, 1), p.scenarios, 2, false, error_)) << error_;
+    ASSERT_TRUE(f.save_run(replay_of(1, 2), p.scenarios, std::nullopt, false, error_)) << error_;
+    EXPECT_TRUE(f.replays_of(2).runs.empty());
+    EXPECT_FALSE(platform::Storage(dir_).exists("scenarios"));
+    ASSERT_TRUE(f.save_run(replay_of(1, 3), p.scenarios, std::nullopt, true, error_)) << error_;
+    EXPECT_TRUE(f.has_replay(core::preset_options(1, {})));
+}
+
+TEST_F(PlayerFilesTest, RecordIsWithTheScenarioWhoSetIt) {
+    // Рекорд у набора один (D-87): у того, кто его поставил; у прочих
+    // сценариев тех же параметров и в replays/ прежний удаляется.
+    PlayerFiles f = files();
+    core::Profile p = f.load(messages_);
+    p.scenarios.push_back(p.scenarios.at(1));
+    p.scenarios.back().id = 0;
+    p.scenarios.back().name = "Вторая классика";
+    core::number_scenarios(p.scenarios);
+    const int twin = p.scenarios.back().id;
+    const core::MeasureOptions classic = core::preset_options(1, {});
+    ASSERT_TRUE(f.save_run(replay_of(1, 10), p.scenarios, 2, true, error_)) << error_;
+    EXPECT_TRUE(f.replays_of(2).record);
+    EXPECT_EQ(cursor_of(f.load_record(p.scenarios, classic, error_)), 10) << error_;
+    ASSERT_TRUE(f.save_run(replay_of(1, 20, 10), p.scenarios, twin, true, error_)) << error_;
+    EXPECT_FALSE(f.replays_of(2).record);
+    EXPECT_TRUE(f.replays_of(twin).record);
+    EXPECT_EQ(cursor_of(f.load_record(p.scenarios, classic, error_)), 20);
+    ASSERT_TRUE(f.save_run(replay_of(1, 30, 11), p.scenarios, std::nullopt, true, error_));
+    EXPECT_FALSE(f.replays_of(twin).record) << "рекорд без сценария — только в replays/";
+    EXPECT_TRUE(f.has_record(p.scenarios, classic));
+    EXPECT_EQ(cursor_of(f.load_record(p.scenarios, classic, error_)), 30);
+    ASSERT_TRUE(f.save_run(replay_of(1, 40, 12), p.scenarios, 2, true, error_)) << error_;
+    EXPECT_FALSE(f.has_replay(classic)) << "в replays/ прежний — вон";
+    EXPECT_EQ(cursor_of(f.load_record(p.scenarios, classic, error_)), 40);
+}
+
+TEST_F(PlayerFilesTest, OldReplaysGoToFirstScenarioWithSameParams) {
+    // Прежние replays/ (D-87): реплей набора — рекордом первого сценария с
+    // теми же параметрами; у набора без сценария — остаётся.
+    {
+        PlayerFiles f = files();
+        f.load(messages_);
+        ASSERT_TRUE(f.save_replay(replay_of(1, 10), error_)) << error_;
+        core::Replay odd = replay_of(1, 20);
+        odd.run.summary.options.lives = 3;
+        ASSERT_TRUE(f.save_replay(odd, error_)) << error_;
+    }
+    PlayerFiles f = files();
+    const core::Profile p = f.load(messages_);
+    EXPECT_TRUE(f.replays_of(2).record);
+    EXPECT_TRUE(platform::Storage(dir_ + "scenarios/profile1/2/").exists("record.replay"));
+    EXPECT_FALSE(f.has_replay(core::preset_options(1, {})));
+    core::MeasureOptions odd = core::preset_options(1, {});
+    odd.lives = 3;
+    EXPECT_TRUE(f.has_replay(odd)) << "сценария нет — в replays/";
+    EXPECT_EQ(cursor_of(f.load_record(p.scenarios, odd, error_)), 20);
+}
+
+TEST_F(PlayerFilesTest, ChangedParamsHandTheRecordOver) {
+    // Параметры сценария сменились (D-95): рекорд прежних — к другому
+    // сценарию с ними, нет такого — в replays/.
+    PlayerFiles f = files();
+    core::Profile p = f.load(messages_);
+    const core::MeasureOptions classic = core::preset_options(1, {});
+    ASSERT_TRUE(f.save_run(replay_of(1, 10), p.scenarios, 2, true, error_)) << error_;
+    p.scenarios.at(1).options = core::preset_options(4, {});
+    ASSERT_TRUE(f.scenario_changed(p.scenarios, 2, classic, error_)) << error_;
+    EXPECT_FALSE(f.replays_of(2).record);
+    EXPECT_TRUE(f.has_replay(classic));
+    EXPECT_EQ(cursor_of(f.load_record(p.scenarios, classic, error_)), 10);
+    // Есть другой сценарий прежних параметров («Флик») — рекорд ему.
+    ASSERT_TRUE(f.save_run(replay_of(4, 40), p.scenarios, 2, true, error_)) << error_;
+    const core::MeasureOptions flick = core::preset_options(4, {});
+    p.scenarios.at(1).options = classic;
+    ASSERT_TRUE(f.scenario_changed(p.scenarios, 2, flick, error_)) << error_;
+    EXPECT_FALSE(f.replays_of(2).record);
+    EXPECT_TRUE(f.replays_of(with_id(p.scenarios, 5).id).record);
+    EXPECT_EQ(cursor_of(f.load_record(p.scenarios, flick, error_)), 40);
+}
+
+TEST_F(PlayerFilesTest, DeletedScenarioTakesItsReplaysAndChangeFolderCopiesThem) {
+    PlayerFiles f = files();
+    const core::Profile p = f.load(messages_);
+    ASSERT_TRUE(f.save_run(replay_of(1, 10), p.scenarios, 2, true, error_)) << error_;
+    ASSERT_TRUE(f.save_run(replay_of(4, 20), p.scenarios, 5, false, error_)) << error_;
+    EXPECT_EQ(f.replays_of(2).total(), 2) << "последний и рекорд";
+    ASSERT_TRUE(f.delete_scenario(2, error_)) << error_;
+    EXPECT_FALSE(platform::Storage(dir_).exists("scenarios/profile1/2"));
+    EXPECT_EQ(f.replays_of(2).total(), 0);
+    const std::string other = dir_ + "other/";
+    ASSERT_TRUE(f.change_folder(other, kWhen, messages_).has_value());
+    EXPECT_TRUE(
+        platform::Storage(other + "scenarios/profile1/5/").exists("last_20261020-090000.replay"));
+    EXPECT_EQ(f.replays_of(5).runs.size(), 1U);
 }
 
 TEST_F(PlayerFilesTest, BrokenReplayIsReported) {
@@ -266,11 +429,11 @@ TEST_F(PlayerFilesTest, ChangeFolderCopiesReplaysKeepingTheirs) {
     f.load(messages_);
     ASSERT_TRUE(f.save_replay(replay_of(1, 10), error_)) << error_;
     ASSERT_TRUE(f.save_replay(replay_of(4, 30), error_)) << error_;
-    ASSERT_TRUE(f.change_folder(other, kWhen, messages_).has_value());
-    EXPECT_TRUE(f.has_replay(core::preset_options(4, {})));
-    const std::optional<core::Replay> mine = f.load_replay(core::preset_options(1, {}), error_);
-    ASSERT_TRUE(mine.has_value()) << error_;
-    EXPECT_EQ(mine.value_or(core::Replay{}).steps.at(0).point.x, 10)
+    const std::optional<core::Profile> moved = f.change_folder(other, kWhen, messages_);
+    ASSERT_TRUE(moved.has_value());
+    const std::vector<core::Scenario>& list = moved.value_or(core::Profile{}).scenarios;
+    EXPECT_TRUE(f.has_record(list, core::preset_options(4, {})));
+    EXPECT_EQ(cursor_of(f.load_record(list, core::preset_options(1, {}), error_)), 10)
         << "реплеи прежней папки — в новой";
     EXPECT_EQ(platform::Storage(other + "backup_20261016_1532/replays/").read(name), theirs_text)
         << "заменённый реплей не потерян";
@@ -531,6 +694,9 @@ TEST_F(PlayerFilesTest, UnreadableHistoryStopsRunsAndReplays) {
     EXPECT_EQ(error_, core::tr("история не прочитана"));
     error_.clear();
     EXPECT_FALSE(f.save_replay(replay_of(1, 10), error_));
+    EXPECT_FALSE(error_.empty());
+    error_.clear();
+    EXPECT_FALSE(f.save_run(replay_of(1, 10), core::Profile{}.scenarios, 2, true, error_));
     EXPECT_FALSE(error_.empty());
 }
 
