@@ -1148,6 +1148,135 @@ TEST(GamePrefire, MarkIsAtTheCornerOfTheExit) {
     }
 }
 
+// ---- Признаки перед выходом в 3D (D-86) ----
+
+MeasureOptions peek_with_cue() {
+    MeasureOptions o = preset(kPeek);
+    o.cue = true;
+    return o;
+}
+
+TEST(GameCue3D, ShadowAndStepsBeforeExitFromItsSide) {
+    // Пауза 1 с, край side; признак — за 0,7 с до выхода, настоящий: шаги —
+    // один раз, со стороны выхода; тень — до показа; реакция — от показа.
+    for (const int side : {0, 1}) {
+        ScriptedRandom rng;
+        rng.ints({1000, side, 700});
+        rng.units({0.5, 0.5, 0.5});
+        Game g(peek_with_cue(), rng, kT0);
+        const Game::Enemy3D& e = g.enemies().front();
+        ASSERT_EQ(e.cue_at, kT0 + ms(300));
+        ASSERT_FALSE(e.false_cue);
+        EXPECT_FALSE(g.cue_shown(e, kT0 + ms(299)));
+        g.update(kT0 + ms(299), {});
+        EXPECT_TRUE(g.take_events().empty());
+        g.update(kT0 + ms(300), {});
+        std::vector<GameEvent> events = g.take_events();
+        ASSERT_EQ(events.size(), 1U) << side;
+        EXPECT_EQ(events.front().kind, GameEventKind::Cue);
+        // Выход слева — шаги слева, справа — справа.
+        EXPECT_GT(events.front().pan * (side == 0 ? -1.0 : 1.0), 0.1) << side;
+        g.update(kT0 + ms(400), {});
+        EXPECT_TRUE(g.take_events().empty()) << "шаги — один раз";
+        EXPECT_TRUE(g.cue_shown(e, kT0 + ms(1000)));
+        // Тень — вдоль края укрытия со стороны выхода, от угла — в проход и
+        // до противника.
+        const Box shadow = e.peek.shadow();
+        const Vec3 corner = e.peek.exit_corner();
+        EXPECT_DOUBLE_EQ(side == 0 ? shadow.min.x : shadow.max.x, corner.x);
+        EXPECT_NEAR(shadow.max.x - shadow.min.x, kShadowOut, 1e-9);
+        EXPECT_LT(shadow.max.y, 0.05) << "на полу";
+        EXPECT_LT(shadow.min.z, corner.z);
+        EXPECT_GT(shadow.max.z, e.peek.enemy_at(kT0 + ms(1500)).body.min.z) << "до противника";
+        const Nanoseconds t = kT0 + ms(1500);
+        g.update(t, at_head(g, 0, t));
+        g.frame_presented(t, t + ms(2));
+        ASSERT_TRUE(e.shown) << side;
+        EXPECT_FALSE(g.cue_shown(e, t + ms(2))) << "показан — тени нет";
+        EXPECT_NEAR(g.aim_angle().value_or(-1), 0.0, 1e-6) << "угол — как у префайра";
+        g.click(MouseButton::Left, at_head(g, 0, t + ms(200)), t + ms(200));
+        events = g.take_events();
+        ASSERT_EQ(events.size(), 1U);
+        EXPECT_EQ(events.front().kind, GameEventKind::Hit);
+        EXPECT_EQ(events.front().reaction, ms(198)) << "от показа, не от признака";
+        EXPECT_EQ(g.summary().cue_false, 0);
+    }
+}
+
+TEST(GameCue3D, FalseCueNobodyExitsShotAfterItIsFalseStart) {
+    ScriptedRandom rng;
+    rng.ints({1000, 0, 700});
+    rng.units({0.5, 0.5, 0.1});  // ложный (< 20 %)
+    Game g(peek_with_cue(), rng, kT0);
+    ASSERT_TRUE(g.enemies().front().false_cue);
+    g.update(kT0 + ms(300), {});
+    ASSERT_EQ(g.take_events().size(), 1U);
+    EXPECT_EQ(g.summary().cue_false, 1) << "ложный — в счёте с показа";
+    // Выхода нет: взгляд — на место выхода, а противника не видно.
+    const Nanoseconds t = kT0 + ms(1500);
+    g.update(t, {});
+    g.frame_presented(t, t + ms(2));
+    EXPECT_FALSE(g.enemies().front().shown) << "за ложным признаком — никого";
+    EXPECT_TRUE(g.cue_shown(g.enemies().front(), t)) << "тень — до конца окна";
+    g.click(MouseButton::Left, {}, t + ms(100));
+    const std::vector<GameEvent> events = g.take_events();
+    ASSERT_EQ(events.size(), 1U);
+    EXPECT_EQ(events.front().kind, GameEventKind::FalseStart);
+    const GameSummary s = g.summary();
+    EXPECT_EQ(s.misses, 1);
+    EXPECT_EQ(s.cue_false_clicks, 1);
+    EXPECT_EQ(g.lives_left(), kDefaults.lives - 1);
+    // Новый выход — после новой паузы, признак у него настоящий.
+    EXPECT_FALSE(g.enemies().front().false_cue);
+}
+
+TEST(GameCue3D, ShotRightAfterFalseCueBeforeTheFrameCountsIt) {
+    // Щелчки кадра разбираются раньше update: выстрел после ложного
+    // признака, который кадр ещё не отметил, — и признак в счёте.
+    ScriptedRandom rng;
+    rng.ints({1000, 0, 700});
+    rng.units({0.5, 0.5, 0.1});
+    Game g(peek_with_cue(), rng, kT0);
+    g.update(kT0 + ms(290), {});
+    g.click(MouseButton::Left, {}, kT0 + ms(310));
+    const GameSummary s = g.summary();
+    EXPECT_EQ(s.cue_false, 1);
+    EXPECT_EQ(s.cue_false_clicks, 1);
+    EXPECT_EQ(s.misses, 1);
+}
+
+TEST(GameCue3D, FalseCueWindowEndsWithoutPenalty) {
+    ScriptedRandom rng;
+    rng.ints({1000, 0, 700});
+    rng.units({0.5, 0.5, 0.0});
+    Game g(peek_with_cue(), rng, kT0);
+    // Окно — до несостоявшегося выхода и ещё kCatchWindow.
+    EXPECT_TRUE(g.cue_shown(g.enemies().front(), kT0 + ms(2499)));
+    for (Nanoseconds t = kT0; t <= kT0 + ms(2600); t += ms(10)) {
+        g.update(t, {});
+        g.frame_presented(t, t + ms(1));
+    }
+    EXPECT_FALSE(g.enemies().front().false_cue) << "новая проба";
+    const GameSummary s = g.summary();
+    EXPECT_EQ(s.cue_false, 1);
+    EXPECT_EQ(s.cue_false_clicks, 0);
+    EXPECT_EQ(s.expired, 0) << "не выходил — не пропущен";
+    EXPECT_EQ(g.lives_left(), kDefaults.lives);
+}
+
+TEST(GameCue3D, WithoutOptionRandomStepsAreTheSame) {
+    // Признак — два шага генератора на выход, только с опцией.
+    for (const bool with : {false, true}) {
+        CountingRandom rng;
+        MeasureOptions o = peek_with_cue();
+        o.cue = with;
+        const Game g(o, rng, kT0);
+        EXPECT_EQ(rng.units, with ? 3 : 2) << (with ? "с опцией" : "без опции");
+        EXPECT_EQ(rng.betweens, with ? 3 : 2) << (with ? "с опцией" : "без опции");
+        EXPECT_EQ(g.enemies().front().cue_at.has_value(), with);
+    }
+}
+
 TEST(GamePeek, DashHitOnTheRunAndMissedRunIsExpired) {
     // Перебежка (D-66): выстрел в голову бегущему — попадание с реакцией от
     // показа; добежал до ящика не взятым — пропуск и минус жизнь.

@@ -448,12 +448,16 @@ void render_measures(Canvas& c, const core::Theme& theme, const core::Game& game
         row(core::trf("Точность: {}%", one_decimal(s.accuracy)));
         row(core::trf("Точность попадания: {}%", one_decimal(s.precision)));
         row(core::trf("Пропущено противников: {}", s.expired));
-        // Префайр (D-67): средний угол от прицела до головы в кадре показа.
-        if (o.prefire) {
+        // Префайр (D-67) и признаки (D-86): средний угол от прицела до
+        // головы в кадре показа; ложные признаки и выстрелы после них — из
+        // числа промахов.
+        if (o.prefire || o.cue) {
             const std::optional<double> aim = game.aim_angle();
             row(aim ? core::trf("Угол наводки: {:.1f}°", *aim)
                     : std::string(core::tr("Угол наводки: —")));
         }
+        if (o.cue)
+            row(core::trf("Ложных признаков: {}, выстрелов: {}", s.cue_false, s.cue_false_clicks));
     } else if (game.signal_stimulus()) {
         row(core::trf("Медиана реакции: {:.0f} мс", s.median_net_ms));
         row(core::trf("Средняя реакция: {:.0f} мс", s.avg_net_ms));

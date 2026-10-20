@@ -190,6 +190,9 @@ void Screens::game_event(const core::GameEvent& g, core::Stimulus stimulus, core
         case core::GameEventKind::Tone:
             if (replay) sound_.beep(core::kSignalBeep);
             break;
+        // Шаги признака 3D (D-86) — со стороны выхода; тоже признак: звучат
+        // и при «Звук: OFF», в замере и в реплее.
+        case core::GameEventKind::Cue: sound_.steps(g.pan); break;
         // Подрыв — итогом «ПОДРЫВ!» и звуком конца (D-48).
         case core::GameEventKind::Bomb:
         case core::GameEventKind::Expired: break;

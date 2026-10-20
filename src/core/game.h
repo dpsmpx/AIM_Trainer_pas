@@ -39,6 +39,7 @@ enum class GameEventKind : std::uint8_t {
     Tracked,  ///< цель засчитана наведением
     FalseStart,  ///< замер на цвет: щелчок раньше смены цвета — промах
     Tone,  ///< замер на звук (D-85): тон сигнала подан
+    Cue,  ///< 3D (D-86): признак перед выходом — тень и шаги со стороны pan
 };
 
 struct GameEvent {
@@ -52,6 +53,8 @@ struct GameEvent {
     Nanoseconds net = 0;
     int combo = 0;  ///< серия после события
     int score = 0;  ///< счёт после события
+    /// У признака 3D (D-86) — откуда шаги: −1 слева … +1 справа от взгляда.
+    double pan = 0.0;
 };
 
 /// Почему замер кончился.
@@ -168,12 +171,21 @@ public:
     [[nodiscard]] bool peek_stimulus() const { return options_.stimulus == Stimulus::Peek; }
     /// 3D: противник — его выход и когда показан кадр, где он виден впервые;
     /// waiting — честного выхода с места игрока не нашлось, противник ждёт
-    /// (Peek::idle) и пробует снова после новой паузы.
+    /// (Peek::idle) и пробует снова после новой паузы. Признаки (D-86): когда
+    /// тень и шаги, выход, о котором они, ложный ли (тогда никто не выходит:
+    /// peek — ожидание до конца окна) и прозвучал ли.
     struct Enemy3D {
         Peek peek;
         std::optional<Nanoseconds> shown;
         bool waiting = false;
+        std::optional<Nanoseconds> cue_at;
+        std::optional<Peek> cue_peek;
+        bool false_cue = false;
+        bool cue_sounded = false;
     };
+    /// Признак (D-86) у противника e в момент t: тень у края укрытия — от
+    /// признака до показа, у ложного — до конца его окна.
+    [[nodiscard]] bool cue_shown(const Enemy3D& e, Nanoseconds t) const;
     /// 3D: противники (до трёх, D-61); взгляд, место и тело игрока прошлого
     /// кадра (D-68).
     [[nodiscard]] const std::vector<Enemy3D>& enemies() const { return enemies_; }

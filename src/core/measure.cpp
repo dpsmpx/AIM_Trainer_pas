@@ -151,9 +151,10 @@ MeasureOptions normalized(const MeasureOptions& options) {
     }
     if (o.stimulus != Stimulus::Screen) {
         o.catch_trials = defaults.catch_trials;
-        o.cue = defaults.cue;
         o.choice = defaults.choice;
     }
+    // Подсказка у смены цвета, признаки — у 3D (D-86).
+    if (o.stimulus != Stimulus::Screen && o.stimulus != Stimulus::Peek) o.cue = defaults.cue;
     return o;
 }
 
@@ -199,7 +200,8 @@ std::vector<std::string> describe(const MeasureOptions& options) {
         lines.emplace_back(tr(o.choice == Buttons::Four ? "Кнопки: 4 по цвету сигнала"
                                                         : "Кнопки: по цвету сигнала"));
     if (o.catch_trials) lines.emplace_back(tr("Пустые пробы: да"));
-    if (o.cue) lines.emplace_back(tr("Подсказка: да"));
+    if (o.cue)
+        lines.emplace_back(tr(o.stimulus == Stimulus::Peek ? "Признаки: да" : "Подсказка: да"));
     if (o.stimulus == Stimulus::Peek) {
         lines.push_back(trf("Сцена: {}", tr(arena_text(o.arena))));
         if (o.arena == Arena::Yard) lines.push_back(trf("Дальность: {}", tr(range_text(o.range))));
@@ -250,6 +252,7 @@ std::string describe_short(const MeasureOptions& options) {
         if (o.dash != Dash::None) text += trf(", перебежка {}", tr(dash_text(o.dash)));
         if (o.moving) text += tr(", движение");
         if (o.prefire) text += tr(", префайр");
+        if (o.cue) text += tr(", признаки");
         text += trf(", {} мс", o.lifetime_ms);
         if (o.targets > 1) text += trf(", противников: {}", o.targets);
         if (!o.walking) text += tr(", без ходьбы");
@@ -336,8 +339,9 @@ bool option_applies(const MeasureOptions& o, OptionRow row) {
         case OptionRow::Buttons: return click || o.stimulus == Stimulus::Screen;
         case OptionRow::Bombs: return click;
         case OptionRow::Speedup: return (target || peek) && o.ending == Ending::Lives;
-        case OptionRow::Catch:
-        case OptionRow::Cue: return o.stimulus == Stimulus::Screen;
+        case OptionRow::Catch: return o.stimulus == Stimulus::Screen;
+        // Подсказка у смены цвета, признаки перед выходом — у 3D (D-86).
+        case OptionRow::Cue: return o.stimulus == Stimulus::Screen || peek;
     }
     return false;
 }
@@ -480,7 +484,7 @@ std::string_view option_label(const MeasureOptions& o, OptionRow row) {
         case OptionRow::Walking: return tr("Ходьба");
         case OptionRow::Prefire: return tr("Префайр");
         case OptionRow::Catch: return tr("Пустые пробы");
-        case OptionRow::Cue: return tr("Подсказка");
+        case OptionRow::Cue: return tr(o.stimulus == Stimulus::Peek ? "Признаки" : "Подсказка");
         case OptionRow::Ending: return tr("Окончание");
         case OptionRow::Amount: return tr(o.ending == Ending::Lives ? "Жизни" : "Время замера");
         case OptionRow::Speedup: return tr("Ускорение");

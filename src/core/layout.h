@@ -176,8 +176,8 @@ Rect help_track();
 
 // ---- Редактор сценария (D-65): имя и конструктор опций (D-37) ----
 inline constexpr int kConstructorW = 680;
-inline constexpr int kConstructorH = 560;
-inline constexpr int kConstructorRowH = 30;  ///< шаг строк опций
+inline constexpr int kConstructorH = 580;
+inline constexpr int kConstructorRowH = 26;  ///< шаг строк опций
 Rect constructor_panel();
 /// Поле имени сценария вверху панели.
 Rect editor_name();

@@ -13,6 +13,7 @@
 #include <SDL3/SDL.h>
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
@@ -745,13 +746,36 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         for (int i = 0; i < 3; ++i)
             tour.click(center(core::constructor_row(row(core::OptionRow::Range))));
         tour.click(center(core::constructor_row(row(core::OptionRow::Walking))));
+        // Признаки перед выходом (D-86): тень у ящика и шаги.
+        tour.click(center(core::constructor_row(row(core::OptionRow::Cue))));
         ASSERT_EQ(tour.menu().draft().range, core::Range::Far);
         ASSERT_FALSE(tour.menu().draft().walking);
+        ASSERT_TRUE(tour.menu().draft().cue);
         ASSERT_EQ(tour.menu().draft().targets, 3) << "три цели — три противника";
         tour.shot("constructor_yard_far");
         tour.click(center(core::editor_button(core::EditorButton::Start)));
         tour.wait(core::kCountdown);
         ASSERT_EQ(tour.flow().screen(), core::Screen::Game);
+        // Тень признака — снимок, как только появилась у кого-нибудь.
+        const auto cue_shown = [&] {
+            const core::Game& g = *tour.flow().game();
+            return std::ranges::any_of(g.enemies(), [&](const core::Game::Enemy3D& e) {
+                return g.cue_shown(e, tour.now());
+            });
+        };
+        for (int i = 0; i < 600 && !cue_shown(); ++i)
+            tour.frame();
+        ASSERT_TRUE(cue_shown());
+        // Взгляд — на угол ящика с тенью.
+        for (const core::Game::Enemy3D& e : tour.flow().game()->enemies()) {
+            if (!e.cue_peek || !tour.flow().game()->cue_shown(e, tour.now())) continue;
+            const core::Vec3 corner = e.cue_peek->exit_corner();
+            const core::View v =
+                core::view_at({corner.x, 0.0, corner.z}, tour.flow().game()->spot());
+            tour.move({v.yaw, v.pitch});
+            break;
+        }
+        tour.shot("custom_yard_cue");
         tour.play(core::ms(6'000));
         EXPECT_EQ(tour.flow().game()->enemies().size(), 3U);
         EXPECT_EQ(tour.flow().game()->spot(), core::Spot{}) << "без ходьбы — на месте";

@@ -249,6 +249,11 @@ inline constexpr double kDashRunSpeed = 5.5;
 inline constexpr double kDashKnifeSpeed = 6.4;
 inline constexpr double kDashSeenShare = 0.3;
 double dash_speed(Dash d);
+/// Тень признака (D-86) на полу: от угла укрытия наружу и перед ним, м;
+/// высота — чуть над полом.
+inline constexpr double kShadowOut = 0.7;
+inline constexpr double kShadowFront = 1.0;
+inline constexpr double kShadowHeight = 0.02;
 
 /// Глубина противника за ящиком c, м: прямо за ним, с зазором.
 constexpr double enemy_depth(const Crate& c) {
@@ -331,6 +336,10 @@ public:
     /// стены прохода или ящика со стороны выхода, ближний к игроку; низ и
     /// верх метки — от kBodyHeight до kHeadTop.
     [[nodiscard]] Vec3 exit_corner() const;
+    /// Признак (D-86): тень противника на полу — полоса вдоль края укрытия
+    /// со стороны выхода, шириной kShadowOut, от kShadowFront перед углом до
+    /// спины противника.
+    [[nodiscard]] Box shadow() const;
     /// Из at противник в момент t виден хоть одной точкой при каком-нибудь
     /// взгляде: его не закрывает сцена.
     [[nodiscard]] bool in_sight(Nanoseconds t, Spot at) const;

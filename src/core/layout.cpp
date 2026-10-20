@@ -237,19 +237,29 @@ Rect editor_name() {
     return {p.x1 + 16, p.y1 + 12, p.x2 - 16, p.y1 + 40};
 }
 
+namespace {
+
+// Заготовки — рядами по kPresetsPerRow; строки опций — под последним рядом:
+// встроенных больше восьми — рядов три.
+constexpr int kPresetsPerRow = 4;
+constexpr int kPresetRowH = 34;
+constexpr int kOptionsTop =
+    48 + (kPresetCount + kPresetsPerRow - 1) / kPresetsPerRow * kPresetRowH + 8;
+
+}  // namespace
+
 Rect constructor_preset(int i) {
     const Rect p = constructor_panel();
     constexpr int kGap = 6;
-    constexpr int kPerRow = 4;
-    constexpr int kChipW = (kConstructorW - 32 - (kPerRow - 1) * kGap) / kPerRow;
-    const int x = p.x1 + 16 + (i % kPerRow) * (kChipW + kGap);
-    const int y = p.y1 + 48 + (i / kPerRow) * 34;
+    constexpr int kChipW = (kConstructorW - 32 - (kPresetsPerRow - 1) * kGap) / kPresetsPerRow;
+    const int x = p.x1 + 16 + (i % kPresetsPerRow) * (kChipW + kGap);
+    const int y = p.y1 + 48 + (i / kPresetsPerRow) * kPresetRowH;
     return {x, y, x + kChipW, y + 28};
 }
 
 Rect constructor_row(int row) {
     const Rect p = constructor_panel();
-    const int y = p.y1 + 124 + row * kConstructorRowH;
+    const int y = p.y1 + kOptionsTop + row * kConstructorRowH;
     return {p.x1 + 16, y, p.x2 - 16, y + kConstructorRowH - 4};
 }
 
@@ -268,7 +278,7 @@ Rect editor_button(EditorButton b) {
     constexpr int kGap = 16;
     constexpr int kButton = (kConstructorW - 32 - 3 * kGap) / 4;
     const int x = p.x1 + 16 + static_cast<int>(b) * (kButton + kGap);
-    const int y = p.y1 + 124 + kShownRowsMax * kConstructorRowH + 6;
+    const int y = p.y1 + kOptionsTop + kShownRowsMax * kConstructorRowH + 6;
     return {x, y, x + kButton, y + 34};
 }
 
