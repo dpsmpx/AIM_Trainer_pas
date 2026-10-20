@@ -18,19 +18,130 @@ TEST(Constructor, RowsApplyLikeNormalized) {
         const auto row = static_cast<OptionRow>(r);
         const bool only_3d =
             row == OptionRow::Arena || row == OptionRow::Range || row == OptionRow::Walking;
-        EXPECT_EQ(option_applies(o, row), !only_3d) << "у цели со щелчком — все, кроме 3D";
+        const bool only_screen = row == OptionRow::Catch || row == OptionRow::Cue;
+        EXPECT_EQ(option_applies(o, row), !only_3d && !only_screen)
+            << "у цели со щелчком — все, кроме 3D и смены цвета";
     }
     o.action = Action::Hover;
     EXPECT_FALSE(option_applies(o, OptionRow::Buttons)) << "наведение — без кнопок";
     EXPECT_FALSE(option_applies(o, OptionRow::Bombs)) << "и без бомб";
     EXPECT_TRUE(option_applies(o, OptionRow::Moving));
     o.stimulus = Stimulus::Screen;
-    for (const OptionRow row :
-         {OptionRow::Action, OptionRow::Buttons, OptionRow::Moving, OptionRow::Appear,
-          OptionRow::Bombs, OptionRow::Size, OptionRow::Lifetime})
+    for (const OptionRow row : {OptionRow::Action, OptionRow::Moving, OptionRow::Appear,
+                                OptionRow::Bombs, OptionRow::Size, OptionRow::Lifetime})
         EXPECT_FALSE(option_applies(o, row)) << "смена цвета — без цели";
+    EXPECT_TRUE(option_applies(o, OptionRow::Buttons)) << "выбор кнопки (D-84)";
     EXPECT_TRUE(option_applies(o, OptionRow::Ending));
     EXPECT_TRUE(option_applies(o, OptionRow::Amount));
+}
+
+TEST(Constructor, CatchTrialsOnlyOnScreenKeyOnlyWhenOn) {
+    // Пустые пробы (D-83): строка — только у смены цвета, сразу под
+    // стимулом; в ключе — только когда включены: ключи прежних наборов те же.
+    MeasureOptions o = preset_options(0, {});
+    const std::string plain = options_key(o);
+    EXPECT_EQ(shown_rows(o),
+              (std::vector<OptionRow>{OptionRow::Stimulus, OptionRow::Buttons, OptionRow::Catch,
+                                      OptionRow::Cue, OptionRow::Ending, OptionRow::Amount}));
+    EXPECT_TRUE(option_toggles(OptionRow::Catch));
+    EXPECT_EQ(option_value(o, OptionRow::Catch), "нет");
+    toggle_option(o, OptionRow::Catch);
+    EXPECT_TRUE(o.catch_trials);
+    EXPECT_EQ(options_key(o), plain + ";catch");
+    EXPECT_FALSE(preset_index(o).has_value()) << "не «Реакция на цвет» — свой набор";
+    EXPECT_EQ(preset_like(o), 0);
+    EXPECT_EQ(describe(o).at(1), "Пустые пробы: да");
+    EXPECT_NE(describe_short(o).find("пустые пробы"), std::string::npos);
+    // У цели и 3D пустых проб нет: опция сбрасывается, ключ прежний.
+    for (const int preset : {1, 5}) {
+        MeasureOptions other = preset_options(preset, {});
+        const std::string key = options_key(other);
+        other.catch_trials = true;
+        EXPECT_FALSE(normalized(other).catch_trials);
+        EXPECT_EQ(options_key(other), key);
+        EXPECT_FALSE(option_applies(other, OptionRow::Catch));
+    }
+}
+
+TEST(Constructor, CueOnlyOnScreenKeyOnlyWhenOn) {
+    // Подсказка (D-86): строка — только у смены цвета, под пустыми пробами;
+    // в ключе — только когда включена, после пустых проб.
+    MeasureOptions o = preset_options(0, {});
+    const std::string plain = options_key(o);
+    EXPECT_TRUE(option_toggles(OptionRow::Cue));
+    EXPECT_EQ(option_value(o, OptionRow::Cue), "нет");
+    toggle_option(o, OptionRow::Cue);
+    EXPECT_TRUE(o.cue);
+    EXPECT_EQ(options_key(o), plain + ";cue");
+    EXPECT_FALSE(preset_index(o).has_value()) << "не «Реакция на цвет» — свой набор";
+    EXPECT_EQ(describe(o).at(1), "Подсказка: да");
+    EXPECT_NE(describe_short(o).find("подсказка"), std::string::npos);
+    toggle_option(o, OptionRow::Catch);
+    EXPECT_EQ(options_key(o), plain + ";catch;cue");
+    // У цели и 3D подсказки нет: опция сбрасывается, ключ прежний.
+    for (const int preset : {1, 5}) {
+        MeasureOptions other = preset_options(preset, {});
+        const std::string key = options_key(other);
+        other.cue = true;
+        EXPECT_FALSE(normalized(other).cue);
+        EXPECT_EQ(options_key(other), key);
+        EXPECT_FALSE(option_applies(other, OptionRow::Cue));
+    }
+}
+
+TEST(Constructor, ChoiceOnlyOnScreenKeyOnlyWhenOn) {
+    // Выбор кнопки (D-84): «Кнопки» у смены цвета — своё поле choice, по
+    // кругу «любая», по цвету, 4 по цвету; в ключе — только не «любая».
+    MeasureOptions o = preset_options(0, {});
+    const std::string plain = options_key(o);
+    EXPECT_EQ(option_value(o, OptionRow::Buttons), "любая");
+    toggle_option(o, OptionRow::Buttons);
+    EXPECT_EQ(o.choice, Buttons::Two);
+    EXPECT_EQ(o.buttons, Buttons::Left) << "кнопки цели не тронуты";
+    EXPECT_EQ(option_value(o, OptionRow::Buttons), "по цвету сигнала");
+    EXPECT_EQ(options_key(o), plain + ";choice=color");
+    EXPECT_EQ(describe(o).at(1), "Кнопки: по цвету сигнала");
+    EXPECT_NE(describe_short(o).find("по цвету"), std::string::npos);
+    EXPECT_EQ(target_rules(o).colors, 2);
+    EXPECT_FALSE(preset_index(o).has_value());
+    EXPECT_EQ(preset_like(o), 0);
+    toggle_option(o, OptionRow::Buttons);
+    EXPECT_EQ(options_key(o), plain + ";choice=color4");
+    EXPECT_EQ(target_rules(o).colors, 4);
+    toggle_option(o, OptionRow::Buttons);
+    EXPECT_EQ(o.choice, Buttons::Left);
+    // Скрытые кнопки цели у смены цвета (сценарий из «Двух кнопок») ни
+    // ключ, ни замер не меняют.
+    o.buttons = Buttons::Two;
+    EXPECT_EQ(options_key(o), plain);
+    EXPECT_EQ(target_rules(o).colors, 1);
+    // У цели и 3D выбора нет: опция сбрасывается, ключ прежний.
+    for (const int preset : {1, 5}) {
+        MeasureOptions other = preset_options(preset, {});
+        const std::string key = options_key(other);
+        other.choice = Buttons::Four;
+        EXPECT_EQ(normalized(other).choice, Buttons::Left);
+        EXPECT_EQ(options_key(other), key);
+    }
+}
+
+TEST(Constructor, SoundIsSignalWithoutTargetOptions) {
+    // Звук (D-85): только окончание; опции цели и смены цвета сброшены.
+    MeasureOptions o = preset_options(7, {});
+    EXPECT_EQ(o.stimulus, Stimulus::Sound);
+    EXPECT_EQ(options_key(o), "sound;time=60");
+    EXPECT_EQ(preset_like(o), 7);
+    EXPECT_EQ(describe(o).at(0), "Стимул: звук");
+    EXPECT_EQ(describe_short(o), "звук, 60 с");
+    EXPECT_EQ(option_value(o, OptionRow::Stimulus), "звук");
+    o.cue = true;
+    o.catch_trials = true;
+    o.choice = Buttons::Two;
+    o.buttons = Buttons::Four;
+    o.target_size = 70;
+    EXPECT_EQ(options_key(o), "sound;time=60");
+    EXPECT_EQ(normalized(o), normalized(preset_options(7, {})));
+    EXPECT_TRUE(is_signal(Stimulus::Sound));
 }
 
 TEST(Constructor, PeekRowsAndShownOrder) {
@@ -105,6 +216,8 @@ TEST(Constructor, TogglesFlipAndKeepTheRest) {
     EXPECT_EQ(o.stimulus, Stimulus::Screen);
     toggle_option(o, OptionRow::Stimulus);
     EXPECT_EQ(o.stimulus, Stimulus::Peek) << "третье значение — 3D (D-58)";
+    toggle_option(o, OptionRow::Stimulus);
+    EXPECT_EQ(o.stimulus, Stimulus::Sound) << "четвёртое — звук (D-85)";
     toggle_option(o, OptionRow::Stimulus);
     EXPECT_EQ(o.stimulus, Stimulus::Target);
     EXPECT_EQ(o.target_size, 30) << "опции цели не теряются, пока стимул — цвет";

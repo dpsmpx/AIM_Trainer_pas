@@ -47,7 +47,10 @@ TEST(ProfileFile, WriteThenReadKeepsEverything) {
                                        .speedup = true,
                                        .arena = Arena::Yard,
                                        .range = Range::Far,
-                                       .walking = false},
+                                       .walking = false,
+                                       .catch_trials = true,
+                                       .cue = true,
+                                       .choice = Buttons::Four},
                            .builtin = {}});
     p.selected = 6;
     const std::string text = write_profile(p, "\r\n");
@@ -77,6 +80,20 @@ TEST(ProfileFile, EmptyListStaysEmpty) {
     EXPECT_TRUE(loaded.reset_fields.empty());
 }
 
+TEST(ProfileFile, SoundBuiltinComesToOldProfiles) {
+    // Профиль версии до звука (D-85): «Реакция на звук» — в конце списка.
+    const std::string text = std::string(kProfileVersionLine) +
+                             "\nbuiltins=color,classic,dual,tracking,flick,peek,range\n"
+                             "scenarios=1\nselected=1\n"
+                             "scenario.1.name=Классика\nscenario.1.builtin=classic\n";
+    const LoadedProfile loaded = read_profile(text);
+    const std::vector<Scenario>& list = loaded.profile.scenarios;
+    ASSERT_EQ(list.size(), 2U);
+    EXPECT_EQ(list.back(), builtin_scenario(7));
+    EXPECT_EQ(list.back().name, "Реакция на звук");
+    EXPECT_NE(write_profile(loaded.profile, "\n").find("builtin=sound"), std::string::npos);
+}
+
 TEST(ProfileFile, BuiltinsUnknownToWriterAreAppended) {
     // Файл программы, знавшей два встроенных: остальные — новые, в конец;
     // «Реакцию на цвет» игрок удалил — она не возвращается.
@@ -98,7 +115,7 @@ TEST(ProfileFile, BadScenarioValuesAreReset) {
                              "\nscenarios=3\nselected=9\n"
                              "scenario.1.name=\nscenario.1.builtin=flick\n"
                              "scenario.2.name=Мой\nscenario.2.builtin=laser\nscenario.2.size=500\n"
-                             "scenario.2.stimulus=sound\nscenario.2.lives=7\n"
+                             "scenario.2.stimulus=noise\nscenario.2.lives=7\n"
                              "scenario.4.name=Лишний\nscenario.0.name=Ноль\n";
     const LoadedProfile loaded = read_profile(text);
     const std::vector<Scenario>& list = loaded.profile.scenarios;
@@ -262,9 +279,13 @@ TEST(ProfileFile, NamesAndAppState) {
     EXPECT_EQ(profile_file_name(2), "profile2.ini");
     EXPECT_EQ(runs_file_name(3), "profile3_runs.csv");
     EXPECT_EQ(corrupt_backup_file_name(1), "profile1_corrupt_backup.txt");
-    EXPECT_EQ(read_app_state(
-                  write_app_state({.last_profile = 3, .data_dir = {}, .window = {}, .language = {}},
-                                  "\r\n"))
+    EXPECT_EQ(read_app_state(write_app_state({.last_profile = 3,
+                                              .data_dir = {},
+                                              .window = {},
+                                              .language = {},
+                                              .hardware = {},
+                                              .hardware_selected = 0},
+                                             "\r\n"))
                   .last_profile,
               3);
     EXPECT_EQ(read_app_state("LastProfile=9\n").last_profile, 1);
@@ -273,14 +294,23 @@ TEST(ProfileFile, NamesAndAppState) {
 
 TEST(ProfileFile, AppStateKeepsChosenFolder) {
     // Путь с пробелами, кириллицей и «=» — как есть (D-33).
-    const AppState state{
-        .last_profile = 2, .data_dir = "D:\\Мои игры\\a=b\\", .window = {}, .language = {}};
+    const AppState state{.last_profile = 2,
+                         .data_dir = "D:\\Мои игры\\a=b\\",
+                         .window = {},
+                         .language = {},
+                         .hardware = {},
+                         .hardware_selected = 0};
     const AppState read = read_app_state(write_app_state(state, "\r\n"));
     EXPECT_EQ(read.last_profile, 2);
     EXPECT_EQ(read.data_dir, state.data_dir);
-    EXPECT_EQ(
-        write_app_state({.last_profile = 1, .data_dir = {}, .window = {}, .language = {}}, "\n"),
-        "[App]\nLastProfile=1\n")
+    EXPECT_EQ(write_app_state({.last_profile = 1,
+                               .data_dir = {},
+                               .window = {},
+                               .language = {},
+                               .hardware = {},
+                               .hardware_selected = 0},
+                              "\n"),
+              "[App]\nLastProfile=1\n")
         << "без выбранной папки — без строки DataDir";
 }
 
@@ -291,7 +321,9 @@ TEST(ProfileFile, AppStateKeepsWindow) {
                          .window = WindowState{.window = {.x = -1500, .y = 40, .w = 1280, .h = 720},
                                                .maximized = false,
                                                .fullscreen = true},
-                         .language = {}};
+                         .language = {},
+                         .hardware = {},
+                         .hardware_selected = 0};
     EXPECT_EQ(read_app_state(write_app_state(state, "\r\n")), state);
     // Без одного из чисел, с нулевым или огромным размером — окна нет.
     EXPECT_FALSE(read_app_state("WindowX=1\nWindowY=2\nWindowWidth=800\n").window);
@@ -308,6 +340,40 @@ TEST(ProfileFile, AppStateKeepsWindow) {
     EXPECT_FALSE(w.maximized);
     EXPECT_FALSE(w.fullscreen);
     EXPECT_EQ(plain.last_profile, 3);
+}
+
+TEST(ProfileFile, AppStateKeepsHardwareSets) {
+    // Наборы оборудования (D-89) — у компьютера, в aim_trainer.ini.
+    AppState state;
+    state.hardware = {{.name = "Монитор + мышь",
+                       .monitor_ms = 6.5,
+                       .mouse_ms = 2.0,
+                       .method = HardwareMethod::Numbers,
+                       .date = {.year = 2026, .month = 10, .day = 20}},
+                      {.name = "Ноутбук",
+                       .monitor_ms = 0.0,
+                       .mouse_ms = 1.5,
+                       .method = HardwareMethod::Numbers,
+                       .date = {.year = 2026, .month = 10, .day = 21}}};
+    state.hardware_selected = 2;
+    const std::string text = write_app_state(state, "\r\n");
+    EXPECT_NE(text.find("Hardware.1.Name=Монитор + мышь\r\n"), std::string::npos) << text;
+    EXPECT_NE(text.find("Hardware.2.Date=2026-10-21\r\n"), std::string::npos);
+    EXPECT_NE(text.find("HardwareSelected=2\r\n"), std::string::npos);
+    EXPECT_EQ(read_app_state(text), state);
+    // Без имени — не набор, номер выбранного — за набором; поправки — в
+    // границах на шаге; выбранный вне списка — без поправки.
+    const AppState odd = read_app_state(
+        "Hardware.1.MonitorMs=5\nHardware.3.Name=Мой\nHardware.3.MonitorMs=999\n"
+        "Hardware.3.MouseMs=1.26\nHardware.3.Date=2026-13-01\nHardware.9.Name=Лишний\n"
+        "HardwareSelected=3\n");
+    ASSERT_EQ(odd.hardware.size(), 1U);
+    EXPECT_EQ(odd.hardware[0].name, "Мой");
+    EXPECT_DOUBLE_EQ(odd.hardware[0].monitor_ms, kMaxMonitorMs);
+    EXPECT_DOUBLE_EQ(odd.hardware[0].mouse_ms, 1.5);
+    EXPECT_EQ(odd.hardware[0].date, LocalTime{}) << "дата вне смысла — по умолчанию";
+    EXPECT_EQ(odd.hardware_selected, 1);
+    EXPECT_EQ(read_app_state("Hardware.1.Name=A\nHardwareSelected=4\n").hardware_selected, 0);
 }
 
 TEST(ProfileFile, AppStateKeepsLanguage) {

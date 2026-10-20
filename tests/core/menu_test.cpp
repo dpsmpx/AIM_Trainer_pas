@@ -233,6 +233,10 @@ TEST_F(MenuTest, PencilOpensEditorRowsChangeOnlyDraft) {
     menu_.click(click_at(center(constructor_row(row(OptionRow::Walking)))));
     EXPECT_FALSE(menu_.draft().walking);
     menu_.click(click_at(center(constructor_row(row(OptionRow::Stimulus)))));
+    EXPECT_EQ(menu_.draft().stimulus, Stimulus::Sound) << "четвёртый — звук (D-85)";
+    EXPECT_EQ(shown_rows(menu_.draft()),
+              (std::vector<OptionRow>{OptionRow::Stimulus, OptionRow::Ending, OptionRow::Amount}));
+    menu_.click(click_at(center(constructor_row(row(OptionRow::Stimulus)))));
     EXPECT_EQ(menu_.draft().stimulus, Stimulus::Target);
     // Правки — только в редакторе: список и файл — по «Сохранить».
     EXPECT_EQ(profile_.scenarios[1], builtin_scenario(1));
@@ -360,13 +364,13 @@ TEST_F(MenuTest, DeleteAsksPlateEnterDeletesEscAndClickKeep) {
 }
 
 TEST_F(MenuTest, DeletingLastSelectsPrevious) {
-    const int last = new_row(profile_) - 1;  // «Дальность»
+    const int last = new_row(profile_) - 1;  // «Реакция на звук»
     menu_.click(click_at(center(menu_row_edit(last, kLater))));
     menu_.click(click_at(center(editor_button(EditorButton::Delete))));
     menu_.key({.key = Key::Enter, .time = kLater});
     EXPECT_EQ(menu_.selected(), last - 1) << "не «Новый сценарий», а сценарий перед ним";
     EXPECT_EQ(profile_.selected, last - 1);
-    EXPECT_EQ(profile_.scenarios.back().name, "Выглядывание");
+    EXPECT_EQ(profile_.scenarios.back().name, "Дальность");
 }
 
 TEST_F(MenuTest, EmptyListShowsOnlyNewRow) {
@@ -382,7 +386,7 @@ TEST_F(MenuTest, EmptyListShowsOnlyNewRow) {
 TEST_F(MenuTest, LongListScrollsByWheelKeysAndBar) {
     for (int i = 0; i < 10; ++i)
         profile_.scenarios.push_back(builtin_scenario(1));
-    const int rows = new_row(profile_) + 1;  // 18
+    const int rows = new_row(profile_) + 1;  // 19
     const int max = rows - kMenuRows;
     menu_.wheel({.y = -2, .time = kLater});
     EXPECT_EQ(menu_.list_scroll(), 2);
@@ -576,6 +580,45 @@ TEST_F(MenuTest, HoverDoesNotHighlightUnderPanel) {
     menu_.hover(center(menu_row(3, kLater)), kLater);
     EXPECT_EQ(menu_.hovered(), std::nullopt) << "под панелью строки не подсвечиваются";
     EXPECT_EQ(menu_.selected(), 1);
+}
+
+TEST_F(MenuTest, CalibrationEntersNumbersAndSavesHardwareSet) {
+    // Калибровка (D-89): «Калибровка» в настройках — панель ввода чисел;
+    // набор по кругу листает программа: наборы — у компьютера.
+    menu_.click(click_at(center(mini_button(MiniButton::Settings))));
+    menu_.click(click_at(center(settings_hardware_cycle())));
+    EXPECT_EQ(count<NextHardware>(menu_.take_requests()), 1);
+    menu_.click(click_at(center(settings_hardware_calibrate())));
+    ASSERT_EQ(menu_.panel(), Panel::Calibration);
+    EXPECT_TRUE(menu_.wants_text());
+    EXPECT_FALSE(menu_.can_save_hardware()) << "без имени — нельзя";
+    menu_.click(click_at(center(calibration_button(CalibrationButton::Save))));
+    EXPECT_EQ(menu_.panel(), Panel::Calibration);
+    menu_.text({.text = "LG, G Pro", .time = kLater});
+    for (int i = 0; i < 13; ++i)
+        menu_.click(click_at(center(calibration_plus(kCalibrationMonitor))));
+    menu_.click(click_at(center(calibration_minus(kCalibrationMonitor))));
+    menu_.click(click_at(center(calibration_plus(kCalibrationMouse))));
+    menu_.click(click_at(center(calibration_minus(kCalibrationMouse))));
+    menu_.click(click_at(center(calibration_minus(kCalibrationMouse))));
+    EXPECT_DOUBLE_EQ(menu_.calibration().monitor_ms, 6.0);
+    EXPECT_DOUBLE_EQ(menu_.calibration().mouse_ms, 0.0) << "не меньше нуля";
+    menu_.click(click_at({5, 5}));
+    EXPECT_EQ(menu_.panel(), Panel::Calibration) << "мимо панели — набранное не теряется";
+    menu_.key({.key = Key::Enter, .time = kLater});
+    std::vector<MenuRequest> requests = menu_.take_requests();
+    ASSERT_EQ(requests.size(), 1U);
+    const auto* saved = std::get_if<SaveHardware>(&requests.front());
+    ASSERT_NE(saved, nullptr);
+    EXPECT_EQ(saved->set.name, "LG  G Pro") << "имя — для файлов, без запятых";
+    EXPECT_DOUBLE_EQ(saved->set.monitor_ms, 6.0);
+    EXPECT_EQ(menu_.panel(), Panel::Settings);
+    // Esc — назад к настройкам без записи; новая калибровка — с чистого листа.
+    menu_.click(click_at(center(settings_hardware_calibrate())));
+    EXPECT_TRUE(menu_.calibration().name.empty());
+    menu_.key({.key = Key::Escape, .time = kLater});
+    EXPECT_EQ(menu_.panel(), Panel::Settings);
+    EXPECT_TRUE(menu_.take_requests().empty());
 }
 
 TEST_F(MenuTest, SettingsStepToggleResetAndClose) {

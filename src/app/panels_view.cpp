@@ -137,7 +137,7 @@ std::string fit_path(Canvas& c, std::string_view prefix, std::string_view path, 
 }
 
 void render_settings(Canvas& c, const core::Theme& th, const core::Profile& profile,
-                     std::string_view folder) {
+                     std::string_view folder, const std::optional<core::HardwareSet>& hardware) {
     const core::Settings& s = profile.settings;
     const Rect p = core::settings_panel();
     panel_back(c, th, p);
@@ -191,11 +191,91 @@ void render_settings(Canvas& c, const core::Theme& th, const core::Profile& prof
     toggle(core::kSettingsBuiltinsRow,
            missing > 0 ? core::trf("Вернуть встроенные сценарии: нет {}", missing)
                        : std::string(core::tr("Вернуть встроенные сценарии: все в списке")));
+    // «Оборудование» — набор по кругу, «Калибровка» — новый набор (D-89).
+    const Rect hw = core::settings_hardware_cycle();
+    c.fill_round_rect(hw, 8, 8, th.row);
+    const std::string_view hw_label = core::tr("Оборудование: ");
+    c.pair_centered(
+        hw,
+        std::string(hw_label) + fit_text(c, hardware ? hardware->name : core::tr("без поправки"),
+                                         hw.x2 - hw.x1 - 16 - c.text_width(hw_label, kText)),
+        kText, th.label, th.text);
+    const Rect calibrate = core::settings_hardware_calibrate();
+    c.fill_round_rect(calibrate, 8, 8, th.control);
+    c.text_centered(calibrate, core::tr("Калибровка"), kText, th.text);
 
     const Rect reset = core::settings_reset();
     c.fill_round_rect(reset, 8, 8, th.control);
     c.text_centered(reset, core::tr("Сбросить"), kText, th.text);
     panel_footer(c, th, p, "Клик вне панели — закрыть");
+}
+
+namespace {
+
+// Подсказки калибровки (D-89): какое число брать из обзоров, чтобы не
+// вычесть то, что программа вычитает сама (D-75), — при сомнении меньше.
+constexpr std::array<std::string_view, core::kCalibrationHintLines> kMonitorHint{
+    "Число — из обзора монитора с замером задержки (TFTCentral,",
+    "Monitors Unboxed, RTINGS) на твоей частоте: обработка сигнала",
+    "плюс половина отклика G2G. Дана только общая задержка (input",
+    "lag) — вычти полпериода обновления: при 144 Гц — 3,5 мс.",
+    "Развёртку программа вычтет сама; сомневаешься — бери меньше.",
+};
+constexpr std::array<std::string_view, core::kCalibrationHintLines> kMouseHint{
+    "Число — из обзора мыши с замером: задержка щелчка (click",
+    "latency). Опрос USB программа вычитает сама — вычти из числа",
+    "полпериода опроса: 1000 Гц — 0,5 мс, 4000 Гц — 0,13 мс.",
+    "Не знаешь числа — оставь 0: поправка не больше известного.",
+    "Набор — монитор и мышь вместе; выбор — в настройках.",
+};
+
+}  // namespace
+
+void render_calibration(Canvas& c, const core::Theme& th, const core::Menu& menu) {
+    const Rect p = core::calibration_panel();
+    panel_back(c, th, p);
+    panel_title(c, th, p, 8, "Калибровка: ввод чисел");
+    const core::HardwareSet& set = menu.calibration();
+    // Имя набора — поле: набирается сразу, курсор — за последним знаком.
+    const Rect field = core::calibration_name();
+    c.fill_round_rect(field, 8, 8, th.row);
+    c.stroke_round_rect(field, 8, 8, {.color = th.accent});
+    const std::string_view label = core::tr("Набор: ");
+    const int ty = field.y1 + (field.y2 - field.y1 - c.line_height(kText)) / 2;
+    c.text(field.x1 + 12, ty, label, kText, th.label);
+    const int name_x = field.x1 + 12 + c.text_width(label, kText);
+    c.text(name_x, ty, set.name, kTextBold, th.text);
+    const int caret = name_x + c.text_width(set.name, kTextBold) + 1;
+    c.fill_rect(caret, field.y1 + 6, caret + 2, field.y2 - 6, th.accent);
+    if (set.name.empty())
+        c.text(caret + 8, ty, core::tr("например: монитор + мышь"), kText, th.text_dim);
+
+    const auto row = [&](int i, const std::string& text, const std::string& widest,
+                         const std::array<std::string_view, core::kCalibrationHintLines>& hint) {
+        const Rect r = core::calibration_row(i);
+        c.fill_round_rect(r, 8, 8, th.row);
+        c.pair_centered(r.x1 + 12, r.y1, core::calibration_minus(i).x1 - 12, r.y2, text, kText,
+                        th.label, th.text, widest);
+        steppers(c, th, core::calibration_minus(i), core::calibration_plus(i));
+        const int y = core::calibration_hint_y(i);
+        for (int k = 0; k < core::kCalibrationHintLines; ++k)
+            c.text_centered(r.x1, y + k * core::kCalibrationHintH, r.x2,
+                            y + (k + 1) * core::kCalibrationHintH,
+                            core::tr(hint.at(static_cast<std::size_t>(k))), kText, th.text_dim);
+    };
+    row(core::kCalibrationMonitor, core::trf("Монитор: {:.1f} мс", set.monitor_ms),
+        core::trf("Монитор: {:.1f} мс", core::kMaxMonitorMs), kMonitorHint);
+    row(core::kCalibrationMouse, core::trf("Мышь: {:.1f} мс", set.mouse_ms),
+        core::trf("Мышь: {:.1f} мс", core::kMaxMouseMs), kMouseHint);
+
+    const Rect save = core::calibration_button(core::CalibrationButton::Save);
+    c.fill_round_rect(save, 8, 8, menu.can_save_hardware() ? th.button : th.control);
+    c.text_centered(save, core::tr("Сохранить набор"), kTextBold,
+                    menu.can_save_hardware() ? th.button_text : th.text_dim);
+    const Rect cancel = core::calibration_button(core::CalibrationButton::Cancel);
+    c.fill_round_rect(cancel, 8, 8, th.control);
+    c.text_centered(cancel, core::tr("Отмена"), kTextBold, th.text);
+    panel_footer(c, th, p, "Enter — сохранить · Esc — назад");
 }
 
 void render_theme_editor(Canvas& c, const core::Theme& th, const core::ThemeEditor& e) {
@@ -436,12 +516,25 @@ void render_history(Canvas& c, const core::Theme& th, const core::Profile& profi
         if (g.options.stimulus == core::Stimulus::Peek) {
             text += core::trf("{:.0f} мс, промахов {}", g.median_net_ms, g.misses);
         } else if (core::lower_is_better(g.options)) {
-            text += core::trf("{:.0f} мс, фальстартов {}", g.median_net_ms, g.misses);
+            text +=
+                core::trf("{:.0f} мс, фальстартов {}", g.median_net_ms, g.misses - g.choice_errors);
+            // Ошибки выбора кнопки (D-84).
+            if (g.options.choice != core::Buttons::Left)
+                text += core::trf(", ошибок выбора {}", g.choice_errors);
+            // Пустые пробы (D-83): сколько их было и щелчков в них.
+            if (g.options.catch_trials)
+                text += core::trf(", пустых {} (щелчков {})", g.catch_trials, g.catch_clicks);
+            // Ложные подсказки (D-86).
+            if (g.options.cue)
+                text += core::trf(", ложных {} (щелчков {})", g.cue_false, g.cue_false_clicks);
         } else {
             text += core::trf("{} очков, {}%, {:.0f} мс", g.score, one_decimal(g.accuracy),
                               g.avg_net_ms);
         }
         if (g.hits > 0 && !core::deducted(g)) text += core::tr(" · без вычета");
+        // Поправка набора оборудования (D-89).
+        if (g.correction_ms > 0.0)
+            text += core::trf(" · поправка −{} мс", one_decimal(g.correction_ms));
         // Поле замера — если не 800×600 (D-52).
         if (g.field != core::Field{}) text += core::trf(" · поле {}×{}", g.field.w, g.field.h);
         c.text_centered(row.x1, row.y1, row.x2, row.y1 + 19, fit_text(c, text, row.x2 - row.x1),

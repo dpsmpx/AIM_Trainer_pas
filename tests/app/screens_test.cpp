@@ -111,6 +111,12 @@ public:
         flow_.input(inputs_, now_);
         inputs_.clear();
         flow_.update(now_, mouse_, walk_);
+        // Замер на звук (D-85): тон — в кадре, где пора, забран — через 5 мс,
+        // как у программы (App::frame).
+        if (flow_.tone_due()) {
+            flow_.tone_played(now_);
+            flow_.tone_output(now_, now_ + core::ms(5));
+        }
         screens_.after_update(flow_, mouse_, now_);
         if (draw) screens_.render(flow_, mouse_, 60, now_);
         flow_.frame_presented(now_, now_ + core::ms(1));
@@ -174,7 +180,8 @@ public:
             if (g.peek_stimulus()) {
                 // 3D (D-58, D-61): «курсор» — взгляд на голову вышедшего
                 // противника, выстрел — раз в 240 мс, когда он показан; первые
-                // полсекунды бот идёт вперёд (D-60).
+                // полсекунды бот идёт вперёд и прыгает (D-60, D-68), потом
+                // полсекунды сидит.
                 bool shown = false;
                 for (const core::Game::Enemy3D& e : g.enemies()) {
                     if (!e.peek.present(now_)) continue;
@@ -184,13 +191,15 @@ public:
                     shown = e.shown.has_value();
                     break;
                 }
-                walk_ = t < core::ms(500) ? core::kWalkForward : 0;
+                walk_ = t < core::ms(500)    ? core::kWalkForward | core::kWalkJump
+                        : t < core::ms(1000) ? core::kWalkCrouch
+                                             : 0;
                 if (shown && t % core::ms(240) < kFrame)
                     inputs_.emplace_back(core::ClickInput{.position = mouse_, .time = now_});
                 frame(kFrame, t % (kFrame * 6) == 0);
                 continue;
             }
-            if (g.screen_stimulus()) {
+            if (g.signal_stimulus()) {
                 if (!false_start) {
                     false_start = true;
                     inputs_.emplace_back(core::ClickInput{.position = {400, 300}, .time = now_});
@@ -226,6 +235,7 @@ public:
     core::Profile& profile() { return profile_; }
     core::Flow& flow() { return flow_; }
     [[nodiscard]] const core::Menu& menu() const { return menu_; }
+    [[nodiscard]] Nanoseconds now() const { return now_; }
     Screens& screens() { return screens_; }
 
 private:
@@ -369,6 +379,45 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         tour.shot("constructor");
         tour.click(center(core::constructor_row(row(core::OptionRow::Stimulus))));
         tour.shot("constructor_screen");
+        // Пустые пробы (D-83) и подсказка (D-86): строки у смены цвета; замер
+        // и итог со строками пустых проб и ложных подсказок; после замера
+        // редактор открыт с теми же опциями.
+        tour.click(center(core::constructor_row(row(core::OptionRow::Catch))));
+        ASSERT_TRUE(tour.menu().draft().catch_trials);
+        tour.click(center(core::constructor_row(row(core::OptionRow::Cue))));
+        ASSERT_TRUE(tour.menu().draft().cue);
+        // И выбор кнопки (D-84): «Кнопки» — по цвету сигнала.
+        tour.click(center(core::constructor_row(row(core::OptionRow::Buttons))));
+        ASSERT_EQ(tour.menu().draft().choice, core::Buttons::Two);
+        tour.shot("constructor_screen_catch");
+        tour.click(center(core::editor_button(core::EditorButton::Start)));
+        tour.wait(core::kCountdown);
+        ASSERT_EQ(tour.flow().screen(), core::Screen::Game);
+        // Рамка подсказки — снимок, как только загорелась.
+        for (int i = 0; i < 600 && !tour.flow().game()->cue_lit(tour.now()); ++i)
+            tour.frame();
+        ASSERT_TRUE(tour.flow().game()->cue_lit(tour.now()));
+        tour.shot("custom_cue_game");
+        // Сигнал выбора — цветом кнопки и с её меткой.
+        for (int i = 0; i < 600 && !tour.flow().game()->signal_lit(tour.now()); ++i)
+            tour.frame();
+        ASSERT_TRUE(tour.flow().game()->signal_lit(tour.now()));
+        tour.shot("custom_choice_game");
+        tour.play(core::ms(8'000));
+        tour.key(core::Key::Escape);
+        tour.wait(core::kResultButtonsDelay);
+        tour.shot("custom_catch_over");
+        tour.wait(core::kResultButtonsDelay);
+        tour.click(
+            center(core::result_button(core::ResultButton::Menu, tour.flow().replay_offered())));
+        ASSERT_EQ(tour.menu().panel(), core::Panel::Constructor);
+        tour.click(center(core::constructor_row(row(core::OptionRow::Catch))));
+        ASSERT_FALSE(tour.menu().draft().catch_trials);
+        tour.click(center(core::constructor_row(row(core::OptionRow::Cue))));
+        ASSERT_FALSE(tour.menu().draft().cue);
+        tour.click(center(core::constructor_row(row(core::OptionRow::Buttons))));
+        tour.click(center(core::constructor_row(row(core::OptionRow::Buttons))));
+        ASSERT_EQ(tour.menu().draft().choice, core::Buttons::Left);
         tour.click(center(core::constructor_row(row(core::OptionRow::Stimulus))));
         tour.shot("constructor_peek");
         tour.click(center(core::constructor_row(row(core::OptionRow::Arena))));
@@ -376,6 +425,7 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         tour.shot("constructor_yard");
         tour.key(core::Key::Escape);
         // «✎» у «Классики» — её редактор; «Удалить» — плашка, Esc — оставить.
+        tour.wait(core::ms(900));  // после замера меню въезжает заново
         tour.click(center(core::menu_row_edit(1, core::ms(10'000))));
         ASSERT_EQ(tour.menu().editing(), 1);
         tour.shot("editor_classic");
@@ -466,6 +516,26 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         const std::string custom = core::trf("Своя {}", 1);
         EXPECT_EQ(tour.profile().settings.theme, custom);
         EXPECT_TRUE(platform::Storage(dir + "themes/").exists(custom + ".ini"));
+        tour.key(core::Key::Escape);
+        // Калибровка (D-89): ввод чисел — новый набор, он выбран; дальше
+        // замеры — с поправкой.
+        for (int i = 0; i < 3 && tour.menu().panel() != core::Panel::None; ++i)
+            tour.key(core::Key::Escape);
+        tour.click(center(core::mini_button(core::MiniButton::Settings)));
+        tour.click(center(core::settings_hardware_calibrate()));
+        ASSERT_EQ(tour.menu().panel(), core::Panel::Calibration);
+        tour.shot("calibration_empty");
+        tour.type("LG 27GN800 + G Pro");
+        for (int i = 0; i < 13; ++i)
+            tour.click(center(core::calibration_plus(core::kCalibrationMonitor)));
+        for (int i = 0; i < 3; ++i)
+            tour.click(center(core::calibration_plus(core::kCalibrationMouse)));
+        tour.shot("calibration");
+        tour.click(center(core::calibration_button(core::CalibrationButton::Save)));
+        ASSERT_EQ(tour.menu().panel(), core::Panel::Settings);
+        tour.frame();  // уведомление «Набор … записан и выбран»
+        tour.wait(core::ms(400));
+        tour.shot("settings_hardware");
         tour.key(core::Key::Escape);
 
         // Свой сценарий с четырьмя кнопками (D-55): подсказка — четыре

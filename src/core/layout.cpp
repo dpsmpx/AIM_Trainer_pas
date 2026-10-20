@@ -86,6 +86,58 @@ Rect settings_theme_cycle() {
     return {t.x1, t.y1, settings_theme_edit().x1 - 8, t.y2};
 }
 
+Rect settings_hardware_calibrate() {
+    const Rect t = settings_toggle(kSettingsHardwareRow);
+    return {t.x2 - 120, t.y1, t.x2, t.y2};
+}
+
+Rect settings_hardware_cycle() {
+    const Rect t = settings_toggle(kSettingsHardwareRow);
+    return {t.x1, t.y1, settings_hardware_calibrate().x1 - 8, t.y2};
+}
+
+Rect calibration_panel() {
+    const int x = (kW - kCalibrationW) / 2;
+    const int y = (kH - kCalibrationH) / 2;
+    return {x, y, x + kCalibrationW, y + kCalibrationH};
+}
+
+Rect calibration_name() {
+    const Rect p = calibration_panel();
+    return {p.x1 + 16, p.y1 + 48, p.x2 - 16, p.y1 + 76};
+}
+
+Rect calibration_row(int i) {
+    const Rect p = calibration_panel();
+    // Строка, под ней — подсказка, затем следующая строка.
+    const int y = p.y1 + 92 + i * (36 + kCalibrationHintLines * kCalibrationHintH + 12);
+    return {p.x1 + 16, y, p.x2 - 16, y + 30};
+}
+
+Rect calibration_minus(int i) {
+    const Rect r = calibration_row(i);
+    return {r.x2 - 2 * kSettingsButton - 70, r.y1 + 1, r.x2 - kSettingsButton - 70, r.y2 - 1};
+}
+
+Rect calibration_plus(int i) {
+    const Rect r = calibration_row(i);
+    return {r.x2 - kSettingsButton - 4, r.y1 + 1, r.x2 - 4, r.y2 - 1};
+}
+
+int calibration_hint_y(int i) {
+    return calibration_row(i).y2 + 6;
+}
+
+Rect calibration_button(CalibrationButton b) {
+    const Rect p = calibration_panel();
+    constexpr int kButton = 200;
+    constexpr int kGap = 24;
+    const int x =
+        p.x1 + (kCalibrationW - 2 * kButton - kGap) / 2 + static_cast<int>(b) * (kButton + kGap);
+    const int y = p.y2 - 82;
+    return {x, y, x + kButton, y + 34};
+}
+
 Rect help_panel() {
     const int x = (kW - kHelpW) / 2;
     const int y = (kH - kHelpH) / 2;

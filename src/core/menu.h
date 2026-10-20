@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "core/flow.h"
+#include "core/hardware.h"
 #include "core/layout.h"
 #include "core/profile.h"
 #include "core/theme_editor.h"
@@ -34,6 +35,7 @@ enum class Panel : std::uint8_t {
     Profiles,
     Constructor,  ///< редактор сценария: имя и конструктор опций (D-37, D-65)
     ThemeEditor,  ///< редактор темы (D-51)
+    Calibration,  ///< калибровка оборудования: ввод чисел (D-89)
 };
 
 /// Записать профиль: изменились настройки, тема, туториал, сценарии.
@@ -56,6 +58,14 @@ struct NextTheme {};
 struct NextLanguage {};
 /// Выход из программы: Esc в меню и Enter на плашке «Выйти?» (D-62).
 struct Quit {};
+/// Следующий набор оборудования по кругу, затем «без поправки» (D-89):
+/// наборы — у компьютера, их знает программа.
+struct NextHardware {};
+/// «Сохранить набор» в калибровке (D-89): новый набор — в наборы
+/// компьютера, он и выбран; дату ставит программа.
+struct SaveHardware {
+    HardwareSet set;
+};
 /// Реплей лучшего замера набора параметров — щелчок по строке «Рекордов
 /// сценариев» (D-39); есть ли он — знает программа.
 struct PlayReplay {
@@ -71,9 +81,9 @@ struct SaveTheme {
     Theme theme;
     std::string base;
 };
-using MenuRequest =
-    std::variant<SaveProfile, SwitchProfile, ExportHistory, OpenDataFolder, ChooseDataFolder,
-                 PlayReplay, NextTheme, EditTheme, SaveTheme, NextLanguage, Quit>;
+using MenuRequest = std::variant<SaveProfile, SwitchProfile, ExportHistory, OpenDataFolder,
+                                 ChooseDataFolder, PlayReplay, NextTheme, EditTheme, SaveTheme,
+                                 NextLanguage, Quit, NextHardware, SaveHardware>;
 
 /// Шагов туториала первого запуска.
 inline constexpr int kTutorialSteps = 4;
@@ -128,8 +138,12 @@ public:
     /// Плашка «Удалить сценарий?» (D-65): Enter — удалить, Esc или щелчок —
     /// оставить.
     [[nodiscard]] bool delete_asked() const { return delete_asked_; }
-    /// Меню ждёт набора текста — открыт редактор сценария: программа
-    /// включает ввод текста системы.
+    /// Калибровка (D-89): набор до записи — имя как набрано и поправки.
+    [[nodiscard]] const HardwareSet& calibration() const { return calibration_; }
+    /// Записать набор можно: имя не пустое.
+    [[nodiscard]] bool can_save_hardware() const;
+    /// Меню ждёт набора текста — открыт редактор сценария или калибровка:
+    /// программа включает ввод текста системы.
     [[nodiscard]] bool wants_text() const;
     [[nodiscard]] Panel panel() const { return panel_; }
     [[nodiscard]] bool tutorial_shown() const { return tutorial_; }
@@ -152,6 +166,9 @@ private:
     [[nodiscard]] Nanoseconds since_entered(Nanoseconds t) const;
     void close_tutorial();
     void click_settings(Vec2 p);
+    void click_calibration(Vec2 p);
+    void key_calibration(Key key);
+    void save_hardware();
     void click_help(Vec2 p);
     void click_records(Vec2 p);
     void click_theme_editor(Vec2 p);
@@ -199,6 +216,7 @@ private:
     std::optional<int> editing_;
     MeasureOptions draft_;
     std::string name_;
+    HardwareSet calibration_;  // калибровка: набор до записи (D-89)
     bool delete_asked_ = false;
     int help_scroll_ = 0;
     int records_scroll_ = 0;

@@ -11,7 +11,8 @@
 //   итог ──«Реплей» нового рекорда──► реплей ──Esc, Space, M──► итог (D-46)
 //
 // Кнопки итога срабатывают через kResultButtonsDelay после его появления:
-// щелчок, начатый в замере, их не нажимает (AUD-02).
+// щелчок, начатый в замере, их не нажимает (AUD-02); так же Space после 3D
+// с ходьбой — там это прыжок (D-68).
 //
 // Паузы нет: замер идёт непрерывно (D-40). У каждого замера — свой
 // генератор случайных чисел с записанным началом, а вход замера пишется:
@@ -29,10 +30,12 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <utility>
 #include <variant>
 #include <vector>
 
 #include "core/game.h"
+#include "core/hardware.h"
 #include "core/layout.h"
 #include "core/measure.h"
 #include "core/mouse.h"
@@ -124,7 +127,10 @@ struct RunFinished {
     bool new_best = false;  ///< лучший замер своего набора (D-38)
     std::shared_ptr<const Replay> replay;  ///< вход замера (D-39)
 };
-using FlowEvent = std::variant<ScreenChanged, GameEvent, AchievementUnlocked, RunFinished>;
+/// Замер на звук не начат: нет устройства вывода звука (D-85).
+struct SoundMissing {};
+using FlowEvent =
+    std::variant<ScreenChanged, GameEvent, AchievementUnlocked, RunFinished, SoundMissing>;
 
 class Flow {
 public:
@@ -146,6 +152,19 @@ public:
     void frame_displayed(Nanoseconds frame_time, const FrameDisplay& display);
     /// Вычет опроса мыши сейчас (D-75): замер берёт его при начале.
     void set_input_delay(Nanoseconds delay) { input_delay_ = delay; }
+    /// Набор оборудования игрока (D-89): замер берёт его поправку при
+    /// начале; нет — без поправки.
+    void set_hardware(std::optional<HardwareSet> set) { hardware_ = std::move(set); }
+    /// Есть устройство вывода звука: без него замер на звук не начинается
+    /// (D-85).
+    void set_sound_ready(bool ready) { sound_ready_ = ready; }
+    /// Замер на звук: пора подать тон сигнала (D-85).
+    [[nodiscard]] bool tone_due() const;
+    /// Тон сигнала подан в put_at: идёт в замер и в его запись.
+    void tone_played(Nanoseconds put_at);
+    /// Тон put_at уходит к динамику не раньше out_at (D-85): идёт в вычет
+    /// замера и в его запись.
+    void tone_output(Nanoseconds put_at, Nanoseconds out_at);
     /// Из меню — реплей с момента now (D-39); не в меню — ничего.
     void start_replay(std::shared_ptr<const Replay> replay, Nanoseconds now);
     /// Поле окна сейчас (D-52): замер берёт его при начале отсчёта.
@@ -199,8 +218,10 @@ private:
     MenuInput& menu_;
     RandomFactory make_random_;
     std::function<LocalTime()> clock_;
-    Nanoseconds now_ = 0;    // время разбираемого кадра
-    bool finished_ = false;  // замер уже записан в профиль
+    Nanoseconds now_ = 0;      // время разбираемого кадра
+    bool sound_ready_ = true;  // есть устройство вывода звука (D-85)
+    std::optional<HardwareSet> hardware_;  // набор оборудования (D-89)
+    bool finished_ = false;                // замер уже записан в профиль
     Screen screen_ = Screen::Menu;
     MeasureOptions options_;
     Nanoseconds countdown_started_ = 0;

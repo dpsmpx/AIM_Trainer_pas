@@ -394,6 +394,396 @@ TEST(Game, ScreenReactionFromShownSignal) {
     EXPECT_TRUE(g.signal_lit(kT0 + ms(3756)));
 }
 
+// ---- Пустые пробы (D-83) ----
+
+MeasureOptions with_catch() {
+    MeasureOptions o = preset(kScreen);
+    o.catch_trials = true;
+    o.ending = Ending::Lives;
+    o.lives = 5;
+    return o;
+}
+
+TEST(GameCatch, EmptyTrialNeverLightsClickInItIsFalseStart) {
+    ScriptedRandom rng;
+    rng.ints({1500, 2000});  // паузы
+    rng.units({0.05, 0.5});  // первая проба — пустая (< 10 %), вторая — нет
+    Game g(with_catch(), rng, kT0);
+    EXPECT_FALSE(g.signal_lit(kT0 + ms(1600))) << "сигнал пустой пробы не загорается";
+    g.frame_presented(kT0 + ms(1600), kT0 + ms(1601));
+    g.update(kT0 + ms(1600), {});
+    EXPECT_EQ(g.catch_trials(), 1) << "дошёл до несостоявшегося сигнала — проба в счёт";
+    g.click(MouseButton::Left, {10, 10}, kT0 + ms(1700));
+    EXPECT_EQ(g.misses(), 1);
+    EXPECT_EQ(g.catch_clicks(), 1);
+    EXPECT_EQ(g.lives_left(), 4) << "щелчок в пустой пробе — фальстарт";
+    EXPECT_EQ(g.take_events().at(0).kind, GameEventKind::FalseStart);
+    // После фальстарта — обычная проба.
+    EXPECT_FALSE(g.signal_lit(kT0 + ms(3699)));
+    EXPECT_TRUE(g.signal_lit(kT0 + ms(3700)));
+    g.frame_presented(kT0 + ms(3700), kT0 + ms(3702));
+    g.click(MouseButton::Left, {10, 10}, kT0 + ms(3952));
+    EXPECT_EQ(g.hits(), 1);
+    EXPECT_EQ(g.reactions().back(), ms(250));
+    const GameSummary s = g.summary();
+    EXPECT_EQ(s.catch_trials, 1);
+    EXPECT_EQ(s.catch_clicks, 1);
+}
+
+TEST(GameCatch, WindowEndsThenNewTrialClickBeforeSignalIsPlainFalseStart) {
+    ScriptedRandom rng;
+    rng.ints({1500, 1000});
+    rng.units({0.0, 0.9});
+    Game g(with_catch(), rng, kT0);
+    g.update(kT0 + ms(2999), {});
+    EXPECT_FALSE(g.signal_lit(kT0 + ms(4000))) << "окно пустой пробы — 1,5 с";
+    g.update(kT0 + ms(3000), {});
+    EXPECT_FALSE(g.signal_lit(kT0 + ms(3999))) << "новая проба — с новой паузой от конца окна";
+    EXPECT_TRUE(g.signal_lit(kT0 + ms(4000)));
+    g.click(MouseButton::Left, {10, 10}, kT0 + ms(3500));
+    EXPECT_EQ(g.misses(), 1);
+    EXPECT_EQ(g.catch_clicks(), 0) << "щелчок в паузе следующей пробы — просто фальстарт";
+    EXPECT_EQ(g.catch_trials(), 1);
+}
+
+TEST(GameCatch, ClickAfterWindowBeforeUpdateBelongsToNextTrial) {
+    // Щелчки кадра разбираются до update: окно, кончившееся раньше щелчка,
+    // закрывается по времени щелчка.
+    ScriptedRandom rng;
+    rng.ints({1500, 1000});
+    rng.units({0.0, 0.9});
+    Game g(with_catch(), rng, kT0);
+    g.click(MouseButton::Left, {10, 10}, kT0 + ms(3100));
+    EXPECT_EQ(g.catch_trials(), 1);
+    EXPECT_EQ(g.catch_clicks(), 0);
+    EXPECT_EQ(g.misses(), 1);
+}
+
+// Считает обращения к генератору: шаги «пустая ли» (D-83) и «когда и
+// ложная ли подсказка» (D-86) — только с опцией.
+class CountingRandom final : public Random {
+public:
+    double unit() override {
+        ++units;
+        return 0.5;
+    }
+    int between(int lo, int /*hi*/) override {
+        ++betweens;
+        return lo;
+    }
+    int units = 0;
+    int betweens = 0;
+};
+
+TEST(GameCatch, WithoutOptionRandomStepsAreTheSame) {
+    // Без опции генератор идёт прежними шагами: прежние реплеи повторяются.
+    for (const bool with : {false, true}) {
+        CountingRandom rng;
+        MeasureOptions o = with_catch();
+        o.catch_trials = with;
+        Game g(o, rng, kT0);
+        g.frame_presented(kT0 + ms(1000), kT0 + ms(1001));
+        g.click(MouseButton::Left, {10, 10}, kT0 + ms(1300));
+        EXPECT_EQ(g.hits(), 1);
+        EXPECT_EQ(rng.units, with ? 2 : 0) << (with ? "с опцией" : "без опции");
+    }
+}
+
+TEST(GameCatch, AboutOneTrialInTen) {
+    // Доля пустых проб — 10 %: на 2000 пробах с заданным началом — 8–12 %.
+    EngineRandom rng(20261019);
+    MeasureOptions o = with_catch();
+    o.lives = kMaxLives;
+    Game g(o, rng, kT0);
+    Nanoseconds t = kT0;
+    int trials = 0;
+    while (trials < 2000 && !g.over()) {
+        t += ms(10);
+        g.update(t, {});
+        g.frame_presented(t, t);
+        if (g.signal_lit(t)) {
+            g.click(MouseButton::Left, {10, 10}, t + ms(200));
+            t += ms(200);
+        }
+        trials = g.hits() + g.catch_trials();
+    }
+    EXPECT_FALSE(g.over());
+    EXPECT_EQ(g.misses(), 0);
+    EXPECT_GE(g.catch_trials(), 160);
+    EXPECT_LE(g.catch_trials(), 240);
+}
+
+// ---- Подсказка перед сменой цвета (D-86) ----
+
+MeasureOptions with_cue() {
+    MeasureOptions o = preset(kScreen);
+    o.cue = true;
+    o.ending = Ending::Lives;
+    o.lives = 5;
+    return o;
+}
+
+TEST(GameCue, FrameBeforeSignalReactionFromSignal) {
+    ScriptedRandom rng;
+    rng.ints({2000, 700});  // пауза, подсказка за 0,7 с до сигнала
+    rng.units({0.5});       // подсказка настоящая
+    Game g(with_cue(), rng, kT0);
+    EXPECT_FALSE(g.cue_lit(kT0 + ms(1299)));
+    EXPECT_TRUE(g.cue_lit(kT0 + ms(1300)));
+    EXPECT_FALSE(g.signal_lit(kT0 + ms(1999)));
+    EXPECT_TRUE(g.signal_lit(kT0 + ms(2000)));
+    EXPECT_FALSE(g.cue_lit(kT0 + ms(2000))) << "с сигналом рамка гаснет";
+    g.frame_presented(kT0 + ms(2000), kT0 + ms(2002));
+    g.click(MouseButton::Left, {10, 10}, kT0 + ms(2252));
+    EXPECT_EQ(g.hits(), 1);
+    EXPECT_EQ(g.reactions().back(), ms(250)) << "реакция — от показа сигнала, не подсказки";
+    EXPECT_EQ(g.cue_false(), 0);
+    EXPECT_EQ(g.misses(), 0);
+}
+
+TEST(GameCue, FalseCueHasNoSignalClickAfterItIsFalseStart) {
+    ScriptedRandom rng;
+    rng.ints({2000, 600, 1500, 800});
+    rng.units({0.1, 0.9});  // первая подсказка ложная (< 20 %), вторая — нет
+    Game g(with_cue(), rng, kT0);
+    g.update(kT0 + ms(1399), {});
+    EXPECT_EQ(g.cue_false(), 0);
+    g.update(kT0 + ms(1400), {});
+    EXPECT_TRUE(g.cue_lit(kT0 + ms(1400)));
+    EXPECT_EQ(g.cue_false(), 1) << "ложная — в счёте с показа";
+    EXPECT_FALSE(g.signal_lit(kT0 + ms(2500))) << "за ложной подсказкой сигнала нет";
+    EXPECT_TRUE(g.cue_lit(kT0 + ms(2500))) << "рамка — до конца окна";
+    g.click(MouseButton::Left, {10, 10}, kT0 + ms(2600));
+    EXPECT_EQ(g.misses(), 1);
+    EXPECT_EQ(g.cue_false_clicks(), 1);
+    EXPECT_EQ(g.lives_left(), 4) << "щелчок после ложной — фальстарт";
+    EXPECT_EQ(g.take_events().at(0).kind, GameEventKind::FalseStart);
+    // После фальстарта — новая проба: рамка погасла, подсказка настоящая.
+    EXPECT_FALSE(g.cue_lit(kT0 + ms(2700)));
+    EXPECT_TRUE(g.cue_lit(kT0 + ms(3300)));
+    EXPECT_TRUE(g.signal_lit(kT0 + ms(4100)));
+    const GameSummary s = g.summary();
+    EXPECT_EQ(s.cue_false, 1);
+    EXPECT_EQ(s.cue_false_clicks, 1);
+}
+
+TEST(GameCue, FalseCueWindowEndsThenNewTrial) {
+    // Окно ложной подсказки — до несостоявшегося сигнала и ещё kCatchWindow.
+    ScriptedRandom rng;
+    rng.ints({2000, 600, 1000, 500});
+    rng.units({0.0, 0.9});
+    Game g(with_cue(), rng, kT0);
+    g.update(kT0 + ms(3499), {});
+    EXPECT_TRUE(g.cue_lit(kT0 + ms(3499)));
+    g.update(kT0 + ms(3500), {});
+    EXPECT_FALSE(g.cue_lit(kT0 + ms(3500)));
+    EXPECT_TRUE(g.cue_lit(kT0 + ms(4000))) << "новая проба — с новой паузой от конца окна";
+    EXPECT_TRUE(g.signal_lit(kT0 + ms(4500)));
+    EXPECT_EQ(g.cue_false(), 1);
+    EXPECT_EQ(g.cue_false_clicks(), 0);
+    EXPECT_EQ(g.misses(), 0);
+}
+
+TEST(GameCue, ClickBeforeCueIsPlainFalseStart) {
+    ScriptedRandom rng;
+    rng.ints({2000, 600});
+    rng.units({0.0});
+    Game g(with_cue(), rng, kT0);
+    g.click(MouseButton::Left, {10, 10}, kT0 + ms(1000));
+    EXPECT_EQ(g.misses(), 1);
+    EXPECT_EQ(g.cue_false(), 0) << "до ложной подсказки не дошёл";
+    EXPECT_EQ(g.cue_false_clicks(), 0);
+}
+
+TEST(GameCue, EmptyTrialHasNoCue) {
+    ScriptedRandom rng;
+    rng.ints({2000});
+    rng.units({0.05});  // пустая проба (D-83)
+    MeasureOptions o = with_cue();
+    o.catch_trials = true;
+    Game g(o, rng, kT0);
+    for (const unsigned at : {0U, 1000U, 1500U, 2000U, 3000U})
+        EXPECT_FALSE(g.cue_lit(kT0 + ms(at))) << at;
+    g.update(kT0 + ms(2000), {});
+    EXPECT_EQ(g.catch_trials(), 1);
+    EXPECT_EQ(g.cue_false(), 0);
+}
+
+TEST(GameCue, WithoutOptionRandomStepsAreTheSame) {
+    // Без опции генератор идёт прежними шагами: прежние реплеи повторяются.
+    for (const bool with : {false, true}) {
+        CountingRandom rng;
+        MeasureOptions o = with_cue();
+        o.cue = with;
+        Game g(o, rng, kT0);
+        g.frame_presented(kT0 + ms(1000), kT0 + ms(1001));
+        g.click(MouseButton::Left, {10, 10}, kT0 + ms(1300));
+        EXPECT_EQ(g.hits(), 1);
+        EXPECT_EQ(rng.units, with ? 2 : 0) << (with ? "с опцией" : "без опции");
+        EXPECT_EQ(rng.betweens, with ? 4 : 2) << (with ? "с опцией" : "без опции");
+    }
+}
+
+TEST(GameCue, AboutOneFalseCueInFive) {
+    // Доля ложных подсказок — 20 %: на 2000 пробах с заданным началом —
+    // 17–23 %.
+    EngineRandom rng(20261019);
+    MeasureOptions o = with_cue();
+    o.lives = kMaxLives;
+    Game g(o, rng, kT0);
+    Nanoseconds t = kT0;
+    int trials = 0;
+    while (trials < 2000 && !g.over()) {
+        t += ms(10);
+        g.update(t, {});
+        g.frame_presented(t, t);
+        if (g.signal_lit(t)) {
+            g.click(MouseButton::Left, {10, 10}, t + ms(200));
+            t += ms(200);
+        }
+        trials = g.hits() + g.cue_false();
+    }
+    EXPECT_FALSE(g.over());
+    EXPECT_EQ(g.misses(), 0);
+    EXPECT_GE(g.cue_false(), 340);
+    EXPECT_LE(g.cue_false(), 460);
+}
+
+// ---- Реакция выбора (D-84) ----
+
+MeasureOptions with_choice(Buttons b) {
+    MeasureOptions o = preset(kScreen);
+    o.choice = b;
+    o.ending = Ending::Lives;
+    o.lives = 5;
+    return o;
+}
+
+TEST(GameChoice, SignalColorChoosesTheButton) {
+    ScriptedRandom rng;
+    rng.ints({1500, 1});  // пауза, цвет — красный: ПКМ
+    Game g(with_choice(Buttons::Two), rng, kT0);
+    EXPECT_EQ(g.signal_color(), 1);
+    g.frame_presented(kT0 + ms(1500), kT0 + ms(1502));
+    g.click(MouseButton::Right, {10, 10}, kT0 + ms(1802));
+    EXPECT_EQ(g.hits(), 1);
+    EXPECT_EQ(g.reactions().back(), ms(300));
+    EXPECT_EQ(g.choice_errors(), 0);
+}
+
+TEST(GameChoice, WrongButtonIsChoiceErrorMiddleIsNoShot) {
+    ScriptedRandom rng;
+    rng.ints({1500, 0, 2000, 1});  // синий: ЛКМ; затем красный
+    Game g(with_choice(Buttons::Two), rng, kT0);
+    g.frame_presented(kT0 + ms(1500), kT0 + ms(1502));
+    g.click(MouseButton::Middle, {10, 10}, kT0 + ms(1700));
+    EXPECT_EQ(g.shots(), 0) << "средняя у выбора — не выстрел";
+    g.click(MouseButton::Right, {10, 10}, kT0 + ms(1800));
+    EXPECT_EQ(g.hits(), 0);
+    EXPECT_EQ(g.misses(), 1);
+    EXPECT_EQ(g.choice_errors(), 1);
+    EXPECT_EQ(g.lives_left(), 4) << "не та кнопка — минус жизнь";
+    const std::vector<GameEvent> events = g.take_events();
+    ASSERT_EQ(events.size(), 1U);
+    EXPECT_EQ(events[0].kind, GameEventKind::Miss);
+    EXPECT_EQ(events[0].color, 0);
+    // Новая пауза — и новый цвет.
+    EXPECT_FALSE(g.signal_lit(kT0 + ms(3799)));
+    EXPECT_TRUE(g.signal_lit(kT0 + ms(3800)));
+    EXPECT_EQ(g.signal_color(), 1);
+    // До сигнала — фальстарт, а не ошибка выбора.
+    g.click(MouseButton::Left, {10, 10}, kT0 + ms(3000));
+    EXPECT_EQ(g.misses(), 2);
+    EXPECT_EQ(g.choice_errors(), 1);
+    EXPECT_EQ(g.summary().choice_errors, 1);
+}
+
+TEST(GameChoice, SideButtonsOnlyWithFourColors) {
+    ScriptedRandom rng;
+    rng.ints({1500, 2, 1500, 3});  // зелёный: кнопка 4; затем жёлтый
+    Game four(with_choice(Buttons::Four), rng, kT0);
+    four.frame_presented(kT0 + ms(1500), kT0 + ms(1502));
+    four.click(MouseButton::X1, {10, 10}, kT0 + ms(1752));
+    EXPECT_EQ(four.hits(), 1);
+    EXPECT_EQ(four.signal_color(), 3);
+    ScriptedRandom two_rng;
+    two_rng.ints({1500, 0});
+    Game two(with_choice(Buttons::Two), two_rng, kT0);
+    two.frame_presented(kT0 + ms(1500), kT0 + ms(1502));
+    two.click(MouseButton::X1, {10, 10}, kT0 + ms(1752));
+    EXPECT_EQ(two.shots(), 0) << "кнопка 4 у двух цветов — не выстрел";
+}
+
+TEST(GameChoice, WithoutOptionRandomStepsAreTheSame) {
+    // Без выбора генератор идёт прежними шагами: прежние реплеи повторяются;
+    // любой кнопкой — по-прежнему ЛКМ, ПКМ и средней.
+    for (const bool with : {false, true}) {
+        CountingRandom rng;
+        Game g(with_choice(with ? Buttons::Two : Buttons::Left), rng, kT0);
+        g.frame_presented(kT0 + ms(1000), kT0 + ms(1001));
+        g.click(MouseButton::Left, {10, 10}, kT0 + ms(1300));
+        EXPECT_EQ(g.hits(), 1);
+        EXPECT_EQ(rng.betweens, with ? 4 : 2) << (with ? "с опцией" : "без опции");
+    }
+    ScriptedRandom rng;
+    Game any(with_choice(Buttons::Left), rng, kT0);
+    any.frame_presented(kT0 + ms(1000), kT0 + ms(1001));
+    any.click(MouseButton::Middle, {10, 10}, kT0 + ms(1300));
+    EXPECT_EQ(any.hits(), 1);
+}
+
+// ---- Замер на звук (D-85) ----
+
+constexpr int kSound = 7;
+
+MeasureOptions with_sound() {
+    MeasureOptions o = preset(kSound);
+    o.ending = Ending::Lives;
+    o.lives = 5;
+    return o;
+}
+
+TEST(GameSound, ToneAfterPauseReactionFromPutOutputDeducted) {
+    ScriptedRandom rng;
+    rng.ints({1500});
+    Game g(with_sound(), rng, kT0);
+    EXPECT_TRUE(g.sound_stimulus());
+    EXPECT_FALSE(g.tone_due(kT0 + ms(1499)));
+    EXPECT_TRUE(g.tone_due(kT0 + ms(1500)));
+    g.frame_presented(kT0 + ms(1500), kT0 + ms(1502));
+    EXPECT_TRUE(g.tone_due(kT0 + ms(1502))) << "кадр звука не подаёт";
+    g.tone_played(kT0 + ms(1503));
+    EXPECT_FALSE(g.tone_due(kT0 + ms(1504)));
+    EXPECT_EQ(g.take_events().at(0).kind, GameEventKind::Tone);
+    g.click(MouseButton::Left, {10, 10}, kT0 + ms(1753));
+    EXPECT_EQ(g.hits(), 1);
+    EXPECT_EQ(g.reactions().back(), ms(250)) << "от подачи тона";
+    // Забор тона узнан после щелчка — вычет задним числом.
+    EXPECT_TRUE(g.tone_output(kT0 + ms(1503), kT0 + ms(1515)));
+    EXPECT_EQ(g.net_reactions().back(), ms(238));
+    const GameSummary s = g.summary();
+    EXPECT_EQ(s.display_hits, 1);
+    EXPECT_DOUBLE_EQ(s.display_ms, 12.0);
+    EXPECT_FALSE(g.tone_output(kT0 + ms(1600), kT0 + ms(1610))) << "чужой тон";
+}
+
+TEST(GameSound, OutputBeforeClickAndFalseStartBeforeTone) {
+    ScriptedRandom rng;
+    rng.ints({1500, 2000});
+    Game g(with_sound(), rng, kT0);
+    // Пора, но тон ещё не подан — щелчок раньше сигнала: фальстарт.
+    g.click(MouseButton::Left, {10, 10}, kT0 + ms(1501));
+    EXPECT_EQ(g.misses(), 1);
+    EXPECT_EQ(g.take_events().at(0).kind, GameEventKind::FalseStart);
+    EXPECT_FALSE(g.tone_due(kT0 + ms(3500)));
+    EXPECT_TRUE(g.tone_due(kT0 + ms(3501)));
+    g.tone_played(kT0 + ms(3501));
+    EXPECT_TRUE(g.tone_output(kT0 + ms(3501), kT0 + ms(3511)));
+    g.click(MouseButton::Right, {10, 10}, kT0 + ms(3801));
+    EXPECT_EQ(g.hits(), 1);
+    EXPECT_EQ(g.net_reactions().back(), ms(290));
+}
+
 // ---- Вычет задержек оборудования (D-75) ----
 
 TEST(GameNet, ScreenNetIsMeasuredMinusDisplayAndPolling) {
@@ -788,6 +1178,71 @@ TEST(GamePeek, WalkingMovesThePlayerWallsStop) {
     EXPECT_NEAR(g.spot().x, 1.0, 1e-9) << "вперёд — по взгляду";
     g.update(kT0 + ms(5000), {90.0, 0.0}, kWalkForward);
     EXPECT_NEAR(g.spot().x, kWallHalfWidth - kPlayerRadius, 0.06) << "край сцены — стена";
+}
+
+TEST(GamePeek, CrouchSlowsTheStepAndLowersTheEyes) {
+    // Присед (D-68): глаза ниже, шаг — 0,34 обычного.
+    ScriptedRandom rng;
+    Game g(preset(kPeek), rng, kT0);
+    g.update(kT0 + ms(200), {}, kWalkCrouch);
+    EXPECT_NEAR(g.spot().eye, kEyeHeight - kCrouchDrop, 1e-9);
+    EXPECT_DOUBLE_EQ(g.stance().crouch, 1.0);
+    g.update(kT0 + ms(1200), {}, kWalkCrouch | kWalkForward);
+    EXPECT_NEAR(g.spot().z, kWalkSpeed * kCrouchSpeedShare, 1e-9);
+    g.update(kT0 + ms(1400), {}, 0);
+    EXPECT_NEAR(g.spot().eye, kEyeHeight, 1e-9) << "встал";
+}
+
+TEST(GamePeek, ShotFromTheJumpGoesFromRaisedEyes) {
+    // Показ и выстрел — из глаз текущей высоты (D-68): в прыжке прицел на
+    // голову — из поднятых глаз.
+    ScriptedRandom rng;
+    Game g(preset(kPeek), rng, kT0);
+    g.update(kT0 + ms(1000), {});
+    g.update(kT0 + ms(1300), {}, kWalkJump);
+    const Nanoseconds t = kT0 + ms(1500);
+    g.update(t, at_head(g, 0, t), kWalkJump);
+    ASSERT_TRUE(airborne(g.stance()));
+    EXPECT_GT(g.spot().eye, kEyeHeight + 1.0);
+    g.frame_presented(t, t + ms(2));
+    ASSERT_EQ(g.enemies().front().shown, t + ms(2));
+    // Прицел, взятый из глаз стоя, из прыжка мимо головы.
+    Spot standing = g.spot();
+    standing.eye = kEyeHeight;
+    const View low = view_at(head_center(g.enemies().front().peek.enemy_at(t)), standing);
+    g.click(MouseButton::Left, look(low), t + ms(150));
+    EXPECT_EQ(g.hits(), 0);
+    g.click(MouseButton::Left, at_head(g, 0, t + ms(200)), t + ms(200));
+    const std::vector<GameEvent> events = g.take_events();
+    ASSERT_FALSE(events.empty());
+    EXPECT_EQ(events.back().kind, GameEventKind::Hit);
+    EXPECT_EQ(events.back().reaction, ms(198));
+}
+
+TEST(GameNet, HardwareCorrectionIsDeductedOnTop) {
+    // Поправка набора (D-89) — сверх вывода кадра и опроса, не меньше нуля.
+    ScriptedRandom rng;
+    rng.ints({1500, 2000});
+    Game g(preset(kScreen), rng, kT0);
+    g.set_input_delay(polling_delay(ms(1)));
+    g.set_correction("Монитор + мышь", ms(8));
+    g.frame_presented(kT0 + ms(1500), kT0 + ms(1502));
+    g.click(MouseButton::Left, {10, 10}, kT0 + ms(1752));
+    EXPECT_EQ(g.net_reactions().back(), ms(250) - ms(1) / 2 - ms(8));
+    const GameSummary s = g.summary();
+    EXPECT_EQ(s.hardware, "Монитор + мышь");
+    EXPECT_DOUBLE_EQ(s.correction_ms, 8.0);
+    GameSummary only_correction;
+    only_correction.correction_ms = 3.0;
+    EXPECT_TRUE(deducted(only_correction)) << "поправка — тоже вычет";
+    // Поправка больше реакции — чистая 0.
+    ScriptedRandom fast;
+    fast.ints({1500});
+    Game g2(preset(kScreen), fast, kT0);
+    g2.set_correction("X", ms(500));
+    g2.frame_presented(kT0 + ms(1500), kT0 + ms(1502));
+    g2.click(MouseButton::Left, {10, 10}, kT0 + ms(1752));
+    EXPECT_EQ(g2.net_reactions().back(), 0U);
 }
 
 TEST(GameNet, PeekLightsAtEarliestRow) {

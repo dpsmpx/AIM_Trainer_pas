@@ -68,6 +68,27 @@ TEST(Records, ScreenBestIsLowestMedianFromTwentyShots) {
     EXPECT_DOUBLE_EQ(st.average.primary.value_or(0), (150 + 280 + 260 + 300) / 4.0)
         << "в среднее идут все замеры";
     EXPECT_TRUE(lower_is_better(screen));
+    EXPECT_TRUE(lower_is_better(preset_options(7, {}))) << "звук — тоже по медиане (D-85)";
+}
+
+TEST(Records, DecisionIsMedianMinusSimpleRecord) {
+    // Выбор кнопки (D-84): решение — медиана замера минус рекорд замера на
+    // цвет с теми же опциями, но кнопкой «любая».
+    MeasureOptions simple = preset_options(0, {});
+    simple.cue = true;
+    MeasureOptions choice = simple;
+    choice.choice = Buttons::Two;
+    const RunRecord mine = run(choice, 0, 410);
+    std::vector<RunRecord> runs{run(choice, 0, 380), run(preset_options(0, {}), 0, 200)};
+    EXPECT_FALSE(decision_ms(runs, mine.summary)) << "рекорда с подсказкой и «любой» нет";
+    runs.push_back(run(simple, 0, 300));
+    runs.push_back(run(simple, 0, 280));
+    runs.push_back(run(simple, 0, 150, 5));  // из 5 выстрелов — не рекорд
+    EXPECT_DOUBLE_EQ(decision_ms(runs, mine.summary).value_or(0), 130.0);
+    EXPECT_FALSE(decision_ms(runs, run(simple, 0, 290).summary)) << "не выбор";
+    RunRecord empty = mine;
+    empty.summary.hits = 0;
+    EXPECT_FALSE(decision_ms(runs, empty.summary)) << "без реакций";
 }
 
 TEST(Records, ReactionAverageSkipsRunsWithoutReactions) {

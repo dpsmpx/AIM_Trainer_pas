@@ -17,6 +17,7 @@
 #include <array>
 #include <cstdint>
 #include <optional>
+#include <string>
 #include <vector>
 
 #include "core/latency.h"
@@ -37,6 +38,7 @@ enum class GameEventKind : std::uint8_t {
     Expired,  ///< обычная цель истекла: серия обнулена, по жизням — минус жизнь (D-14)
     Tracked,  ///< цель засчитана наведением
     FalseStart,  ///< замер на цвет: щелчок раньше смены цвета — промах
+    Tone,  ///< замер на звук (D-85): тон сигнала подан
 };
 
 struct GameEvent {
@@ -87,8 +89,17 @@ struct GameSummary {
     int display_hits = 0;     ///< реакций с вычетом вывода кадра
     double display_ms = 0.0;  ///< средний вычет вывода кадра у них, мс
     double input_ms = 0.0;  ///< вычет опроса мыши у каждой реакции, мс
+    /// Набор оборудования игрока и его поправка у каждой реакции, мс (D-89);
+    /// без набора — пусто и 0.
+    std::string hardware;
+    double correction_ms = 0.0;
     double precision = 0.0;  ///< средняя точность попаданий, %
-    int duration_ms = 0;     ///< от начала до конца замера
+    int catch_trials = 0;  ///< пустых проб (D-83): сигнал так и не загорелся
+    int catch_clicks = 0;  ///< щелчков в окне пустой пробы — тоже фальстарты
+    int cue_false = 0;  ///< ложных подсказок (D-86): рамка была, сигнала нет
+    int cue_false_clicks = 0;  ///< щелчков после ложной подсказки — фальстарты
+    int choice_errors = 0;  ///< не той кнопкой по сигналу (D-84) — промахи
+    int duration_ms = 0;  ///< от начала до конца замера
     EndReason end = EndReason::None;
     std::vector<double> reactions_ms;  ///< все реакции замера, по порядку
 };
@@ -96,7 +107,7 @@ struct GameSummary {
 /// Медиана; пусто — 0.
 double median(std::vector<double> values);
 
-/// У замера что-то вычтено (D-75); нет — он «без вычета».
+/// У замера что-то вычтено (D-75, D-89); нет — он «без вычета».
 [[nodiscard]] bool deducted(const GameSummary& summary);
 
 class Game {
@@ -112,8 +123,8 @@ public:
     void click(MouseButton button, Vec2 point, Nanoseconds t);
 
     /// Кадр на момент now: конец по времени, истечение цели, движение и
-    /// наводка. cursor — курсор в окне (у 3D — взгляд); walk — клавиши хода
-    /// кадра у 3D (kWalkForward…, D-60).
+    /// наводка. cursor — курсор в окне (у 3D — взгляд); walk — клавиши хода,
+    /// приседа и прыжка кадра у 3D (kWalkForward…, D-60, D-68).
     void update(Nanoseconds now, Vec2 cursor, std::uint8_t walk = 0);
 
     /// Кадр, нарисованный на момент frame_time, показан в presented_at (D-12).
@@ -121,9 +132,20 @@ public:
     /// Вычет опроса мыши у каждой реакции замера (D-75) — до первого щелчка.
     void set_input_delay(Nanoseconds delay) { input_delay_ = delay; }
     [[nodiscard]] Nanoseconds input_delay() const { return input_delay_; }
+    /// Поправка набора оборудования hardware у каждой реакции (D-89) — сверх
+    /// вычета D-75; до первого щелчка.
+    void set_correction(std::string hardware, Nanoseconds correction);
     /// Кадр, показанный в display.presented_at, выведен на экран (D-75):
     /// true — в нём впервые показан стимул, вывод идёт в вычет его реакции.
     bool frame_displayed(const FrameDisplay& display);
+    /// Замер на звук (D-85): к now пора подать тон сигнала.
+    [[nodiscard]] bool tone_due(Nanoseconds now) const;
+    /// Тон сигнала подан в поток в put_at: реакция — от подачи.
+    void tone_played(Nanoseconds put_at);
+    /// Тон, поданный в put_at, к динамику уходит не раньше out_at (D-85):
+    /// вывод звука — в вычет, как вывод кадра; щелчок раньше — задним
+    /// числом. true — тон этого замера.
+    bool tone_output(Nanoseconds put_at, Nanoseconds out_at);
 
     /// Конец по слову игрока: Esc или M.
     void finish(EndReason why, Nanoseconds now);
@@ -134,6 +156,10 @@ public:
     /// Поле замера в логических пикселях (D-52).
     [[nodiscard]] Field field() const { return rules_.field; }
     [[nodiscard]] bool screen_stimulus() const { return options_.stimulus == Stimulus::Screen; }
+    /// Замер на звук (D-85): окно не меняется, сигнал — тон.
+    [[nodiscard]] bool sound_stimulus() const { return options_.stimulus == Stimulus::Sound; }
+    /// Сигнал после паузы — смена цвета или звук: пробы, фальстарты.
+    [[nodiscard]] bool signal_stimulus() const { return is_signal(options_.stimulus); }
     /// 3D-выглядывание (D-58): «точка» щелчка и курсор кадра — взгляд
     /// (x — рыскание, y — тангаж, градусы).
     [[nodiscard]] bool peek_stimulus() const { return options_.stimulus == Stimulus::Peek; }
@@ -145,10 +171,12 @@ public:
         std::optional<Nanoseconds> shown;
         bool waiting = false;
     };
-    /// 3D: противники (до трёх, D-61); взгляд и место игрока прошлого кадра.
+    /// 3D: противники (до трёх, D-61); взгляд, место и тело игрока прошлого
+    /// кадра (D-68).
     [[nodiscard]] const std::vector<Enemy3D>& enemies() const { return enemies_; }
     [[nodiscard]] View view() const { return view_; }
     [[nodiscard]] Spot spot() const { return spot_; }
+    [[nodiscard]] Stance stance() const { return stance_; }
     /// Первая цель; все цели на поле — targets() (D-56).
     [[nodiscard]] const Target& target() const { return targets_.front(); }
     /// Цели на поле по порядку отрисовки: щелчок берёт верхнюю — последнюю.
@@ -156,8 +184,22 @@ public:
     /// Ступень ускорения (D-57): попадания и засчитывания / kSpeedupHits; без
     /// ускорения — 0.
     [[nodiscard]] int speed_step() const;
-    /// Замер на цвет: окно в момент t — уже другого цвета.
-    [[nodiscard]] bool signal_lit(Nanoseconds t) const { return t >= signal_at_; }
+    /// Замер на цвет: окно в момент t — уже другого цвета; в пустой пробе
+    /// (D-83) и после ложной подсказки (D-86) — нет.
+    [[nodiscard]] bool signal_lit(Nanoseconds t) const { return !no_signal() && t >= signal_at_; }
+    /// Замер на цвет с подсказкой (D-86): рамка видна в момент t — от
+    /// подсказки до сигнала, у ложной — до конца её окна.
+    [[nodiscard]] bool cue_lit(Nanoseconds t) const;
+    /// Пустых проб (D-83), до которых дошёл замер, и щелчков в них.
+    [[nodiscard]] int catch_trials() const { return catch_trials_; }
+    [[nodiscard]] int catch_clicks() const { return catch_clicks_; }
+    /// Ложных подсказок (D-86), до которых дошёл замер, и щелчков после них.
+    [[nodiscard]] int cue_false() const { return cue_false_; }
+    [[nodiscard]] int cue_false_clicks() const { return cue_false_clicks_; }
+    /// Выбор кнопки (D-84): цвет сигнала этой пробы (как у целей: 0 — ЛКМ,
+    /// 1 — ПКМ, 2, 3 — кнопки 4 и 5) и ошибок выбора.
+    [[nodiscard]] int signal_color() const { return signal_color_; }
+    [[nodiscard]] int choice_errors() const { return choice_errors_; }
 
     [[nodiscard]] int score() const { return score_; }
     [[nodiscard]] int hits() const { return hits_; }
@@ -200,6 +242,12 @@ private:
     /// противника (kScreenMinDelay…kScreenMaxDelay).
     Nanoseconds after_pause(Nanoseconds from);
     void next_signal(Nanoseconds from);
+    /// Проба без сигнала — пустая (D-83) или с ложной подсказкой (D-86) — к
+    /// моменту t: дошёл до несостоявшегося сигнала (у ложной — до
+    /// подсказки) — проба в счёт, кончилось её окно — новая проба.
+    void advance_catch(Nanoseconds t);
+    /// Сигнала в этой пробе не будет.
+    [[nodiscard]] bool no_signal() const { return catch_ || false_cue_; }
     void lose_life(Nanoseconds at);
     void end(EndReason why, Nanoseconds at);
     void record_miss(Vec2 point);
@@ -229,13 +277,29 @@ private:
     Random& rng_;
     std::vector<Target> targets_;
     int spawned_ = 0;
-    // Замер на цвет: когда окно сменит цвет и когда это показано.
+    // Замер на цвет: когда окно сменит цвет и когда это показано; у звука
+    // — когда тон подан и когда выйдет (D-85).
     Nanoseconds signal_at_ = 0;
     std::optional<Nanoseconds> signal_shown_;
-    // 3D (D-58, D-60, D-61): противники, взгляд и место игрока.
+    std::optional<Nanoseconds> tone_out_;
+    // Пустая проба (D-83), подсказка и ложная ли она (D-86); в счёт ли
+    // проба без сигнала уже.
+    bool catch_ = false;
+    std::optional<Nanoseconds> cue_at_;
+    bool false_cue_ = false;
+    bool empty_counted_ = false;
+    int catch_trials_ = 0;
+    int catch_clicks_ = 0;
+    int cue_false_ = 0;
+    int cue_false_clicks_ = 0;
+    // Выбор кнопки (D-84): цвет сигнала пробы и ошибок выбора.
+    int signal_color_ = 0;
+    int choice_errors_ = 0;
+    // 3D (D-58, D-60, D-61, D-68): противники, взгляд, место и тело игрока.
     std::vector<Enemy3D> enemies_;
     View view_;
     Spot spot_;
+    Stance stance_;
 
     Nanoseconds start_;
     Nanoseconds ends_at_ = 0;  // окончание по времени
@@ -258,6 +322,9 @@ private:
     // Вычет (D-75): опрос мыши, попадания, кадры со стимулом без вывода и
     // вывод последних из них.
     Nanoseconds input_delay_ = 0;
+    // Набор оборудования и его поправка (D-89).
+    std::string hardware_;
+    Nanoseconds correction_ = 0;
     std::vector<HitTiming> hit_timing_;
     std::vector<Nanoseconds> shown_frames_;
     std::vector<FrameDisplay> displays_;

@@ -54,10 +54,11 @@ std::optional<Nanoseconds> polling_period(std::span<const Nanoseconds> intervals
     return period;
 }
 
-std::string describe_deduction(double display_ms, int display_hits, int hits, double input_ms) {
+std::string describe_deduction(double display_ms, int display_hits, int hits, double input_ms,
+                               bool sound) {
     // Журнал и отладочный заголовок — не переводится.
-    return std::format("вычет: вывод кадра {:.2f} мс (у {} из {} реакций), опрос мыши {:.2f} мс",
-                       display_ms, display_hits, hits, input_ms);
+    return std::format("вычет: вывод {} {:.2f} мс (у {} из {} реакций), опрос мыши {:.2f} мс",
+                       sound ? "звука" : "кадра", display_ms, display_hits, hits, input_ms);
 }
 
 }  // namespace aim::core

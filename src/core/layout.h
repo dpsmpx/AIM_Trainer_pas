@@ -31,14 +31,17 @@ inline constexpr int kH = kWindowHeight;
 // ---- Меню ----
 inline constexpr Rect kPlate{50, 40, 50 + 330, 40 + 240};  ///< плашка-превью сценария
 // Список сценариев (D-65): kMenuRows строк сразу — сценарии и последней
-// «Новый сценарий»; длиннее — листается.
+// «Новый сценарий»; длиннее — листается. Девять строк — все встроенные с
+// «Реакцией на звук» (D-85) и «Новый сценарий» над описанием.
 inline constexpr int kButtonsX = 420;
 inline constexpr int kButtonsY = 34;
 inline constexpr int kButtonW = 330;
-inline constexpr int kButtonH = 22;
-inline constexpr int kButtonGap = 3;
-inline constexpr int kMenuRows = 8;
+inline constexpr int kButtonH = 20;
+inline constexpr int kButtonGap = 2;
+inline constexpr int kMenuRows = 9;
 inline constexpr Rect kDescription{420, 234, 420 + 330, 234 + 90};
+// Список — над описанием.
+static_assert(kButtonsY + kMenuRows * (kButtonH + kButtonGap) - kButtonGap <= kDescription.y1);
 
 /// Видимая строка i списка (0…kMenuRows − 1) через since_enter после входа
 /// в меню: появляется каскадом — через i·80 мс, за 400 мс, снизу на 20 px.
@@ -78,7 +81,7 @@ inline constexpr Nanoseconds kResultButtonsDelay = ms(500);
 
 // ---- Настройки ----
 inline constexpr int kSettingsW = 480;
-inline constexpr int kSettingsH = 490;
+inline constexpr int kSettingsH = 520;
 inline constexpr int kSettingsRowH = 30;
 inline constexpr int kSettingsButton = 28;
 // Ряды настроек по порядку.
@@ -94,7 +97,8 @@ inline constexpr int kSettingsReplaysRow = 8;      ///< запись репле�
 inline constexpr int kSettingsOpenFolderRow = 9;  ///< открыть папку сохранений (D-33)
 inline constexpr int kSettingsChooseFolderRow = 10;  ///< выбрать её (D-33)
 inline constexpr int kSettingsBuiltinsRow = 11;  ///< «Вернуть встроенные» сценарии (D-65)
-inline constexpr int kSettingsResetRow = 12;
+inline constexpr int kSettingsHardwareRow = 12;  ///< набор оборудования и калибровка (D-89)
+inline constexpr int kSettingsResetRow = 13;
 Rect settings_panel();
 int settings_row_y(int row);
 Rect settings_minus(int row);
@@ -106,6 +110,32 @@ Rect settings_reset();
 /// (редактор темы, D-51).
 Rect settings_theme_cycle();
 Rect settings_theme_edit();
+/// Строка «Оборудование» (D-89): слева — следующий набор по кругу, справа —
+/// «Калибровка» (мастер калибровки).
+Rect settings_hardware_cycle();
+Rect settings_hardware_calibrate();
+
+// ---- Калибровка (D-89): ввод чисел ----
+inline constexpr int kCalibrationW = 680;
+inline constexpr int kCalibrationH = 500;
+/// Поправки по порядку: монитор, мышь.
+inline constexpr int kCalibrationMonitor = 0;
+inline constexpr int kCalibrationMouse = 1;
+Rect calibration_panel();
+/// Поле имени набора.
+Rect calibration_name();
+/// Строка поправки i: подпись и «−»/«+»; подсказка — под ней
+/// (calibration_hint_y).
+Rect calibration_row(int i);
+Rect calibration_minus(int i);
+Rect calibration_plus(int i);
+/// Верх первой строки подсказки к поправке i.
+int calibration_hint_y(int i);
+/// Строк подсказки у поправки и их шаг.
+inline constexpr int kCalibrationHintLines = 5;
+inline constexpr int kCalibrationHintH = 19;
+enum class CalibrationButton : unsigned char { Save, Cancel };
+Rect calibration_button(CalibrationButton b);
 
 // ---- Справка ----
 inline constexpr int kHelpW = 620;

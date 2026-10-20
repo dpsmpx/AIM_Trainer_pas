@@ -63,6 +63,8 @@ cp "$OUT/AimTrainer.exe" "$DEST/"
 cp "$OUT"/fonts/* "$DEST/fonts/"
 (cd "$DEST" && sha256sum -- AimTrainer.exe fonts/* > SHA256SUMS)
 cp "$TEMPLATES/AimTrainer-README.md" "$DEST/README.md"
+# Лицензия программы — рядом с ней (D-91).
+cp "$ROOT/LICENSE" "$DEST/LICENSE"
 cp "$TEMPLATES/BUILD.md" "$WT/BUILD.md"
 # Выкладки до D-34 держали описание замерщиков в корневом BUILD.md.
 if [ -d "$WT/AimProbes" ] && [ ! -f "$WT/AimProbes/BUILD.md" ]; then

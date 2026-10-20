@@ -31,6 +31,7 @@
 #include "core/random.h"
 #include "core/screen.h"
 #include "core/time.h"
+#include "core/tone.h"
 #include "core/window_state.h"
 #include "platform/display_timing.h"
 #include "platform/raw_mouse.h"
@@ -342,6 +343,8 @@ App::App(const Options& options, SDL_Window* window, SDL_Renderer* renderer, Tex
                                .c_str());
     if (files_.available()) SDL_Log("папка сохранений: %s", files_.folder().c_str());
     if (!sound_.active()) SDL_Log("звука нет: %s", sound_.problem().c_str());
+    flow_.set_sound_ready(sound_.active());
+    flow_.set_hardware(files_.current_hardware());
     // Язык — из aim_trainer.ini; первый запуск — язык системы, и он
     // записывается (D-54).
     const std::optional<core::Lang> saved = files_.language();
@@ -663,8 +666,8 @@ void App::frame() {
     // Вычет опроса — по сырому вводу к началу замера (D-75).
     if (flow_.screen() == core::Screen::Countdown) flow_.set_input_delay(input_delay());
     flow_.input(inputs_, now);
-    // У 3D-замера «курсор» кадра — взгляд (D-58), а клавиши хода — WASD по
-    // положению (D-60): состояние SDL — после событий кадра, при потере
+    // У 3D-замера «курсор» кадра — взгляд (D-58), а клавиши хода — WASD,
+    // Ctrl и Space по положению (D-60, D-68): состояние SDL — после событий кадра, при потере
     // фокуса оно сброшено (docs/ARCHITECTURE.md, §10).
     std::uint8_t walk = 0;
     if (looking_) {
@@ -673,8 +676,18 @@ void App::frame() {
         if (keys[SDL_SCANCODE_S]) walk |= core::kWalkBack;
         if (keys[SDL_SCANCODE_A]) walk |= core::kWalkLeft;
         if (keys[SDL_SCANCODE_D]) walk |= core::kWalkRight;
+        // Присед и прыжок (D-68).
+        if (keys[SDL_SCANCODE_LCTRL] || keys[SDL_SCANCODE_RCTRL]) walk |= core::kWalkCrouch;
+        if (keys[SDL_SCANCODE_SPACE]) walk |= core::kWalkJump;
     }
     flow_.update(now, looking_ ? core::Vec2{look_.yaw, look_.pitch} : mouse, walk);
+    // Замер на звук (D-85): тон сигнала — сразу после логики кадра, по
+    // настоящим часам; устройство пропало — сигнал без звука и без вычета.
+    // Забор тона потоком устройства — в вычет, когда стал известен.
+    if (flow_.tone_due())
+        flow_.tone_played(sound_.signal(core::kSignalBeep).value_or(SDL_GetTicksNS()));
+    if (const std::optional<platform::Sound::Output> out = sound_.take_output())
+        flow_.tone_output(out->put_at, out->out_at);
     screens_.after_update(flow_, mouse, now);
     screens_.render(flow_, mouse, fps_.fps(), now);
     ++frame_;
@@ -705,7 +718,8 @@ void App::track_budget(Nanoseconds frame_begin) {
         if (const auto& run = flow_.last_run()) {
             const core::GameSummary& s = run->record.summary;
             report +=
-                "; " + core::describe_deduction(s.display_ms, s.display_hits, s.hits, s.input_ms);
+                "; " + core::describe_deduction(s.display_ms, s.display_hits, s.hits, s.input_ms,
+                                                s.options.stimulus == core::Stimulus::Sound);
         }
         SDL_Log("%s", report.c_str());
         if (options_.debug_title)

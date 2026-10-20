@@ -8,6 +8,7 @@
 #include <system_error>
 #include <utility>
 
+#include "core/peek.h"
 #include "core/text.h"
 
 namespace aim::core {
@@ -59,8 +60,8 @@ std::optional<ReplayDisplay> parse_display(const std::vector<std::string_view>& 
                          .row_scale = *scale};
 }
 
-// Строка шага; не шаг — пусто.
-std::optional<ReplayStep> parse_step(std::string_view line) {
+// Строка шага; не шаг — пусто. Клавиши — не больше max_walk.
+std::optional<ReplayStep> parse_step(std::string_view line, int max_walk) {
     const std::vector<std::string_view> f = split(line, ',');
     if (f.size() < 3) return std::nullopt;
     ReplayStep step;
@@ -74,10 +75,11 @@ std::optional<ReplayStep> parse_step(std::string_view line) {
         step.kind = ReplayStepKind::Update;
         step.time = step.at;
         step.point = {*x, *y};
-        // Клавиши хода 3D — пятым полем, когда нажаты (D-60).
+        // Клавиши хода 3D — пятым полем, когда нажаты (D-60); присед и
+        // прыжок — с версии 6 (D-68).
         if (f.size() == 5) {
             const std::optional<int> walk = parse_int(f[4]);
-            if (!walk || *walk < 1 || *walk > 15) return std::nullopt;
+            if (!walk || *walk < 1 || *walk > max_walk) return std::nullopt;
             step.walk = static_cast<std::uint8_t>(*walk);
         }
         return step;
@@ -87,6 +89,18 @@ std::optional<ReplayStep> parse_step(std::string_view line) {
     step.time = *time;
     if (f[0] == "p" && f.size() == 3) {
         step.kind = ReplayStepKind::Shown;
+        return step;
+    }
+    if (f[0] == "a" && f.size() == 3) {
+        step.kind = ReplayStepKind::Tone;
+        return step;
+    }
+    if (f[0] == "o" && f.size() == 4) {
+        // Вывод тона (D-85) — не раньше подачи.
+        const std::optional<std::int64_t> until = parse_i64(f[3]);
+        if (!until || *until < step.time) return std::nullopt;
+        step.kind = ReplayStepKind::ToneOut;
+        step.until = *until;
         return step;
     }
     if (f[0] == "c" && f.size() == 6) {
@@ -152,6 +166,10 @@ std::string write_replay(const Replay& replay, std::string_view newline) {
                 }
                 break;
             case ReplayStepKind::Shown: line(std::format("p,{},{}", s.at, s.time)); break;
+            case ReplayStepKind::Tone: line(std::format("a,{},{}", s.at, s.time)); break;
+            case ReplayStepKind::ToneOut:
+                line(std::format("o,{},{},{}", s.at, s.time, s.until));
+                break;
             case ReplayStepKind::Finish:
                 line(std::format("e,{},{},{}", s.at, s.time, end_word(s.reason)));
                 break;
@@ -171,12 +189,13 @@ std::string write_replay(const Replay& replay, std::string_view newline) {
 std::optional<Replay> read_replay(std::string_view text) {
     const std::vector<std::string_view> lines = split_lines(text);
     if (lines.size() < 3) return std::nullopt;
-    const bool v5 = lines[0] == kReplayVersionLine && lines[1] == kRunsHeader;
+    const bool v6 = lines[0] == kReplayVersionLine && lines[1] == kRunsHeader;
+    const bool v5 = lines[0] == kReplayVersionLineV5 && lines[1] == kRunsHeaderV5;
     const bool v4 = lines[0] == kReplayVersionLineV4 && lines[1] == kRunsHeaderV4;
     const bool v3 = lines[0] == kReplayVersionLineV3 && lines[1] == kRunsHeaderV3;
     const bool v2 = lines[0] == kReplayVersionLineV2 && lines[1] == kRunsHeaderV2;
     const bool v1 = lines[0] == kReplayVersionLineV1 && lines[1] == kRunsHeaderV1;
-    if (!v1 && !v2 && !v3 && !v4 && !v5) return std::nullopt;
+    if (!v1 && !v2 && !v3 && !v4 && !v5 && !v6) return std::nullopt;
     std::optional<RunRecord> run = parse_run_line(lines[2]);
     if (!run) return std::nullopt;
     Replay replay{.run = std::move(*run), .steps = {}, .displays = {}};
@@ -184,18 +203,21 @@ std::optional<Replay> read_replay(std::string_view text) {
     for (std::size_t i = 3; i < lines.size(); ++i) {
         if (lines[i].empty()) continue;
         if (lines[i].starts_with("d,")) {
-            // Вывод кадра — только с версии 5 (D-75).
+            // Вывод кадра — с версии 5 (D-75).
             const std::vector<std::string_view> f = split(lines[i], ',');
             const std::optional<ReplayDisplay> d = parse_display(f);
             const std::optional<std::int64_t> at = parse_i64(f.size() > 1 ? f[1] : "");
-            if (!v5 || !d || !at) return std::nullopt;
+            if ((!v5 && !v6) || !d || !at) return std::nullopt;
             replay.steps.push_back(
                 {.kind = ReplayStepKind::Displayed, .at = *at, .time = d->presented, .point = {}});
             replay.displays.push_back(*d);
             continue;
         }
-        std::optional<ReplayStep> step = parse_step(lines[i]);
-        if (!step) return std::nullopt;
+        std::optional<ReplayStep> step = parse_step(lines[i], v6 ? kWalkKeys : kWalkMoves);
+        // Тон и его вывод — с версии 6 (D-85).
+        if (!step ||
+            ((step->kind == ReplayStepKind::Tone || step->kind == ReplayStepKind::ToneOut) && !v6))
+            return std::nullopt;
         replay.steps.push_back(*step);
     }
     return replay;
@@ -250,6 +272,21 @@ void ReplayRecorder::displayed(Nanoseconds frame_time, const FrameDisplay& displ
                                  .row_scale = display.row_scale});
 }
 
+void ReplayRecorder::tone(Nanoseconds frame_time, Nanoseconds put_at) {
+    replay_->steps.push_back({.kind = ReplayStepKind::Tone,
+                              .at = offset(frame_time),
+                              .time = offset(put_at),
+                              .point = {}});
+}
+
+void ReplayRecorder::tone_output(Nanoseconds frame_time, Nanoseconds put_at, Nanoseconds out_at) {
+    replay_->steps.push_back({.kind = ReplayStepKind::ToneOut,
+                              .at = offset(frame_time),
+                              .time = offset(put_at),
+                              .point = {},
+                              .until = offset(out_at)});
+}
+
 void ReplayRecorder::finish(EndReason why, Nanoseconds t, Nanoseconds frame) {
     replay_->steps.push_back({.kind = ReplayStepKind::Finish,
                               .at = offset(frame),
@@ -275,6 +312,10 @@ ReplayPlayer::ReplayPlayer(std::shared_ptr<const Replay> replay, const RandomFac
     // четырёх знаках строки замера (D-75).
     game_.set_input_delay(
         static_cast<Nanoseconds>(std::llround(replay_->run.summary.input_ms * 1e6)));
+    // Поправка набора оборудования — как у записи (D-89).
+    game_.set_correction(
+        replay_->run.summary.hardware,
+        static_cast<Nanoseconds>(std::llround(replay_->run.summary.correction_ms * 1e6)));
 }
 
 Nanoseconds ReplayPlayer::clock(std::int64_t offset) const {
@@ -296,6 +337,10 @@ void ReplayPlayer::advance(Nanoseconds now) {
                 frame_time_ = clock(s.at);
                 break;
             case ReplayStepKind::Shown: game_.frame_presented(clock(s.at), clock(s.time)); break;
+            case ReplayStepKind::Tone: game_.tone_played(clock(s.time)); break;
+            case ReplayStepKind::ToneOut:
+                (void)game_.tone_output(clock(s.time), clock(s.until));
+                break;
             case ReplayStepKind::Finish: game_.finish(s.reason, clock(s.time)); break;
             case ReplayStepKind::Displayed: {
                 if (next_display_ >= replay_->displays.size()) break;

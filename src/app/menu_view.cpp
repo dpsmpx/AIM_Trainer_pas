@@ -430,7 +430,9 @@ void MenuView::render(Canvas& c, Toasts& toasts, const core::Theme& theme, const
 
     switch (menu.panel()) {
         case core::Panel::Help: render_help(c, theme, menu.help_scroll()); break;
-        case core::Panel::Settings: render_settings(c, theme, profile, files.folder()); break;
+        case core::Panel::Settings:
+            render_settings(c, theme, profile, files.folder(), files.current_hardware());
+            break;
         case core::Panel::Records:
             render_records(c, theme, profile, files, menu.records_scroll());
             break;
@@ -442,6 +444,7 @@ void MenuView::render(Canvas& c, Toasts& toasts, const core::Theme& theme, const
         case core::Panel::Profiles: render_profiles(c, theme, menu.profile_number()); break;
         case core::Panel::Constructor: render_editor(c, theme, menu); break;
         case core::Panel::ThemeEditor: render_theme_editor(c, theme, menu.theme_editor()); break;
+        case core::Panel::Calibration: render_calibration(c, theme, menu); break;
         case core::Panel::None: break;
     }
     if (menu.tutorial_shown()) render_tutorial(c, theme, menu.tutorial_step());

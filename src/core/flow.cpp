@@ -22,6 +22,11 @@ void Flow::go(Screen to) {
 }
 
 void Flow::start_countdown(Nanoseconds now) {
+    // Без устройства вывода замер на звук не начинается (D-85).
+    if (options_.stimulus == Stimulus::Sound && !sound_ready_) {
+        events_.emplace_back(SoundMissing{});
+        return;
+    }
     game_.reset();
     recorder_.reset();
     countdown_started_ = now;
@@ -162,6 +167,10 @@ bool Flow::handle_result(const Input& event) {
     if (const auto* c = std::get_if<ClickInput>(&event)) return click_result(*c);
     const auto* k = std::get_if<KeyInput>(&event);
     if (k == nullptr) return true;
+    // В 3D с ходьбой Space — ещё и прыжок (D-68): нажатый в самом конце
+    // замера, он итог не пропускает — до kResultButtonsDelay мимо, как щелчок.
+    const bool jumps = game_ && game_->peek_stimulus() && game_->options().walking;
+    if (k->key == Key::Space && jumps && k->time < result_shown_ + kResultButtonsDelay) return true;
     if (k->key == Key::Space || k->key == Key::M) {
         go(Screen::Menu);
         return false;
@@ -220,6 +229,9 @@ void Flow::update(Nanoseconds now, Vec2 cursor, std::uint8_t walk) {
                 run_random_ = make_random_(seed_);
                 game_.emplace(options_, *run_random_, countdown_started_ + kCountdown, run_field_);
                 game_->set_input_delay(input_delay_);
+                if (hardware_)
+                    game_->set_correction(hardware_->name,
+                                          correction(*hardware_, options_.stimulus));
                 // Запись реплеев выключена — вход не пишется (D-45).
                 if (profile_.settings.replays)
                     recorder_.emplace(options_, seed_, countdown_started_ + kCountdown);
@@ -258,6 +270,23 @@ void Flow::frame_presented(Nanoseconds frame_time, Nanoseconds presented_at) {
 void Flow::frame_displayed(Nanoseconds frame_time, const FrameDisplay& display) {
     if (screen_ != Screen::Game || !game_) return;
     if (game_->frame_displayed(display) && recorder_) recorder_->displayed(frame_time, display);
+}
+
+bool Flow::tone_due() const {
+    return screen_ == Screen::Game && game_ && game_->tone_due(now_);
+}
+
+void Flow::tone_played(Nanoseconds put_at) {
+    if (screen_ != Screen::Game || !game_) return;
+    if (recorder_) recorder_->tone(now_, put_at);
+    game_->tone_played(put_at);
+    pass_game_events();
+}
+
+void Flow::tone_output(Nanoseconds put_at, Nanoseconds out_at) {
+    if (screen_ != Screen::Game || !game_) return;
+    if (game_->tone_output(put_at, out_at) && recorder_)
+        recorder_->tone_output(now_, put_at, out_at);
 }
 
 void Flow::start_replay(std::shared_ptr<const Replay> replay, Nanoseconds now) {

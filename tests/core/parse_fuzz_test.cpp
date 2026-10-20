@@ -124,7 +124,9 @@ TEST(ParseFuzz, AppState) {
                  .window = WindowState{.window = {.x = -10, .y = 20, .w = 1280, .h = 720},
                                        .maximized = true,
                                        .fullscreen = false},
-                 .language = {}},
+                 .language = {},
+                 .hardware = {},
+                 .hardware_selected = 0},
         "\n");
     Mutator mutate(2);
     for (int i = 0; i < kRounds; ++i) {
@@ -146,6 +148,23 @@ TEST(ParseFuzz, Runs) {
     r.summary.options.range = Range::Far;
     r.summary.options.walking = false;
     r.summary.options.targets = 3;
+    csv += run_line(r) + "\n";
+    // Смена цвета с пустыми пробами (D-83).
+    r.summary.options = preset_options(0, PresetSettings{});
+    r.summary.options.catch_trials = true;
+    r.summary.misses = 2;
+    r.summary.catch_trials = 3;
+    r.summary.catch_clicks = 1;
+    csv += run_line(r) + "\n";
+    // И с подсказкой (D-86).
+    r.summary.options.cue = true;
+    r.summary.cue_false = 2;
+    r.summary.cue_false_clicks = 1;
+    csv += run_line(r) + "\n";
+    // И с выбором кнопки (D-84).
+    r.summary.options.choice = Buttons::Two;
+    r.summary.misses = 3;
+    r.summary.choice_errors = 1;
     csv += run_line(r) + "\n";
     Mutator mutate(3);
     for (int i = 0; i < kRounds; ++i) {

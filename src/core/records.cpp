@@ -9,7 +9,7 @@ namespace aim::core {
 
 bool lower_is_better(const MeasureOptions& options) {
     // Выглядывание — замер реакции, как смена цвета (D-58).
-    return options.stimulus == Stimulus::Screen || options.stimulus == Stimulus::Peek;
+    return is_signal(options.stimulus) || options.stimulus == Stimulus::Peek;
 }
 
 double primary_value(const GameSummary& summary) {
@@ -115,6 +115,17 @@ std::vector<ComboStats> all_combo_stats(const std::vector<RunRecord>& runs, int 
     std::sort(all.begin(), all.end(),
               [](const ComboStats& a, const ComboStats& b) { return a.last > b.last; });
     return all;
+}
+
+std::optional<double> decision_ms(const std::vector<RunRecord>& runs, const GameSummary& summary) {
+    const MeasureOptions& o = summary.options;
+    if (o.stimulus != Stimulus::Screen || o.choice == Buttons::Left || !has_primary(summary))
+        return std::nullopt;
+    MeasureOptions simple = o;
+    simple.choice = Buttons::Left;
+    const ComboStats st = combo_stats(runs, simple, kMinAverageRuns);
+    if (!st.best) return std::nullopt;
+    return primary_value(summary) - primary_value(runs.at(*st.best).summary);
 }
 
 std::vector<double> recent_primary(const std::vector<RunRecord>& runs,

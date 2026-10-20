@@ -33,6 +33,8 @@ enum class ReplayStepKind : std::uint8_t {
     Shown,      ///< Game::frame_presented
     Finish,     ///< Game::finish: Esc или M
     Displayed,  ///< Game::frame_displayed (D-75): вывод — Replay::displays по порядку
+    Tone,       ///< Game::tone_played (D-85): подача — time
+    ToneOut,    ///< Game::tone_output (D-85): подача — time, вывод — until
 };
 
 /// Шаг записи. Время — наносекунды от начала замера; у щелчка, сделанного
@@ -41,8 +43,9 @@ struct ReplayStep {
     ReplayStepKind kind = ReplayStepKind::Update;
     std::int64_t at = 0;  ///< кадр, в котором сделан вызов
     std::int64_t time = 0;  ///< щелчка, показа кадра или конца; у Update — как at
-    Vec2 point;             ///< точка щелчка; у Update — курсор
-    std::uint8_t walk = 0;  ///< у Update — клавиши хода 3D (D-60)
+    Vec2 point;              ///< точка щелчка; у Update — курсор
+    std::uint8_t walk = 0;   ///< у Update — клавиши хода 3D (D-60, D-68)
+    std::int64_t until = 0;  ///< у ToneOut — вывод звука (D-85)
     MouseButton button = MouseButton::Left;
     EndReason reason = EndReason::None;
 
@@ -73,12 +76,16 @@ struct Replay {
 };
 
 /// Первая строка файла — версия формата; вторая и третья — заголовок и
-/// строка замера, как в истории (core/runs.h); дальше — шаги. Версия 5 — с
-/// чистой реакцией и вычетом в строке замера и шагами вывода кадра (D-75),
-/// версия 4 — с опциями 3D в строке замера и клавишами хода в шаге кадра
-/// (D-60, D-61), версия 3 — с числом целей и ускорением (D-56, D-57),
-/// версия 2 — с полем замера (D-52); реплей версии 1 — на поле 800×600.
-inline constexpr std::string_view kReplayVersionLine = "# DP AIM Trainer replay v5";
+/// строка замера, как в истории (core/runs.h); дальше — шаги. Версия 6 — с
+/// пустыми пробами и подсказкой в строке замера (D-83, D-86) и клавишами
+/// приседа и прыжка в шаге кадра (D-68) и шагами тона (D-85), версия 5 — с
+/// чистой реакцией и
+/// вычетом в строке замера и шагами вывода кадра (D-75), версия 4 — с
+/// опциями 3D в строке замера и клавишами хода в шаге кадра (D-60, D-61),
+/// версия 3 — с числом целей и ускорением (D-56, D-57), версия 2 — с полем
+/// замера (D-52); реплей версии 1 — на поле 800×600.
+inline constexpr std::string_view kReplayVersionLine = "# DP AIM Trainer replay v6";
+inline constexpr std::string_view kReplayVersionLineV5 = "# DP AIM Trainer replay v5";
 inline constexpr std::string_view kReplayVersionLineV4 = "# DP AIM Trainer replay v4";
 inline constexpr std::string_view kReplayVersionLineV3 = "# DP AIM Trainer replay v3";
 inline constexpr std::string_view kReplayVersionLineV2 = "# DP AIM Trainer replay v2";
@@ -110,6 +117,11 @@ public:
     void shown(Nanoseconds frame_time, Nanoseconds presented_at);
     /// В кадре frame_time узнали вывод кадра display (D-75).
     void displayed(Nanoseconds frame_time, const FrameDisplay& display);
+    /// В кадре frame_time подан тон сигнала в put_at (D-85).
+    void tone(Nanoseconds frame_time, Nanoseconds put_at);
+    /// В кадре frame_time узнали: тон put_at уходит к динамику не раньше
+    /// out_at (D-85).
+    void tone_output(Nanoseconds frame_time, Nanoseconds put_at, Nanoseconds out_at);
     void finish(EndReason why, Nanoseconds t, Nanoseconds frame);
 
     /// Замер окончен: реплей с итогом run.

@@ -39,6 +39,7 @@ struct Theme {
     Rgba target_button4;  ///< цель для кнопки 4 (D-55)
     Rgba target_button5;  ///< цель для кнопки 5
     Rgba signal;          ///< замер на цвет: окно после смены цвета
+    Rgba cue;             ///< замер на цвет: рамка подсказки (D-86)
     Rgba bomb;            ///< бомба
     Rgba bomb_cross;      ///< крест на бомбе
     Rgba hud;             ///< ячейки панели замера
@@ -99,6 +100,7 @@ constexpr Theme dark_theme() {
     t.target_button4 = {90, 220, 110, 220};
     t.target_button5 = {255, 215, 60, 220};
     t.signal = {46, 180, 90};
+    t.cue = {235, 185, 60};
     t.bomb = {40, 20, 20, 230};
     t.bomb_cross = {255, 255, 255};
     t.hud = {60, 60, 65, 220};
@@ -129,7 +131,8 @@ constexpr Theme dark_theme() {
                   {60, 179, 113},
                   {255, 140, 0},
                   {150, 120, 90},
-                  {110, 140, 80}}};
+                  {110, 140, 80},
+                  {60, 150, 160}}};
     t.custom = {110, 110, 130};
     return t;
 }
@@ -143,6 +146,7 @@ constexpr Theme neon_theme() {
     t.target_button4 = {120, 255, 60, 230};
     t.target_button5 = {255, 240, 0, 230};
     t.signal = {0, 230, 140};
+    t.cue = {255, 220, 0};
     t.particles = {180, 80, 255};
     t.trail = {0, 255, 220};
     t.panel = {30, 20, 50, 238};
@@ -159,6 +163,7 @@ constexpr Theme minimal_theme() {
     t.target_button4 = {140, 175, 140, 220};
     t.target_button5 = {185, 180, 130, 220};
     t.signal = {190, 190, 195};
+    t.cue = {120, 120, 125};
     t.particles = {150, 150, 155};
     t.trail = {170, 170, 175};
     return t;

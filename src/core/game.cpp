@@ -57,7 +57,7 @@ double median(std::vector<double> values) {
 }
 
 bool deducted(const GameSummary& summary) {
-    return summary.display_hits > 0 || summary.input_ms > 0.0;
+    return summary.display_hits > 0 || summary.input_ms > 0.0 || summary.correction_ms > 0.0;
 }
 
 Game::Game(const MeasureOptions& options, Random& rng, Nanoseconds start, Field field)
@@ -71,7 +71,7 @@ Game::Game(const MeasureOptions& options, Random& rng, Nanoseconds start, Field 
     rules_.field = field;
     if (options_.ending == Ending::Time)
         ends_at_ = start + ms(static_cast<std::uint64_t>(options_.duration_s) * 1000);
-    if (screen_stimulus()) {
+    if (signal_stimulus()) {
         next_signal(start);
     } else if (peek_stimulus()) {
         enemies_.resize(static_cast<std::size_t>(options_.targets));
@@ -123,6 +123,43 @@ Nanoseconds Game::after_pause(Nanoseconds from) {
 void Game::next_signal(Nanoseconds from) {
     signal_at_ = after_pause(from);
     signal_shown_.reset();
+    // Пустая ли проба (D-83), когда подсказка и ложная ли она (D-86) —
+    // шаги генератора только с опциями: без них прежние реплеи идут
+    // прежними шагами. У пустой пробы подсказки нет.
+    catch_ = options_.catch_trials && rng_.unit() < kCatchShare;
+    cue_at_.reset();
+    false_cue_ = false;
+    if (options_.cue && !catch_) {
+        const int lead = rng_.between(static_cast<int>(kCueMinLead / ms(1)),
+                                      static_cast<int>(kCueMaxLead / ms(1)));
+        cue_at_ = signal_at_ - ms(static_cast<std::uint64_t>(lead));
+        false_cue_ = rng_.unit() < kCueFalseShare;
+    }
+    // Цвет сигнала — у выбора кнопки (D-84), тоже шагом только с опцией.
+    signal_color_ = 0;
+    if (rules_.colors > 1 && !no_signal()) signal_color_ = rng_.between(0, rules_.colors - 1);
+    empty_counted_ = false;
+}
+
+void Game::advance_catch(Nanoseconds t) {
+    while (no_signal()) {
+        // Ложная подсказка — в счёте с её показа, пустая проба — с
+        // несостоявшегося сигнала.
+        const Nanoseconds counts_at = false_cue_ ? cue_at_.value_or(signal_at_) : signal_at_;
+        if (t < counts_at) return;
+        if (!empty_counted_) {
+            ++(false_cue_ ? cue_false_ : catch_trials_);
+            empty_counted_ = true;
+        }
+        const Nanoseconds closes = signal_at_ + kCatchWindow;
+        if (t < closes) return;
+        next_signal(closes);
+    }
+}
+
+bool Game::cue_lit(Nanoseconds t) const {
+    if (!cue_at_ || t < *cue_at_ || signal_lit(t)) return false;
+    return !no_signal() || t < signal_at_ + kCatchWindow;
 }
 
 void Game::next_peek(std::size_t slot, Nanoseconds from) {
@@ -185,7 +222,7 @@ void Game::hit(Nanoseconds shown, Rows rows, Nanoseconds t) {
 
 Nanoseconds Game::net_of(const HitTiming& hit) const {
     const Nanoseconds measured = hit.click > hit.presented ? hit.click - hit.presented : 0;
-    const Nanoseconds cut = hit.display.value_or(0) + input_delay_;
+    const Nanoseconds cut = hit.display.value_or(0) + input_delay_ + correction_;
     return measured > cut ? measured - cut : 0;
 }
 
@@ -209,6 +246,40 @@ bool Game::frame_displayed(const FrameDisplay& display) {
     return true;
 }
 
+void Game::set_correction(std::string hardware, Nanoseconds correction) {
+    hardware_ = std::move(hardware);
+    correction_ = correction;
+}
+
+bool Game::tone_due(Nanoseconds now) const {
+    return sound_stimulus() && !over() && !signal_shown_ && !no_signal() && now >= signal_at_;
+}
+
+void Game::tone_played(Nanoseconds put_at) {
+    if (!sound_stimulus() || over() || signal_shown_) return;
+    signal_shown_ = put_at;
+    tone_out_.reset();
+    events_.push_back(
+        {.kind = GameEventKind::Tone, .position = {}, .combo = combo_, .score = score_});
+}
+
+bool Game::tone_output(Nanoseconds put_at, Nanoseconds out_at) {
+    if (!sound_stimulus()) return false;
+    const Nanoseconds out = std::max(out_at, put_at);
+    bool known = false;
+    if (signal_shown_ == put_at && !tone_out_) {
+        tone_out_ = out;
+        known = true;
+    }
+    // Щелчок раньше, чем узнали вывод, — вычет задним числом.
+    for (HitTiming& h : hit_timing_)
+        if (!h.display && h.presented == put_at) {
+            h.display = out - put_at;
+            known = true;
+        }
+    return known;
+}
+
 void Game::click(MouseButton button, Vec2 point, Nanoseconds t) {
     if (over()) return;
     if (options_.ending == Ending::Time && t >= ends_at_) {
@@ -216,7 +287,7 @@ void Game::click(MouseButton button, Vec2 point, Nanoseconds t) {
         end(EndReason::Time, ends_at_);
         return;
     }
-    if (screen_stimulus()) {
+    if (signal_stimulus()) {
         click_screen(button, point, t);
     } else if (peek_stimulus()) {
         click_peek(button, {.yaw = point.x, .pitch = point.y}, t);
@@ -289,12 +360,19 @@ void Game::click_peek(MouseButton button, View view, Nanoseconds t) {
 }
 
 void Game::click_screen(MouseButton button, Vec2 point, Nanoseconds t) {
-    if (button != MouseButton::Left && button != MouseButton::Right &&
-        button != MouseButton::Middle)
+    // Любой кнопкой — ЛКМ, ПКМ и средней; у выбора по цвету (D-84) — как у
+    // целей: ЛКМ и ПКМ, кнопки 4 и 5 — у четырёх цветов.
+    const bool side = button == MouseButton::X1 || button == MouseButton::X2;
+    if (rules_.colors > 1 ? (side ? rules_.colors < 4 : button == MouseButton::Middle) : side)
         return;
     ++shots_;
+    advance_catch(t);
     if (!signal_shown_ || t < *signal_shown_) {
-        // Фальстарт: щелчок раньше, чем смена цвета показана (D-12).
+        // Фальстарт: щелчок раньше, чем смена цвета показана (D-12); в окне
+        // пустой пробы — ещё и щелчок в ней (D-83), после ложной подсказки —
+        // щелчок по ложной (D-86).
+        if (catch_ && t >= signal_at_) ++catch_clicks_;
+        if (false_cue_ && cue_at_ && t >= *cue_at_) ++cue_false_clicks_;
         combo_ = 0;
         ++misses_;
         events_.push_back({.kind = GameEventKind::FalseStart,
@@ -305,8 +383,24 @@ void Game::click_screen(MouseButton button, Vec2 point, Nanoseconds t) {
         next_signal(t);
         return;
     }
-    // Окно сменило цвет целиком: строки — всё поле.
+    if (rules_.colors > 1 && button != button_of_color(signal_color_)) {
+        // Не та кнопка — ошибка выбора (D-84): промах, жизнь, новая пауза.
+        combo_ = 0;
+        ++misses_;
+        ++choice_errors_;
+        events_.push_back({.kind = GameEventKind::Miss,
+                           .position = point,
+                           .color = signal_color_,
+                           .combo = combo_,
+                           .score = score_});
+        lose_life(t);
+        next_signal(t);
+        return;
+    }
+    // Окно сменило цвет целиком: строки — всё поле. У звука вычет — вывод
+    // тона (D-85).
     hit(*signal_shown_, {.top = 0, .bottom = static_cast<double>(rules_.field.h)}, t);
+    if (sound_stimulus() && tone_out_) hit_timing_.back().display = *tone_out_ - *signal_shown_;
     events_.push_back({.kind = GameEventKind::Hit,
                        .position = point,
                        .reaction = reactions_.back(),
@@ -385,11 +479,20 @@ void Game::update(Nanoseconds now, Vec2 cursor, std::uint8_t walk) {
     }
     const Nanoseconds dt = now > last_update_ ? now - last_update_ : 0;
     last_update_ = std::max(last_update_, now);
-    if (screen_stimulus()) return;
+    if (signal_stimulus()) {
+        advance_catch(now);
+        return;
+    }
     if (peek_stimulus()) {
         view_ = {.yaw = cursor.x, .pitch = cursor.y};
-        // Ходьба — за время кадра с клавишами кадра (D-60).
-        if (options_.walking) spot_ = walked(spot_, walk, view_.yaw, dt, scene_of(options_.arena));
+        // Ходьба, присед и прыжок — за время кадра с клавишами кадра (D-60,
+        // D-68); глаза — по телу: показ, честный выход и выстрел — из них.
+        if (options_.walking) {
+            stance_ = stepped(stance_, walk, dt);
+            spot_ =
+                walked(spot_, walk, view_.yaw, dt, scene_of(options_.arena), walk_speed(stance_));
+            spot_.eye = eye_height(stance_);
+        }
         for (std::size_t i = 0; i < enemies_.size() && !over(); ++i) {
             if (!enemies_[i].peek.gone(now)) continue;
             if (enemies_[i].waiting) {
@@ -452,8 +555,9 @@ void Game::update(Nanoseconds now, Vec2 cursor, std::uint8_t walk) {
 
 void Game::frame_presented(Nanoseconds frame_time, Nanoseconds presented_at) {
     if (over()) return;
-    if (screen_stimulus()) {
-        if (!signal_shown_ && signal_lit(frame_time)) {
+    if (signal_stimulus()) {
+        // У звука кадр сигнала не несёт: сигнал — подача тона (tone_played).
+        if (screen_stimulus() && !signal_shown_ && signal_lit(frame_time)) {
             signal_shown_ = presented_at;
             note_shown(presented_at);
         }
@@ -518,7 +622,7 @@ double Game::median_net_ms() const {
 }
 
 double Game::precision() const {
-    return hits_ > 0 && !screen_stimulus() ? 100.0 * precision_sum_ / hits_ : 0.0;
+    return hits_ > 0 && !signal_stimulus() ? 100.0 * precision_sum_ / hits_ : 0.0;
 }
 
 std::vector<GameEvent> Game::take_events() {
@@ -548,7 +652,14 @@ GameSummary Game::summary() const {
     s.display_hits = static_cast<int>(display.size());
     s.display_ms = mean_ms(display);
     s.input_ms = to_ms(input_delay_);
+    s.hardware = hardware_;
+    s.correction_ms = to_ms(correction_);
     s.precision = precision();
+    s.catch_trials = catch_trials_;
+    s.catch_clicks = catch_clicks_;
+    s.cue_false = cue_false_;
+    s.cue_false_clicks = cue_false_clicks_;
+    s.choice_errors = choice_errors_;
     s.end = end_;
     const Nanoseconds until = over() ? ended_at_ : last_update_;
     s.duration_ms = static_cast<int>((until > start_ ? until - start_ : 0) / ms(1));

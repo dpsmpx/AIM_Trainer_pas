@@ -58,7 +58,7 @@ struct Played {
 // мимо и раньше времени; у замера на цвет — после показа сигнала, иногда
 // фальстарт. Замер идёт frames кадров, потом Esc, если ещё не кончился.
 Played play(int preset, Ending ending, int frames, std::uint32_t bot_seed, Field field = {},
-            int targets = 1, bool speedup = false) {
+            int targets = 1, bool speedup = false, bool crouch_jump = false) {
     Profile profile;
     testing::ScriptedRandom seeds;
     seeds.ints({123456, 654321});
@@ -77,6 +77,7 @@ Played play(int preset, Ending ending, int frames, std::uint32_t bot_seed, Field
     Nanoseconds now = kT0;
     Vec2 cursor{400, 300};
     int game_frames = 0;
+    std::optional<Nanoseconds> pending_tone;  // тон подан, забор — в следующем кадре
     for (int i = 0; i < 100'000 && flow.screen() != Screen::GameOver; ++i) {
         now += kFrame;
         std::vector<Input> in;
@@ -105,6 +106,10 @@ Played play(int preset, Ending ending, int frames, std::uint32_t bot_seed, Field
                                                        kWalkRight | kWalkForward};
                 if (game_frames % 90 < 30)
                     walk = keys.at(static_cast<std::size_t>(game_frames / 90) % 4);
+                // Присед и прыжок (D-68): присед — треть времени, прыжок —
+                // нажатием раз в секунду.
+                if (crouch_jump && game_frames % 120 < 40) walk |= kWalkCrouch;
+                if (crouch_jump && game_frames % 60 < 2) walk |= kWalkJump;
             }
             cursor.x += (goal.x - cursor.x) * 0.3 + jitter(bot) * shake;
             cursor.y += (goal.y - cursor.y) * 0.3 + jitter(bot) * shake;
@@ -114,7 +119,7 @@ Played play(int preset, Ending ending, int frames, std::uint32_t bot_seed, Field
             if (g->peek_stimulus()) {
                 if ((enemy_shown && roll < 12) || roll == 99)
                     in.emplace_back(ClickInput{.position = cursor, .time = when});
-            } else if (g->screen_stimulus()) {
+            } else if (g->signal_stimulus()) {
                 if ((g->signal_lit(now - kFrame) && roll < 30) || roll == 99)
                     in.emplace_back(ClickInput{.position = cursor, .time = when});
             } else if (t.shown_at() && roll < 12) {
@@ -127,6 +132,14 @@ Played play(int preset, Ending ending, int frames, std::uint32_t bot_seed, Field
         }
         flow.input(in, now);
         flow.update(now, cursor, walk);
+        // Замер на звук (D-85): тон — как у программы, забран через 3 мс —
+        // в следующем кадре.
+        if (pending_tone) flow.tone_output(*pending_tone, *pending_tone + ms(3));
+        pending_tone.reset();
+        if (flow.tone_due()) {
+            flow.tone_played(now);
+            pending_tone = now;
+        }
         const Nanoseconds presented = now + ms(4) + static_cast<Nanoseconds>(i % 3) * 100'000;
         flow.frame_presented(now, presented);
         // Вывод прошлого кадра узнан в этом: монитор 144 Гц, 1125 строк.
@@ -158,13 +171,19 @@ GameSummary replay_summary(const std::shared_ptr<const Replay>& replay, Nanoseco
     return player.game().summary();
 }
 
-// Строка замера в тексте реплея — без конца версии 5 (D-75), как у версии 4.
-void drop_net_tail(std::string& text) {
+// Строка замера в тексте реплея — без последних fields полей.
+void drop_tail(std::string& text, int fields) {
     const std::size_t from = text.find('\n', text.find('\n') + 1) + 1;
     std::size_t cut = text.find('\n', from);
-    for (int i = 0; i < 5; ++i)
+    for (int i = 0; i < fields; ++i)
         cut = text.rfind(',', cut - 1);
     text.erase(cut, text.find('\n', from) - cut);
+}
+
+// Строка замера без концов версий 6 (D-83, D-86, D-84, D-89) и 5 (D-75) —
+// как у версии 4.
+void drop_net_tail(std::string& text) {
+    drop_tail(text, 10 + 5);
 }
 
 void expect_same(const GameSummary& a, const GameSummary& b) {
@@ -221,14 +240,38 @@ TEST(ReplayWalk, WalkingAndThreeEnemiesInTheYardReplaySame) {
     EXPECT_EQ(back.value_or(Replay{}).run.summary.options, p.summary.options);
 }
 
+TEST(ReplayWalk, CrouchAndJumpReplaySame) {
+    // Присед и прыжок (D-68): биты 16 и 32 в шаге кадра версии 6, реплей
+    // повторяет замер; в реплее версии 5 таких битов нет — испорченный.
+    const Played p = play(6, Ending::Time, 3000, 13U, {}, 1, false, true);
+    ASSERT_NE(p.replay, nullptr);
+    const std::vector<ReplayStep>& steps = p.replay->steps;
+    EXPECT_TRUE(std::any_of(steps.begin(), steps.end(),
+                            [](const ReplayStep& s) { return (s.walk & kWalkCrouch) != 0; }));
+    EXPECT_TRUE(std::any_of(steps.begin(), steps.end(),
+                            [](const ReplayStep& s) { return (s.walk & kWalkJump) != 0; }));
+    EXPECT_GT(p.summary.hits, 0);
+    expect_same(replay_summary(p.replay, ms(90'000)), p.summary);
+    const std::string text = write_replay(*p.replay);
+    const std::optional<Replay> back = read_replay(text);
+    ASSERT_TRUE(back.has_value());
+    EXPECT_EQ(back.value_or(Replay{}).steps, steps);
+    std::string v5 = text;
+    v5.replace(0, kReplayVersionLine.size() + 1 + kRunsHeader.size(),
+               std::string(kReplayVersionLineV5) + "\n" + std::string(kRunsHeaderV5));
+    drop_tail(v5, 10);
+    EXPECT_FALSE(read_replay(v5));
+}
+
 TEST(ReplayWalk, WalkIgnoredWithoutWalking) {
     // Без ходьбы (D-60) клавиши хода игрока не двигают.
     MeasureOptions o = preset_options(5, {});
     o.walking = false;
     testing::ScriptedRandom rng;
     Game g(o, rng, kT0);
-    g.update(kT0 + ms(500), {}, kWalkForward);
-    EXPECT_EQ(g.spot(), Spot{});
+    g.update(kT0 + ms(500), {}, kWalkForward | kWalkCrouch | kWalkJump);
+    EXPECT_EQ(g.spot(), Spot{}) << "и присед с прыжком (D-68) — тоже";
+    EXPECT_EQ(g.stance(), Stance{});
     o.walking = true;
     Game walking(o, rng, kT0);
     walking.update(kT0 + ms(500), {}, kWalkForward);
@@ -371,6 +414,17 @@ TEST(ReplayFile, RoundTrip) {
     EXPECT_EQ(back.steps, r.steps) << "вещественные — точно, отрицательное время — как было";
     EXPECT_EQ(back.displays, r.displays);
     EXPECT_EQ(run_line(back.run), run_line(r.run));
+    // Реплей версии 5 — строка замера без пустых проб и подсказки (D-83,
+    // D-86), шаги вывода кадра те же.
+    std::string v5 = text;
+    v5.replace(0, kReplayVersionLine.size() + 2 + kRunsHeader.size(),
+               std::string(kReplayVersionLineV5) + "\r\n" + std::string(kRunsHeaderV5));
+    drop_tail(v5, 10);
+    const std::optional<Replay> five = read_replay(v5);
+    ASSERT_TRUE(five.has_value());
+    EXPECT_EQ(five.value_or(Replay{}).displays, r.displays);
+    EXPECT_FALSE(five.value_or(Replay{}).run.summary.options.catch_trials);
+    EXPECT_FALSE(five.value_or(Replay{}).run.summary.options.cue);
     // Шаг вывода в реплее версии 4 — не тот формат; вывод раньше показа —
     // испорченная строка.
     std::string v4 = text;
@@ -379,6 +433,24 @@ TEST(ReplayFile, RoundTrip) {
     std::string early = text;
     early.replace(early.find(",6000000,"), 9, ",4000000,");
     EXPECT_FALSE(read_replay(early));
+}
+
+TEST(ReplayFile, ToneStepsOnlyInVersionSix) {
+    // Шаги тона (D-85): подача и забор, вывод — не раньше подачи.
+    Replay r;
+    r.run.summary.options = preset_options(7, {});
+    r.steps = {{.kind = ReplayStepKind::Tone, .at = 10, .time = 12, .point = {}},
+               {.kind = ReplayStepKind::ToneOut, .at = 20, .time = 12, .point = {}, .until = 30}};
+    const std::string text = write_replay(r);
+    EXPECT_NE(text.find("\na,10,12\n"), std::string::npos) << text;
+    EXPECT_NE(text.find("\no,20,12,30\n"), std::string::npos) << text;
+    EXPECT_EQ(read_replay(text).value_or(Replay{}).steps, r.steps);
+    EXPECT_FALSE(read_replay(text + "o,40,12,11\n")) << "вывод раньше подачи";
+    std::string v5 = text;
+    v5.replace(0, kReplayVersionLine.size() + 1 + kRunsHeader.size(),
+               std::string(kReplayVersionLineV5) + "\n" + std::string(kRunsHeaderV5));
+    drop_tail(v5, 10);
+    EXPECT_FALSE(read_replay(v5)) << "в версии 5 звука нет";
 }
 
 TEST(ReplayFile, BrokenLineRejectsReplay) {
@@ -390,7 +462,7 @@ TEST(ReplayFile, BrokenLineRejectsReplay) {
     EXPECT_FALSE(read_replay(text + "u,5,x,1\n")) << "с пропуском шаг замер не повторит";
     EXPECT_FALSE(read_replay(text + "c,5,4,left,1\n"));
     EXPECT_FALSE(read_replay(text + "e,5,4,nope\n"));
-    EXPECT_FALSE(read_replay(text + "u,5,1,1,16\n")) << "клавиш хода — четыре";
+    EXPECT_FALSE(read_replay(text + "u,5,1,1,64\n")) << "клавиш хода, приседа и прыжка — шесть";
     EXPECT_FALSE(read_replay(text + "u,5,1,1,0\n")) << "без клавиш — четыре поля";
     EXPECT_FALSE(read_replay("# DP AIM Trainer replay v2\n"));
     EXPECT_FALSE(read_replay(""));

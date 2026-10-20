@@ -91,7 +91,7 @@ Played play(int preset, Ending ending, Bot bot, Nanoseconds length) {
                     }
                     break;
                 }
-            } else if (ready && g->screen_stimulus()) {
+            } else if (ready && g->signal_stimulus()) {
                 if (!false_start || g->signal_lit(now - kFrame)) {
                     in.emplace_back(ClickInput{.position = cursor, .time = now - ms(1)});
                     false_start = true;
@@ -109,6 +109,11 @@ Played play(int preset, Ending ending, Bot bot, Nanoseconds length) {
         }
         flow.input(in, now);
         flow.update(now, cursor, walk);
+        // Замер на звук (D-85): тон — как у программы, забран — через 3 мс.
+        if (flow.tone_due()) {
+            flow.tone_played(now);
+            flow.tone_output(now, now + ms(3));
+        }
         walk = 0;
         flow.frame_presented(now, now + ms(2));
         for (const FlowEvent& e : flow.take_events()) {
@@ -183,9 +188,9 @@ TEST_P(PresetRun, IdleRunLosesLivesToExpiredTargets) {
     const Played r = play(GetParam(), Ending::Lives, Bot::Idle, ms(600'000));
     expect_consistent(r);
     const MeasureOptions& o = r.summary.options;
-    if (o.stimulus == Stimulus::Screen) {
-        // Без щелчков у замера на цвет жизни не тратятся: конец — по
-        // времени набора или Esc.
+    if (is_signal(o.stimulus)) {
+        // Без щелчков у замера на цвет и на звук жизни не тратятся: конец —
+        // по времени набора или Esc.
         EXPECT_NE(r.summary.end, EndReason::Lives);
         EXPECT_EQ(r.summary.shots, 0);
         return;

@@ -126,7 +126,8 @@ void render_countdown(Canvas& c, const core::Theme& theme, const core::Flow& flo
     c.text_centered(
         0, cy + 114, w, cy + 148,
         core::tr(o.stimulus == core::Stimulus::Screen ? "Жми, как только окно сменит цвет"
-                                                      : "Приготовься!"),
+                 : o.stimulus == core::Stimulus::Sound ? "Жми, как только услышишь тон"
+                                                       : "Приготовься!"),
         kTitle, theme.text);
 }
 
@@ -150,16 +151,19 @@ std::vector<HudCell> hud_cells(const core::Game& game, int fps, core::Nanosecond
                       core::tr("300 с")}
             : HudCell{std::string(core::tr("Жизни")),
                       std::to_string(std::max(game.lives_left(), 0)), "30"};
-    if (game.screen_stimulus() || game.peek_stimulus()) {
-        // Замеры реакции: на цвет и 3D-выглядывание (D-58); реакция — чистая
-        // (D-75).
+    if (game.signal_stimulus() || game.peek_stimulus()) {
+        // Замеры реакции: на цвет, на звук (D-85) и 3D-выглядывание (D-58);
+        // реакция — чистая (D-75).
         const std::vector<core::Nanoseconds> net = game.net_reactions();
         const double last = net.empty() ? 0.0 : core::to_ms(net.back());
         std::vector<HudCell> cells{
             {"FPS", std::to_string(fps), "9999"},
             {std::string(core::tr("Реакция")), ms_text(last), core::tr("9999 мс")},
             {std::string(core::tr("Медиана")), ms_text(game.median_net_ms()), core::tr("9999 мс")},
-            {std::string(core::tr(game.peek_stimulus() ? "Промахи" : "Фальстарты")),
+            // У 3D и выбора кнопки (D-84) промахи — не только фальстарты.
+            {std::string(core::tr(game.peek_stimulus() || o.choice != core::Buttons::Left
+                                      ? "Промахи"
+                                      : "Фальстарты")),
              std::to_string(game.misses()), "999"},
             std::move(ending)};
         if (o.speedup)
@@ -230,8 +234,28 @@ void render_game(Canvas& c, const core::Theme& theme, const core::Game& game, Ef
         // 3D-сцена и прицел (D-58).
         render_peek(c, theme, game, now);
     } else {
-        // Замер на цвет: окно целиком — фон или сигнал (D-37).
-        c.clear(screen && game.signal_lit(now) ? theme.signal : theme.background);
+        // Замер на цвет: окно целиком — фон или сигнал (D-37); у выбора
+        // кнопки (D-84) — цветом цели нужной кнопки и с её меткой стороны
+        // (D-48) во всё поле.
+        const bool lit = screen && game.signal_lit(now);
+        const bool choice = screen && game.options().choice != core::Buttons::Left;
+        c.clear(!lit     ? theme.background
+                : choice ? theme.target(game.signal_color())
+                         : theme.signal);
+        if (lit && choice) {
+            const core::Field f = game.field();
+            side_mark(c, theme.target_mark, f.w / 2, f.h / 2, std::min(f.w, f.h) / 2,
+                      game.signal_color());
+        }
+        if (screen && game.cue_lit(now)) {
+            // Подсказка (D-86): рамка по краю поля перед сигналом.
+            const core::Field f = game.field();
+            constexpr int kCueFrame = 12;
+            c.fill_rect(0, 0, f.w, kCueFrame, theme.cue);
+            c.fill_rect(0, f.h - kCueFrame, f.w, f.h, theme.cue);
+            c.fill_rect(0, kCueFrame, kCueFrame, f.h - kCueFrame, theme.cue);
+            c.fill_rect(f.w - kCueFrame, kCueFrame, f.w, f.h - kCueFrame, theme.cue);
+        }
         if (!screen) {
             trail.render(c, theme);
             for (const core::Target& t : game.targets())
@@ -245,9 +269,12 @@ void render_game(Canvas& c, const core::Theme& theme, const core::Game& game, Ef
     const core::Field f = game.field();
     render_hud(c, theme, f, hud_cells(game, fps, now));
 
-    if (!screen && o.action == core::Action::Click && o.buttons != core::Buttons::Left) {
+    const core::Buttons colored = screen ? o.choice : o.buttons;
+    if (!game.peek_stimulus() && o.action == core::Action::Click &&
+        colored != core::Buttons::Left) {
         // Подсказка «какой цвет какой кнопкой» — с теми же метками стороны
-        // (D-48, D-55); цели под ней не появляются.
+        // (D-48, D-55); цели под ней не появляются; у выбора кнопки (D-84) —
+        // так же.
         struct Slot {
             int x;  // центр кружка
             int label_w;
@@ -259,7 +286,7 @@ void render_game(Canvas& c, const core::Theme& theme, const core::Game& game, Ef
             {190, 24, "4"},
             {238, 24, "5"},
         }};
-        const int colors = o.buttons == core::Buttons::Four ? 4 : 2;
+        const int colors = colored == core::Buttons::Four ? 4 : 2;
         c.fill_round_rect(10, 8, colors == 4 ? 268 : 190, 44, 8, 8, theme.overlay);
         constexpr int kHintR = 10;
         for (int i = 0; i < colors; ++i) {
@@ -321,10 +348,17 @@ void render_measures(Canvas& c, const core::Theme& theme, const core::Game& game
         }
         if (with_measured)
             row(core::trf("Измерено (медиана): {:.0f} мс", s.median_reaction_ms), theme.text_dim);
+        // У звука вычет — вывод тона (D-85), у остальных — вывод кадра.
         if (s.display_hits > 0)
-            row(core::trf("Вывод кадра: −{} мс", one_decimal(s.display_ms)), theme.text_dim);
+            row(core::trf(o.stimulus == core::Stimulus::Sound ? "Вывод звука: −{} мс"
+                                                              : "Вывод кадра: −{} мс",
+                          one_decimal(s.display_ms)),
+                theme.text_dim);
         if (s.input_ms > 0.0)
             row(core::trf("Опрос мыши: −{} мс", one_decimal(s.input_ms)), theme.text_dim);
+        // Поправка набора оборудования игрока (D-89).
+        if (s.correction_ms > 0.0)
+            row(core::trf("Поправка: −{} мс", one_decimal(s.correction_ms)), theme.text_dim);
     };
     if (o.stimulus == core::Stimulus::Target && o.action == core::Action::Hover) {
         row(core::trf("Очки: {}", s.score));
@@ -338,12 +372,26 @@ void render_measures(Canvas& c, const core::Theme& theme, const core::Game& game
         row(core::trf("Точность: {}%", one_decimal(s.accuracy)));
         row(core::trf("Точность попадания: {}%", one_decimal(s.precision)));
         row(core::trf("Пропущено противников: {}", s.expired));
-    } else if (game.screen_stimulus()) {
+    } else if (game.signal_stimulus()) {
         row(core::trf("Медиана реакции: {:.0f} мс", s.median_net_ms));
         row(core::trf("Средняя реакция: {:.0f} мс", s.avg_net_ms));
         deduction(true);
         row(core::trf("Реакций: {}", s.hits));
-        row(core::trf("Фальстартов: {}", s.misses));
+        row(core::trf("Фальстартов: {}", s.misses - s.choice_errors));
+        if (o.choice != core::Buttons::Left) {
+            // Выбор кнопки (D-84): ошибки и время решения против простой
+            // реакции с теми же опциями.
+            row(core::trf("Ошибок выбора: {}", s.choice_errors));
+            const std::optional<double> decision = core::decision_ms(profile.runs, s);
+            row(decision ? core::trf("Решение: {:+.0f} мс", *decision)
+                         : std::string(core::tr("Решение: —")));
+        }
+        // Пустые пробы (D-83) и ложные подсказки (D-86): щелчки в них — из
+        // числа фальстартов.
+        if (o.catch_trials)
+            row(core::trf("Пустых проб: {}, щелчков в них: {}", s.catch_trials, s.catch_clicks));
+        if (o.cue)
+            row(core::trf("Ложных подсказок: {}, щелчков: {}", s.cue_false, s.cue_false_clicks));
     } else {
         row(core::trf("Очки: {}", s.score));
         row(core::trf("Точность: {}%", one_decimal(s.accuracy)));
@@ -424,7 +472,7 @@ void render_game_over(Canvas& c, const core::Theme& theme, const core::Game& gam
 
     render_params(c, theme, o, game.field());
     render_measures(c, theme, game, flow.last_run(), profile);
-    if (!game.screen_stimulus() && !game.peek_stimulus()) render_heatmap(c, theme, game);
+    if (!game.signal_stimulus() && !game.peek_stimulus()) render_heatmap(c, theme, game);
     render_result_buttons(c, theme, flow, mouse, now);
 }
 

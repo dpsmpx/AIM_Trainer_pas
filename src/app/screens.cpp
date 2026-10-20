@@ -152,7 +152,7 @@ void Screens::screen_changed(const core::ScreenChanged& s, core::Nanoseconds now
 }
 
 void Screens::game_event(const core::GameEvent& g, core::Stimulus stimulus, core::Field field,
-                         const core::Theme& th, core::Nanoseconds now) {
+                         const core::Theme& th, bool replay, core::Nanoseconds now) {
     const int x = core::round_half_even(g.position.x);
     const int y = core::round_half_even(g.position.y);
     const core::Rgba color = th.target(g.color);
@@ -178,7 +178,18 @@ void Screens::game_event(const core::GameEvent& g, core::Stimulus stimulus, core
             effects_.hit(x, y, color, th.text, g.points, rng_, now);
             play(core::kHitBeep);
             break;
-        case core::GameEventKind::Miss: play(core::kMissBeep); break;
+        case core::GameEventKind::Miss:
+            play(core::kMissBeep);
+            // У замера на цвет промах — не та кнопка (D-84).
+            if (stimulus == core::Stimulus::Screen)
+                effects_.label(field.w / 2, label_y, std::string(core::tr("Не та кнопка")), th.warn,
+                               now);
+            break;
+        // Тон сигнала замера на звук (D-85) в замере подаёт программа сама
+        // (App::frame); в реплее — здесь. Это стимул: звучит и при «Звук: OFF».
+        case core::GameEventKind::Tone:
+            if (replay) sound_.beep(core::kSignalBeep);
+            break;
         // Подрыв — итогом «ПОДРЫВ!» и звуком конца (D-48).
         case core::GameEventKind::Bomb:
         case core::GameEventKind::Expired: break;
@@ -235,6 +246,25 @@ void Screens::menu_request(const core::MenuRequest& r, core::Flow& flow, core::N
                     message(core::trf("Язык не записан: {}", error));
             },
             [&](const core::SaveTheme& t) { save_theme(t); },
+            // Наборы оборудования (D-89) — у компьютера: aim_trainer.ini;
+            // замер берёт выбранный при начале.
+            [&](const core::NextHardware&) {
+                std::string error;
+                if (!files_.next_hardware(error))
+                    message(core::trf("Набор оборудования не записан: {}", error));
+                flow.set_hardware(files_.current_hardware());
+            },
+            [&](const core::SaveHardware& h) {
+                core::HardwareSet set = h.set;
+                const core::LocalTime t = local_now();
+                set.date = {.year = t.year, .month = t.month, .day = t.day};
+                std::string error;
+                if (files_.add_hardware(set, error))
+                    message(core::trf("Набор «{}» записан и выбран", set.name));
+                else
+                    message(core::trf("Набор оборудования не записан: {}", error));
+                flow.set_hardware(files_.current_hardware());
+            },
             // Выход (D-62): программа закрывается, как по крестику окна.
             [&](const core::Quit&) { quit_requested_ = true; },
             [&](const core::PlayReplay& p) {
@@ -255,12 +285,17 @@ void Screens::after_update(core::Flow& flow, core::Vec2 mouse, core::Nanoseconds
     // Без интерфейса замера — без надписей эффектов; реплей — как был (D-45).
     effects_.show_text(profile_.settings.hud || flow.screen() != core::Screen::Game);
     const core::Stimulus stimulus = flow.options().stimulus;
+    const bool replay = flow.screen() == core::Screen::Replay;
     const core::Field field = flow.field().value_or(core::Field{});
     for (const core::FlowEvent& e : flow.take_events()) {
         std::visit(
             core::Overload{
                 [&](const core::ScreenChanged& s) { screen_changed(s, now); },
-                [&](const core::GameEvent& g) { game_event(g, stimulus, field, th, now); },
+                [&](const core::GameEvent& g) { game_event(g, stimulus, field, th, replay, now); },
+                [&](const core::SoundMissing&) {
+                    message(std::string(
+                        core::tr("Нет устройства вывода звука — замер на звук не начат")));
+                },
                 [&](const core::AchievementUnlocked& a) {
                     message(core::trf(
                         "Достижение: {}",

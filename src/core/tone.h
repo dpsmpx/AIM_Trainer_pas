@@ -17,6 +17,8 @@ struct Beep {
 inline constexpr Beep kHitBeep{1000, 30};
 inline constexpr Beep kMissBeep{300, 40};
 inline constexpr Beep kGameOverBeep{200, 220};
+/// Тон сигнала замера на звук (D-85).
+inline constexpr Beep kSignalBeep{1000, 200};
 
 /// Тон: синус частоты beep.frequency_hz, beep.duration_ms миллисекунд при
 /// sample_rate отсчётов в секунду, моно; громкость volume (0…1). Края —

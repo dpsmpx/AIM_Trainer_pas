@@ -12,7 +12,7 @@
 
 namespace aim::core {
 
-const std::array<ThemeKey, 45> kThemeKeys{{
+const std::array<ThemeKey, 47> kThemeKeys{{
     {"background", &Theme::background, -1, "фон окна"},
     {"accent", &Theme::accent, -1, "акцент: разделы справки, полоса прокрутки, график, рамки"},
     {"text", &Theme::text, -1, "основной текст"},
@@ -26,6 +26,7 @@ const std::array<ThemeKey, 45> kThemeKeys{{
     {"target_button4", &Theme::target_button4, -1, "цель для кнопки 4"},
     {"target_button5", &Theme::target_button5, -1, "цель для кнопки 5"},
     {"signal", &Theme::signal, -1, "замер на цвет: окно после смены цвета"},
+    {"cue", &Theme::cue, -1, "замер на цвет: рамка подсказки перед сигналом"},
     {"bomb", &Theme::bomb, -1, "бомба"},
     {"bomb_cross", &Theme::bomb_cross, -1, "крест на бомбе"},
     {"hud", &Theme::hud, -1, "ячейки панели замера"},
@@ -57,6 +58,7 @@ const std::array<ThemeKey, 45> kThemeKeys{{
     {"preset_flick", nullptr, 4, "строки вида «Флик»"},
     {"preset_peek", nullptr, 5, "строки вида «Выглядывание»"},
     {"preset_range", nullptr, 6, "строки вида «Дальность»"},
+    {"preset_sound", nullptr, 7, "строки вида «Реакция на звук»"},
     {"preset_custom", &Theme::custom, -1, "строка «Новый сценарий»"},
 }};
 

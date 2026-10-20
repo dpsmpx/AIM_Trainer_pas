@@ -15,12 +15,21 @@
 namespace aim::core {
 namespace {
 
+// Конец строки версии 6 у sample(): пустых проб, подсказки, выбора кнопки и
+// набора оборудования нет (D-83, D-86, D-84, D-89).
+constexpr std::string_view kCatchTail = ",0,0,0,0,0,0,left,0,,0.0000";
 // Конец строки версии 5 у sample(): чистая реакция и вычет (D-75).
 constexpr std::string_view kNetTail = ",400.25,386.50,28,9.75,0.5000";
 
-// Строка без конца версии 5 — строка версии 4.
+// Строка без конца версии 6 — строка версии 5.
+std::string v5_of(const std::string& line) {
+    return line.substr(0, line.size() - kCatchTail.size());
+}
+
+// Строка без концов версий 6 и 5 — строка версии 4.
 std::string v4_of(const std::string& line) {
-    return line.substr(0, line.size() - kNetTail.size());
+    const std::string v5 = v5_of(line);
+    return v5.substr(0, v5.size() - kNetTail.size());
 }
 
 RunRecord sample() {
@@ -57,7 +66,7 @@ TEST(Runs, LineRoundTrip) {
     EXPECT_EQ(line,
               "2026-10-16,09:05:07,1234567890123,target,click,color,0,grow,1,36,1200,lives,9,60,"
               "345,30,33,3,4,0,12,90.91,71.25,412.50,398.75,54321,lives,800,600,1,0,doorway,any,1,"
-              "400.25,386.50,28,9.75,0.5000");
+              "400.25,386.50,28,9.75,0.5000,0,0,0,0,0,0,left,0,,0.0000");
     const auto parsed = parse_run_line(line);
     ASSERT_TRUE(parsed.has_value());
     const RunRecord back = parsed.value_or(RunRecord{});
@@ -90,6 +99,105 @@ TEST(Runs, NetReactionRoundTripOldLinesAreWithoutDeduction) {
           ",400.25,386.50,28,1500.00,0.5000", ",400.25,386.50,28,9.75,9.0000",
           ",400.25,386.50,x,9.75,0.5000", ",400.25,386.50,28,9.75,"})
         EXPECT_FALSE(parse_run_line(v4_of(line) + std::string(bad))) << bad;
+}
+
+TEST(Runs, CatchTrialsRoundTripOldLinesAreWithout) {
+    // Версия 6 (D-83): опция пустых проб, их число и щелчки в них — в конце
+    // строки; строка версии 5 — без пустых проб.
+    RunRecord r = sample();
+    r.summary.options = preset_options(0, {});
+    r.summary.options.catch_trials = true;
+    r.summary.catch_trials = 4;
+    r.summary.catch_clicks = 1;
+    const std::string line = run_line(r);
+    EXPECT_TRUE(line.ends_with(",1,4,1,0,0,0,left,0,,0.0000")) << line;
+    const GameSummary back = parse_run_line(line).value_or(RunRecord{}).summary;
+    EXPECT_TRUE(back.options.catch_trials);
+    EXPECT_EQ(back.catch_trials, 4);
+    EXPECT_EQ(back.catch_clicks, 1);
+    EXPECT_EQ(run_line({.when = r.when, .summary = back}), line);
+    const std::string v5 = v5_of(line);
+    const GameSummary old = parse_run_line(v5).value_or(RunRecord{}).summary;
+    EXPECT_FALSE(old.options.catch_trials);
+    EXPECT_EQ(old.catch_trials, 0);
+    // Флаг не 0/1, не число, щелчков больше фальстартов (3), пустые пробы без
+    // опции — испорченная строка.
+    for (const std::string_view bad : {",2,4,1", ",1,x,1", ",1,4,", ",1,4,9", ",0,4,0", ",0,0,1"})
+        EXPECT_FALSE(parse_run_line(v5 + std::string(bad) + ",0,0,0,left,0,,0.0000")) << bad;
+    // Пустые пробы — только у смены цвета.
+    EXPECT_FALSE(parse_run_line(v5_of(run_line(sample())) + ",1,0,0,0,0,0,left,0,,0.0000"));
+}
+
+TEST(Runs, CueRoundTripOldLinesAreWithout) {
+    // Версия 6 (D-86): опция подсказки, ложных подсказок и щелчков после
+    // них — в конце строки, после пустых проб.
+    RunRecord r = sample();
+    r.summary.options = preset_options(0, {});
+    r.summary.options.cue = true;
+    r.summary.cue_false = 5;
+    r.summary.cue_false_clicks = 2;
+    const std::string line = run_line(r);
+    EXPECT_TRUE(line.ends_with(",0,0,0,1,5,2,left,0,,0.0000")) << line;
+    const GameSummary back = parse_run_line(line).value_or(RunRecord{}).summary;
+    EXPECT_TRUE(back.options.cue);
+    EXPECT_EQ(back.cue_false, 5);
+    EXPECT_EQ(back.cue_false_clicks, 2);
+    EXPECT_EQ(run_line({.when = r.when, .summary = back}), line);
+    EXPECT_FALSE(parse_run_line(v5_of(line)).value_or(RunRecord{}).summary.options.cue)
+        << "строка версии 5 — без подсказки";
+    // Флаг не 0/1, не число, щелчков с пустыми пробами больше фальстартов
+    // (3), ложные подсказки без опции — испорченная строка.
+    for (const std::string_view bad : {",0,0,0,2,5,2", ",0,0,0,1,x,2", ",0,0,0,1,5,",
+                                       ",1,0,2,1,5,2", ",0,0,0,0,5,0", ",0,0,0,0,0,1"})
+        EXPECT_FALSE(parse_run_line(v5_of(line) + std::string(bad) + ",left,0,,0.0000")) << bad;
+    // Подсказка — только у смены цвета.
+    EXPECT_FALSE(parse_run_line(v5_of(run_line(sample())) + ",0,0,0,1,0,0,left,0,,0.0000"));
+}
+
+TEST(Runs, ChoiceRoundTripOldLinesAreWithout) {
+    // Версия 6 (D-84): кнопки у смены цвета и ошибок выбора — в конце строки.
+    RunRecord r = sample();
+    r.summary.options = preset_options(0, {});
+    r.summary.options.choice = Buttons::Four;
+    r.summary.choice_errors = 2;
+    const std::string line = run_line(r);
+    EXPECT_TRUE(line.ends_with(",0,0,0,0,0,0,color4,2,,0.0000")) << line;
+    const GameSummary back = parse_run_line(line).value_or(RunRecord{}).summary;
+    EXPECT_EQ(back.options.choice, Buttons::Four);
+    EXPECT_EQ(back.choice_errors, 2);
+    EXPECT_EQ(run_line({.when = r.when, .summary = back}), line);
+    EXPECT_EQ(parse_run_line(v5_of(line)).value_or(RunRecord{}).summary.options.choice,
+              Buttons::Left)
+        << "строка версии 5 — без выбора";
+    // Не слово кнопок, не число, ошибок больше промахов (3) вместе со
+    // щелчками в пустых пробах, ошибки без выбора — испорченная строка.
+    for (const std::string_view bad : {",0,0,0,0,0,0,blue,2", ",0,0,0,0,0,0,color4,x",
+                                       ",0,0,0,0,0,0,color4,4", ",0,0,0,0,0,0,left,1"})
+        EXPECT_FALSE(parse_run_line(v5_of(line) + std::string(bad) + ",,0.0000")) << bad;
+    // Выбор — только у смены цвета.
+    EXPECT_FALSE(parse_run_line(v5_of(run_line(sample())) + ",0,0,0,0,0,0,color,0,,0.0000"));
+}
+
+TEST(Runs, HardwareRoundTripOldLinesAreWithout) {
+    // Версия 6 (D-89): набор оборудования и вычтенная поправка — в конце.
+    RunRecord r = sample();
+    r.summary.hardware = "LG + G Pro";
+    r.summary.correction_ms = 7.5;
+    const std::string line = run_line(r);
+    EXPECT_TRUE(line.ends_with(",left,0,LG + G Pro,7.5000")) << line;
+    const GameSummary back = parse_run_line(line).value_or(RunRecord{}).summary;
+    EXPECT_EQ(back.hardware, "LG + G Pro");
+    EXPECT_DOUBLE_EQ(back.correction_ms, 7.5);
+    EXPECT_EQ(run_line({.when = r.when, .summary = back}), line);
+    EXPECT_EQ(parse_run_line(v5_of(line)).value_or(RunRecord{}).summary.correction_ms, 0.0)
+        << "строка версии 5 — без поправки";
+    // Не число, вне границ, имя не как пишет программа, поправка без набора.
+    const std::string head =
+        line.substr(0, line.size() - std::string_view(",LG + G Pro,7.5000").size());
+    for (const std::string_view bad :
+         {",LG,x", ",LG,-1.0000", ",LG,999.0000", ", LG,1.0000", ",,2.0000"})
+        EXPECT_FALSE(parse_run_line(head + std::string(bad))) << bad;
+    EXPECT_TRUE(parse_run_line(head + ",LG,0.0000")) << "набор с нулевой поправкой";
 }
 
 TEST(Runs, FourButtonsWordRoundTrip) {
@@ -206,7 +314,15 @@ TEST(Runs, OldHeaderIsUpgradedLinesKept) {
     EXPECT_TRUE(up4.value_or("").starts_with(std::string(kRunsVersionLine) + "\n" +
                                              std::string(kRunsHeader) + "\n"));
     EXPECT_EQ(read_runs(up4.value_or("")).size(), 1U);
-    EXPECT_FALSE(upgrade_runs_header(runs_file_header("\n"), "\n")) << "уже версия 5";
+    const std::string v5 = std::string(kRunsVersionLineV5) + "\n" + std::string(kRunsHeaderV5) +
+                           "\n" + old_line +
+                           ",800,600,1,0,doorway,any,1,300.00,300.00,0,0.00,0.0000\n";
+    const std::optional<std::string> up5 = upgrade_runs_header(v5, "\n");
+    ASSERT_TRUE(up5.has_value());
+    EXPECT_TRUE(up5.value_or("").starts_with(std::string(kRunsVersionLine) + "\n" +
+                                             std::string(kRunsHeader) + "\n"));
+    EXPECT_EQ(read_runs(up5.value_or("")).size(), 1U);
+    EXPECT_FALSE(upgrade_runs_header(runs_file_header("\n"), "\n")) << "уже версия 6";
     EXPECT_FALSE(upgrade_runs_header("", "\n"));
 }
 

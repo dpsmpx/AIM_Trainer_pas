@@ -23,7 +23,7 @@ BEGIN
             VALUE "FileVersion", "1.0"
             VALUE "ProductVersion", "1.0"
             VALUE "Comments", "Коммит @PROBE_REVISION@; исходники — github.com/dpsmpx/AIM_Trainer_pas, tools/lib_probes"
-            VALUE "LegalCopyright", "GNU GPL v3"
+            VALUE "LegalCopyright", "© 2026 dpsmpx. Все права защищены"
         END
     END
     BLOCK "VarFileInfo"
