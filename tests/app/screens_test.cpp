@@ -386,6 +386,21 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         start_row(new_row());
         ASSERT_EQ(tour.menu().panel(), core::Panel::Constructor);
         tour.shot("constructor");
+        // Заготовки (D-92): список с отметками; «Две кнопки» + «Флик» —
+        // сумма, снятые — снова «Классика»; Esc закрывает только список.
+        tour.click(center(core::constructor_presets()));
+        ASSERT_TRUE(tour.menu().presets_open());
+        tour.shot("constructor_presets");
+        tour.click(center(core::constructor_preset_item(2)));
+        tour.click(center(core::constructor_preset_item(4)));
+        ASSERT_EQ(tour.menu().preset_marks(), (std::vector<int>{1, 2, 4}));
+        tour.shot("constructor_presets_sum");
+        tour.click(center(core::constructor_preset_item(2)));
+        tour.click(center(core::constructor_preset_item(4)));
+        tour.key(core::Key::Escape);
+        ASSERT_FALSE(tour.menu().presets_open());
+        ASSERT_EQ(tour.menu().draft(), core::preset_options(1, {}));
+        tour.shot("constructor_presets_closed");
         tour.click(center(core::constructor_row(row(core::OptionRow::Stimulus))));
         tour.shot("constructor_screen");
         // Пустые пробы (D-83) и подсказка (D-86): строки у смены цвета; замер

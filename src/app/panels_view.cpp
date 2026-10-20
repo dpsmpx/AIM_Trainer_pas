@@ -479,6 +479,73 @@ void render_theme_editor(Canvas& c, const core::Theme& th, const core::ThemeEdit
     c.text_centered(cancel, core::tr("Отмена"), kText, th.text);
 }
 
+namespace {
+
+std::string_view preset_name(int i) {
+    return core::tr(core::kPresets.at(static_cast<std::size_t>(i)).name);
+}
+
+/// Строка «Заготовки: …» (D-92): отмеченные через «+»; не влезают — первая
+/// и сколько ещё; справа — стрелка списка.
+void render_presets_line(Canvas& c, const core::Theme& th, const core::Menu& menu) {
+    const Rect line = core::constructor_presets();
+    c.fill_round_rect(line, 8, 8, menu.presets_open() ? th.control : th.row);
+    const std::string_view label = core::tr("Заготовки: ");
+    const int ty = line.y1 + (line.y2 - line.y1 - c.line_height(kText)) / 2;
+    c.text(line.x1 + 12, ty, label, kText, th.label);
+    const int x = line.x1 + 12 + c.text_width(label, kText);
+    const int room = line.x2 - 36 - x;
+    const std::vector<int>& marks = menu.preset_marks();
+    std::string text;
+    for (const int i : marks)
+        text += (text.empty() ? "" : " + ") + std::string(preset_name(i));
+    if (marks.empty()) {
+        c.text(x, ty, "—", kText, th.text_dim);
+    } else {
+        if (c.text_width(text, kTextBold) > room)
+            text = core::trf("{} + ещё {}", preset_name(marks.front()), marks.size() - 1);
+        c.text(x, ty, text, kTextBold, th.text);
+    }
+    // Стрелка: вниз — список закрыт, вверх — открыт.
+    const int ax = line.x2 - 20;
+    const int ay = (line.y1 + line.y2) / 2;
+    const int dy = menu.presets_open() ? -4 : 4;
+    const std::array<IntPoint, 3> arrow{{{ax - 6, ay - dy}, {ax + 6, ay - dy}, {ax, ay + dy}}};
+    c.fill_polygon(arrow, th.text);
+}
+
+/// Список заготовок с отметками (D-92): цвет вида, как у строк меню;
+/// заготовка, которая не подходит к отмеченным, — бледная.
+void render_presets_list(Canvas& c, const core::Theme& th, const core::Menu& menu) {
+    const Rect list = core::constructor_presets_list();
+    // Непрозрачный: строки опций под ним не просвечивают.
+    c.fill_round_rect(list, 8, 8, th.background);
+    c.fill_round_rect(list, 8, 8, th.panel);
+    c.stroke_round_rect(list, 8, 8, {.color = th.accent});
+    const std::vector<int>& marks = menu.preset_marks();
+    for (int i = 0; i < core::kPresetCount; ++i) {
+        const Rect r = core::constructor_preset_item(i);
+        const bool marked = std::ranges::find(marks, i) != marks.end();
+        const double share = marked || core::preset_fits(marks, i) ? 1.0 : 0.35;
+        if (marked) c.fill_round_rect(r, 6, 6, th.row);
+        const int cy = (r.y1 + r.y2) / 2;
+        const Rect box{r.x1 + 8, cy - 7, r.x1 + 22, cy + 7};
+        if (marked) {
+            c.fill_round_rect(box, 3, 3, th.accent);
+            const Pen tick{.color = th.text, .width = 2};
+            c.line(box.x1 + 3, cy, box.x1 + 6, cy + 4, tick);
+            c.line(box.x1 + 6, cy + 4, box.x2 - 3, cy - 4, tick);
+        } else {
+            c.stroke_round_rect(box, 3, 3, {.color = faded(th.text_dim, share)});
+        }
+        c.fill_circle(r.x1 + 34, cy, 4, faded(th.presets.at(static_cast<std::size_t>(i)), share));
+        const int ty = r.y1 + (r.y2 - r.y1 - c.line_height(kText)) / 2;
+        c.text(r.x1 + 46, ty, preset_name(i), marked ? kTextBold : kText, faded(th.text, share));
+    }
+}
+
+}  // namespace
+
 // Строки — только те, что относятся к замеру (shown_rows).
 void render_editor(Canvas& c, const core::Theme& th, const core::Menu& menu) {
     const Rect p = core::constructor_panel();
@@ -497,15 +564,7 @@ void render_editor(Canvas& c, const core::Theme& th, const core::Menu& menu) {
     c.fill_rect(caret, field.y1 + 6, caret + 2, field.y2 - 6, th.accent);
 
     const core::MeasureOptions& o = menu.draft();
-    // Заготовки: встроенный того же вида — ярче.
-    const std::optional<int> same = core::preset_index(o);
-    for (int i = 0; i < core::kPresetCount; ++i) {
-        const Rect r = core::constructor_preset(i);
-        c.fill_round_rect(
-            r, 6, 6, faded(th.presets.at(static_cast<std::size_t>(i)), same == i ? 1.0 : 0.45));
-        c.text_centered(r, core::tr(core::kPresets.at(static_cast<std::size_t>(i)).name), kText,
-                        th.text);
-    }
+    render_presets_line(c, th, menu);
     const std::vector<core::OptionRow> rows = core::shown_rows(o);
     for (int r = 0; r < static_cast<int>(rows.size()); ++r) {
         const core::OptionRow row = rows.at(static_cast<std::size_t>(r));
@@ -538,6 +597,8 @@ void render_editor(Canvas& c, const core::Theme& th, const core::Menu& menu) {
         button(core::EditorButton::Delete, "Удалить", th.warn, true);
     }
     panel_footer(c, th, p, "«Начать» — без записи · Enter — сохранить · Esc — закрыть");
+    // Открытый список — поверх строк и кнопок.
+    if (menu.presets_open()) render_presets_list(c, th, menu);
 }
 
 namespace {

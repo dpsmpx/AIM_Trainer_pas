@@ -102,6 +102,48 @@ TEST(Constructor, CueOnlyOnScreenKeyOnlyWhenOn) {
     EXPECT_NE(describe_short(peek).find("признаки"), std::string::npos);
 }
 
+TEST(Presets, SumOfBaseAndPresetIsThePreset) {
+    // Сумма заготовок (D-92): одна — она сама; основа стимула и заготовка —
+    // заготовка (каждое её отличие переносится: новое поле опций — в
+    // each_option).
+    EXPECT_FALSE(preset_sum({}));
+    for (int i = 0; i < kPresetCount; ++i) {
+        const std::vector<int> one{i};
+        const std::vector<int> two{preset_base(preset_options(i, {}).stimulus), i};
+        EXPECT_EQ(preset_sum(one), preset_options(i, {})) << i;
+        EXPECT_EQ(preset_sum(two), preset_options(i, {})) << i;
+        EXPECT_TRUE(preset_fits(two, i));
+    }
+}
+
+TEST(Presets, FitWhenSameStimulusAndNoConflict) {
+    const auto fits = [](std::vector<int> marks, int i) { return preset_fits(marks, i); };
+    // «Два прохода» + «Префайр» — да; + «Дальность» и «Перебежка» — нет:
+    // другая сцена; «Дальность» + «Перебежка» — да (площадка у обеих).
+    EXPECT_TRUE(fits({8}, 9));
+    EXPECT_FALSE(fits({8}, 6));
+    EXPECT_FALSE(fits({8, 9}, 10));
+    EXPECT_TRUE(fits({6}, 10));
+    EXPECT_TRUE(fits({10}, 9)) << "перебежка с префайром";
+    // Другой стимул — нет; уже отмеченная и первая — да.
+    EXPECT_FALSE(fits({1}, 0));
+    EXPECT_FALSE(fits({5}, 1));
+    EXPECT_FALSE(fits({0}, 7));
+    EXPECT_TRUE(fits({}, 7));
+    EXPECT_TRUE(fits({7}, 7));
+    // «Две кнопки» + «Флик» — да; у «Слежения» кнопок нет, и жизнь цели у
+    // него с «Фликом» спорит.
+    EXPECT_TRUE(fits({2}, 4));
+    EXPECT_FALSE(fits({3}, 2));
+    EXPECT_FALSE(fits({3}, 4));
+    const MeasureOptions flick_two = preset_sum(std::vector<int>{2, 4}).value_or(MeasureOptions{});
+    EXPECT_EQ(flick_two.buttons, Buttons::Two);
+    EXPECT_FALSE(flick_two.grows);
+    EXPECT_EQ(flick_two.lifetime_ms, preset_options(4, {}).lifetime_ms);
+    // Порядок — по отметке: первая задаёт всё, следующие — отличия.
+    EXPECT_EQ(preset_sum(std::vector<int>{9, 8}), preset_sum(std::vector<int>{8, 9}));
+}
+
 TEST(Constructor, ChoiceOnlyOnScreenKeyOnlyWhenOn) {
     // Выбор кнопки (D-84): «Кнопки» у смены цвета — своё поле choice, по
     // кругу «любая», по цвету, 4 по цвету; в ключе — только не «любая».

@@ -7,6 +7,7 @@
 #include <array>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -162,6 +163,19 @@ std::optional<int> preset_index(const MeasureOptions& options);
 /// 3D, наведение, кнопки по цвету, сразу полная цель; иначе «Классика».
 /// Цвет строки сценария и превью на плашке (D-65).
 int preset_like(const MeasureOptions& options);
+/// Основа стимула (D-92): заготовка, от которой считаются отличия прочих
+/// заготовок того же стимула — «Реакция на цвет», «Классика»,
+/// «Выглядывание», «Реакция на звук».
+int preset_base(Stimulus stimulus);
+/// Заготовки редактора (D-92): опции суммы отмеченных marks по порядку
+/// отметки — первая целиком, каждая следующая — чем она отличается от
+/// основы своего стимула; общие настройки — по умолчанию, как у
+/// встроенных. Отметок нет — пусто.
+std::optional<MeasureOptions> preset_sum(std::span<const int> marks);
+/// Заготовку index можно отметить вместе с marks: стимул тот же, её
+/// отличия от основы не спорят с отличиями отмеченных и в сумме
+/// действуют. Отмеченная и любая при пустых marks — можно.
+bool preset_fits(std::span<const int> marks, int index);
 
 // ---- Конструктор опций в редакторе сценария (D-37, D-65) ----
 

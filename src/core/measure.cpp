@@ -285,6 +285,86 @@ MeasureOptions preset_options(int index, const PresetSettings& settings) {
     return normalized(o);
 }
 
+namespace {
+
+// Каждое поле опций — visit(&MeasureOptions::поле): сумма заготовок
+// сравнивает и переносит их по одному (D-92). Новое поле MeasureOptions —
+// сюда же (тест Presets.SumOfBaseAndPresetIsThePreset).
+template <typename Visit>
+void each_option(Visit&& visit) {
+    visit(&MeasureOptions::stimulus);
+    visit(&MeasureOptions::action);
+    visit(&MeasureOptions::buttons);
+    visit(&MeasureOptions::moving);
+    visit(&MeasureOptions::grows);
+    visit(&MeasureOptions::bombs);
+    visit(&MeasureOptions::target_size);
+    visit(&MeasureOptions::lifetime_ms);
+    visit(&MeasureOptions::ending);
+    visit(&MeasureOptions::lives);
+    visit(&MeasureOptions::duration_s);
+    visit(&MeasureOptions::targets);
+    visit(&MeasureOptions::speedup);
+    visit(&MeasureOptions::arena);
+    visit(&MeasureOptions::range);
+    visit(&MeasureOptions::dash);
+    visit(&MeasureOptions::walking);
+    visit(&MeasureOptions::prefire);
+    visit(&MeasureOptions::catch_trials);
+    visit(&MeasureOptions::cue);
+    visit(&MeasureOptions::choice);
+}
+
+// Отличия заготовки index от основы её стимула — в опции to.
+void add_preset(MeasureOptions& to, int index) {
+    const MeasureOptions p = preset_options(index, {});
+    const MeasureOptions base = preset_options(preset_base(p.stimulus), {});
+    each_option([&](auto field) {
+        if (p.*field != base.*field) to.*field = p.*field;
+    });
+}
+
+// Отличия заготовки index от основы — все в опциях o.
+bool keeps_preset(const MeasureOptions& o, int index) {
+    const MeasureOptions p = preset_options(index, {});
+    const MeasureOptions base = preset_options(preset_base(p.stimulus), {});
+    bool kept = true;
+    each_option([&](auto field) {
+        if (p.*field != base.*field && o.*field != p.*field) kept = false;
+    });
+    return kept;
+}
+
+}  // namespace
+
+int preset_base(Stimulus stimulus) {
+    switch (stimulus) {
+        case Stimulus::Screen: return 0;
+        case Stimulus::Peek: return 5;
+        case Stimulus::Sound: return 7;
+        case Stimulus::Target: break;
+    }
+    return 1;
+}
+
+std::optional<MeasureOptions> preset_sum(std::span<const int> marks) {
+    if (marks.empty()) return std::nullopt;
+    MeasureOptions o = preset_options(marks.front(), {});
+    for (const int index : marks.subspan(1))
+        add_preset(o, index);
+    return normalized(o);
+}
+
+bool preset_fits(std::span<const int> marks, int index) {
+    if (marks.empty() || std::ranges::find(marks, index) != marks.end()) return true;
+    if (preset_options(index, {}).stimulus != preset_options(marks.front(), {}).stimulus)
+        return false;
+    std::vector<int> with(marks.begin(), marks.end());
+    with.push_back(index);
+    const MeasureOptions sum = preset_sum(with).value_or(MeasureOptions{});
+    return std::ranges::all_of(with, [&](int i) { return keeps_preset(sum, i); });
+}
+
 std::optional<int> preset_index(const MeasureOptions& options) {
     const MeasureOptions o = normalized(options);
     for (int i = 0; i < kPresetCount; ++i) {

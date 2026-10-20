@@ -142,6 +142,10 @@ public:
     /// Опции и имя в редакторе — до записи.
     [[nodiscard]] const MeasureOptions& draft() const { return draft_; }
     [[nodiscard]] const std::string& draft_name() const { return name_; }
+    /// Заготовки редактора (D-92): список открыт; отмеченные — по порядку
+    /// отметки, опции редактора — их сумма (preset_sum).
+    [[nodiscard]] bool presets_open() const { return presets_open_; }
+    [[nodiscard]] const std::vector<int>& preset_marks() const { return preset_marks_; }
     /// Записать можно: имя не пустое, «новым» — и место в списке есть.
     [[nodiscard]] bool can_save(bool as_new) const;
     /// Плашка «Удалить сценарий?» (D-65): Enter — удалить, Esc или щелчок —
@@ -223,6 +227,9 @@ private:
     void open_editor(std::optional<int> index);
     /// Записать редактор в его сценарий или новым в конец списка.
     void save_draft(bool as_new);
+    /// Отметка заготовки i в списке (D-92): снять или поставить, если
+    /// подходит; опции — сумма отмеченных.
+    void toggle_preset(int i);
     /// Удалить сценарий редактора (Enter на плашке).
     void delete_edited();
     /// Щелчок по списку сценариев; щелчок мимо — пусто.
@@ -257,7 +264,9 @@ private:
     std::optional<int> editing_;
     MeasureOptions draft_;
     std::string name_;
-    HardwareSet calibration_;  // калибровка: набор до записи (D-89)
+    bool presets_open_ = false;  // заготовки редактора (D-92): список открыт
+    std::vector<int> preset_marks_;  // и отмеченные по порядку отметки
+    HardwareSet calibration_;        // калибровка: набор до записи (D-89)
     std::vector<std::optional<double>> shot_visible_;  // съёмка: видимое у вспышек
     std::vector<int> shot_frames_;                     // и кадров на видео
     bool sensor_available_ = false;  // вторая мышь: есть свой поток сырого ввода

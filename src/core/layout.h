@@ -176,14 +176,17 @@ Rect help_track();
 
 // ---- Редактор сценария (D-65): имя и конструктор опций (D-37) ----
 inline constexpr int kConstructorW = 680;
-inline constexpr int kConstructorH = 580;
-inline constexpr int kConstructorRowH = 26;  ///< шаг строк опций
+inline constexpr int kConstructorH = 560;
+inline constexpr int kConstructorRowH = 30;  ///< шаг строк опций
 Rect constructor_panel();
 /// Поле имени сценария вверху панели.
 Rect editor_name();
-/// Заготовка — встроенный сценарий i (два ряда по четыре): щелчок
-/// заполняет опции.
-Rect constructor_preset(int i);
+/// Строка «Заготовки: …» под именем (D-92): щелчок открывает список.
+Rect constructor_presets();
+/// Открытый список заготовок — поверх строк опций; в нём заготовка i —
+/// встроенный сценарий i с отметкой.
+Rect constructor_presets_list();
+Rect constructor_preset_item(int i);
 /// Строка r на экране — r-я из shown_rows: щелчок переключает.
 Rect constructor_row(int row);
 Rect constructor_minus(int row);

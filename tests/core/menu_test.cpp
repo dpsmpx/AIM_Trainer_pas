@@ -189,6 +189,42 @@ int new_row(const Profile& p) {
     return static_cast<int>(p.scenarios.size());
 }
 
+TEST_F(MenuTest, TickedPresetsAddUpUnfitAreSkipped) {
+    // Заготовки — списком с отметками (D-92): «Два прохода» + «Префайр» —
+    // два прохода с меткой; «Дальность» (другая сцена) и «Классика»
+    // (другой стимул) не отмечаются; снята — сумма оставшихся; Esc
+    // закрывает только список.
+    menu_.click(click_at(center(menu_row_edit(1, kLater))));
+    ASSERT_EQ(menu_.panel(), Panel::Constructor);
+    menu_.click(click_at(center(constructor_presets())));
+    menu_.click(click_at(center(constructor_preset_item(1))));
+    EXPECT_TRUE(menu_.preset_marks().empty());
+    EXPECT_EQ(menu_.draft(), builtin_scenario(1).options) << "снята последняя — опции как были";
+    menu_.click(click_at(center(constructor_preset_item(8))));
+    menu_.click(click_at(center(constructor_preset_item(9))));
+    EXPECT_EQ(menu_.draft().arena, Arena::Doors);
+    EXPECT_TRUE(menu_.draft().prefire);
+    const MeasureOptions doors_prefire = menu_.draft();
+    for (const int unfit : {6, 1}) {
+        menu_.click(click_at(center(constructor_preset_item(unfit))));
+        EXPECT_EQ(menu_.preset_marks(), (std::vector<int>{8, 9})) << unfit;
+        EXPECT_EQ(menu_.draft(), doors_prefire) << unfit;
+    }
+    menu_.click(click_at(center(constructor_preset_item(8))));
+    EXPECT_EQ(menu_.draft(), builtin_scenario(9).options) << "остался «Префайр»";
+    menu_.key({.key = Key::Escape, .time = kLater});
+    EXPECT_FALSE(menu_.presets_open());
+    EXPECT_EQ(menu_.panel(), Panel::Constructor);
+    menu_.key({.key = Key::Escape, .time = kLater});
+    EXPECT_EQ(menu_.panel(), Panel::None);
+    // Новый сценарий — по умолчанию «Классика»: она и отмечена.
+    menu_.click(click_at(center(menu_row(new_row(profile_), kLater))));
+    menu_.click(click_at(center(menu_row(new_row(profile_), kLater))));
+    ASSERT_EQ(menu_.panel(), Panel::Constructor);
+    ASSERT_FALSE(menu_.editing());
+    EXPECT_EQ(menu_.preset_marks(), std::vector<int>{1});
+}
+
 TEST_F(MenuTest, PencilOpensEditorRowsChangeOnlyDraft) {
     // «✎» у «Классики» — редактор с её именем и опциями; щелчок по строке
     // мимо «✎» — замер (выше). Строки — только действующие, подряд (D-61).
@@ -199,8 +235,19 @@ TEST_F(MenuTest, PencilOpensEditorRowsChangeOnlyDraft) {
     EXPECT_EQ(menu_.draft_name(), "Классика");
     EXPECT_EQ(menu_.draft(), profile_.scenarios[1].options);
     EXPECT_TRUE(menu_.wants_text()) << "имя набирается сразу";
-    // Заготовка «Флик» заполняет опции, ничего не запуская.
-    menu_.click(click_at(center(constructor_preset(4))));
+    // Заготовки (D-92): «Классика» отмечена сразу; строка «Заготовки»
+    // открывает список, отметка «Флика» — сумма с «Классикой», то есть
+    // «Флик»; ничего не запускается. Щелчок мимо списка закрывает его и
+    // больше ничего.
+    EXPECT_EQ(menu_.preset_marks(), std::vector<int>{1});
+    menu_.click(click_at(center(constructor_presets())));
+    ASSERT_TRUE(menu_.presets_open());
+    menu_.click(click_at(center(constructor_preset_item(4))));
+    EXPECT_EQ(menu_.draft(), builtin_scenario(4).options);
+    EXPECT_EQ(menu_.preset_marks(), (std::vector<int>{1, 4}));
+    menu_.click(click_at({5, 5}));
+    EXPECT_FALSE(menu_.presets_open());
+    EXPECT_EQ(menu_.panel(), Panel::Constructor);
     EXPECT_EQ(menu_.draft(), builtin_scenario(4).options);
     // Переключатель и шаги.
     menu_.click(click_at(center(constructor_row(row(OptionRow::Ending)))));

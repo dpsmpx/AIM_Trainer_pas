@@ -239,22 +239,31 @@ Rect editor_name() {
 
 namespace {
 
-// Заготовки — рядами по kPresetsPerRow; строки опций — под последним рядом:
-// встроенных больше восьми — рядов три.
-constexpr int kPresetsPerRow = 4;
-constexpr int kPresetRowH = 34;
-constexpr int kOptionsTop =
-    48 + (kPresetCount + kPresetsPerRow - 1) / kPresetsPerRow * kPresetRowH + 8;
+// Строки опций — под строкой заготовок (D-92).
+constexpr int kPresetsTop = 48;
+constexpr int kPresetsH = 28;
+constexpr int kOptionsTop = kPresetsTop + kPresetsH + 10;
+// Список заготовок: пункт — шаг kPresetItemH, ширина kPresetsListW.
+constexpr int kPresetItemH = 26;
+constexpr int kPresetsListW = 300;
 
 }  // namespace
 
-Rect constructor_preset(int i) {
+Rect constructor_presets() {
     const Rect p = constructor_panel();
-    constexpr int kGap = 6;
-    constexpr int kChipW = (kConstructorW - 32 - (kPresetsPerRow - 1) * kGap) / kPresetsPerRow;
-    const int x = p.x1 + 16 + (i % kPresetsPerRow) * (kChipW + kGap);
-    const int y = p.y1 + 48 + (i / kPresetsPerRow) * kPresetRowH;
-    return {x, y, x + kChipW, y + 28};
+    return {p.x1 + 16, p.y1 + kPresetsTop, p.x2 - 16, p.y1 + kPresetsTop + kPresetsH};
+}
+
+Rect constructor_presets_list() {
+    const Rect line = constructor_presets();
+    return {line.x1, line.y2 + 2, line.x1 + kPresetsListW,
+            line.y2 + 2 + 8 + kPresetCount * kPresetItemH};
+}
+
+Rect constructor_preset_item(int i) {
+    const Rect list = constructor_presets_list();
+    const int y = list.y1 + 4 + i * kPresetItemH;
+    return {list.x1 + 4, y, list.x2 - 4, y + kPresetItemH - 2};
 }
 
 Rect constructor_row(int row) {
