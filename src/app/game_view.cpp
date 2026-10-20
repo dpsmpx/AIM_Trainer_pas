@@ -110,6 +110,28 @@ void render_heatmap(Canvas& c, const core::Theme& theme, const core::Game& game)
 
 }  // namespace
 
+void render_shoot(Canvas& c, const core::Shoot& shoot, core::Field field, core::Nanoseconds now) {
+    // Чёрное и белое — не цвета темы: на видео вспышка должна быть видна
+    // сразу, в любой теме (D-89).
+    constexpr core::Rgba kBlack{0, 0, 0};
+    constexpr core::Rgba kWhite{255, 255, 255};
+    constexpr core::Rgba kDim{120, 120, 120};
+    const int number = shoot.flash_number(now);
+    c.clear(number > 0 ? kWhite : kBlack);
+    // Номер вспышки — крупно: по нему на видео видно, какой это снимок.
+    if (number > 0)
+        c.text_centered(0, field.h / 2 - 100, field.w, field.h / 2 + 100, std::to_string(number),
+                        kCountdown, kBlack);
+    const int shots = static_cast<int>(shoot.shots().size());
+    c.text_centered(
+        0, field.h - 60, field.w, field.h - 36,
+        core::trf("Нажимай кнопку мыши — вспышка. Вспышек: {} из {}", shots, core::kMaxShots),
+        kText, number > 0 ? kBlack : kDim);
+    c.text_centered(0, field.h - 34, field.w, field.h - 10,
+                    core::tr("Esc — к калибровке: там — кадры с видео"), kText,
+                    number > 0 ? kBlack : kDim);
+}
+
 void render_countdown(Canvas& c, const core::Theme& theme, const core::Flow& flow,
                       std::string_view title, core::Nanoseconds now) {
     c.clear(theme.background);

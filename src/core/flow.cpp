@@ -194,6 +194,20 @@ bool Flow::handle(const Input& event) {
             return true;
         case Screen::Game: return handle_game(event);
         case Screen::GameOver: return handle_result(event);
+        case Screen::Shoot: {
+            // Съёмка (D-89): щелчок любой кнопкой — вспышка; Esc или M — назад.
+            if (const auto* c = std::get_if<ClickInput>(&event)) {
+                if (shoot_) shoot_->click(c->time);
+                return true;
+            }
+            const auto* k = std::get_if<KeyInput>(&event);
+            if (k == nullptr || (k->key != Key::Escape && k->key != Key::M)) return true;
+            if (shoot_)
+                events_.emplace_back(ShootFinished{.visible = shoot_->visible_ms(input_delay_)});
+            shoot_.reset();
+            go(Screen::Menu);
+            return false;
+        }
         case Screen::Replay: {
             // Реплей только смотрят: щелчки и колёсико — мимо.
             const auto* k = std::get_if<KeyInput>(&event);
@@ -257,17 +271,20 @@ void Flow::update(Nanoseconds now, Vec2 cursor, std::uint8_t walk) {
             }
             break;
         case Screen::Menu:
-        case Screen::GameOver: break;
+        case Screen::GameOver:
+        case Screen::Shoot: break;
     }
 }
 
 void Flow::frame_presented(Nanoseconds frame_time, Nanoseconds presented_at) {
+    if (screen_ == Screen::Shoot && shoot_) shoot_->frame_presented(frame_time, presented_at);
     if (screen_ != Screen::Game || !game_) return;
     if (recorder_) recorder_->shown(frame_time, presented_at);
     game_->frame_presented(frame_time, presented_at);
 }
 
 void Flow::frame_displayed(Nanoseconds frame_time, const FrameDisplay& display) {
+    if (screen_ == Screen::Shoot && shoot_) (void)shoot_->frame_displayed(display);
     if (screen_ != Screen::Game || !game_) return;
     if (game_->frame_displayed(display) && recorder_) recorder_->displayed(frame_time, display);
 }
@@ -289,6 +306,12 @@ void Flow::tone_output(Nanoseconds put_at, Nanoseconds out_at) {
         recorder_->tone_output(now_, put_at, out_at);
 }
 
+void Flow::start_shoot() {
+    if (screen_ != Screen::Menu) return;
+    shoot_.emplace(field_);
+    go(Screen::Shoot);
+}
+
 void Flow::start_replay(std::shared_ptr<const Replay> replay, Nanoseconds now) {
     if (screen_ != Screen::Menu || !replay) return;
     play(std::move(replay), now, Screen::Menu);
@@ -307,6 +330,7 @@ std::optional<Field> Flow::field() const {
         case Screen::Replay:
             if (player_) return player_->game().field();
             return std::nullopt;
+        case Screen::Shoot: return field_;
         case Screen::Menu:
         case Screen::GameOver: return std::nullopt;
     }

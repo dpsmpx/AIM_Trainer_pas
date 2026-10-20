@@ -664,7 +664,9 @@ void App::frame() {
     update_look();
     screens_.before_input(flow_, mouse, (held & SDL_BUTTON_LMASK) != 0, now);
     // Вычет опроса — по сырому вводу к началу замера (D-75).
-    if (flow_.screen() == core::Screen::Countdown) flow_.set_input_delay(input_delay());
+    // Экран съёмки калибровки (D-89) вычитает опрос так же.
+    if (flow_.screen() == core::Screen::Countdown || flow_.screen() == core::Screen::Shoot)
+        flow_.set_input_delay(input_delay());
     flow_.input(inputs_, now);
     // У 3D-замера «курсор» кадра — взгляд (D-58), а клавиши хода — WASD,
     // Ctrl и Space по положению (D-60, D-68): состояние SDL — после событий кадра, при потере

@@ -21,6 +21,7 @@
 #include "core/hardware.h"
 #include "core/layout.h"
 #include "core/profile.h"
+#include "core/shoot.h"
 #include "core/theme_editor.h"
 
 namespace aim::core {
@@ -66,6 +67,9 @@ struct NextHardware {};
 struct SaveHardware {
     HardwareSet set;
 };
+/// «Экран съёмки» в калибровке (D-89, способ 2): программа открывает его в
+/// Flow; по возврату — set_shots.
+struct StartShoot {};
 /// Реплей лучшего замера набора параметров — щелчок по строке «Рекордов
 /// сценариев» (D-39); есть ли он — знает программа.
 struct PlayReplay {
@@ -83,7 +87,7 @@ struct SaveTheme {
 };
 using MenuRequest = std::variant<SaveProfile, SwitchProfile, ExportHistory, OpenDataFolder,
                                  ChooseDataFolder, PlayReplay, NextTheme, EditTheme, SaveTheme,
-                                 NextLanguage, Quit, NextHardware, SaveHardware>;
+                                 NextLanguage, Quit, NextHardware, SaveHardware, StartShoot>;
 
 /// Шагов туториала первого запуска.
 inline constexpr int kTutorialSteps = 4;
@@ -138,9 +142,18 @@ public:
     /// Плашка «Удалить сценарий?» (D-65): Enter — удалить, Esc или щелчок —
     /// оставить.
     [[nodiscard]] bool delete_asked() const { return delete_asked_; }
-    /// Калибровка (D-89): набор до записи — имя как набрано и поправки.
+    /// Калибровка (D-89): набор до записи — имя как набрано и поправки;
+    /// способ — вкладка (ввод чисел или съёмка).
     [[nodiscard]] const HardwareSet& calibration() const { return calibration_; }
-    /// Записать набор можно: имя не пустое.
+    /// Съёмка (D-89, способ 2): что видела программа у вспышек экрана съёмки
+    /// и кадров на видео у каждой (0 — не введено); поправка по ним.
+    void set_shots(std::vector<std::optional<double>> visible);
+    [[nodiscard]] const std::vector<std::optional<double>>& shot_visible() const {
+        return shot_visible_;
+    }
+    [[nodiscard]] const std::vector<int>& shot_frames() const { return shot_frames_; }
+    [[nodiscard]] std::optional<double> shot_correction() const;
+    /// Записать набор можно: имя не пустое; у съёмки — и поправка есть.
     [[nodiscard]] bool can_save_hardware() const;
     /// Меню ждёт набора текста — открыт редактор сценария или калибровка:
     /// программа включает ввод текста системы.
@@ -217,6 +230,8 @@ private:
     MeasureOptions draft_;
     std::string name_;
     HardwareSet calibration_;  // калибровка: набор до записи (D-89)
+    std::vector<std::optional<double>> shot_visible_;  // съёмка: видимое у вспышек
+    std::vector<int> shot_frames_;                     // и кадров на видео
     bool delete_asked_ = false;
     int help_scroll_ = 0;
     int records_scroll_ = 0;

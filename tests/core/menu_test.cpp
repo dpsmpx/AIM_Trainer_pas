@@ -621,6 +621,36 @@ TEST_F(MenuTest, CalibrationEntersNumbersAndSavesHardwareSet) {
     EXPECT_TRUE(menu_.take_requests().empty());
 }
 
+TEST_F(MenuTest, CalibrationByVideoUsesShotsAndFrames) {
+    // Съёмка телефоном (D-89, способ 2): вкладка, «Экран съёмки» — запрос,
+    // вспышки — от программы, кадры — «−»/«+», поправка — медиана.
+    menu_.click(click_at(center(mini_button(MiniButton::Settings))));
+    menu_.click(click_at(center(settings_hardware_calibrate())));
+    menu_.click(click_at(center(calibration_tab(1))));
+    EXPECT_EQ(menu_.calibration().method, HardwareMethod::Camera);
+    menu_.click(click_at(center(calibration_shoot_button())));
+    EXPECT_EQ(count<StartShoot>(menu_.take_requests()), 1);
+    menu_.set_shots({10.0, 12.0, 11.0, std::nullopt});
+    menu_.text({.text = "Телефон", .time = kLater});
+    EXPECT_FALSE(menu_.can_save_hardware()) << "кадров ещё нет";
+    for (int i = 0; i < 3; ++i)
+        for (int k = 0; k < 8; ++k)
+            menu_.click(click_at(center(calibration_shot_plus(i))));
+    menu_.click(click_at(center(calibration_shot_minus(0))));
+    EXPECT_EQ(menu_.shot_frames(), (std::vector<int>{7, 8, 8, 0}));
+    // 7, 8, 8 кадров по 4,17 мс минус 10, 12, 11 — медиана 21,33 мс.
+    EXPECT_NEAR(menu_.shot_correction().value_or(0), 8 * 1000.0 / 240 - 12.0, 1e-9);
+    ASSERT_TRUE(menu_.can_save_hardware());
+    menu_.click(click_at(center(calibration_button(CalibrationButton::Save))));
+    std::vector<MenuRequest> requests = menu_.take_requests();
+    ASSERT_EQ(requests.size(), 1U);
+    const auto* saved = std::get_if<SaveHardware>(&requests.front());
+    ASSERT_NE(saved, nullptr);
+    EXPECT_EQ(saved->set.method, HardwareMethod::Camera);
+    EXPECT_DOUBLE_EQ(saved->set.monitor_ms, 21.5) << "общая поправка — на шаге 0,5 мс";
+    EXPECT_DOUBLE_EQ(saved->set.mouse_ms, 0.0);
+}
+
 TEST_F(MenuTest, SettingsStepToggleResetAndClose) {
     menu_.click(click_at(center(mini_button(MiniButton::Settings))));
     ASSERT_EQ(menu_.panel(), Panel::Settings);

@@ -44,19 +44,62 @@ bool Menu::wants_text() const {
            !delete_asked_;
 }
 
+void Menu::set_shots(std::vector<std::optional<double>> visible) {
+    shot_frames_.assign(visible.size(), 0);
+    shot_visible_ = std::move(visible);
+}
+
+std::optional<double> Menu::shot_correction() const {
+    return camera_correction(shot_visible_, shot_frames_);
+}
+
 bool Menu::can_save_hardware() const {
-    return !clean_hardware_name(calibration_.name).empty();
+    if (clean_hardware_name(calibration_.name).empty()) return false;
+    return calibration_.method != HardwareMethod::Camera || shot_correction().has_value();
 }
 
 void Menu::save_hardware() {
     if (!can_save_hardware()) return;
     HardwareSet set = calibration_;
     set.name = clean_hardware_name(set.name);
+    // Съёмка мерит цепочку целиком: поправка — общая, в monitor_ms (D-89).
+    if (set.method == HardwareMethod::Camera) {
+        set.monitor_ms = clamp_correction(shot_correction().value_or(0.0), kMaxMonitorMs);
+        set.mouse_ms = 0.0;
+    }
     requests_.emplace_back(SaveHardware{.set = std::move(set)});
     panel_ = Panel::Settings;
 }
 
 void Menu::click_calibration(Vec2 p) {
+    // Вкладки способа: ввод чисел и съёмка (D-89).
+    for (const HardwareMethod m : {HardwareMethod::Numbers, HardwareMethod::Camera}) {
+        if (calibration_tab(static_cast<int>(m)).contains(p)) {
+            calibration_.method = m;
+            return;
+        }
+    }
+    if (calibration_button(CalibrationButton::Save).contains(p)) {
+        save_hardware();
+        return;
+    }
+    if (calibration_button(CalibrationButton::Cancel).contains(p)) {
+        panel_ = Panel::Settings;
+        return;
+    }
+    if (calibration_.method == HardwareMethod::Camera) {
+        if (calibration_shoot_button().contains(p)) {
+            requests_.emplace_back(StartShoot{});
+            return;
+        }
+        // Кадров на видео у вспышки i — «−»/«+».
+        for (int i = 0; i < static_cast<int>(shot_frames_.size()) && i < kMaxShots; ++i) {
+            int& f = shot_frames_.at(static_cast<std::size_t>(i));
+            if (calibration_shot_minus(i).contains(p)) f = std::max(f - 1, 0);
+            if (calibration_shot_plus(i).contains(p)) f = std::min(f + 1, kMaxShotFrames);
+        }
+        return;
+    }
     // Поправки — шагом kHardwareStepMs в своих границах (D-89).
     const auto step = [](double& value, double max_ms, int delta) {
         value = clamp_correction(value + delta * kHardwareStepMs, max_ms);
@@ -69,10 +112,6 @@ void Menu::click_calibration(Vec2 p) {
         step(calibration_.mouse_ms, kMaxMouseMs, -1);
     } else if (calibration_plus(kCalibrationMouse).contains(p)) {
         step(calibration_.mouse_ms, kMaxMouseMs, 1);
-    } else if (calibration_button(CalibrationButton::Save).contains(p)) {
-        save_hardware();
-    } else if (calibration_button(CalibrationButton::Cancel).contains(p)) {
-        panel_ = Panel::Settings;
     }
     // Мимо панели — ничего: набранное не теряется от случайного щелчка.
 }
@@ -267,6 +306,8 @@ void Menu::click_settings(Vec2 p) {
     } else if (settings_hardware_calibrate().contains(p)) {
         // Калибровка (D-89): новый набор — с чистого листа.
         calibration_ = {};
+        shot_visible_.clear();
+        shot_frames_.clear();
         panel_ = Panel::Calibration;
     } else if (settings_hardware_cycle().contains(p)) {
         requests_.emplace_back(NextHardware{});

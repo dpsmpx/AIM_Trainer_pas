@@ -42,12 +42,14 @@
 #include "core/profile.h"
 #include "core/random.h"
 #include "core/replay.h"
+#include "core/shoot.h"
 #include "core/target.h"
 #include "core/time.h"
 
 namespace aim::core {
 
-enum class Screen : std::uint8_t { Menu, Countdown, Game, GameOver, Replay };
+/// Shoot — экран съёмки калибровки (D-89, core/shoot.h).
+enum class Screen : std::uint8_t { Menu, Countdown, Game, GameOver, Replay, Shoot };
 
 /// Клавиши, которые читают экраны; остальные программа не передаёт.
 enum class Key : std::uint8_t {
@@ -129,8 +131,13 @@ struct RunFinished {
 };
 /// Замер на звук не начат: нет устройства вывода звука (D-85).
 struct SoundMissing {};
-using FlowEvent =
-    std::variant<ScreenChanged, GameEvent, AchievementUnlocked, RunFinished, SoundMissing>;
+/// Съёмка калибровки окончена (D-89): что видела программа у каждой
+/// вспышки, мс (Shoot::visible_ms).
+struct ShootFinished {
+    std::vector<std::optional<double>> visible;
+};
+using FlowEvent = std::variant<ScreenChanged, GameEvent, AchievementUnlocked, RunFinished,
+                               SoundMissing, ShootFinished>;
 
 class Flow {
 public:
@@ -167,6 +174,11 @@ public:
     void tone_output(Nanoseconds put_at, Nanoseconds out_at);
     /// Из меню — реплей с момента now (D-39); не в меню — ничего.
     void start_replay(std::shared_ptr<const Replay> replay, Nanoseconds now);
+    /// Из меню — экран съёмки калибровки (D-89): щелчок — вспышка, Esc или
+    /// M — обратно в меню с ShootFinished; не в меню — ничего.
+    void start_shoot();
+    /// Экран съёмки сейчас; не он — пусто.
+    [[nodiscard]] const Shoot* shoot() const { return shoot_ ? &*shoot_ : nullptr; }
     /// Поле окна сейчас (D-52): замер берёт его при начале отсчёта.
     void set_field(Field field) { field_ = field; }
     /// Поле экрана: у отсчёта и замера — поле замера, у реплея — записанное;
@@ -221,6 +233,7 @@ private:
     Nanoseconds now_ = 0;      // время разбираемого кадра
     bool sound_ready_ = true;  // есть устройство вывода звука (D-85)
     std::optional<HardwareSet> hardware_;  // набор оборудования (D-89)
+    std::optional<Shoot> shoot_;           // экран съёмки калибровки (D-89)
     bool finished_ = false;                // замер уже записан в профиль
     Screen screen_ = Screen::Menu;
     MeasureOptions options_;

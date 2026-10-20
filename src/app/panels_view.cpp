@@ -7,6 +7,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "app/draw_util.h"
@@ -228,14 +229,74 @@ constexpr std::array<std::string_view, core::kCalibrationHintLines> kMouseHint{
     "Не знаешь числа — оставь 0: поправка не больше известного.",
     "Набор — монитор и мышь вместе; выбор — в настройках.",
 };
+// Съёмка телефоном (D-89, способ 2): как снимать и что считать.
+constexpr std::array<std::string_view, core::kShootHintLines> kShootHint{
+    "Телефон — на замедленную съёмку 240 к/с; в кадре — палец на",
+    "кнопке мыши и экран. Свет — дневной или лампа без мерцания.",
+    "«Экран съёмки»: нажимай кнопку — на каждое нажатие вспышка с",
+    "номером. На видео считай кадры: от первого, где кнопка нажата",
+    "до упора, до первого кадра со вспышкой. Введи кадры у вспышек",
+    "по номерам — хотя бы трёх; программа вычтет то, что видит сама.",
+};
+
+// Вкладка съёмки: инструкция, «Экран съёмки», кадры у вспышек и итог.
+void render_shoot_tab(Canvas& c, const core::Theme& th, const core::Menu& menu) {
+    const Rect p = core::calibration_panel();
+    for (int k = 0; k < core::kShootHintLines; ++k) {
+        const int y = core::shoot_hint_y() + k * core::kCalibrationHintH;
+        c.text_centered(p.x1 + 16, y, p.x2 - 16, y + core::kCalibrationHintH,
+                        core::tr(kShootHint.at(static_cast<std::size_t>(k))), kText, th.text_dim);
+    }
+    const Rect shoot = core::calibration_shoot_button();
+    c.fill_round_rect(shoot, 8, 8, th.button);
+    c.text_centered(shoot, core::tr("Экран съёмки"), kTextBold, th.button_text);
+    const std::vector<std::optional<double>>& visible = menu.shot_visible();
+    const std::vector<int>& frames = menu.shot_frames();
+    const int shots = std::min(static_cast<int>(visible.size()), core::kMaxShots);
+    for (int i = 0; i < shots; ++i) {
+        const Rect r = core::calibration_shot(i);
+        c.fill_round_rect(r, 6, 6, th.row);
+        const int f = frames.at(static_cast<std::size_t>(i));
+        const std::string text = !visible.at(static_cast<std::size_t>(i))
+                                     ? core::trf("Вспышка {}: не показана", i + 1)
+                                 : f > 0 ? core::trf("Вспышка {}: кадров {}", i + 1, f)
+                                         : core::trf("Вспышка {}: кадров —", i + 1);
+        c.text_centered(r.x1 + 4, r.y1, core::calibration_shot_minus(i).x1 - 4, r.y2, text, kText,
+                        f > 0 ? th.text : th.text_dim);
+        steppers(c, th, core::calibration_shot_minus(i), core::calibration_shot_plus(i));
+    }
+    // Итог: поправка по снимкам, совет переснять при разбросе.
+    const int y = core::calibration_result_y();
+    std::string result;
+    core::Rgba color = th.text_dim;
+    if (shots == 0) {
+        result = core::tr("Сначала — «Экран съёмки», затем кадры с видео");
+    } else if (const std::optional<double> corr = menu.shot_correction()) {
+        result = core::trf("Поправка: {:.1f} мс", *corr);
+        color = th.text;
+        if (core::frames_spread(frames) > core::kMaxSpreadFrames)
+            result += core::tr(" · разброс больше 2 кадров — лучше переснять");
+    } else {
+        result = core::trf("Нужны кадры хотя бы {} вспышек", core::kMinShots);
+    }
+    c.text_centered(p.x1 + 16, y, p.x2 - 16, y + 20, result, kText, color);
+}
 
 }  // namespace
 
 void render_calibration(Canvas& c, const core::Theme& th, const core::Menu& menu) {
     const Rect p = core::calibration_panel();
     panel_back(c, th, p);
-    panel_title(c, th, p, 8, "Калибровка: ввод чисел");
+    panel_title(c, th, p, 8, "Калибровка оборудования");
     const core::HardwareSet& set = menu.calibration();
+    // Вкладки способа (D-89): выбранная — ярче.
+    const bool camera = set.method == core::HardwareMethod::Camera;
+    for (const auto& [i, name] : {std::pair{0, "Ввод чисел"}, std::pair{1, "Съёмка телефоном"}}) {
+        const Rect tab = core::calibration_tab(i);
+        const bool on = (i == 1) == camera;
+        c.fill_round_rect(tab, 8, 8, on ? th.button : th.control);
+        c.text_centered(tab, core::tr(name), kText, on ? th.button_text : th.text_dim);
+    }
     // Имя набора — поле: набирается сразу, курсор — за последним знаком.
     const Rect field = core::calibration_name();
     c.fill_round_rect(field, 8, 8, th.row);
@@ -263,10 +324,14 @@ void render_calibration(Canvas& c, const core::Theme& th, const core::Menu& menu
                             y + (k + 1) * core::kCalibrationHintH,
                             core::tr(hint.at(static_cast<std::size_t>(k))), kText, th.text_dim);
     };
-    row(core::kCalibrationMonitor, core::trf("Монитор: {:.1f} мс", set.monitor_ms),
-        core::trf("Монитор: {:.1f} мс", core::kMaxMonitorMs), kMonitorHint);
-    row(core::kCalibrationMouse, core::trf("Мышь: {:.1f} мс", set.mouse_ms),
-        core::trf("Мышь: {:.1f} мс", core::kMaxMouseMs), kMouseHint);
+    if (camera) {
+        render_shoot_tab(c, th, menu);
+    } else {
+        row(core::kCalibrationMonitor, core::trf("Монитор: {:.1f} мс", set.monitor_ms),
+            core::trf("Монитор: {:.1f} мс", core::kMaxMonitorMs), kMonitorHint);
+        row(core::kCalibrationMouse, core::trf("Мышь: {:.1f} мс", set.mouse_ms),
+            core::trf("Мышь: {:.1f} мс", core::kMaxMouseMs), kMouseHint);
+    }
 
     const Rect save = core::calibration_button(core::CalibrationButton::Save);
     c.fill_round_rect(save, 8, 8, menu.can_save_hardware() ? th.button : th.control);

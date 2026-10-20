@@ -19,6 +19,10 @@ namespace aim::app {
 
 /// Отсчёт: title — имя сценария (core::run_title), опции, цифра,
 /// «Приготовься!».
+/// Экран съёмки калибровки (D-89): чёрное поле, по нажатию — белая
+/// вспышка с номером; внизу — подсказка.
+void render_shoot(Canvas& canvas, const core::Shoot& shoot, core::Field field,
+                  core::Nanoseconds now);
 void render_countdown(Canvas& canvas, const core::Theme& theme, const core::Flow& flow,
                       std::string_view title, core::Nanoseconds now);
 

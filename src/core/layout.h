@@ -115,9 +115,11 @@ Rect settings_theme_edit();
 Rect settings_hardware_cycle();
 Rect settings_hardware_calibrate();
 
-// ---- Калибровка (D-89): ввод чисел ----
+// ---- Калибровка (D-89): ввод чисел и съёмка телефоном ----
 inline constexpr int kCalibrationW = 680;
-inline constexpr int kCalibrationH = 500;
+inline constexpr int kCalibrationH = 560;
+/// Вкладка способа i (0 — ввод чисел, 1 — съёмка) под заголовком.
+Rect calibration_tab(int i);
 /// Поправки по порядку: монитор, мышь.
 inline constexpr int kCalibrationMonitor = 0;
 inline constexpr int kCalibrationMouse = 1;
@@ -136,6 +138,15 @@ inline constexpr int kCalibrationHintLines = 5;
 inline constexpr int kCalibrationHintH = 19;
 enum class CalibrationButton : unsigned char { Save, Cancel };
 Rect calibration_button(CalibrationButton b);
+/// Съёмка: строк инструкции и её верх; «Экран съёмки»; строка вспышки i
+/// (два столбца по пять) и её «−»/«+»; строка итога.
+inline constexpr int kShootHintLines = 6;
+int shoot_hint_y();
+Rect calibration_shoot_button();
+Rect calibration_shot(int i);
+Rect calibration_shot_minus(int i);
+Rect calibration_shot_plus(int i);
+int calibration_result_y();
 
 // ---- Справка ----
 inline constexpr int kHelpW = 620;

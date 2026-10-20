@@ -102,16 +102,60 @@ Rect calibration_panel() {
     return {x, y, x + kCalibrationW, y + kCalibrationH};
 }
 
+Rect calibration_tab(int i) {
+    const Rect p = calibration_panel();
+    constexpr int kTab = 220;
+    constexpr int kGap = 12;
+    const int x = p.x1 + (kCalibrationW - 2 * kTab - kGap) / 2 + i * (kTab + kGap);
+    return {x, p.y1 + 46, x + kTab, p.y1 + 74};
+}
+
 Rect calibration_name() {
     const Rect p = calibration_panel();
-    return {p.x1 + 16, p.y1 + 48, p.x2 - 16, p.y1 + 76};
+    return {p.x1 + 16, p.y1 + 82, p.x2 - 16, p.y1 + 110};
 }
 
 Rect calibration_row(int i) {
     const Rect p = calibration_panel();
     // Строка, под ней — подсказка, затем следующая строка.
-    const int y = p.y1 + 92 + i * (36 + kCalibrationHintLines * kCalibrationHintH + 12);
+    const int y = p.y1 + 124 + i * (36 + kCalibrationHintLines * kCalibrationHintH + 12);
     return {p.x1 + 16, y, p.x2 - 16, y + 30};
+}
+
+int shoot_hint_y() {
+    return calibration_panel().y1 + 118;
+}
+
+Rect calibration_shoot_button() {
+    const Rect p = calibration_panel();
+    constexpr int kButton = 240;
+    const int x = p.x1 + (kCalibrationW - kButton) / 2;
+    const int y = shoot_hint_y() + kShootHintLines * kCalibrationHintH + 6;
+    return {x, y, x + kButton, y + 30};
+}
+
+Rect calibration_shot(int i) {
+    const Rect p = calibration_panel();
+    constexpr int kPerColumn = 5;
+    constexpr int kGap = 16;
+    constexpr int kShotW = (kCalibrationW - 32 - kGap) / 2;
+    const int x = p.x1 + 16 + (i / kPerColumn) * (kShotW + kGap);
+    const int y = calibration_shoot_button().y2 + 10 + (i % kPerColumn) * 28;
+    return {x, y, x + kShotW, y + 26};
+}
+
+Rect calibration_shot_minus(int i) {
+    const Rect r = calibration_shot(i);
+    return {r.x2 - 2 * kSettingsButton - 8, r.y1 + 1, r.x2 - kSettingsButton - 8, r.y2 - 1};
+}
+
+Rect calibration_shot_plus(int i) {
+    const Rect r = calibration_shot(i);
+    return {r.x2 - kSettingsButton - 2, r.y1 + 1, r.x2 - 2, r.y2 - 1};
+}
+
+int calibration_result_y() {
+    return calibration_shot(4).y2 + 8;
 }
 
 Rect calibration_minus(int i) {
