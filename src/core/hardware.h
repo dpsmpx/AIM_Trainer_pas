@@ -19,9 +19,10 @@
 
 namespace aim::core {
 
-/// Как получена поправка набора (D-89): ввод чисел из обзоров; съёмка,
-/// вторая мышь и фотодатчик — следующими шагами ROADMAP.
-enum class HardwareMethod : std::uint8_t { Numbers };
+/// Как получена поправка набора (D-89): ввод чисел из обзоров или съёмка
+/// телефоном (core/shoot.h; поправка — общая, в monitor_ms); вторая мышь и
+/// фотодатчик — следующими шагами ROADMAP.
+enum class HardwareMethod : std::uint8_t { Numbers, Camera };
 
 /// Набор «монитор + мышь»: поправки в мс, способ и дата замера.
 struct HardwareSet {

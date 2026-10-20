@@ -31,15 +31,16 @@ inline constexpr int kH = kWindowHeight;
 // ---- Меню ----
 inline constexpr Rect kPlate{50, 40, 50 + 330, 40 + 240};  ///< плашка-превью сценария
 // Список сценариев (D-65): kMenuRows строк сразу — сценарии и последней
-// «Новый сценарий»; длиннее — листается. Девять строк — все встроенные с
-// «Реакцией на звук» (D-85) и «Новый сценарий» над описанием.
+// «Новый сценарий»; длиннее — листается. Двенадцать строк по 18 px от
+// верха окна — все встроенные с «Перебежкой» (D-66) и «Новый сценарий» над
+// описанием.
 inline constexpr int kButtonsX = 420;
-inline constexpr int kButtonsY = 34;
+inline constexpr int kButtonsY = 12;
 inline constexpr int kButtonW = 330;
-inline constexpr int kButtonH = 20;
+inline constexpr int kButtonH = 18;
 inline constexpr int kButtonGap = 2;
-inline constexpr int kMenuRows = 9;
-inline constexpr Rect kDescription{420, 234, 420 + 330, 234 + 90};
+inline constexpr int kMenuRows = 12;
+inline constexpr Rect kDescription{420, 252, 420 + 330, 252 + 90};  ///< график — ниже
 // Список — над описанием.
 static_assert(kButtonsY + kMenuRows * (kButtonH + kButtonGap) - kButtonGap <= kDescription.y1);
 
@@ -50,15 +51,20 @@ Rect menu_row(int i, Nanoseconds since_enter);
 double menu_row_entry(int i, Nanoseconds since_enter);
 /// Значок «✎» у правого края строки i: щелчок — редактор сценария (D-65).
 Rect menu_row_edit(int i, Nanoseconds since_enter);
+/// Значок «★» левее «✎»: щелчок — страница сценария (D-90).
+Rect menu_row_page(int i, Nanoseconds since_enter);
+/// Рекорд выбранного сценария на плашке-превью: щелчок — его страница
+/// (D-90); мимо него плашка — замер.
+Rect plate_record();
 /// Полоса прокрутки списка — справа от строк.
 Rect menu_track();
 
-/// Кнопки внизу меню: Справка, Настройки, Рекорды, Награды, История,
-/// Профиль.
-enum class MiniButton : unsigned char { Help, Settings, Records, Achievements, History, Profile };
-inline constexpr std::array<MiniButton, 6> kMiniButtons{
-    MiniButton::Help,         MiniButton::Settings, MiniButton::Records,
-    MiniButton::Achievements, MiniButton::History,  MiniButton::Profile};
+/// Кнопки внизу меню: Справка, Настройки, Награды, История, Профиль;
+/// рекорды — на странице сценария (D-90).
+enum class MiniButton : unsigned char { Help, Settings, Achievements, History, Profile };
+inline constexpr std::array<MiniButton, 5> kMiniButtons{MiniButton::Help, MiniButton::Settings,
+                                                        MiniButton::Achievements,
+                                                        MiniButton::History, MiniButton::Profile};
 Rect mini_button(MiniButton b);
 
 // ---- Итог замера (D-46) ----
@@ -115,9 +121,11 @@ Rect settings_theme_edit();
 Rect settings_hardware_cycle();
 Rect settings_hardware_calibrate();
 
-// ---- Калибровка (D-89): ввод чисел ----
+// ---- Калибровка (D-89): ввод чисел и съёмка телефоном ----
 inline constexpr int kCalibrationW = 680;
-inline constexpr int kCalibrationH = 500;
+inline constexpr int kCalibrationH = 560;
+/// Вкладка способа i (0 — ввод чисел, 1 — съёмка) под заголовком.
+Rect calibration_tab(int i);
 /// Поправки по порядку: монитор, мышь.
 inline constexpr int kCalibrationMonitor = 0;
 inline constexpr int kCalibrationMouse = 1;
@@ -136,6 +144,15 @@ inline constexpr int kCalibrationHintLines = 5;
 inline constexpr int kCalibrationHintH = 19;
 enum class CalibrationButton : unsigned char { Save, Cancel };
 Rect calibration_button(CalibrationButton b);
+/// Съёмка: строк инструкции и её верх; «Экран съёмки»; строка вспышки i
+/// (два столбца по пять) и её «−»/«+»; строка итога.
+inline constexpr int kShootHintLines = 6;
+int shoot_hint_y();
+Rect calibration_shoot_button();
+Rect calibration_shot(int i);
+Rect calibration_shot_minus(int i);
+Rect calibration_shot_plus(int i);
+int calibration_result_y();
 
 // ---- Справка ----
 inline constexpr int kHelpW = 620;
@@ -189,16 +206,21 @@ Rect theme_editor_reset();
 Rect theme_editor_save();
 Rect theme_editor_cancel();
 
-// ---- Рекорды сценариев: по наборам параметров (D-38, D-65) ----
-inline constexpr int kRecordsW = 760;
-inline constexpr int kRecordsH = 540;
-inline constexpr int kRecordsRows = 10;  ///< строк наборов на панели сразу
-Rect records_panel();
-/// Видимая строка набора параметров i (0…kRecordsRows − 1), свежие сверху:
-/// щелчок — реплей его лучшего замера (D-39). Наборов больше — листаются.
-Rect records_row(int i);
-/// Полоса прокрутки списка — справа от строк.
-Rect records_track();
+// ---- Страница сценария (D-90) ----
+inline constexpr int kPageW = 760;
+inline constexpr int kPageH = 540;
+inline constexpr int kPageBest = 10;  ///< лучших замеров на странице
+inline constexpr int kPageRows = 12;  ///< замеров сценария сразу; больше — листаются
+Rect page_panel();
+/// «▶ Реплей рекорда» — правее рекорда.
+Rect page_replay();
+/// Лучший замер i (0…kPageBest − 1) — левый столбец.
+Rect page_best_row(int i);
+/// Видимый замер сценария i (0…kPageRows − 1), свежие сверху, — правый
+/// столбец.
+Rect page_run_row(int i);
+/// Полоса прокрутки замеров — справа от них.
+Rect page_track();
 
 // ---- История и профили ----
 inline constexpr int kHistoryW = 760;  ///< строка замера Mono с полем — до ~75 знаков (D-43, D-52)
@@ -211,6 +233,9 @@ Rect history_row(int i);
 /// Полоса прокрутки истории — справа от замеров.
 Rect history_track();
 Rect history_export();
+/// Вкладки «Истории»: 0 — замеры, 1 — все наборы параметров с рекордом и
+/// средним (D-90); у наборов строки — те же history_row.
+Rect history_tab(int i);
 inline constexpr int kAchievementsW = 560;
 inline constexpr int kAchievementsH = 470;
 Rect achievements_panel();

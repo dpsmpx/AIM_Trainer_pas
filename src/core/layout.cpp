@@ -23,6 +23,16 @@ Rect menu_row_edit(int i, Nanoseconds since_enter) {
     return {r.x2 - 28, r.y1, r.x2, r.y2};
 }
 
+Rect menu_row_page(int i, Nanoseconds since_enter) {
+    const Rect r = menu_row(i, since_enter);
+    return {r.x2 - 56, r.y1, r.x2 - 28, r.y2};
+}
+
+Rect plate_record() {
+    // Между превью (до kPlate.y2 − 58) и «Кликни для старта».
+    return {kPlate.x1 + 30, kPlate.y2 - 54, kPlate.x2 - 30, kPlate.y2 - 32};
+}
+
 Rect menu_track() {
     const int y2 = kButtonsY + kMenuRows * (kButtonH + kButtonGap) - kButtonGap;
     return {kButtonsX + kButtonW + 3, kButtonsY, kButtonsX + kButtonW + 9, y2};
@@ -102,16 +112,60 @@ Rect calibration_panel() {
     return {x, y, x + kCalibrationW, y + kCalibrationH};
 }
 
+Rect calibration_tab(int i) {
+    const Rect p = calibration_panel();
+    constexpr int kTab = 220;
+    constexpr int kGap = 12;
+    const int x = p.x1 + (kCalibrationW - 2 * kTab - kGap) / 2 + i * (kTab + kGap);
+    return {x, p.y1 + 46, x + kTab, p.y1 + 74};
+}
+
 Rect calibration_name() {
     const Rect p = calibration_panel();
-    return {p.x1 + 16, p.y1 + 48, p.x2 - 16, p.y1 + 76};
+    return {p.x1 + 16, p.y1 + 82, p.x2 - 16, p.y1 + 110};
 }
 
 Rect calibration_row(int i) {
     const Rect p = calibration_panel();
     // Строка, под ней — подсказка, затем следующая строка.
-    const int y = p.y1 + 92 + i * (36 + kCalibrationHintLines * kCalibrationHintH + 12);
+    const int y = p.y1 + 124 + i * (36 + kCalibrationHintLines * kCalibrationHintH + 12);
     return {p.x1 + 16, y, p.x2 - 16, y + 30};
+}
+
+int shoot_hint_y() {
+    return calibration_panel().y1 + 118;
+}
+
+Rect calibration_shoot_button() {
+    const Rect p = calibration_panel();
+    constexpr int kButton = 240;
+    const int x = p.x1 + (kCalibrationW - kButton) / 2;
+    const int y = shoot_hint_y() + kShootHintLines * kCalibrationHintH + 6;
+    return {x, y, x + kButton, y + 30};
+}
+
+Rect calibration_shot(int i) {
+    const Rect p = calibration_panel();
+    constexpr int kPerColumn = 5;
+    constexpr int kGap = 16;
+    constexpr int kShotW = (kCalibrationW - 32 - kGap) / 2;
+    const int x = p.x1 + 16 + (i / kPerColumn) * (kShotW + kGap);
+    const int y = calibration_shoot_button().y2 + 10 + (i % kPerColumn) * 28;
+    return {x, y, x + kShotW, y + 26};
+}
+
+Rect calibration_shot_minus(int i) {
+    const Rect r = calibration_shot(i);
+    return {r.x2 - 2 * kSettingsButton - 8, r.y1 + 1, r.x2 - kSettingsButton - 8, r.y2 - 1};
+}
+
+Rect calibration_shot_plus(int i) {
+    const Rect r = calibration_shot(i);
+    return {r.x2 - kSettingsButton - 2, r.y1 + 1, r.x2 - 2, r.y2 - 1};
+}
+
+int calibration_result_y() {
+    return calibration_shot(4).y2 + 8;
 }
 
 Rect calibration_minus(int i) {
@@ -259,21 +313,32 @@ Rect theme_editor_cancel() {
     return {cx + 12, p.y2 - 50, cx + 200, p.y2 - 18};
 }
 
-Rect records_panel() {
-    const int x = (kW - kRecordsW) / 2;
-    const int y = (kH - kRecordsH) / 2;
-    return {x, y, x + kRecordsW, y + kRecordsH};
+Rect page_panel() {
+    const int x = (kW - kPageW) / 2;
+    const int y = (kH - kPageH) / 2;
+    return {x, y, x + kPageW, y + kPageH};
 }
 
-Rect records_row(int i) {
-    const Rect p = records_panel();
-    const int y = p.y1 + 50 + i * 46;
-    return {p.x1 + 12, y, p.x2 - 12, y + 42};
+Rect page_replay() {
+    const Rect p = page_panel();
+    return {p.x2 - 200, p.y1 + 98, p.x2 - 20, p.y1 + 128};
 }
 
-Rect records_track() {
-    const Rect first = records_row(0);
-    const Rect last = records_row(kRecordsRows - 1);
+Rect page_best_row(int i) {
+    const Rect p = page_panel();
+    const int y = p.y1 + 176 + i * 30;
+    return {p.x1 + 16, y, p.x1 + 256, y + 26};
+}
+
+Rect page_run_row(int i) {
+    const Rect p = page_panel();
+    const int y = p.y1 + 176 + i * 25;
+    return {p.x1 + 272, y, p.x2 - 24, y + 23};
+}
+
+Rect page_track() {
+    const Rect first = page_run_row(0);
+    const Rect last = page_run_row(kPageRows - 1);
     return {first.x2 + 3, first.y1, first.x2 + 9, last.y2};
 }
 
@@ -293,6 +358,14 @@ Rect history_panel() {
     const int x = (kW - kHistoryW) / 2;
     const int y = (kH - kHistoryH) / 2;
     return {x, y, x + kHistoryW, y + kHistoryH};
+}
+
+Rect history_tab(int i) {
+    const Rect p = history_panel();
+    constexpr int kTab = 220;
+    constexpr int kGap = 12;
+    const int x = p.x1 + (kHistoryW - 2 * kTab - kGap) / 2 + i * (kTab + kGap);
+    return {x, p.y1 + 42, x + kTab, p.y1 + 64};
 }
 
 Rect history_export() {

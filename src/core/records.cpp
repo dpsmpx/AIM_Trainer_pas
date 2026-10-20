@@ -128,6 +128,30 @@ std::optional<double> decision_ms(const std::vector<RunRecord>& runs, const Game
     return primary_value(summary) - primary_value(runs.at(*st.best).summary);
 }
 
+std::vector<std::size_t> combo_runs(const std::vector<RunRecord>& runs,
+                                    const MeasureOptions& options) {
+    const std::string key = options_key(options);
+    std::vector<std::size_t> out;
+    for (std::size_t i = runs.size(); i-- > 0;)
+        if (options_key(runs[i].summary.options) == key) out.push_back(i);
+    return out;
+}
+
+std::vector<std::size_t> best_runs(const std::vector<RunRecord>& runs,
+                                   const MeasureOptions& options, std::size_t count) {
+    const std::string key = options_key(options);
+    std::vector<std::size_t> out;
+    for (std::size_t i = 0; i < runs.size(); ++i)
+        if (options_key(runs[i].summary.options) == key && counts_for_record(runs[i].summary))
+            out.push_back(i);
+    // Устойчиво: из равных первым остаётся сыгранный раньше — он и рекорд.
+    std::stable_sort(out.begin(), out.end(), [&](std::size_t a, std::size_t b) {
+        return better(runs[a].summary, runs[b].summary);
+    });
+    if (out.size() > count) out.resize(count);
+    return out;
+}
+
 std::vector<double> recent_primary(const std::vector<RunRecord>& runs,
                                    const MeasureOptions& options, std::size_t count) {
     const std::string key = options_key(options);

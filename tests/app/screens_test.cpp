@@ -1,6 +1,6 @@
 // Все экраны программы в тестах (AUD-49): обход с заданными часами и
 // случайными числами — туториал, пункты меню, панели, конструктор, каждый
-// набор (отсчёт, замер, итог), реплей с итога и из «Рекордов наборов»,
+// набор (отсчёт, замер, итог), реплей с итога и со страницы сценария,
 // уведомление, меню без эффектов — на рендере software без экрана, обоими
 // шрифтами (D-43). Каждая надпись помещается в свою рамку; каждый экран
 // рисуется — ASan и UBSan видят отрисовку целиком.
@@ -86,6 +86,10 @@ private:
 };
 
 // Программа без главного цикла: кадры — по команде теста, время — своё.
+// Строки меню въезжают каскадом (core::menu_row_entry): последняя — через
+// 80 мс на строку и 400 мс.
+constexpr Nanoseconds kMenuSettled = core::ms(80 * core::kMenuRows + 400);
+
 class Tour {
 public:
     Tour(Sdl& sdl, Text& text, const std::string& dir, std::string run)
@@ -324,7 +328,7 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
             tour.shot(std::format("tutorial_{}", step));
             tour.click({400, 300});
         }
-        tour.wait(core::ms(900));  // кнопки меню на месте
+        tour.wait(kMenuSettled);  // кнопки меню на месте
         // Строки списка сценариев (D-65) — щелчком: он выбирает (D-70);
         // строки уже на месте; последняя — «Новый сценарий».
         const auto row_at = [](int i) { return center(core::menu_row(i, core::ms(10'000))); };
@@ -345,9 +349,11 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         };
         // Панели.
         const std::vector<std::pair<core::MiniButton, std::string>> panels{
-            {core::MiniButton::Help, "help"},       {core::MiniButton::Settings, "settings"},
-            {core::MiniButton::Records, "records"}, {core::MiniButton::Achievements, "awards"},
-            {core::MiniButton::History, "history"}, {core::MiniButton::Profile, "profiles"}};
+            {core::MiniButton::Help, "help"},
+            {core::MiniButton::Settings, "settings"},
+            {core::MiniButton::Achievements, "awards"},
+            {core::MiniButton::History, "history"},
+            {core::MiniButton::Profile, "profiles"}};
         for (const auto& [button, name] : panels) {
             tour.click(center(core::mini_button(button)));
             tour.shot("panel_" + name);
@@ -425,7 +431,7 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         tour.shot("constructor_yard");
         tour.key(core::Key::Escape);
         // «✎» у «Классики» — её редактор; «Удалить» — плашка, Esc — оставить.
-        tour.wait(core::ms(900));  // после замера меню въезжает заново
+        tour.wait(kMenuSettled);  // после замера меню въезжает заново
         tour.click(center(core::menu_row_edit(1, core::ms(10'000))));
         ASSERT_EQ(tour.menu().editing(), 1);
         tour.shot("editor_classic");
@@ -440,7 +446,7 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         // Наборы: отсчёт, замер ботом, итог; у «Классики» — реплей с итога.
         for (int i = 0; i < core::kPresetCount; ++i) {
             // Кнопки наборов появляются заново после входа в меню.
-            tour.wait(core::ms(900));
+            tour.wait(kMenuSettled);
             start_row(i);
             tour.wait(core::ms(500));
             tour.shot(std::format("preset_{}_countdown", i));
@@ -465,15 +471,28 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
                 core::result_button(core::ResultButton::Menu, tour.flow().replay_offered())));
             ASSERT_EQ(tour.flow().screen(), core::Screen::Menu) << i;
         }
-        // Рекорды после замеров и реплей рекорда из них.
-        tour.wait(core::ms(900));  // кнопки меню на месте
-        tour.click(center(core::mini_button(core::MiniButton::Records)));
-        tour.shot("records_after");
-        tour.click(center(core::records_row(0)));
+        // Страница «Классики» после замеров (D-90): «★» в её строке, реплей
+        // рекорда с неё; рекорд на плашке — та же страница; «История» — «Все
+        // наборы».
+        tour.wait(kMenuSettled);  // кнопки меню на месте
+        tour.click(center(core::menu_row_page(1 - tour.menu().list_scroll(), core::ms(10'000))));
+        ASSERT_EQ(tour.menu().panel(), core::Panel::Scenario);
+        tour.shot("page_after");
+        tour.click(center(core::page_replay()));
+        ASSERT_EQ(tour.flow().screen(), core::Screen::Replay);
         tour.wait(core::ms(1'500));
         tour.shot("replay");
         tour.key(core::Key::Escape);
         if (tour.menu().panel() != core::Panel::None) tour.key(core::Key::Escape);
+        tour.click(center(core::plate_record()));
+        ASSERT_EQ(tour.menu().panel(), core::Panel::Scenario);
+        tour.key(core::Key::Escape);
+        tour.shot("menu_plate_record");
+        tour.click(center(core::mini_button(core::MiniButton::History)));
+        tour.click(center(core::history_tab(1)));
+        ASSERT_TRUE(tour.menu().history_sets());
+        tour.shot("history_sets");
+        tour.key(core::Key::Escape);
         // Esc в меню — плашка «Выйти из программы?», Esc — обратно (D-62).
         tour.key(core::Key::Escape);
         ASSERT_TRUE(tour.menu().quit_asked());
@@ -537,13 +556,46 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         tour.wait(core::ms(400));
         tour.shot("settings_hardware");
         tour.key(core::Key::Escape);
+        // Съёмка телефоном (D-89, способ 2): три вспышки, кадры от щелчка до
+        // вспышки — общая поправка, новый набор выбран.
+        for (int i = 0; i < 3 && tour.menu().panel() != core::Panel::None; ++i)
+            tour.key(core::Key::Escape);
+        tour.click(center(core::mini_button(core::MiniButton::Settings)));
+        tour.click(center(core::settings_hardware_calibrate()));
+        tour.click(center(core::calibration_tab(1)));
+        ASSERT_EQ(tour.menu().calibration().method, core::HardwareMethod::Camera);
+        tour.type("Phone 240 fps");
+        tour.shot("calibration_camera");
+        tour.click(center(core::calibration_shoot_button()));
+        ASSERT_EQ(tour.flow().screen(), core::Screen::Shoot);
+        tour.shot("shoot");
+        for (int i = 0; i < 3; ++i) {
+            tour.click(center(core::calibration_shoot_button()));
+            if (i == 0) tour.shot("shoot_flash");
+            tour.wait(core::kFlashTime);
+        }
+        tour.key(core::Key::Escape);
+        ASSERT_EQ(tour.flow().screen(), core::Screen::Menu);
+        ASSERT_EQ(tour.menu().panel(), core::Panel::Calibration);
+        ASSERT_EQ(tour.menu().shot_visible().size(), 3U);
+        for (int i = 0; i < 3; ++i)
+            for (int k = 0; k < 8; ++k)
+                tour.click(center(core::calibration_shot_plus(i)));
+        ASSERT_TRUE(tour.menu().shot_correction().has_value());
+        tour.shot("calibration_camera_shots");
+        tour.click(center(core::calibration_button(core::CalibrationButton::Save)));
+        ASSERT_EQ(tour.menu().panel(), core::Panel::Settings);
+        tour.frame();  // уведомление «Набор … записан и выбран»
+        tour.wait(core::ms(400));
+        tour.shot("settings_hardware_camera");
+        tour.key(core::Key::Escape);
 
         // Свой сценарий с четырьмя кнопками (D-55): подсказка — четыре
         // кружка; имя — набранное (D-65), длинное.
         for (int i = 0; i < 3 && tour.menu().panel() != core::Panel::None; ++i)
             tour.key(core::Key::Escape);
         ASSERT_EQ(tour.menu().panel(), core::Panel::None);
-        tour.wait(core::ms(900));  // кнопки меню на месте
+        tour.wait(kMenuSettled);  // кнопки меню на месте
         start_row(new_row());
         ASSERT_EQ(tour.menu().panel(), core::Panel::Constructor);
         for (int i = 0; i < 20; ++i)
@@ -569,7 +621,7 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         ASSERT_EQ(tour.flow().screen(), core::Screen::Menu);
 
         // Три цели сразу с ускорением (D-56, D-57): ступень — в панели замера.
-        tour.wait(core::ms(900));  // кнопки меню на месте
+        tour.wait(kMenuSettled);  // кнопки меню на месте
         ASSERT_EQ(tour.menu().panel(), core::Panel::Constructor);
         tour.click(center(core::constructor_plus(row(core::OptionRow::Targets))));
         tour.click(center(core::constructor_plus(row(core::OptionRow::Targets))));
@@ -595,15 +647,22 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         // длиннее экрана — с полосой прокрутки.
         tour.click(center(core::editor_button(core::EditorButton::Save)));
         ASSERT_EQ(tour.profile().scenarios.size(), core::builtin_scenarios().size() + 1);
-        tour.wait(core::ms(900));  // кнопки меню на месте
+        tour.wait(kMenuSettled);  // кнопки меню на месте
         tour.shot("menu_custom_long");
-        tour.click(center(core::mini_button(core::MiniButton::Records)));
-        tour.shot("records_custom_long");
+        // Страница длинного сценария без замеров и «Все наборы» с его
+        // замером «Начать» (D-90).
+        tour.click(center(core::plate_record()));
+        ASSERT_EQ(tour.menu().panel(), core::Panel::Scenario);
+        tour.shot("page_custom_long");
+        tour.key(core::Key::Escape);
+        tour.click(center(core::mini_button(core::MiniButton::History)));
+        tour.click(center(core::history_tab(1)));
+        tour.shot("history_sets_custom_long");
         tour.key(core::Key::Escape);
 
         // 3D на площадке: далеко, три противника, без ходьбы (D-61) — опций
         // 3D больше всего; бот всё равно жмёт W.
-        tour.wait(core::ms(900));  // кнопки меню на месте
+        tour.wait(kMenuSettled);  // кнопки меню на месте
         const int saved = static_cast<int>(tour.profile().scenarios.size()) - 1;
         tour.click(
             center(core::menu_row_edit(saved - tour.menu().list_scroll(), core::ms(10'000))));
@@ -634,7 +693,7 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
             center(core::result_button(core::ResultButton::Menu, tour.flow().replay_offered())));
         tour.click(center(core::editor_button(core::EditorButton::Save)));
         ASSERT_EQ(tour.menu().panel(), core::Panel::None);
-        tour.wait(core::ms(900));  // кнопки меню на месте
+        tour.wait(kMenuSettled);  // кнопки меню на месте
         tour.shot("menu_custom_yard");
         // Список листается колёсиком (D-65).
         tour.wheel(-3.0F);
@@ -652,7 +711,7 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         tour.click(
             center(core::result_button(core::ResultButton::Menu, tour.flow().replay_offered())));
         ASSERT_EQ(tour.flow().screen(), core::Screen::Menu);
-        tour.wait(core::ms(900));  // кнопки меню на месте
+        tour.wait(kMenuSettled);  // кнопки меню на месте
         tour.shot("menu_graph_curve");
         // «История» длиннее панели: листается, у замера — меры и параметры
         // (D-38).

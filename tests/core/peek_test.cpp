@@ -206,6 +206,126 @@ TEST(PeekEnemy, DoorwayPeeksAreFairFromStart) {
                 }
 }
 
+// Два прохода (D-66): выход у края side (0 — левый, 1 — правый) прохода
+// door (0 — левого, 1 — правого).
+Peek doors_peek(int door, int side, double depth, double out, bool moving = false, Spot from = {}) {
+    ScriptedRandom rng;
+    rng.ints({side, door}).units({depth, out});
+    return Peek::start(Arena::Doors, Range::Any, kT0, ms(1000), moving, rng, from);
+}
+
+TEST(PeekEnemy, DoorsExitFromEveryEdgeOfBothDoorways) {
+    // Четыре места выхода: края левого и правого прохода; из начала замера
+    // каждый выход честен — за стеной, потом голова на виду; на виду — в
+    // своём проходе, ходит — тоже в нём.
+    for (const int door : {0, 1})
+        for (const int side : {0, 1})
+            for (const double depth : {0.0, 0.5, 1.0})
+                for (const double out : {0.0, 1.0})
+                    for (const bool moving : {false, true}) {
+                        const Peek p = doors_peek(door, side, depth, out, moving);
+                        const int sign = door == 0 ? -1 : 1;
+                        EXPECT_EQ(p.door(), sign);
+                        EXPECT_EQ(p.side(), side == 0 ? -1 : 1);
+                        EXPECT_TRUE(p.fair_from({})) << door << side << depth << out;
+                        EXPECT_FALSE(p.in_sight(kT0, {})) << "до выхода — за стеной";
+                        for (Nanoseconds t = kT0 + ms(500); t < kT0 + ms(1200); t += ms(50)) {
+                            const double x = p.x_at(t);
+                            EXPECT_TRUE(p.in_sight(t, {})) << door << side << " " << t;
+                            EXPECT_GT(sign * x, kDoorsOffset - kGapHalf) << "в своём проходе";
+                        }
+                    }
+    // Из правого прохода не видно в левый: у одной глубины — не мешают.
+    EXPECT_FALSE(doors_peek(0, 1, 0.0, 0.0).overlaps(doors_peek(1, 0, 0.0, 0.0)));
+    EXPECT_TRUE(doors_peek(1, 0, 0.0, 0.0).overlaps(doors_peek(1, 1, 0.0, 0.0)));
+}
+
+TEST(PeekEnemy, DoorsFairFromInFrontOfTheWall) {
+    // Сбоку перед стеной хоть один выход честен; дальний проход под острым
+    // углом сквозь стену в метр не виден — его выход не честен, Game
+    // возьмёт другой.
+    for (const Spot at : {Spot{-4.0, 1.0}, Spot{3.0, 3.0}, Spot{0.5, -3.0}}) {
+        int fair = 0;
+        for (const int door : {0, 1})
+            for (const int side : {0, 1})
+                fair += doors_peek(door, side, 0.5, 0.5, false, at).fair_from(at) ? 1 : 0;
+        EXPECT_GE(fair, 2) << at.x << " " << at.z;
+    }
+    EXPECT_FALSE(doors_peek(0, 1, 0.0, 0.5, false, {3.0, 3.0}).fair_from({3.0, 3.0}));
+}
+
+TEST(PeekEnemy, ExitCornerIsOnTheSideOfTheExit) {
+    // Префайр (D-67): метка — у края укрытия со стороны выхода.
+    EXPECT_EQ(right_peek().exit_corner(), (Vec3{kGapHalf, kBodyHeight, kWallNear}));
+    EXPECT_EQ(doors_peek(1, 0, 0.5, 0.5).exit_corner(),
+              (Vec3{kDoorsOffset - kGapHalf, kBodyHeight, kWallNear}));
+    const Crate& c = kCrates.at(3);
+    EXPECT_EQ(yard_peek(3, -1, 0.0).exit_corner(),
+              (Vec3{c.x - kCrateHalfWidth, kBodyHeight, c.z - kCrateHalfDepth}));
+    // Угол от взгляда: прямо — 0°, вбок — 90°.
+    const Vec3 ahead{0.0, kEyeHeight, 5.0};
+    EXPECT_NEAR(angle_to(look_at(ahead), ahead), 0.0, 1e-9);
+    EXPECT_NEAR(angle_to({.yaw = 90.0}, ahead), 90.0, 1e-9);
+}
+
+// Перебежка (D-66): от ящика from к ящику to (номер среди остальных той
+// же дальности) со скоростью speed.
+Peek dash_peek(int from, int to, Dash speed = Dash::Run, Range range = Range::Any) {
+    ScriptedRandom rng;
+    rng.ints({from, to});
+    return Peek::dash(range, speed, kT0, rng);
+}
+
+TEST(PeekRun, CrateToCrateAtItsSpeed) {
+    // Путь — от тени одного ящика к тени другого той же дальности, по
+    // прямой, со скоростью шага, бега или с ножом; до начала и после конца —
+    // за ящиками, в пути — не останавливается.
+    for (const Dash speed : {Dash::Walk, Dash::Run, Dash::Knife}) {
+        const Peek p = dash_peek(0, 0, speed, Range::Near);
+        ASSERT_TRUE(p.dash_to().has_value());
+        EXPECT_EQ(p.dash_to().value_or(-1), 1) << "другой ящик той же дальности";
+        const Crate& a = kCrates.at(0);
+        const Crate& b = kCrates.at(1);
+        EXPECT_DOUBLE_EQ(p.z_at(kT0), enemy_depth(a));
+        Nanoseconds end = kT0;
+        while (!p.gone(end))
+            end += ms(1);
+        EXPECT_NEAR(p.z_at(end), enemy_depth(b), 1e-9);
+        const double length = std::hypot(p.x_at(end) - p.x_at(kT0), p.z_at(end) - p.z_at(kT0));
+        EXPECT_NEAR(static_cast<double>(end - kT0) / 1e9, length / dash_speed(speed), 0.002);
+        // Не останавливается: каждые 100 мс — дальше по пути.
+        double last = p.x_at(kT0);
+        for (Nanoseconds t = kT0 + ms(100); t < end; t += ms(100)) {
+            EXPECT_GT(p.x_at(t), last) << "бежит к ящику справа";
+            last = p.x_at(t);
+        }
+        EXPECT_TRUE(p.fair_from({})) << "ближние ящики по краям — на виду середина пути";
+        EXPECT_FALSE(p.in_sight(kT0 + 1, {})) << "в начале — за ящиком";
+        EXPECT_TRUE(p.in_sight(kT0 + (end - kT0) / 2, {})) << "в середине — на виду";
+    }
+    EXPECT_DOUBLE_EQ(dash_speed(Dash::Walk), 3.0);
+    EXPECT_DOUBLE_EQ(dash_speed(Dash::Run), 5.5);
+    EXPECT_DOUBLE_EQ(dash_speed(Dash::Knife), 6.4);
+}
+
+TEST(PeekRun, HiddenPathOrThroughCratesIsNotFair) {
+    // Из начала замера у каждой дальности есть честные перебежки; путь
+    // сквозь другой ящик или почти весь за ящиками — не честен.
+    int unfair = 0;
+    for (const Range r : {Range::Near, Range::Mid, Range::Far}) {
+        const CrateSpan span = crates_of(r);
+        int fair = 0;
+        for (int from = span.first; from < span.end; ++from)
+            for (int to = span.first; to < span.end - 1; ++to)
+                (dash_peek(from, to, Dash::Run, r).fair_from({}) ? fair : unfair) += 1;
+        EXPECT_GE(fair, 2) << static_cast<int>(r);
+    }
+    EXPECT_GE(unfair, 1) << "у ближних ящиков друг за другом путь — за ними";
+    // Перебежка занимает оба своих ящика.
+    EXPECT_TRUE(dash_peek(0, 0).overlaps(dash_peek(1, 0)));
+    EXPECT_FALSE(dash_peek(0, 0).overlaps(dash_peek(5, 5)));
+}
+
 TEST(PeekEnemy, FairFromAsideInFrontOfTheCover) {
     // Укрытие и выход — с места игрока: сбоку перед стеной прохода любой
     // выход честен, как из начала замера.
@@ -370,6 +490,14 @@ TEST(PeekWalk, WallsStopAndSlide) {
     // Край сцены — стена: дальше не уйти.
     const Spot back = walked({}, kWalkBack, 0.0, ms(10'000), doorway);
     EXPECT_GT(back.z, doorway.floor.min.z);
+    // Два прохода (D-66): в каждый — насквозь, посередине и сбоку — стена.
+    const Scene& doors = scene_of(Arena::Doors);
+    for (const double x : {-kDoorsOffset, kDoorsOffset})
+        EXPECT_GT(walked({x, 0.0}, kWalkForward, 0.0, ms(1500), doors).z, kWallFar) << x;
+    for (const double x : {0.0, 6.0})
+        EXPECT_NEAR(walked({x, 0.0}, kWalkForward, 0.0, ms(2000), doors).z,
+                    kWallNear - kPlayerRadius, 0.06)
+            << x;
     // Ящик площадки — препятствие.
     const Crate& c = kCrates.front();
     const Spot crate = walked({c.x, 0.0}, kWalkForward, 0.0, ms(3000), scene_of(Arena::Yard));

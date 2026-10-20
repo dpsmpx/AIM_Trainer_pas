@@ -32,7 +32,8 @@ TEST(Hardware, CorrectionIsClampedToStepAndBounds) {
     EXPECT_DOUBLE_EQ(clamp_correction(500.0, kMaxMouseMs), kMaxMouseMs);
     EXPECT_DOUBLE_EQ(clamp_correction(std::numeric_limits<double>::quiet_NaN(), kMaxMouseMs), 0.0);
     EXPECT_EQ(parse_method(method_word(HardwareMethod::Numbers)), HardwareMethod::Numbers);
-    EXPECT_FALSE(parse_method("camera"));
+    EXPECT_EQ(parse_method(method_word(HardwareMethod::Camera)), HardwareMethod::Camera);
+    EXPECT_FALSE(parse_method("sensor"));
 }
 
 }  // namespace

@@ -103,7 +103,8 @@ void render_preview(Canvas& c, const core::Theme& theme, int kind, int ax, int a
             target(ax + offset, kR, with_alpha(theme.target_left, 220), theme.text);
             break;
         }
-        case 5: {  // 3D: противник выходит из-за угла и уходит (D-58)
+        case 5:  // 3D: противник выходит из-за угла и уходит (D-58)
+        case 9: {  // префайр (D-67) — с меткой на углу, откуда выйдет
             c.fill_round_rect(ax - 110, ay - 60, ax + 110, ay + 60, 8, 8, theme.scene_far);
             c.fill_rect(ax - 110, ay + 34, ax + 110, ay + 60, theme.scene_floor);
             const double cycle = timer_mod(2400) / 2400;
@@ -116,6 +117,45 @@ void render_preview(Canvas& c, const core::Theme& theme, int kind, int ax, int a
             c.fill_circle(ex, ay - 15, 7, theme.enemy);
             c.fill_rect(ax - 110, ay - 60, ax - 25, ay + 60, theme.scene_wall);
             c.fill_rect(ax + 25, ay - 60, ax + 110, ay + 60, theme.scene_wall);
+            if (kind == 9)
+                c.line(ax + 25, ay - 24, ax + 25, ay - 6, {.color = theme.prefire, .width = 4});
+            cross(ax, ay, theme.text);
+            break;
+        }
+        case 8: {  // 3D: два прохода — противник выходит то из левого, то из
+                   // правого (D-66)
+            c.fill_round_rect(ax - 110, ay - 60, ax + 110, ay + 60, 8, 8, theme.scene_far);
+            c.fill_rect(ax - 110, ay + 34, ax + 110, ay + 60, theme.scene_floor);
+            const long long round = timer / 2400;
+            const int door = round % 2 == 0 ? -1 : 1;
+            const double cycle = timer_mod(2400) / 2400;
+            const double out = cycle < 0.2   ? cycle / 0.2
+                               : cycle < 0.6 ? 1.0
+                               : cycle < 0.8 ? 1.0 - (cycle - 0.6) / 0.2
+                                             : 0.0;
+            // Из-за внешнего края прохода — к его середине.
+            const int ex = ax + door * (80 - round_int(28 * out));
+            c.fill_rect(ex - 7, ay - 6, ex + 7, ay + 38, theme.enemy);
+            c.fill_circle(ex, ay - 12, 6, theme.enemy);
+            c.fill_rect(ax - 110, ay - 60, ax - 70, ay + 60, theme.scene_wall);
+            c.fill_rect(ax - 34, ay - 60, ax + 34, ay + 60, theme.scene_wall);
+            c.fill_rect(ax + 70, ay - 60, ax + 110, ay + 60, theme.scene_wall);
+            cross(ax, ay, theme.text);
+            break;
+        }
+        case 10: {  // 3D: перебежка — от ящика к ящику через открытое место (D-66)
+            c.fill_round_rect(ax - 110, ay - 60, ax + 110, ay + 60, 8, 8, theme.scene_far);
+            c.fill_rect(ax - 110, ay + 4, ax + 110, ay + 60, theme.scene_floor);
+            // Туда и обратно: за ящиком — пауза, через открытое — бегом.
+            const double cycle = timer_mod(3000) / 3000;
+            const double run = cycle < 0.15 ? 0.0 : cycle < 0.5 ? (cycle - 0.15) / 0.35 : 1.0;
+            const bool back = timer % 6000 >= 3000;
+            const double along = back ? 1.0 - run : run;
+            const int ex = ax - 70 + round_int(140 * along);
+            c.fill_rect(ex - 6, ay + 4, ex + 6, ay + 38, theme.enemy);
+            c.fill_circle(ex, ay - 2, 6, theme.enemy);
+            for (const int bx : {-70, 70})
+                c.fill_rect(ax + bx - 22, ay - 14, ax + bx + 22, ay + 40, theme.scene_wall);
             cross(ax, ay, theme.text);
             break;
         }
@@ -192,16 +232,21 @@ void render_list(Canvas& c, const core::Theme& theme, const core::Menu& menu,
             c.fill_round_rect(b, 8, 8, with_alpha(button, base));
             c.stroke_round_rect(b, 8, 8, {.color = with_alpha(theme.text, entry), .width = 2});
         }
-        // Имя — посередине строки, длинное — с «…»: справа — место «✎».
+        // Имя — посередине строки, длинное — с «…»: справа — место «★» и
+        // «✎».
         const std::string name =
             add ? core::trf("+ {}", core::tr("Новый сценарий"))
-                : fit_text(c, core::scenario_title(*s), core::kButtonW - 64, kTextBold);
+                : fit_text(c, core::scenario_title(*s), core::kButtonW - 120, kTextBold);
         const int tw = c.text_width(name, kTextBold);
         c.text(b.x1 + (core::kButtonW - tw) / 2, b.y1 + (core::kButtonH - 16) / 2, name, kTextBold,
                with_alpha(theme.text, entry));
-        if (!add)
-            c.text_centered(core::menu_row_edit(i, since), "✎", kText,
-                            with_alpha(theme.text, chosen ? entry : entry / 2));
+        if (!add) {
+            // Значок выше строки в 18 px: рамка надписи — на строку шрифта.
+            const auto icon_box = [](Rect r) { return Rect{r.x1, r.y1 - 2, r.x2, r.y2 + 2}; };
+            const core::Rgba icon = with_alpha(theme.text, chosen ? entry : entry / 2);
+            c.text_centered(icon_box(core::menu_row_page(i, since)), "★", kText, icon);
+            c.text_centered(icon_box(core::menu_row_edit(i, since)), "✎", kText, icon);
+        }
     }
     list_bar(c, theme, core::menu_track(), first, core::kMenuRows, scenarios + 1);
 }
@@ -293,10 +338,10 @@ void render_bottom(Canvas& c, const core::Theme& theme, const core::Profile& pro
                         stats.at(static_cast<std::size_t>(i)), kText, theme.label, theme.text);
 
     // Кнопки внизу (DrawMiniButton).
-    const std::array<std::string, 6> labels{
+    const std::array<std::string, 5> labels{
         std::string(core::tr("Справка")), std::string(core::tr("Настройки")),
-        std::string(core::tr("Рекорды")), std::string(core::tr("Награды")),
-        std::string(core::tr("История")), core::trf("Профиль {}", profile_number)};
+        std::string(core::tr("Награды")), std::string(core::tr("История")),
+        core::trf("Профиль {}", profile_number)};
     for (std::size_t i = 0; i < core::kMiniButtons.size(); ++i) {
         const Rect b = core::mini_button(core::kMiniButtons.at(i));
         c.stroke_round_rect(b, 10, 10, {.color = faded(theme.text, 0.8)});
@@ -381,7 +426,7 @@ void MenuView::render_particles(Canvas& c, const core::Theme& theme, const core:
 }
 
 void MenuView::render_plate(Canvas& c, const core::Theme& theme, std::string_view title, int kind,
-                            core::Vec2 mouse) const {
+                            std::string_view record, core::Vec2 mouse) const {
     const Rect& plate = core::kPlate;
     const int x = plate.x1;
     const int y = plate.y1;
@@ -404,7 +449,16 @@ void MenuView::render_plate(Canvas& c, const core::Theme& theme, std::string_vie
     const std::string shown = fit_text(c, title, w - 24, kTitleBold);
     c.text(x + (w - c.text_width(shown, kTitleBold)) / 2, y + 14, shown, kTitleBold, theme.text);
 
-    render_preview(c, theme, kind, x + w / 2, y + h / 2 + 12, static_cast<long long>(anim_ms_));
+    // Превью — над строкой рекорда (core::plate_record): у 3D оно ±60 px.
+    render_preview(c, theme, kind, x + w / 2, y + h / 2 + 2, static_cast<long long>(anim_ms_));
+
+    // Рекорд — щелчок открывает страницу сценария (D-90); под курсором —
+    // плотнее.
+    if (!record.empty()) {
+        const Rect r = core::plate_record();
+        c.fill_round_rect(r, 8, 8, faded(theme.row, r.contains(mouse) ? 1.0 : 0.6));
+        c.text_centered(r, fit_text(c, record, r.x2 - r.x1 - 12), kText, theme.gold);
+    }
 
     const std::string_view hint = core::tr("Кликни для старта");
     c.text(x + (w - c.text_width(hint, kText)) / 2, y + h - 24, hint, kText, theme.text);
@@ -422,7 +476,17 @@ void MenuView::render(Canvas& c, Toasts& toasts, const core::Theme& theme, const
         selected < static_cast<int>(profile.scenarios.size())
             ? core::scenario_title(profile.scenarios.at(static_cast<std::size_t>(selected)))
             : std::string(core::tr("Новый сценарий"));
-    render_plate(c, theme, title, core::preset_like(options), mouse);
+    // Рекорд выбранного сценария на плашке (D-90); у «Нового сценария» — нет.
+    std::string record;
+    if (selected < static_cast<int>(profile.scenarios.size())) {
+        const core::ComboStats st =
+            core::combo_stats(profile.runs, options, profile.settings.average_runs);
+        record = st.best ? core::trf("★ Рекорд: {}",
+                                     primary_text(options, core::primary_value(
+                                                               profile.runs.at(*st.best).summary)))
+                         : std::string(core::tr("★ Рекорда пока нет"));
+    }
+    render_plate(c, theme, title, core::preset_like(options), record, mouse);
     render_list(c, theme, menu, profile, now - std::min(now, menu.entered_at()));
     render_description(c, theme, menu, profile);
     render_graph(c, theme, profile, options);
@@ -433,13 +497,13 @@ void MenuView::render(Canvas& c, Toasts& toasts, const core::Theme& theme, const
         case core::Panel::Settings:
             render_settings(c, theme, profile, files.folder(), files.current_hardware());
             break;
-        case core::Panel::Records:
-            render_records(c, theme, profile, files, menu.records_scroll());
+        case core::Panel::Scenario:
+            render_page(c, theme, profile, files, menu.page_scenario(), menu.page_scroll());
             break;
         case core::Panel::Achievements: render_achievements(c, theme, profile); break;
         case core::Panel::History:
-            render_history(c, theme, profile, core::runs_file_name(menu.profile_number()),
-                           menu.history_scroll());
+            render_history(c, theme, profile, files, core::runs_file_name(menu.profile_number()),
+                           menu.history_sets(), menu.history_scroll());
             break;
         case core::Panel::Profiles: render_profiles(c, theme, menu.profile_number()); break;
         case core::Panel::Constructor: render_editor(c, theme, menu); break;

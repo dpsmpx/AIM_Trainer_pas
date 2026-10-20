@@ -88,10 +88,35 @@ TEST(ProfileFile, SoundBuiltinComesToOldProfiles) {
                              "scenario.1.name=Классика\nscenario.1.builtin=classic\n";
     const LoadedProfile loaded = read_profile(text);
     const std::vector<Scenario>& list = loaded.profile.scenarios;
-    ASSERT_EQ(list.size(), 2U);
-    EXPECT_EQ(list.back(), builtin_scenario(7));
-    EXPECT_EQ(list.back().name, "Реакция на звук");
+    ASSERT_EQ(list.size(), 5U) << "и «Два прохода», «Префайр», «Перебежка» (D-66, D-67)";
+    EXPECT_EQ(list.at(1), builtin_scenario(7));
+    EXPECT_EQ(list.at(1).name, "Реакция на звук");
     EXPECT_NE(write_profile(loaded.profile, "\n").find("builtin=sound"), std::string::npos);
+}
+
+TEST(ProfileFile, DoorsBuiltinComesToOldProfiles) {
+    // Профиль до двух проходов (D-66): «Два прохода» — в конце списка.
+    const std::string text = std::string(kProfileVersionLine) +
+                             "\nbuiltins=color,classic,dual,tracking,flick,peek,range,sound\n"
+                             "scenarios=1\nselected=1\n"
+                             "scenario.1.name=Классика\nscenario.1.builtin=classic\n";
+    const LoadedProfile loaded = read_profile(text);
+    const std::vector<Scenario>& list = loaded.profile.scenarios;
+    ASSERT_EQ(list.size(), 4U) << "и «Префайр» (D-67), «Перебежка» (D-66)";
+    EXPECT_EQ(list.at(1), builtin_scenario(8));
+    EXPECT_EQ(list.at(1).name, "Два прохода");
+    EXPECT_EQ(list.at(1).options.arena, Arena::Doors);
+    EXPECT_EQ(list.at(2), builtin_scenario(9));
+    EXPECT_TRUE(list.at(2).options.prefire);
+    EXPECT_EQ(list.back(), builtin_scenario(10));
+    EXPECT_EQ(list.back().options.dash, Dash::Run);
+    const std::string written = write_profile(loaded.profile, "\n");
+    EXPECT_NE(written.find("builtin=doors"), std::string::npos);
+    EXPECT_NE(written.find("builtin=prefire"), std::string::npos);
+    EXPECT_NE(written.find(".prefire=1"), std::string::npos);
+    EXPECT_NE(written.find("builtin=dash"), std::string::npos);
+    EXPECT_NE(written.find(".dash=run"), std::string::npos);
+    EXPECT_EQ(read_profile(written).profile.scenarios, list) << "опция префайра — в файле";
 }
 
 TEST(ProfileFile, BuiltinsUnknownToWriterAreAppended) {

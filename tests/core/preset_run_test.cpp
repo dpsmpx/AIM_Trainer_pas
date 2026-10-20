@@ -24,7 +24,8 @@
 namespace aim::core {
 namespace {
 
-constexpr Nanoseconds kT0 = ms(1'000);
+// Щелчок по строке меню — когда все строки въехали (core::menu_row_entry).
+constexpr Nanoseconds kT0 = ms(80 * kMenuRows + 400);
 constexpr Nanoseconds kFrame = 6'944'444;  // 144 Гц
 
 enum class Bot : std::uint8_t {

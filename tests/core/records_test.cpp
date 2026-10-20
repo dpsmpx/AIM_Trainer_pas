@@ -124,5 +124,22 @@ TEST(Records, AllCombosFreshFirst) {
     EXPECT_TRUE(all_combo_stats({}, 50).empty());
 }
 
+TEST(Records, ScenarioPageRunsAndBestTen) {
+    // Страница сценария (D-90): замеры набора — свежие первыми; лучшие — до
+    // count годных в рекорд, лучший первым, из равных — раньше сыгранный.
+    const MeasureOptions screen = preset_options(0, {});
+    const MeasureOptions classic = preset_options(1, {});
+    const std::vector<RunRecord> runs{run(screen, 0, 280),    run(classic, 5),
+                                      run(screen, 0, 150, 5), run(screen, 0, 260),
+                                      run(screen, 0, 280),    run(screen, 0, 300)};
+    EXPECT_EQ(combo_runs(runs, screen), (std::vector<std::size_t>{5, 4, 3, 2, 0}));
+    EXPECT_EQ(best_runs(runs, screen, 10), (std::vector<std::size_t>{3, 0, 4, 5}))
+        << "150 — из 5 выстрелов, не в рекорде";
+    EXPECT_EQ(best_runs(runs, screen, 2), (std::vector<std::size_t>{3, 0}));
+    EXPECT_EQ(best_runs(runs, screen, 1).front(), combo_stats(runs, screen, 50).best.value_or(99))
+        << "первый из лучших — рекорд";
+    EXPECT_TRUE(best_runs(runs, preset_options(4, {}), 10).empty());
+}
+
 }  // namespace
 }  // namespace aim::core

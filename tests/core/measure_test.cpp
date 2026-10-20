@@ -16,8 +16,9 @@ TEST(Constructor, RowsApplyLikeNormalized) {
     MeasureOptions o;
     for (int r = 0; r < kOptionRows; ++r) {
         const auto row = static_cast<OptionRow>(r);
-        const bool only_3d =
-            row == OptionRow::Arena || row == OptionRow::Range || row == OptionRow::Walking;
+        const bool only_3d = row == OptionRow::Arena || row == OptionRow::Range ||
+                             row == OptionRow::Dash || row == OptionRow::Walking ||
+                             row == OptionRow::Prefire;
         const bool only_screen = row == OptionRow::Catch || row == OptionRow::Cue;
         EXPECT_EQ(option_applies(o, row), !only_3d && !only_screen)
             << "у цели со щелчком — все, кроме 3D и смены цвета";
@@ -153,13 +154,43 @@ TEST(Constructor, PeekRowsAndShownOrder) {
     EXPECT_EQ(doorway,
               (std::vector<OptionRow>{OptionRow::Stimulus, OptionRow::Arena, OptionRow::Moving,
                                       OptionRow::Lifetime, OptionRow::Targets, OptionRow::Walking,
-                                      OptionRow::Ending, OptionRow::Amount, OptionRow::Speedup}));
+                                      OptionRow::Prefire, OptionRow::Ending, OptionRow::Amount,
+                                      OptionRow::Speedup}));
     EXPECT_FALSE(shown_row(o, OptionRow::Range));
     o.arena = Arena::Yard;
     EXPECT_EQ(shown_row(o, OptionRow::Range), 2) << "сразу под сценой";
-    EXPECT_EQ(shown_row(o, OptionRow::Walking), 6);
+    EXPECT_EQ(shown_row(o, OptionRow::Dash), 3) << "перебежка — под дальностью (D-66)";
+    EXPECT_EQ(shown_row(o, OptionRow::Walking), 7);
+    // Перебежка по кругу: нет, шагом, бегом, с ножом; у неё нет движения и
+    // «На виду» — бег сам задаёт, сколько противник на виду.
+    for (const Dash d : {Dash::Walk, Dash::Run, Dash::Knife}) {
+        toggle_option(o, OptionRow::Dash);
+        EXPECT_EQ(o.dash, d);
+        EXPECT_FALSE(shown_row(o, OptionRow::Moving));
+        EXPECT_FALSE(shown_row(o, OptionRow::Lifetime));
+    }
+    o.moving = true;
+    o.lifetime_ms = 700;
+    EXPECT_FALSE(normalized(o).moving);
+    EXPECT_EQ(normalized(o).lifetime_ms, MeasureOptions{}.lifetime_ms);
+    EXPECT_EQ(options_key(o), "peek;still;life=1000;yard;lives=15;dash=knife");
+    toggle_option(o, OptionRow::Dash);
+    EXPECT_EQ(o.dash, Dash::None);
+    o.moving = false;
+    o.lifetime_ms = MeasureOptions{}.lifetime_ms;
+    // Сцена по кругу: проход, площадка, два прохода (D-66); у двух проходов
+    // дальности нет.
+    o.dash = Dash::Run;
+    toggle_option(o, OptionRow::Arena);
+    EXPECT_EQ(o.arena, Arena::Doors);
+    EXPECT_FALSE(shown_row(o, OptionRow::Range));
+    EXPECT_FALSE(shown_row(o, OptionRow::Dash));
+    EXPECT_EQ(normalized(o).dash, Dash::None) << "перебежка — только на площадке";
+    o.dash = Dash::None;
+    EXPECT_EQ(shown_rows(o), doorway);
     toggle_option(o, OptionRow::Arena);
     EXPECT_EQ(o.arena, Arena::Doorway);
+    o.arena = Arena::Yard;
     for (const Range r : {Range::Near, Range::Mid, Range::Far, Range::Any}) {
         toggle_option(o, OptionRow::Range);
         EXPECT_EQ(o.range, r) << "дальность — по кругу";
@@ -173,7 +204,7 @@ TEST(Constructor, PeekRowsAndShownOrder) {
     EXPECT_EQ(o.targets, 2) << "«−» — от того, что видно";
     // Не больше строк, чем помещается в конструктор.
     for (const Stimulus st : {Stimulus::Target, Stimulus::Screen, Stimulus::Peek})
-        for (const Arena a : {Arena::Doorway, Arena::Yard}) {
+        for (const Arena a : {Arena::Doorway, Arena::Yard, Arena::Doors}) {
             MeasureOptions any;
             any.stimulus = st;
             any.arena = a;
@@ -206,6 +237,15 @@ TEST(Constructor, PeekOptionsNormalizedAndKeyed) {
     EXPECT_EQ(range.targets, 1);
     EXPECT_TRUE(range.walking);
     EXPECT_EQ(preset_index(range), 6);
+    // Два прохода (D-66): слово сцены в ключе, дальности нет.
+    MeasureOptions doors = preset_options(8, {});
+    EXPECT_EQ(doors.arena, Arena::Doors);
+    EXPECT_EQ(options_key(doors), "peek;still;life=1000;doors;lives=15");
+    EXPECT_EQ(preset_index(doors), 8);
+    EXPECT_EQ(preset_like(doors), 8);
+    doors.range = Range::Near;
+    EXPECT_EQ(normalized(doors).range, Range::Any) << "у двух проходов — любая";
+    EXPECT_EQ(parse_arena(arena_word(Arena::Doors)), Arena::Doors);
     EXPECT_EQ(preset_like(o), 6);
 }
 

@@ -46,8 +46,9 @@ private:
     void render_particles(Canvas& canvas, const core::Theme& theme, const core::Profile& profile,
                           core::Vec2 mouse) const;
     /// Плашка-превью: заголовок title, анимация набора kind (kPresets).
+    /// record — рекорд сценария на плашке (D-90); у «Нового сценария» — пусто.
     void render_plate(Canvas& canvas, const core::Theme& theme, std::string_view title, int kind,
-                      core::Vec2 mouse) const;
+                      std::string_view record, core::Vec2 mouse) const;
 
     core::Particles particles_;
     double anim_ms_ = 0;  ///< MenuAnimTimer: время в меню, мс

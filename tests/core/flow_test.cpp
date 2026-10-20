@@ -213,6 +213,37 @@ TEST(Flow, RunTakesHardwareCorrectionAtStart) {
     }
 }
 
+TEST(Flow, ShootScreenFlashesAndReturnsShotsToMenu) {
+    // Экран съёмки калибровки (D-89): из меню; щелчок — вспышка, Esc —
+    // в меню с тем, что видела программа у вспышек.
+    Fixture f;
+    f.flow.set_field({.w = 800, .h = 600});
+    f.flow.set_input_delay(ms(1) / 2);
+    f.flow.start_shoot();
+    ASSERT_EQ(f.flow.screen(), Screen::Shoot);
+    ASSERT_NE(f.flow.shoot(), nullptr);
+    EXPECT_EQ(f.flow.field(), (Field{.w = 800, .h = 600}));
+    f.send({click_at(10, 10, kT0, MouseButton::Right)}, kT0);
+    f.flow.update(kT0 + ms(5), {});
+    f.flow.frame_presented(kT0 + ms(5), kT0 + ms(7));
+    EXPECT_TRUE(f.flow.shoot()->flash_lit(kT0 + ms(5)));
+    EXPECT_TRUE(f.menu.clicks.empty()) << "щелчки съёмки — не меню";
+    (void)f.flow.take_events();
+    f.send({key(Key::Escape, kT0 + ms(500))}, kT0 + ms(500));
+    EXPECT_EQ(f.flow.screen(), Screen::Menu);
+    EXPECT_EQ(f.flow.shoot(), nullptr);
+    std::vector<std::optional<double>> visible;
+    for (const FlowEvent& e : f.flow.take_events())
+        if (const auto* s = std::get_if<ShootFinished>(&e)) visible = s->visible;
+    ASSERT_EQ(visible.size(), 1U);
+    EXPECT_DOUBLE_EQ(visible[0].value_or(0), 7.5) << "7 мс до показа и опрос";
+    // Не из меню — ничего.
+    const Nanoseconds start = f.start_game(kT0 + ms(600));
+    f.flow.start_shoot();
+    EXPECT_EQ(f.flow.screen(), Screen::Game);
+    (void)start;
+}
+
 TEST(Flow, SoundRunNeedsOutputDevice) {
     // Без устройства вывода замер на звук не начинается (D-85).
     Fixture f;

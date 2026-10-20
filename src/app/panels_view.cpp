@@ -7,6 +7,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "app/draw_util.h"
@@ -76,7 +77,7 @@ constexpr auto kTutorial = std::to_array<std::string_view>({
     "— замер через 3 секунды. «✎» — изменить сценарий, «Новый сценарий» — свой.",
     "«Реакция на цвет»: щёлкни, как только окно сменит цвет. Раньше — фальстарт.",
     "С целями: чем ближе к центру — тем выше точность. Бомбы (белый крест) лучше не трогать!",
-    "Esc — закончить замер, R — заново, M — в меню. Рекорд — у каждого сценария свой. Удачи!",
+    "Esc — закончить замер, R — заново, M — в меню. «★» — страница сценария с рекордом. Удачи!",
 });
 static_assert(kTutorial.size() == core::kTutorialSteps);
 
@@ -228,14 +229,74 @@ constexpr std::array<std::string_view, core::kCalibrationHintLines> kMouseHint{
     "Не знаешь числа — оставь 0: поправка не больше известного.",
     "Набор — монитор и мышь вместе; выбор — в настройках.",
 };
+// Съёмка телефоном (D-89, способ 2): как снимать и что считать.
+constexpr std::array<std::string_view, core::kShootHintLines> kShootHint{
+    "Телефон — на замедленную съёмку 240 к/с; в кадре — палец на",
+    "кнопке мыши и экран. Свет — дневной или лампа без мерцания.",
+    "«Экран съёмки»: нажимай кнопку — на каждое нажатие вспышка с",
+    "номером. На видео считай кадры: от первого, где кнопка нажата",
+    "до упора, до первого кадра со вспышкой. Введи кадры у вспышек",
+    "по номерам — хотя бы трёх; программа вычтет то, что видит сама.",
+};
+
+// Вкладка съёмки: инструкция, «Экран съёмки», кадры у вспышек и итог.
+void render_shoot_tab(Canvas& c, const core::Theme& th, const core::Menu& menu) {
+    const Rect p = core::calibration_panel();
+    for (int k = 0; k < core::kShootHintLines; ++k) {
+        const int y = core::shoot_hint_y() + k * core::kCalibrationHintH;
+        c.text_centered(p.x1 + 16, y, p.x2 - 16, y + core::kCalibrationHintH,
+                        core::tr(kShootHint.at(static_cast<std::size_t>(k))), kText, th.text_dim);
+    }
+    const Rect shoot = core::calibration_shoot_button();
+    c.fill_round_rect(shoot, 8, 8, th.button);
+    c.text_centered(shoot, core::tr("Экран съёмки"), kTextBold, th.button_text);
+    const std::vector<std::optional<double>>& visible = menu.shot_visible();
+    const std::vector<int>& frames = menu.shot_frames();
+    const int shots = std::min(static_cast<int>(visible.size()), core::kMaxShots);
+    for (int i = 0; i < shots; ++i) {
+        const Rect r = core::calibration_shot(i);
+        c.fill_round_rect(r, 6, 6, th.row);
+        const int f = frames.at(static_cast<std::size_t>(i));
+        const std::string text = !visible.at(static_cast<std::size_t>(i))
+                                     ? core::trf("Вспышка {}: не показана", i + 1)
+                                 : f > 0 ? core::trf("Вспышка {}: кадров {}", i + 1, f)
+                                         : core::trf("Вспышка {}: кадров —", i + 1);
+        c.text_centered(r.x1 + 4, r.y1, core::calibration_shot_minus(i).x1 - 4, r.y2, text, kText,
+                        f > 0 ? th.text : th.text_dim);
+        steppers(c, th, core::calibration_shot_minus(i), core::calibration_shot_plus(i));
+    }
+    // Итог: поправка по снимкам, совет переснять при разбросе.
+    const int y = core::calibration_result_y();
+    std::string result;
+    core::Rgba color = th.text_dim;
+    if (shots == 0) {
+        result = core::tr("Сначала — «Экран съёмки», затем кадры с видео");
+    } else if (const std::optional<double> corr = menu.shot_correction()) {
+        result = core::trf("Поправка: {:.1f} мс", *corr);
+        color = th.text;
+        if (core::frames_spread(frames) > core::kMaxSpreadFrames)
+            result += core::tr(" · разброс больше 2 кадров — лучше переснять");
+    } else {
+        result = core::trf("Нужны кадры хотя бы {} вспышек", core::kMinShots);
+    }
+    c.text_centered(p.x1 + 16, y, p.x2 - 16, y + 20, result, kText, color);
+}
 
 }  // namespace
 
 void render_calibration(Canvas& c, const core::Theme& th, const core::Menu& menu) {
     const Rect p = core::calibration_panel();
     panel_back(c, th, p);
-    panel_title(c, th, p, 8, "Калибровка: ввод чисел");
+    panel_title(c, th, p, 8, "Калибровка оборудования");
     const core::HardwareSet& set = menu.calibration();
+    // Вкладки способа (D-89): выбранная — ярче.
+    const bool camera = set.method == core::HardwareMethod::Camera;
+    for (const auto& [i, name] : {std::pair{0, "Ввод чисел"}, std::pair{1, "Съёмка телефоном"}}) {
+        const Rect tab = core::calibration_tab(i);
+        const bool on = (i == 1) == camera;
+        c.fill_round_rect(tab, 8, 8, on ? th.button : th.control);
+        c.text_centered(tab, core::tr(name), kText, on ? th.button_text : th.text_dim);
+    }
     // Имя набора — поле: набирается сразу, курсор — за последним знаком.
     const Rect field = core::calibration_name();
     c.fill_round_rect(field, 8, 8, th.row);
@@ -263,10 +324,14 @@ void render_calibration(Canvas& c, const core::Theme& th, const core::Menu& menu
                             y + (k + 1) * core::kCalibrationHintH,
                             core::tr(hint.at(static_cast<std::size_t>(k))), kText, th.text_dim);
     };
-    row(core::kCalibrationMonitor, core::trf("Монитор: {:.1f} мс", set.monitor_ms),
-        core::trf("Монитор: {:.1f} мс", core::kMaxMonitorMs), kMonitorHint);
-    row(core::kCalibrationMouse, core::trf("Мышь: {:.1f} мс", set.mouse_ms),
-        core::trf("Мышь: {:.1f} мс", core::kMaxMouseMs), kMouseHint);
+    if (camera) {
+        render_shoot_tab(c, th, menu);
+    } else {
+        row(core::kCalibrationMonitor, core::trf("Монитор: {:.1f} мс", set.monitor_ms),
+            core::trf("Монитор: {:.1f} мс", core::kMaxMonitorMs), kMonitorHint);
+        row(core::kCalibrationMouse, core::trf("Мышь: {:.1f} мс", set.mouse_ms),
+            core::trf("Мышь: {:.1f} мс", core::kMaxMouseMs), kMouseHint);
+    }
 
     const Rect save = core::calibration_button(core::CalibrationButton::Save);
     c.fill_round_rect(save, 8, 8, menu.can_save_hardware() ? th.button : th.control);
@@ -415,62 +480,170 @@ void render_editor(Canvas& c, const core::Theme& th, const core::Menu& menu) {
     panel_footer(c, th, p, "«Начать» — без записи · Enter — сохранить · Esc — закрыть");
 }
 
-// Свежие наборы первыми; у строки с реплеем — «▶»: щелчок проигрывает его
-// (D-39).
-void render_records(Canvas& c, const core::Theme& th, const core::Profile& profile,
-                    const PlayerFiles& files, int scroll) {
-    const Rect p = core::records_panel();
-    panel_back(c, th, p);
-    panel_title(c, th, p, 12, "Рекорды сценариев");
-    const int n = profile.settings.average_runs;
-    const std::vector<core::ComboStats> all = core::all_combo_stats(profile.runs, n);
-    if (all.empty())
-        c.text_centered(p.x1, p.y1 + 120, p.x2, p.y1 + 150, core::tr("Пока нет замеров"), kText,
-                        th.text_dim);
+namespace {
+
+/// Меры замера строкой — как в «Истории» (D-38): главная и что к ней.
+std::string run_measures(const core::GameSummary& g) {
+    std::string text;
+    // У 3D промахи — и фальстарты, и выстрелы мимо: подпись — как в
+    // панели замера.
+    // Реакция — чистая (D-75); замер, где вычесть было нечего, —
+    // с пометкой.
+    if (g.options.stimulus == core::Stimulus::Peek) {
+        text += core::trf("{:.0f} мс, промахов {}", g.median_net_ms, g.misses);
+        // Префайр (D-67): средний угол наводки.
+        if (g.options.prefire) text += core::trf(", наводка {:.1f}°", g.aim_angle_deg);
+    } else if (core::lower_is_better(g.options)) {
+        text += core::trf("{:.0f} мс, фальстартов {}", g.median_net_ms, g.misses - g.choice_errors);
+        // Ошибки выбора кнопки (D-84).
+        if (g.options.choice != core::Buttons::Left)
+            text += core::trf(", ошибок выбора {}", g.choice_errors);
+        // Пустые пробы (D-83): сколько их было и щелчков в них.
+        if (g.options.catch_trials)
+            text += core::trf(", пустых {} (щелчков {})", g.catch_trials, g.catch_clicks);
+        // Ложные подсказки (D-86).
+        if (g.options.cue)
+            text += core::trf(", ложных {} (щелчков {})", g.cue_false, g.cue_false_clicks);
+    } else {
+        text +=
+            core::trf("{} очков, {}%, {:.0f} мс", g.score, one_decimal(g.accuracy), g.avg_net_ms);
+    }
+    if (g.hits > 0 && !core::deducted(g)) text += core::tr(" · без вычета");
+    // Поправка набора оборудования (D-89).
+    if (g.correction_ms > 0.0)
+        text += core::trf(" · поправка −{} мс", one_decimal(g.correction_ms));
+    // Поле замера — если не 800×600 (D-52).
+    if (g.field != core::Field{}) text += core::trf(" · поле {}×{}", g.field.w, g.field.h);
+    return text;
+}
+
+std::string run_when(const core::RunRecord& r) {
+    return std::format("{:02}.{:02} {:02}:{:02}", r.when.day, r.when.month, r.when.hour,
+                       r.when.minute);
+}
+
+/// Треугольник «▶» с центром (cx, cy): есть реплей (D-39).
+void play_mark(Canvas& c, int cx, int cy, core::Rgba color) {
+    const std::array<IntPoint, 3> play{{{cx - 4, cy - 7}, {cx + 7, cy}, {cx - 4, cy + 7}}};
+    c.fill_polygon(play, color);
+}
+
+/// «Все наборы» «Истории» (D-90): наборы параметров, свежие первыми, —
+/// рекорд, среднее за N, замеров; у набора с реплеем — «▶», щелчок
+/// проигрывает его (D-39). Есть ли реплей — true хоть у одного.
+bool render_sets(Canvas& c, const core::Theme& th, const core::Profile& profile,
+                 const PlayerFiles& files, int scroll) {
+    const Rect p = core::history_panel();
+    const std::vector<core::ComboStats> all =
+        core::all_combo_stats(profile.runs, profile.settings.average_runs);
     bool any_replay = false;
     const auto total = static_cast<int>(all.size());
-    for (int i = 0; i < std::min(core::kRecordsRows, total - scroll); ++i) {
+    for (int i = 0; i < std::min(core::kHistoryRows, total - scroll); ++i) {
         const int at = scroll + i;
         const core::ComboStats& st = all.at(static_cast<std::size_t>(at));
-        const Rect row = core::records_row(i);
-        const int y = row.y1;
+        const Rect row = core::history_row(i);
         const bool replay = files.has_replay(st.options);
         any_replay = any_replay || replay;
         c.fill_round_rect(row, 8, 8, th.row);
-        if (replay) {
-            // Треугольник «▶» слева: у набора есть реплей.
-            const int cx = row.x1 + 14;
-            const int cy = (row.y1 + row.y2) / 2;
-            const std::array<IntPoint, 3> play{{{cx - 4, cy - 7}, {cx + 7, cy}, {cx - 4, cy + 7}}};
-            c.fill_polygon(play, th.good);
-        }
+        if (replay) play_mark(c, row.x1 + 14, (row.y1 + row.y2) / 2, th.good);
         // Имя — сценария списка с теми же параметрами (D-65); длинные опции
         // — с «…»: строка одна.
         c.text_centered(
-            p.x1 + 28, y + 2, p.x2 - 20, y + 21,
+            row.x1 + 28, row.y1, row.x2 - 8, row.y1 + 19,
             fit_text(c,
                      std::format("{}: {}", core::run_title(profile.scenarios, st.options),
                                  core::describe_short(st.options)),
-                     p.x2 - 20 - p.x1 - 28),
+                     row.x2 - 8 - row.x1 - 28),
             kText, th.text);
         const std::string best =
             st.best
                 ? primary_text(st.options, core::primary_value(profile.runs.at(*st.best).summary))
                 : "—";
         c.text_centered(
-            p.x1 + 28, y + 21, p.x2 - 20, y + 40,
+            row.x1 + 28, row.y1 + 19, row.x2 - 8, row.y2,
             core::trf("рекорд {} · среднее за {}: {} · замеров: {}", best, st.average.runs,
                       st.average.primary ? primary_text(st.options, *st.average.primary)
                                          : std::string("—"),
                       st.runs),
             kText, th.gold);
     }
-    list_bar(c, th, core::records_track(), scroll, core::kRecordsRows, total);
-    // Щелчок по строке без «▶» просит реплей, которого нет: «закрыть» — только
-    // мимо строк.
-    panel_footer(c, th, p,
-                 any_replay ? "Клик по строке с ▶ — реплей рекорда · мимо строк — закрыть"
-                            : "Клик мимо строк — закрыть");
+    if (all.empty())
+        c.text_centered(p.x1, p.y1 + 150, p.x2, p.y1 + 180, core::tr("Пока нет замеров"), kText,
+                        th.text_dim);
+    list_bar(c, th, core::history_track(), scroll, core::kHistoryRows, total);
+    return any_replay;
+}
+
+}  // namespace
+
+// Страница сценария (D-90): параметры, рекорд с датой и «▶», среднее за N,
+// лучшие замеры слева, все его замеры справа — листаются.
+void render_page(Canvas& c, const core::Theme& th, const core::Profile& profile,
+                 const PlayerFiles& files, int index, int scroll) {
+    const Rect p = core::page_panel();
+    const core::Scenario& sc = profile.scenarios.at(static_cast<std::size_t>(index));
+    const core::MeasureOptions& o = sc.options;
+    panel_back(c, th, p);
+    c.text_centered(p.x1 + 20, p.y1 + 10, p.x2 - 20, p.y1 + 44,
+                    fit_text(c, core::scenario_title(sc), p.x2 - p.x1 - 40, kTitle), kTitle,
+                    th.text);
+    // Параметры — все опции замера (D-38), до двух строк.
+    c.text_centered(p.x1 + 20, p.y1 + 46, p.x2 - 20, p.y1 + 86, core::describe_short(o), kText,
+                    th.text_dim);
+    const int n = profile.settings.average_runs;
+    const core::ComboStats st = core::combo_stats(profile.runs, o, n);
+    const std::string_view measure = core::tr(core::lower_is_better(o) ? "медиана" : "очки");
+    std::string record = core::trf("Рекорд ({}): —", measure);
+    if (st.best) {
+        const core::RunRecord& best = profile.runs.at(*st.best);
+        record = core::trf("Рекорд ({}): {} · {}", measure,
+                           primary_text(o, core::primary_value(best.summary)), run_when(best));
+    }
+    c.text(p.x1 + 24, p.y1 + 96, record, kText, th.gold);
+    c.text(p.x1 + 24, p.y1 + 118,
+           core::trf("Среднее за {}: {} · замеров: {}", st.average.runs > 0 ? st.average.runs : n,
+                     st.average.primary ? primary_text(o, *st.average.primary) : std::string("—"),
+                     st.runs),
+           kText, th.text);
+    // «▶ Реплей рекорда» — только когда он есть (D-39).
+    const bool replay = st.best && files.has_replay(o);
+    if (replay) {
+        const Rect b = core::page_replay();
+        c.fill_round_rect(b, 8, 8, th.control);
+        c.text_centered(b, core::tr("▶ Реплей рекорда"), kText, th.text);
+    }
+    const std::vector<std::size_t> runs = core::combo_runs(profile.runs, o);
+    if (runs.empty()) {
+        c.text_centered(p.x1, p.y1 + 250, p.x2, p.y1 + 280, core::tr("Пока нет замеров"), kText,
+                        th.text_dim);
+    } else {
+        const Rect best0 = core::page_best_row(0);
+        const Rect run0 = core::page_run_row(0);
+        c.text(best0.x1, best0.y1 - 26, core::tr("Лучшие замеры"), kTextBold, th.label);
+        c.text(run0.x1, run0.y1 - 26, core::tr("Все замеры сценария"), kTextBold, th.label);
+        const std::vector<std::size_t> top = core::best_runs(profile.runs, o, core::kPageBest);
+        for (int i = 0; i < static_cast<int>(top.size()); ++i) {
+            const Rect r = core::page_best_row(i);
+            const core::RunRecord& run = profile.runs.at(top.at(static_cast<std::size_t>(i)));
+            c.fill_round_rect(r, 6, 6, th.row);
+            c.text_centered(
+                r.x1 + 8, r.y1, r.x2 - 8, r.y2,
+                std::format("{}. {} · {}", i + 1, primary_text(o, core::primary_value(run.summary)),
+                            run_when(run)),
+                kText, i == 0 ? th.gold : th.text);
+        }
+        const auto total = static_cast<int>(runs.size());
+        for (int i = 0; i < std::min(core::kPageRows, total - scroll); ++i) {
+            const Rect r = core::page_run_row(i);
+            const int at = scroll + i;
+            const core::RunRecord& run = profile.runs.at(runs.at(static_cast<std::size_t>(at)));
+            const std::string text =
+                std::format("{}  {}", run_when(run), run_measures(run.summary));
+            c.text(r.x1, r.y1 + 2, fit_text(c, text, r.x2 - r.x1), kText, th.text);
+        }
+        list_bar(c, th, core::page_track(), scroll, core::kPageRows, total);
+    }
+    panel_footer(c, th, p, "Esc или клик вне панели — в меню");
 }
 
 void render_achievements(Canvas& c, const core::Theme& th, const core::Profile& profile) {
@@ -491,67 +664,56 @@ void render_achievements(Canvas& c, const core::Theme& th, const core::Profile& 
 }
 
 // Замеры, свежие сверху: меры и строкой ниже — параметры (D-38); листаются;
-// экспорт CSV (D-33).
+// вкладка «Все наборы» — наборы с рекордом (D-90); экспорт CSV (D-33).
 void render_history(Canvas& c, const core::Theme& th, const core::Profile& profile,
-                    std::string_view file_name, int scroll) {
+                    const PlayerFiles& files, std::string_view file_name, bool sets, int scroll) {
     const Rect p = core::history_panel();
     panel_back(c, th, p);
-    panel_title(c, th, p, 12, "История");
-    c.text_centered(p.x1, p.y1 + 42, p.x2, p.y1 + 64,
-                    core::trf("Замеров в истории: {}", profile.runs.size()), kText, th.text_dim);
-    const auto& runs = profile.runs;
-    const auto total = static_cast<int>(runs.size());
-    for (int i = 0; i < std::min(core::kHistoryRows, total - scroll); ++i) {
-        const int at = total - 1 - scroll - i;
-        const core::RunRecord& r = runs.at(static_cast<std::size_t>(at));
-        const core::GameSummary& g = r.summary;
-        const Rect row = core::history_row(i);
-        std::string text =
-            std::format("{:02}.{:02} {:02}:{:02}  {}  ", r.when.day, r.when.month, r.when.hour,
-                        r.when.minute, core::run_title(profile.scenarios, g.options));
-        // У 3D промахи — и фальстарты, и выстрелы мимо: подпись — как в
-        // панели замера.
-        // Реакция — чистая (D-75); замер, где вычесть было нечего, —
-        // с пометкой.
-        if (g.options.stimulus == core::Stimulus::Peek) {
-            text += core::trf("{:.0f} мс, промахов {}", g.median_net_ms, g.misses);
-        } else if (core::lower_is_better(g.options)) {
-            text +=
-                core::trf("{:.0f} мс, фальстартов {}", g.median_net_ms, g.misses - g.choice_errors);
-            // Ошибки выбора кнопки (D-84).
-            if (g.options.choice != core::Buttons::Left)
-                text += core::trf(", ошибок выбора {}", g.choice_errors);
-            // Пустые пробы (D-83): сколько их было и щелчков в них.
-            if (g.options.catch_trials)
-                text += core::trf(", пустых {} (щелчков {})", g.catch_trials, g.catch_clicks);
-            // Ложные подсказки (D-86).
-            if (g.options.cue)
-                text += core::trf(", ложных {} (щелчков {})", g.cue_false, g.cue_false_clicks);
-        } else {
-            text += core::trf("{} очков, {}%, {:.0f} мс", g.score, one_decimal(g.accuracy),
-                              g.avg_net_ms);
-        }
-        if (g.hits > 0 && !core::deducted(g)) text += core::tr(" · без вычета");
-        // Поправка набора оборудования (D-89).
-        if (g.correction_ms > 0.0)
-            text += core::trf(" · поправка −{} мс", one_decimal(g.correction_ms));
-        // Поле замера — если не 800×600 (D-52).
-        if (g.field != core::Field{}) text += core::trf(" · поле {}×{}", g.field.w, g.field.h);
-        c.text_centered(row.x1, row.y1, row.x2, row.y1 + 19, fit_text(c, text, row.x2 - row.x1),
-                        kText, th.text);
-        // Параметры — все опции замера (D-38); длинные — с «…».
-        c.text_centered(row.x1, row.y1 + 19, row.x2, row.y2,
-                        fit_text(c, core::describe_short(g.options), row.x2 - row.x1), kText,
-                        th.text_dim);
+    panel_title(c, th, p, 6, "История");
+    const std::array<std::string, 2> tabs{
+        core::trf("Замеры: {}", profile.runs.size()),
+        core::trf("Все наборы: {}",
+                  core::all_combo_stats(profile.runs, profile.settings.average_runs).size())};
+    for (int i = 0; i < 2; ++i) {
+        const Rect t = core::history_tab(i);
+        const bool on = sets == (i == 1);
+        c.fill_round_rect(t, 8, 8, on ? th.control : th.row);
+        c.text_centered(t, tabs.at(static_cast<std::size_t>(i)), kText, on ? th.text : th.text_dim);
     }
-    list_bar(c, th, core::history_track(), scroll, core::kHistoryRows, total);
+    bool any_replay = false;
+    if (sets) {
+        any_replay = render_sets(c, th, profile, files, scroll);
+    } else {
+        const auto& runs = profile.runs;
+        const auto total = static_cast<int>(runs.size());
+        for (int i = 0; i < std::min(core::kHistoryRows, total - scroll); ++i) {
+            const int at = total - 1 - scroll - i;
+            const core::RunRecord& r = runs.at(static_cast<std::size_t>(at));
+            const core::GameSummary& g = r.summary;
+            const Rect row = core::history_row(i);
+            const std::string text =
+                std::format("{}  {}  {}", run_when(r),
+                            core::run_title(profile.scenarios, g.options), run_measures(g));
+            c.text_centered(row.x1, row.y1, row.x2, row.y1 + 19, fit_text(c, text, row.x2 - row.x1),
+                            kText, th.text);
+            // Параметры — все опции замера (D-38); длинные — с «…».
+            c.text_centered(row.x1, row.y1 + 19, row.x2, row.y2,
+                            fit_text(c, core::describe_short(g.options), row.x2 - row.x1), kText,
+                            th.text_dim);
+        }
+        list_bar(c, th, core::history_track(), scroll, core::kHistoryRows, total);
+    }
     // «Экспорт в CSV» — в папку сохранений (D-33).
     const Rect export_button = core::history_export();
     c.fill_round_rect(export_button, 8, 8, th.control);
     c.text_centered(export_button, core::tr("Экспорт в CSV"), kText, th.text);
     c.text_centered(export_button.x2 + 10, export_button.y1, p.x2 - 10, export_button.y2, file_name,
                     kText, th.text_dim);
-    panel_footer(c, th, p, "Клик вне панели — закрыть");
+    // Щелчок по набору без «▶» просит реплей, которого нет: подсказка — только
+    // при реплеях.
+    panel_footer(c, th, p,
+                 any_replay ? "Клик по набору с ▶ — реплей рекорда · вне панели — закрыть"
+                            : "Клик вне панели — закрыть");
 }
 
 void render_profiles(Canvas& c, const core::Theme& th, int current) {

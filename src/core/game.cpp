@@ -157,6 +157,11 @@ void Game::advance_catch(Nanoseconds t) {
     }
 }
 
+std::optional<double> Game::aim_angle() const {
+    if (aim_shows_ == 0) return std::nullopt;
+    return aim_angle_sum_ / aim_shows_;
+}
+
 bool Game::cue_lit(Nanoseconds t) const {
     if (!cue_at_ || t < *cue_at_ || signal_lit(t)) return false;
     return !no_signal() || t < signal_at_ + kCatchWindow;
@@ -179,8 +184,11 @@ void Game::next_peek(std::size_t slot, Nanoseconds from) {
     constexpr int kPeekTries = 16;
     std::optional<Peek> found;
     for (int i = 0; i < kPeekTries && !found; ++i) {
-        const Peek peek = Peek::start(options_.arena, options_.range, start, rules_now().lifetime,
-                                      rules_.moves, rng_, spot_);
+        // Перебежка (D-66) — от ящика к ящику; иначе выход из-за укрытия.
+        const Peek peek = options_.dash != Dash::None
+                              ? Peek::dash(options_.range, options_.dash, start, rng_, spot_)
+                              : Peek::start(options_.arena, options_.range, start,
+                                            rules_now().lifetime, rules_.moves, rng_, spot_);
         if (fits(peek)) found = peek;
     }
     Enemy3D& enemy = enemies_.at(slot);
@@ -569,6 +577,13 @@ void Game::frame_presented(Nanoseconds frame_time, Nanoseconds presented_at) {
             if (!e.shown && e.peek.visible(frame_time, view_, rules_.field, spot_)) {
                 e.shown = presented_at;
                 note_shown(presented_at);
+                // Префайр (D-67): насколько прицел был на голове в кадре
+                // показа.
+                if (options_.prefire) {
+                    aim_angle_sum_ +=
+                        angle_to(view_, head_center(e.peek.enemy_at(frame_time)), spot_);
+                    ++aim_shows_;
+                }
             }
         return;
     }
@@ -660,6 +675,7 @@ GameSummary Game::summary() const {
     s.cue_false = cue_false_;
     s.cue_false_clicks = cue_false_clicks_;
     s.choice_errors = choice_errors_;
+    s.aim_angle_deg = aim_angle().value_or(0.0);
     s.end = end_;
     const Nanoseconds until = over() ? ended_at_ : last_update_;
     s.duration_ms = static_cast<int>((until > start_ ? until - start_ : 0) / ms(1));

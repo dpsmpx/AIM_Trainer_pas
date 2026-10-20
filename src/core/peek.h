@@ -5,8 +5,9 @@
 // Мир — в метрах: x вправо, y вверх, z вперёд от начала замера; игрок
 // стоит на полу в точке Spot, глаза — на высоте Spot::eye (стоя —
 // kEyeHeight, ниже в приседе и выше в прыжке, D-68). Сцены: стена с
-// проходом (выглядывание из-за угла) и площадка с ящиками на разной
-// дальности. Противник выходит из-за края прохода или ящика, стоит (или
+// проходом (выглядывание из-за угла), площадка с ящиками на разной
+// дальности и стена с двумя проходами (D-66). Противник выходит из-за края
+// прохода или ящика, стоит (или
 // ходит) и уходит обратно; до выхода и после ухода его нет. Взгляд —
 // рыскание yaw (вправо — плюс) и тангаж pitch (вверх — плюс) в градусах,
 // поворот — как в CS2: чувствительность × 0,022° на отсчёт мыши. Поле
@@ -98,6 +99,9 @@ Vec3 to_view(Vec3 p, View v, Spot at = {});
 std::optional<Vec2> project_view(Vec3 c, Field f);
 /// Точка мира p на экране поля f при взгляде v игрока в at.
 std::optional<Vec2> project(Vec3 p, View v, Field f, Spot at = {});
+/// Угол от взгляда v игрока в at до точки p, градусы: 0 — прицел точно на
+/// ней (префайр, D-67).
+double angle_to(View v, Vec3 p, Spot at = {});
 /// Ближайшая к p точка коробки b.
 Vec3 nearest_on(const Box& b, Vec3 p);
 /// Луч из origin по dir: расстояние до коробки b (dir — единичный); мимо —
@@ -118,7 +122,9 @@ struct Scene {
 const Scene& scene_of(Arena a);
 
 /// Проход: стена на глубине kWallNear…kWallFar, проход — |x| < kGapHalf.
+/// Два прохода (D-66) — в той же стене, серединами на ±kDoorsOffset.
 inline constexpr double kGapHalf = 1.0;
+inline constexpr double kDoorsOffset = 3.0;
 inline constexpr double kWallNear = 5.0;
 inline constexpr double kWallFar = 6.0;
 inline constexpr double kWallHeight = 2.6;
@@ -235,6 +241,14 @@ inline constexpr double kHeadTop = 1.75;
 /// Скорость выхода из-за края и шага на виду, м/с.
 inline constexpr double kPeekSpeed = 4.0;
 inline constexpr double kStrafeSpeed = 2.5;
+/// Перебежка (D-66): скорость противника — шаг, бег с винтовкой и с ножом
+/// в CS2, м/с; на виду он — не меньше доли kDashSeenShare пути с места
+/// игрока, иначе перебежка не честна.
+inline constexpr double kDashWalkSpeed = 3.0;
+inline constexpr double kDashRunSpeed = 5.5;
+inline constexpr double kDashKnifeSpeed = 6.4;
+inline constexpr double kDashSeenShare = 0.3;
+double dash_speed(Dash d);
 
 /// Глубина противника за ящиком c, м: прямо за ним, с зазором.
 constexpr double enemy_depth(const Crate& c) {
@@ -267,10 +281,17 @@ public:
     /// в тени укрытия, выходит из неё целиком (игрок за укрытием или вровень
     /// с ним — от начала замера); в краевую стену не заходит. Порядок
     /// обращений к rng — проход: between(0, 1) — сторона; unit — глубина;
-    /// unit — насколько выйдет. Площадка: between(0, 1) — сторона; between —
-    /// ящик дальности; unit — насколько выйдет.
+    /// unit — насколько выйдет. Два прохода: between(0, 1) — сторона;
+    /// between(0, 1) — проход; дальше — как у прохода. Площадка: between(0,
+    /// 1) — сторона; between — ящик дальности; unit — насколько выйдет.
     static Peek start(Arena arena, Range range, Nanoseconds start, Nanoseconds exposure,
                       bool moving, Random& rng, Spot from = {});
+    /// Перебежка на площадке (D-66), которая начнётся в start: из тени
+    /// ящика дальности range — в тень другого ящика той же дальности, не
+    /// останавливаясь, со скоростью speed; тень — с места игрока from, как
+    /// у выхода. Порядок обращений к rng: between — ящик начала; between —
+    /// ящик конца (из остальных той же дальности).
+    static Peek dash(Range range, Dash speed, Nanoseconds start, Random& rng, Spot from = {});
     /// Выхода нет до until: противник ждёт (Game: честного выхода с места
     /// игрока не нашлось).
     static Peek idle(Arena arena, Nanoseconds until);
@@ -280,8 +301,14 @@ public:
     /// Где противник в момент t (x центра; до выхода и после ухода — в
     /// укрытии).
     [[nodiscard]] double x_at(Nanoseconds t) const;
+    /// Глубина в момент t: у перебежки меняется, у выхода — z().
+    [[nodiscard]] double z_at(Nanoseconds t) const;
     [[nodiscard]] double z() const { return z_; }
-    [[nodiscard]] Enemy enemy_at(Nanoseconds t) const { return core::enemy_at(x_at(t), z_); }
+    [[nodiscard]] Enemy enemy_at(Nanoseconds t) const { return core::enemy_at(x_at(t), z_at(t)); }
+    /// Перебежка (D-66): ящик, к которому бежит; у выхода — пусто.
+    [[nodiscard]] std::optional<int> dash_to() const {
+        return dash_to_ >= 0 ? std::optional<int>(dash_to_) : std::nullopt;
+    }
     /// Ушёл обратно в укрытие: выход кончился.
     [[nodiscard]] bool gone(Nanoseconds t) const { return t >= gone_at_; }
     /// Виден ли противник в момент t игроку в at со взглядом v на поле f:
@@ -297,24 +324,38 @@ public:
         return s ? s->where : PeekHit::None;
     }
     [[nodiscard]] int side() const { return side_; }
+    /// Проход выхода у двух проходов: −1 — левый, +1 — правый; у прохода и
+    /// площадки — 0.
+    [[nodiscard]] int door() const { return door_; }
+    /// Префайр (D-67): угол укрытия, из-за которого выйдет противник, — край
+    /// стены прохода или ящика со стороны выхода, ближний к игроку; низ и
+    /// верх метки — от kBodyHeight до kHeadTop.
+    [[nodiscard]] Vec3 exit_corner() const;
     /// Из at противник в момент t виден хоть одной точкой при каком-нибудь
     /// взгляде: его не закрывает сцена.
     [[nodiscard]] bool in_sight(Nanoseconds t, Spot at) const;
     /// Выход честный для игрока в at: в начале противник за укрытием, а
-    /// когда вышел — его голова на виду (D-61).
+    /// когда вышел — его голова на виду (D-61). Перебежка — в начале и в
+    /// конце за ящиками, на виду — не меньше kDashSeenShare пути, сквозь
+    /// другие ящики не бежит (D-66).
     [[nodiscard]] bool fair_from(Spot at) const;
     /// Выход other мешает этому: оба на виду в одно время и в одном месте —
-    /// у прохода на близкой глубине (ходят от края до края), на площадке —
-    /// у одного ящика.
+    /// у прохода (того же из двух) на близкой глубине (ходят от края до
+    /// края), на площадке — у одного ящика.
     [[nodiscard]] bool overlaps(const Peek& other) const;
 
 private:
     /// На виду: стоит на месте выхода или ходит.
     [[nodiscard]] double standing_x(Nanoseconds t) const;
+    /// fair_from перебежки.
+    [[nodiscard]] bool fair_dash_from(Spot at) const;
 
     Arena arena_ = Arena::Doorway;
-    int side_ = 1;    // −1 — слева, +1 — справа
-    int crate_ = -1;  // ящик площадки в kCrates; у прохода — −1
+    int side_ = 1;  // −1 — слева, +1 — справа
+    int door_ = 0;  // два прохода: −1 — левый, +1 — правый; иначе 0
+    int crate_ = -1;          // ящик площадки в kCrates; у прохода — −1
+    int dash_to_ = -1;        // перебежка: ящик конца; иначе −1
+    double dash_to_z_ = 0.0;  // перебежка: глубина в конце
     double z_ = kEnemyNearZ;
     double hidden_x_ = 0.0;  // в укрытии
     double out_x_ = 0.0;     // на виду

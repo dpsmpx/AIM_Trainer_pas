@@ -24,12 +24,14 @@ double clamp_correction(double ms, double max_ms) {
 std::string_view method_word(HardwareMethod m) {
     switch (m) {
         case HardwareMethod::Numbers: return "numbers";
+        case HardwareMethod::Camera: return "camera";
     }
     return "numbers";
 }
 
 std::optional<HardwareMethod> parse_method(std::string_view word) {
     if (word == "numbers") return HardwareMethod::Numbers;
+    if (word == "camera") return HardwareMethod::Camera;
     return std::nullopt;
 }
 
