@@ -58,8 +58,8 @@ struct AppState {
     int last_profile = 1;
     std::string data_dir;               ///< пусто — папка по умолчанию
     std::optional<WindowState> window;  ///< нет — окно как при первом запуске
-    std::optional<Lang> language;            ///< нет — язык системы (D-54)
-    std::vector<HardwareSet> hardware = {};  ///< наборы оборудования (D-89)
+    std::optional<Lang> language;       ///< нет — язык системы (D-54)
+    std::vector<HardwareSet> hardware;  ///< наборы оборудования (D-89)
     int hardware_selected = 0;  ///< номер выбранного с 1; 0 — без поправки
 
     friend bool operator==(const AppState&, const AppState&) = default;

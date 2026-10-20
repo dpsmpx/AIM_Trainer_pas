@@ -124,7 +124,9 @@ TEST(ParseFuzz, AppState) {
                  .window = WindowState{.window = {.x = -10, .y = 20, .w = 1280, .h = 720},
                                        .maximized = true,
                                        .fullscreen = false},
-                 .language = {}},
+                 .language = {},
+                 .hardware = {},
+                 .hardware_selected = 0},
         "\n");
     Mutator mutate(2);
     for (int i = 0; i < kRounds; ++i) {

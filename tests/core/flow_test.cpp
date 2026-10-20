@@ -201,7 +201,8 @@ TEST(Flow, RunTakesHardwareCorrectionAtStart) {
                       return std::make_unique<ScriptedRandom>();
                   },
                   [] { return LocalTime{.year = 2026}; }};
-        flow.set_hardware(HardwareSet{.name = "Набор", .monitor_ms = 5.0, .mouse_ms = 1.5});
+        flow.set_hardware(
+            HardwareSet{.name = "Набор", .monitor_ms = 5.0, .mouse_ms = 1.5, .date = {}});
         const std::vector<Input> start{click_at(500, 50, kT0)};
         flow.input(start, kT0);
         flow.update(kT0 + kCountdown, {});

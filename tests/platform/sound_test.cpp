@@ -44,9 +44,10 @@ TEST_F(SoundTest, SignalToneIsPulledByTheDevice) {
         out = sound.take_output();
     }
     ASSERT_TRUE(out.has_value()) << "тон не забран";
-    EXPECT_EQ(out->put_at, *put);
-    EXPECT_GE(out->out_at, out->put_at);
-    EXPECT_LT(out->out_at - out->put_at, 200'000'000U);
+    const Sound::Output got = out.value_or(Sound::Output{});
+    EXPECT_EQ(got.put_at, put.value_or(0));
+    EXPECT_GE(got.out_at, got.put_at);
+    EXPECT_LT(got.out_at - got.put_at, 200'000'000U);
     EXPECT_FALSE(sound.take_output().has_value());
 }
 

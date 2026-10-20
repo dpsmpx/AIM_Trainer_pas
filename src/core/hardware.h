@@ -29,7 +29,7 @@ struct HardwareSet {
     double monitor_ms = 0.0;  ///< обработка и отклик монитора
     double mouse_ms = 0.0;    ///< задержка щелчка мыши
     HardwareMethod method = HardwareMethod::Numbers;
-    LocalTime date = {};
+    LocalTime date;
 
     friend bool operator==(const HardwareSet&, const HardwareSet&) = default;
 };

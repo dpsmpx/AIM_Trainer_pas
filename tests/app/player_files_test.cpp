@@ -334,8 +334,9 @@ TEST_F(PlayerFilesTest, HardwareSetsAreSavedCycledAndReadBack) {
     PlayerFiles f = files();
     f.load(messages_);
     EXPECT_FALSE(f.current_hardware());
-    ASSERT_TRUE(f.add_hardware({.name = "Первый", .monitor_ms = 4.0}, error_)) << error_;
-    ASSERT_TRUE(f.add_hardware({.name = "Второй", .mouse_ms = 1.5}, error_)) << error_;
+    ASSERT_TRUE(f.add_hardware({.name = "Первый", .monitor_ms = 4.0, .date = {}}, error_))
+        << error_;
+    ASSERT_TRUE(f.add_hardware({.name = "Второй", .mouse_ms = 1.5, .date = {}}, error_)) << error_;
     EXPECT_EQ(f.current_hardware().value_or(core::HardwareSet{}).name, "Второй");
     ASSERT_TRUE(f.next_hardware(error_));
     EXPECT_FALSE(f.current_hardware()) << "после последнего — без поправки";
@@ -346,7 +347,7 @@ TEST_F(PlayerFilesTest, HardwareSetsAreSavedCycledAndReadBack) {
     EXPECT_EQ(again.hardware().size(), 2U);
     EXPECT_EQ(again.current_hardware().value_or(core::HardwareSet{}).name, "Первый");
     for (int i = 0; i < core::kMaxHardwareSets; ++i)
-        ASSERT_TRUE(again.add_hardware({.name = std::format("Набор {}", i)}, error_));
+        ASSERT_TRUE(again.add_hardware({.name = std::format("Набор {}", i), .date = {}}, error_));
     EXPECT_EQ(again.hardware().size(), static_cast<std::size_t>(core::kMaxHardwareSets));
     EXPECT_EQ(again.hardware().front().name, "Набор 0") << "самые старые ушли";
     EXPECT_EQ(again.current_hardware().value_or(core::HardwareSet{}).name, "Набор 7");
@@ -443,12 +444,15 @@ TEST_F(PlayerFilesTest, BackToDefaultFolderForgetsTheChoice) {
 }
 
 TEST_F(PlayerFilesTest, UnavailableChosenFolderFallsBackToDefault) {
-    ASSERT_TRUE(disk_.write(
-        "aim_trainer.ini",
-        core::write_app_state(
-            {.last_profile = 1, .data_dir = dir_ + "file_not_dir", .window = {}, .language = {}},
-            platform::kNewline),
-        error_));
+    ASSERT_TRUE(disk_.write("aim_trainer.ini",
+                            core::write_app_state({.last_profile = 1,
+                                                   .data_dir = dir_ + "file_not_dir",
+                                                   .window = {},
+                                                   .language = {},
+                                                   .hardware = {},
+                                                   .hardware_selected = 0},
+                                                  platform::kNewline),
+                            error_));
     ASSERT_TRUE(disk_.write("file_not_dir", "x", error_));
     PlayerFiles f = files();
     f.load(messages_);
@@ -461,11 +465,15 @@ TEST_F(PlayerFilesTest, MissingChosenFolderIsNotRecreatedAndChoiceStays) {
     // не создаётся, выбор в aim_trainer.ini остаётся — со вставленной
     // флешкой следующий запуск снова в ней (D-33).
     const std::string chosen = dir_ + "usb/saves/";
-    ASSERT_TRUE(disk_.write(
-        "aim_trainer.ini",
-        core::write_app_state({.last_profile = 1, .data_dir = chosen, .window = {}, .language = {}},
-                              platform::kNewline),
-        error_));
+    ASSERT_TRUE(disk_.write("aim_trainer.ini",
+                            core::write_app_state({.last_profile = 1,
+                                                   .data_dir = chosen,
+                                                   .window = {},
+                                                   .language = {},
+                                                   .hardware = {},
+                                                   .hardware_selected = 0},
+                                                  platform::kNewline),
+                            error_));
     {
         PlayerFiles f = files();
         f.load(messages_);

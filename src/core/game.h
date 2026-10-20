@@ -91,7 +91,7 @@ struct GameSummary {
     double input_ms = 0.0;  ///< вычет опроса мыши у каждой реакции, мс
     /// Набор оборудования игрока и его поправка у каждой реакции, мс (D-89);
     /// без набора — пусто и 0.
-    std::string hardware = {};
+    std::string hardware;
     double correction_ms = 0.0;
     double precision = 0.0;  ///< средняя точность попаданий, %
     int catch_trials = 0;  ///< пустых проб (D-83): сигнал так и не загорелся

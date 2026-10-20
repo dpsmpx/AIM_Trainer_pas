@@ -12,7 +12,7 @@ namespace aim::core {
 namespace {
 
 TEST(Hardware, CorrectionIsMouseAndMonitorOnScreenOnlyMouseForSound) {
-    const HardwareSet set{.name = "Монитор + мышь", .monitor_ms = 6.5, .mouse_ms = 2.0};
+    const HardwareSet set{.name = "Монитор + мышь", .monitor_ms = 6.5, .mouse_ms = 2.0, .date = {}};
     EXPECT_EQ(correction(set, Stimulus::Screen), ms(8) + ms(1) / 2);
     EXPECT_EQ(correction(set, Stimulus::Target), ms(8) + ms(1) / 2);
     EXPECT_EQ(correction(set, Stimulus::Peek), ms(8) + ms(1) / 2);

@@ -349,7 +349,7 @@ TEST(PeekCrouch, JumpRisesByCs2HeightAndLandsOnce) {
 }
 
 TEST(PeekCrouch, CrouchInTheAirLowersEyesFromTheLift) {
-    Stance s = stepped({}, kWalkJump | kWalkCrouch, ms(200));
+    const Stance s = stepped({}, kWalkJump | kWalkCrouch, ms(200));
     EXPECT_DOUBLE_EQ(s.crouch, 1.0);
     EXPECT_NEAR(eye_height(s), kEyeHeight - kCrouchDrop + s.lift, 1e-12);
     EXPECT_GT(s.lift, 0.0);
