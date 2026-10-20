@@ -298,12 +298,10 @@ private:
     int catch_clicks_ = 0;
     int cue_false_ = 0;
     int cue_false_clicks_ = 0;
-    // Префайр (D-67): сумма углов наводки у показов и их число.
-    double aim_angle_sum_ = 0.0;
-    int aim_shows_ = 0;
     // Выбор кнопки (D-84): цвет сигнала пробы и ошибок выбора.
     int signal_color_ = 0;
     int choice_errors_ = 0;
+    int aim_shows_ = 0;  // префайр (D-67): показов с углом наводки
     // 3D (D-58, D-60, D-61, D-68): противники, взгляд, место и тело игрока.
     std::vector<Enemy3D> enemies_;
     View view_;
@@ -327,6 +325,7 @@ private:
     int max_combo_ = 0;
     Nanoseconds total_reaction_ = 0;
     double precision_sum_ = 0.0;
+    double aim_angle_sum_ = 0.0;  // префайр (D-67): сумма углов наводки у показов
     std::vector<Nanoseconds> reactions_;
     // Вычет (D-75): опрос мыши, попадания, кадры со стимулом без вывода и
     // вывод последних из них.

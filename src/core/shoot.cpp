@@ -57,7 +57,8 @@ std::optional<double> camera_correction(std::span<const std::optional<double>> v
                                         std::span<const int> frames, double fps) {
     std::vector<double> rest;
     for (std::size_t i = 0; i < visible.size() && i < frames.size(); ++i)
-        if (visible[i] && frames[i] > 0) rest.push_back(frames[i] * 1000.0 / fps - *visible[i]);
+        if (const std::optional<double>& v = visible[i]; v && frames[i] > 0)
+            rest.push_back(frames[i] * 1000.0 / fps - *v);
     if (static_cast<int>(rest.size()) < kMinShots) return std::nullopt;
     return std::max(median(rest), 0.0);
 }

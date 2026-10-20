@@ -539,7 +539,8 @@ bool render_sets(Canvas& c, const core::Theme& th, const core::Profile& profile,
     bool any_replay = false;
     const auto total = static_cast<int>(all.size());
     for (int i = 0; i < std::min(core::kHistoryRows, total - scroll); ++i) {
-        const core::ComboStats& st = all.at(static_cast<std::size_t>(scroll + i));
+        const int at = scroll + i;
+        const core::ComboStats& st = all.at(static_cast<std::size_t>(at));
         const Rect row = core::history_row(i);
         const bool replay = files.has_replay(st.options);
         any_replay = any_replay || replay;
@@ -634,8 +635,8 @@ void render_page(Canvas& c, const core::Theme& th, const core::Profile& profile,
         const auto total = static_cast<int>(runs.size());
         for (int i = 0; i < std::min(core::kPageRows, total - scroll); ++i) {
             const Rect r = core::page_run_row(i);
-            const core::RunRecord& run =
-                profile.runs.at(runs.at(static_cast<std::size_t>(scroll + i)));
+            const int at = scroll + i;
+            const core::RunRecord& run = profile.runs.at(runs.at(static_cast<std::size_t>(at)));
             const std::string text =
                 std::format("{}  {}", run_when(run), run_measures(run.summary));
             c.text(r.x1, r.y1 + 2, fit_text(c, text, r.x2 - r.x1), kText, th.text);
