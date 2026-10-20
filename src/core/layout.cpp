@@ -114,9 +114,11 @@ Rect calibration_panel() {
 
 Rect calibration_tab(int i) {
     const Rect p = calibration_panel();
-    constexpr int kTab = 220;
+    constexpr int kTab = 200;
     constexpr int kGap = 12;
-    const int x = p.x1 + (kCalibrationW - 2 * kTab - kGap) / 2 + i * (kTab + kGap);
+    const int x = p.x1 +
+                  (kCalibrationW - kCalibrationTabs * kTab - (kCalibrationTabs - 1) * kGap) / 2 +
+                  i * (kTab + kGap);
     return {x, p.y1 + 46, x + kTab, p.y1 + 74};
 }
 
@@ -166,6 +168,26 @@ Rect calibration_shot_plus(int i) {
 
 int calibration_result_y() {
     return calibration_shot(4).y2 + 8;
+}
+
+int sensor_result_y() {
+    return calibration_shoot_button().y2 + 10;
+}
+
+Rect sensor_mouse_row() {
+    const Rect p = calibration_panel();
+    const int y = sensor_result_y() + 32;
+    return {p.x1 + 16, y, p.x2 - 16, y + 30};
+}
+
+Rect sensor_mouse_minus() {
+    const Rect r = sensor_mouse_row();
+    return {r.x2 - 2 * kSettingsButton - 70, r.y1 + 1, r.x2 - kSettingsButton - 70, r.y2 - 1};
+}
+
+Rect sensor_mouse_plus() {
+    const Rect r = sensor_mouse_row();
+    return {r.x2 - kSettingsButton - 4, r.y1 + 1, r.x2 - 4, r.y2 - 1};
 }
 
 Rect calibration_minus(int i) {

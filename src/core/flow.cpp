@@ -208,6 +208,22 @@ bool Flow::handle(const Input& event) {
             go(Screen::Menu);
             return false;
         }
+        case Screen::Sensor: {
+            // Вторая мышь (D-89): мышь-датчик и её движение — из сырого
+            // ввода (sensor_reports); Пробел — смены, Esc или M — назад.
+            const auto* k = std::get_if<KeyInput>(&event);
+            if (k == nullptr) return true;
+            if (k->key == Key::Space && sensor_) sensor_->begin(k->time);
+            if (k->key != Key::Escape && k->key != Key::M) return true;
+            if (sensor_)
+                events_.emplace_back(
+                    SensorFinished{.correction = sensor_->correction_ms(),
+                                   .seen = sensor_->seen(),
+                                   .flips = static_cast<int>(sensor_->flips().size())});
+            sensor_.reset();
+            go(Screen::Menu);
+            return false;
+        }
         case Screen::Replay: {
             // Реплей только смотрят: щелчки и колёсико — мимо.
             const auto* k = std::get_if<KeyInput>(&event);
@@ -270,6 +286,9 @@ void Flow::update(Nanoseconds now, Vec2 cursor, std::uint8_t walk) {
                     events_.emplace_back(e);
             }
             break;
+        case Screen::Sensor:
+            if (sensor_) sensor_->update(now);
+            break;
         case Screen::Menu:
         case Screen::GameOver:
         case Screen::Shoot: break;
@@ -278,6 +297,7 @@ void Flow::update(Nanoseconds now, Vec2 cursor, std::uint8_t walk) {
 
 void Flow::frame_presented(Nanoseconds frame_time, Nanoseconds presented_at) {
     if (screen_ == Screen::Shoot && shoot_) shoot_->frame_presented(frame_time, presented_at);
+    if (screen_ == Screen::Sensor && sensor_) sensor_->frame_presented(frame_time, presented_at);
     if (screen_ != Screen::Game || !game_) return;
     if (recorder_) recorder_->shown(frame_time, presented_at);
     game_->frame_presented(frame_time, presented_at);
@@ -285,6 +305,7 @@ void Flow::frame_presented(Nanoseconds frame_time, Nanoseconds presented_at) {
 
 void Flow::frame_displayed(Nanoseconds frame_time, const FrameDisplay& display) {
     if (screen_ == Screen::Shoot && shoot_) (void)shoot_->frame_displayed(display);
+    if (screen_ == Screen::Sensor && sensor_) (void)sensor_->frame_displayed(display);
     if (screen_ != Screen::Game || !game_) return;
     if (game_->frame_displayed(display) && recorder_) recorder_->displayed(frame_time, display);
 }
@@ -312,6 +333,18 @@ void Flow::start_shoot() {
     go(Screen::Shoot);
 }
 
+void Flow::start_sensor() {
+    if (screen_ != Screen::Menu) return;
+    sensor_.emplace(field_, seeds_);
+    go(Screen::Sensor);
+}
+
+void Flow::sensor_reports(std::span<const RawReport> reports) {
+    if (screen_ != Screen::Sensor || !sensor_) return;
+    for (const RawReport& r : reports)
+        sensor_->report(r);
+}
+
 void Flow::start_replay(std::shared_ptr<const Replay> replay, Nanoseconds now) {
     if (screen_ != Screen::Menu || !replay) return;
     play(std::move(replay), now, Screen::Menu);
@@ -330,7 +363,8 @@ std::optional<Field> Flow::field() const {
         case Screen::Replay:
             if (player_) return player_->game().field();
             return std::nullopt;
-        case Screen::Shoot: return field_;
+        case Screen::Shoot:
+        case Screen::Sensor: return field_;
         case Screen::Menu:
         case Screen::GameOver: return std::nullopt;
     }

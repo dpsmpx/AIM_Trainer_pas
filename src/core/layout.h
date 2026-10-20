@@ -121,11 +121,13 @@ Rect settings_theme_edit();
 Rect settings_hardware_cycle();
 Rect settings_hardware_calibrate();
 
-// ---- Калибровка (D-89): ввод чисел и съёмка телефоном ----
+// ---- Калибровка (D-89): ввод чисел, съёмка телефоном, вторая мышь ----
 inline constexpr int kCalibrationW = 680;
 inline constexpr int kCalibrationH = 560;
-/// Вкладка способа i (0 — ввод чисел, 1 — съёмка) под заголовком.
+/// Вкладка способа i (0 — ввод чисел, 1 — съёмка, 2 — вторая мышь) под
+/// заголовком.
 Rect calibration_tab(int i);
+inline constexpr int kCalibrationTabs = 3;
 /// Поправки по порядку: монитор, мышь.
 inline constexpr int kCalibrationMonitor = 0;
 inline constexpr int kCalibrationMouse = 1;
@@ -153,6 +155,15 @@ Rect calibration_shot(int i);
 Rect calibration_shot_minus(int i);
 Rect calibration_shot_plus(int i);
 int calibration_result_y();
+/// Вторая мышь: инструкция — как у съёмки (shoot_hint_y), «Экран замера» —
+/// на месте «Экрана съёмки»; строка итога; поправка мыши из обзоров —
+/// строка с «−»/«+» и подсказка под ней.
+inline constexpr int kSensorHintLines = 6;
+inline constexpr int kSensorMouseHintLines = 2;
+int sensor_result_y();
+Rect sensor_mouse_row();
+Rect sensor_mouse_minus();
+Rect sensor_mouse_plus();
 
 // ---- Справка ----
 inline constexpr int kHelpW = 620;

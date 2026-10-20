@@ -713,6 +713,43 @@ TEST_F(MenuTest, CalibrationByVideoUsesShotsAndFrames) {
     EXPECT_DOUBLE_EQ(saved->set.mouse_ms, 0.0);
 }
 
+TEST_F(MenuTest, CalibrationBySensorNeedsRawInputAndUsesItsResult) {
+    // Вторая мышь (D-89, способ 3): замер — только со своим сырым вводом;
+    // монитор — из замера, мышь — «−»/«+», как в обзорах.
+    menu_.click(click_at(center(mini_button(MiniButton::Settings))));
+    menu_.click(click_at(center(settings_hardware_calibrate())));
+    menu_.click(click_at(center(calibration_tab(2))));
+    EXPECT_EQ(menu_.calibration().method, HardwareMethod::Sensor);
+    menu_.take_requests();
+    menu_.click(click_at(center(calibration_shoot_button())));
+    EXPECT_TRUE(menu_.take_requests().empty()) << "сырого ввода нет — замера нет";
+    menu_.set_sensor_available(true);
+    menu_.click(click_at(center(calibration_shoot_button())));
+    EXPECT_EQ(count<StartSensor>(menu_.take_requests()), 1);
+    menu_.text({.text = "Мышь на экране", .time = kLater});
+    EXPECT_FALSE(menu_.can_save_hardware()) << "замера ещё не было";
+    menu_.set_sensor_result(std::nullopt, 12, 60);
+    EXPECT_FALSE(menu_.can_save_hardware()) << "замечено мало";
+    menu_.set_sensor_result(12.3, 40, 60);
+    ASSERT_TRUE(menu_.can_save_hardware());
+    menu_.click(click_at(center(sensor_mouse_plus())));
+    menu_.click(click_at(center(sensor_mouse_plus())));
+    menu_.click(click_at(center(sensor_mouse_minus())));
+    EXPECT_DOUBLE_EQ(menu_.calibration().mouse_ms, 0.5);
+    menu_.click(click_at(center(calibration_button(CalibrationButton::Save))));
+    std::vector<MenuRequest> requests = menu_.take_requests();
+    ASSERT_EQ(requests.size(), 1U);
+    const auto* saved = std::get_if<SaveHardware>(&requests.front());
+    ASSERT_NE(saved, nullptr);
+    EXPECT_EQ(saved->set.method, HardwareMethod::Sensor);
+    EXPECT_DOUBLE_EQ(saved->set.monitor_ms, 12.5) << "на шаге 0,5 мс";
+    EXPECT_DOUBLE_EQ(saved->set.mouse_ms, 0.5);
+    // Калибровка заново — итог прошлого замера забыт.
+    menu_.click(click_at(center(settings_hardware_calibrate())));
+    EXPECT_EQ(menu_.sensor_flips(), 0);
+    EXPECT_FALSE(menu_.sensor_correction());
+}
+
 TEST_F(MenuTest, SettingsStepToggleResetAndClose) {
     menu_.click(click_at(center(mini_button(MiniButton::Settings))));
     ASSERT_EQ(menu_.panel(), Panel::Settings);

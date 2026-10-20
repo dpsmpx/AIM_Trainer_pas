@@ -71,6 +71,9 @@ struct SaveHardware {
 /// «Экран съёмки» в калибровке (D-89, способ 2): программа открывает его в
 /// Flow; по возврату — set_shots.
 struct StartShoot {};
+/// «Экран замера» второй мышью (D-89, способ 3): программа открывает его в
+/// Flow; по возврату — set_sensor_result.
+struct StartSensor {};
 /// Реплей лучшего замера набора параметров — «▶» на странице сценария или
 /// щелчок по набору в «Истории» (D-39, D-90); есть ли он — знает программа.
 struct PlayReplay {
@@ -86,9 +89,10 @@ struct SaveTheme {
     Theme theme;
     std::string base;
 };
-using MenuRequest = std::variant<SaveProfile, SwitchProfile, ExportHistory, OpenDataFolder,
-                                 ChooseDataFolder, PlayReplay, NextTheme, EditTheme, SaveTheme,
-                                 NextLanguage, Quit, NextHardware, SaveHardware, StartShoot>;
+using MenuRequest =
+    std::variant<SaveProfile, SwitchProfile, ExportHistory, OpenDataFolder, ChooseDataFolder,
+                 PlayReplay, NextTheme, EditTheme, SaveTheme, NextLanguage, Quit, NextHardware,
+                 SaveHardware, StartShoot, StartSensor>;
 
 /// Шагов туториала первого запуска.
 inline constexpr int kTutorialSteps = 4;
@@ -154,7 +158,18 @@ public:
     }
     [[nodiscard]] const std::vector<int>& shot_frames() const { return shot_frames_; }
     [[nodiscard]] std::optional<double> shot_correction() const;
-    /// Записать набор можно: имя не пустое; у съёмки — и поправка есть.
+    /// Вторая мышь (D-89, способ 3): замер возможен — у программы свой поток
+    /// сырого ввода (Windows, D-24); его знает программа.
+    void set_sensor_available(bool available) { sensor_available_ = available; }
+    [[nodiscard]] bool sensor_available() const { return sensor_available_; }
+    /// Итог замера второй мышью: поправка монитора (нет — пусто), замечено
+    /// смен из скольких; замера не было — смен 0.
+    void set_sensor_result(std::optional<double> correction, int seen, int flips);
+    [[nodiscard]] std::optional<double> sensor_correction() const { return sensor_correction_; }
+    [[nodiscard]] int sensor_seen() const { return sensor_seen_; }
+    [[nodiscard]] int sensor_flips() const { return sensor_flips_; }
+    /// Записать набор можно: имя не пустое; у съёмки и второй мыши — и
+    /// поправка есть.
     [[nodiscard]] bool can_save_hardware() const;
     /// Меню ждёт набора текста — открыт редактор сценария или калибровка:
     /// программа включает ввод текста системы.
@@ -245,6 +260,10 @@ private:
     HardwareSet calibration_;  // калибровка: набор до записи (D-89)
     std::vector<std::optional<double>> shot_visible_;  // съёмка: видимое у вспышек
     std::vector<int> shot_frames_;                     // и кадров на видео
+    bool sensor_available_ = false;  // вторая мышь: есть свой поток сырого ввода
+    std::optional<double> sensor_correction_;  // её итог: поправка монитора,
+    int sensor_seen_ = 0;                      // замечено смен
+    int sensor_flips_ = 0;                     // из скольких
     bool delete_asked_ = false;
     int help_scroll_ = 0;
     int page_ = 0;  // страница сценария: номер в списке (D-90)

@@ -257,6 +257,9 @@ private:
     /// 3D-замер (D-58): взгляд мышью — с отсчёта 3D-набора до конца замера;
     /// на каждом отсчёте — прямо; движение сырого ввода — в поворот.
     void update_look();
+    /// Калибровка второй мышью (D-89): замер — со своим потоком сырого
+    /// ввода; на экране замера отчёты мышей — ему, курсор скрыт.
+    void update_sensor();
     /// Взгляд на момент нажатия: сырое нажатие знает своё движение.
     [[nodiscard]] core::View look_at_click(const ClickTime& click) const;
     /// Ввод, логика, отрисовка и показ кадра.
@@ -295,6 +298,8 @@ private:
     Screens screens_;
     ClickTimer clicks_;
     std::vector<core::RawPress> fresh_;
+    std::vector<core::RawReport> reports_;  // отчёты мышей кадра (D-89)
+    bool sensing_ = false;                  // экран замера второй мышью
     FpsCounter fps_;
     std::vector<core::Input> inputs_;
     bool running_ = true;
@@ -475,6 +480,25 @@ void App::update_look() {
                          static_cast<double>(m.y - look_motion_.y), profile_.settings.sensitivity);
         look_motion_ = m;
     }
+}
+
+void App::update_sensor() {
+    menu_.set_sensor_available(raw_mouse_.active());
+    const bool sensing = flow_.screen() == core::Screen::Sensor;
+    if (sensing != sensing_) {
+        sensing_ = sensing;
+        raw_mouse_.watch(sensing);
+        // Курсор над полосами мешал бы датчику.
+        if (sensing) {
+            SDL_HideCursor();
+        } else {
+            SDL_ShowCursor();
+        }
+    }
+    if (!sensing) return;
+    reports_.clear();
+    raw_mouse_.drain_reports(reports_);
+    flow_.sensor_reports(reports_);
 }
 
 void App::toggle_fullscreen() {
@@ -668,6 +692,7 @@ void App::frame() {
     if (flow_.screen() == core::Screen::Countdown || flow_.screen() == core::Screen::Shoot)
         flow_.set_input_delay(input_delay());
     flow_.input(inputs_, now);
+    update_sensor();
     // У 3D-замера «курсор» кадра — взгляд (D-58), а клавиши хода — WASD,
     // Ctrl и Space по положению (D-60, D-68): состояние SDL — после событий кадра, при потере
     // фокуса оно сброшено (docs/ARCHITECTURE.md, §10).

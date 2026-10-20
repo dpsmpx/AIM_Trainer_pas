@@ -53,9 +53,20 @@ std::optional<double> Menu::shot_correction() const {
     return camera_correction(shot_visible_, shot_frames_);
 }
 
+void Menu::set_sensor_result(std::optional<double> correction, int seen, int flips) {
+    sensor_correction_ = correction;
+    sensor_seen_ = seen;
+    sensor_flips_ = flips;
+}
+
 bool Menu::can_save_hardware() const {
     if (clean_hardware_name(calibration_.name).empty()) return false;
-    return calibration_.method != HardwareMethod::Camera || shot_correction().has_value();
+    switch (calibration_.method) {
+        case HardwareMethod::Camera: return shot_correction().has_value();
+        case HardwareMethod::Sensor: return sensor_correction_.has_value();
+        case HardwareMethod::Numbers: break;
+    }
+    return true;
 }
 
 void Menu::save_hardware() {
@@ -67,13 +78,17 @@ void Menu::save_hardware() {
         set.monitor_ms = clamp_correction(shot_correction().value_or(0.0), kMaxMonitorMs);
         set.mouse_ms = 0.0;
     }
+    // Вторая мышь мерит монитор; мышь — из обзоров, как при вводе чисел.
+    if (set.method == HardwareMethod::Sensor)
+        set.monitor_ms = clamp_correction(sensor_correction_.value_or(0.0), kMaxMonitorMs);
     requests_.emplace_back(SaveHardware{.set = std::move(set)});
     panel_ = Panel::Settings;
 }
 
 void Menu::click_calibration(Vec2 p) {
-    // Вкладки способа: ввод чисел и съёмка (D-89).
-    for (const HardwareMethod m : {HardwareMethod::Numbers, HardwareMethod::Camera}) {
+    // Вкладки способа: ввод чисел, съёмка и вторая мышь (D-89).
+    for (const HardwareMethod m :
+         {HardwareMethod::Numbers, HardwareMethod::Camera, HardwareMethod::Sensor}) {
         if (calibration_tab(static_cast<int>(m)).contains(p)) {
             calibration_.method = m;
             return;
@@ -104,6 +119,16 @@ void Menu::click_calibration(Vec2 p) {
     const auto step = [](double& value, double max_ms, int delta) {
         value = clamp_correction(value + delta * kHardwareStepMs, max_ms);
     };
+    if (calibration_.method == HardwareMethod::Sensor) {
+        // Замер — только со своим потоком сырого ввода (Windows, D-24).
+        if (calibration_shoot_button().contains(p) && sensor_available_)
+            requests_.emplace_back(StartSensor{});
+        else if (sensor_mouse_minus().contains(p))
+            step(calibration_.mouse_ms, kMaxMouseMs, -1);
+        else if (sensor_mouse_plus().contains(p))
+            step(calibration_.mouse_ms, kMaxMouseMs, 1);
+        return;
+    }
     if (calibration_minus(kCalibrationMonitor).contains(p)) {
         step(calibration_.monitor_ms, kMaxMonitorMs, -1);
     } else if (calibration_plus(kCalibrationMonitor).contains(p)) {
@@ -308,6 +333,7 @@ void Menu::click_settings(Vec2 p) {
         calibration_ = {};
         shot_visible_.clear();
         shot_frames_.clear();
+        set_sensor_result(std::nullopt, 0, 0);
         panel_ = Panel::Calibration;
     } else if (settings_hardware_cycle().contains(p)) {
         requests_.emplace_back(NextHardware{});

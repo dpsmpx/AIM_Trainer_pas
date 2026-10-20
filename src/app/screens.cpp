@@ -249,6 +249,7 @@ void Screens::menu_request(const core::MenuRequest& r, core::Flow& flow, core::N
             // Наборы оборудования (D-89) — у компьютера: aim_trainer.ini;
             // замер берёт выбранный при начале.
             [&](const core::StartShoot&) { flow.start_shoot(); },
+            [&](const core::StartSensor&) { flow.start_sensor(); },
             [&](const core::NextHardware&) {
                 std::string error;
                 if (!files_.next_hardware(error))
@@ -295,6 +296,9 @@ void Screens::after_update(core::Flow& flow, core::Vec2 mouse, core::Nanoseconds
                 [&](const core::GameEvent& g) { game_event(g, stimulus, field, th, replay, now); },
                 // Съёмка калибровки окончена (D-89): вспышки — в калибровку.
                 [&](const core::ShootFinished& s) { menu_.set_shots(s.visible); },
+                [&](const core::SensorFinished& s) {
+                    menu_.set_sensor_result(s.correction, s.seen, s.flips);
+                },
                 [&](const core::SoundMissing&) {
                     message(std::string(
                         core::tr("Нет устройства вывода звука — замер на звук не начат")));
@@ -338,7 +342,8 @@ void Screens::after_update(core::Flow& flow, core::Vec2 mouse, core::Nanoseconds
             break;
         case core::Screen::Countdown:
         case core::Screen::GameOver:
-        case core::Screen::Shoot: break;
+        case core::Screen::Shoot:
+        case core::Screen::Sensor: break;
     }
 }
 
@@ -372,6 +377,9 @@ void Screens::render(const core::Flow& flow, core::Vec2 mouse, int fps, core::Na
             break;
         case core::Screen::Shoot:
             if (const core::Shoot* s = flow.shoot()) render_shoot(canvas_, *s, field, now);
+            break;
+        case core::Screen::Sensor:
+            if (const core::Sensor* s = flow.sensor()) render_sensor(canvas_, *s, field, now);
             break;
         case core::Screen::Replay:
             if (const core::ReplayPlayer* r = flow.replay()) {

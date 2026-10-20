@@ -18,6 +18,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstddef>
+#include <cstdint>
 #include <mutex>
 #include <string>
 #include <system_error>
@@ -42,6 +43,10 @@ constexpr std::size_t kMaxQueued = 256;
 
 // Промежутков между отчётами движения для периода опроса (D-75): последние.
 constexpr std::size_t kPollingGaps = 1024;
+
+// Отчётов мышей ждут drain_reports при калибровке второй мышью (D-89):
+// главный цикл забирает их каждый кадр, предел — если цикл стоит.
+constexpr std::size_t kMaxReports = 8192;
 
 // Сырой ввод мыши в процессе получает один приёмник (RegisterRawInputDevices
 // для одного вида устройств — одна запись на процесс).
@@ -80,6 +85,10 @@ struct RawMouse::Impl {
     HANDLE last_device = nullptr;
     core::Nanoseconds last_motion = 0;
     std::condition_variable pressed_cv;  // в queue новые нажатия
+    // Калибровка второй мышью (D-89): копить ли отчёты всех мышей, и они —
+    // под mutex.
+    std::atomic<bool> watching{false};
+    std::vector<core::RawReport> reports;
 
     void run();
     void handle(HRAWINPUT input, core::Nanoseconds time);
@@ -198,6 +207,13 @@ void RawMouse::Impl::handle(HRAWINPUT input, core::Nanoseconds time) {
     const bool swap = data.header.hDevice != nullptr && GetSystemMetrics(SM_SWAPBUTTON) != 0;
     {
         const std::lock_guard lock(mutex);
+        // Вторая мышь (D-89): отчёт любой мыши — с её устройством.
+        if (watching && reports.size() < kMaxReports)
+            reports.push_back({.time = time,
+                               .device = reinterpret_cast<std::uintptr_t>(data.header.hDevice),
+                               .dx = moved ? static_cast<int>(mouse.lLastX) : 0,
+                               .dy = moved ? static_cast<int>(mouse.lLastY) : 0,
+                               .pressed = pressed});
         if (moved) {
             motion.x += mouse.lLastX;
             motion.y += mouse.lLastY;
@@ -292,6 +308,18 @@ std::optional<core::Nanoseconds> RawMouse::polling_period() const {
 core::RawMotion RawMouse::motion() const {
     const std::lock_guard lock(impl_->mutex);
     return impl_->motion;
+}
+
+void RawMouse::watch(bool on) {
+    const std::lock_guard lock(impl_->mutex);
+    impl_->watching = on;
+    if (!on) impl_->reports.clear();
+}
+
+void RawMouse::drain_reports(std::vector<core::RawReport>& out) {
+    const std::lock_guard lock(impl_->mutex);
+    out.insert(out.end(), impl_->reports.begin(), impl_->reports.end());
+    impl_->reports.clear();
 }
 
 bool RawMouse::wait_for_press(core::Nanoseconds timeout) {

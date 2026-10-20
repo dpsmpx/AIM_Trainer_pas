@@ -244,6 +244,59 @@ TEST(Flow, ShootScreenFlashesAndReturnsShotsToMenu) {
     (void)start;
 }
 
+TEST(Flow, SensorScreenMeasuresAndReturnsCorrectionToMenu) {
+    // Экран замера второй мышью (D-89, способ 3): из меню; датчик — по
+    // нажатию, опрос — по его отчётам, Пробел — смены; щелчки — не меню;
+    // Esc — в меню с поправкой.
+    Fixture f;
+    f.flow.set_field({.w = 800, .h = 600});
+    f.flow.start_sensor();
+    ASSERT_EQ(f.flow.screen(), Screen::Sensor);
+    ASSERT_NE(f.flow.sensor(), nullptr);
+    EXPECT_EQ(f.flow.field(), (Field{.w = 800, .h = 600}));
+    f.send({click_at(10, 10, kT0)}, kT0);
+    EXPECT_TRUE(f.menu.clicks.empty()) << "щелчки экрана замера — не меню";
+    std::vector<RawReport> reports{{.time = kT0, .device = 5, .dx = 0, .dy = 0, .pressed = true}};
+    for (int i = 1; i <= 250; ++i)
+        reports.push_back({.time = kT0 + ms(static_cast<std::uint64_t>(i)),
+                           .device = 5,
+                           .dx = 1,
+                           .dy = 0,
+                           .pressed = false});
+    f.flow.sensor_reports(reports);
+    ASSERT_EQ(f.flow.sensor()->step(), SensorStep::Place);
+    f.send({key(Key::Space, kT0 + ms(300))}, kT0 + ms(300));
+    ASSERT_EQ(f.flow.sensor()->step(), SensorStep::Flips);
+    // Кадр каждые 10 мс; датчик замечает смену через 15 мс после показа.
+    Nanoseconds t = kT0 + ms(300);
+    std::size_t reported = 0;
+    while (f.flow.sensor()->step() != SensorStep::Done) {
+        t += ms(10);
+        f.flow.update(t, {});
+        f.flow.frame_presented(t, t + ms(2));
+        const Sensor& s = *f.flow.sensor();
+        std::vector<RawReport> seen;
+        for (; reported < s.flips().size() && s.flips()[reported].presented; ++reported)
+            seen.push_back({.time = s.flips()[reported].presented.value_or(0) + ms(15),
+                            .device = 5,
+                            .dx = 1,
+                            .dy = 0,
+                            .pressed = false});
+        f.flow.sensor_reports(seen);
+    }
+    (void)f.flow.take_events();
+    f.send({key(Key::Escape, t)}, t);
+    EXPECT_EQ(f.flow.screen(), Screen::Menu);
+    EXPECT_EQ(f.flow.sensor(), nullptr);
+    std::optional<SensorFinished> done;
+    for (const FlowEvent& e : f.flow.take_events())
+        if (const auto* s = std::get_if<SensorFinished>(&e)) done = *s;
+    ASSERT_TRUE(done.has_value());
+    EXPECT_EQ(done.value_or(SensorFinished{}).seen, kSensorFlips);
+    EXPECT_DOUBLE_EQ(done.value_or(SensorFinished{}).correction.value_or(-1), 15.0 - 0.5)
+        << "отчёт через 15 мс, вывода нет, полпериода опроса 1000 Гц";
+}
+
 TEST(Flow, SoundRunNeedsOutputDevice) {
     // Без устройства вывода замер на звук не начинается (D-85).
     Fixture f;

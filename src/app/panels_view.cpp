@@ -239,6 +239,64 @@ constexpr std::array<std::string_view, core::kShootHintLines> kShootHint{
     "по номерам — хотя бы трёх; программа вычтет то, что видит сама.",
 };
 
+// Вторая мышь на экране (D-89, способ 3; Casiez и др., 2015): какая мышь,
+// куда положить, что программа мерит.
+constexpr std::array<std::string_view, core::kSensorHintLines> kSensorHint{
+    "Вторая оптическая мышь со светодиодом (не лазерная) ложится",
+    "датчиком на экран; программа сдвигает под ней полосы, а мышь",
+    "замечает сдвиг и шлёт движение. От показа кадра до движения —",
+    "задержка экрана; программа вычтет вывод кадра и опрос мыши.",
+    "Экран — на полную яркость, окно — как при замерах; мышь —",
+    "на ровном месте, не трогать. Нужен Windows: свой сырой ввод.",
+};
+constexpr std::array<std::string_view, core::kSensorMouseHintLines> kSensorMouseHint{
+    "Кнопку мыши этот способ не меряет: число — из обзора, как",
+    "на вкладке «Ввод чисел»; не знаешь — оставь 0.",
+};
+
+// Вкладка второй мыши: инструкция, «Экран замера», итог, мышь из обзоров.
+void render_sensor_tab(Canvas& c, const core::Theme& th, const core::Menu& menu) {
+    const Rect p = core::calibration_panel();
+    for (int k = 0; k < core::kSensorHintLines; ++k) {
+        const int y = core::shoot_hint_y() + k * core::kCalibrationHintH;
+        c.text_centered(p.x1 + 16, y, p.x2 - 16, y + core::kCalibrationHintH,
+                        core::tr(kSensorHint.at(static_cast<std::size_t>(k))), kText, th.text_dim);
+    }
+    // Без своего потока сырого ввода мыши не различить — кнопка бледная.
+    const bool can = menu.sensor_available();
+    const Rect start = core::calibration_shoot_button();
+    c.fill_round_rect(start, 8, 8, can ? th.button : th.control);
+    c.text_centered(start, core::tr("Экран замера"), kTextBold, can ? th.button_text : th.text_dim);
+    std::string result;
+    core::Rgba color = th.text_dim;
+    if (!can) {
+        result = core::tr("Нет своего сырого ввода мыши: замер — только на Windows");
+    } else if (menu.sensor_flips() == 0) {
+        result = core::tr("Сначала — «Экран замера»");
+    } else if (const std::optional<double> corr = menu.sensor_correction()) {
+        result = core::trf("Монитор: {:.1f} мс · замечено {} из {}", *corr, menu.sensor_seen(),
+                           menu.sensor_flips());
+        color = th.text;
+    } else {
+        result = core::trf("Замечено {} из {} — мало: проверь мышь и яркость", menu.sensor_seen(),
+                           menu.sensor_flips());
+    }
+    const int y = core::sensor_result_y();
+    c.text_centered(p.x1 + 16, y, p.x2 - 16, y + 20, result, kText, color);
+    const Rect r = core::sensor_mouse_row();
+    c.fill_round_rect(r, 8, 8, th.row);
+    c.pair_centered(r.x1 + 12, r.y1, core::sensor_mouse_minus().x1 - 12, r.y2,
+                    core::trf("Мышь: {:.1f} мс", menu.calibration().mouse_ms), kText, th.label,
+                    th.text, core::trf("Мышь: {:.1f} мс", core::kMaxMouseMs));
+    steppers(c, th, core::sensor_mouse_minus(), core::sensor_mouse_plus());
+    for (int k = 0; k < core::kSensorMouseHintLines; ++k) {
+        const int hy = r.y2 + 6 + k * core::kCalibrationHintH;
+        c.text_centered(r.x1, hy, r.x2, hy + core::kCalibrationHintH,
+                        core::tr(kSensorMouseHint.at(static_cast<std::size_t>(k))), kText,
+                        th.text_dim);
+    }
+}
+
 // Вкладка съёмки: инструкция, «Экран съёмки», кадры у вспышек и итог.
 void render_shoot_tab(Canvas& c, const core::Theme& th, const core::Menu& menu) {
     const Rect p = core::calibration_panel();
@@ -290,10 +348,10 @@ void render_calibration(Canvas& c, const core::Theme& th, const core::Menu& menu
     panel_title(c, th, p, 8, "Калибровка оборудования");
     const core::HardwareSet& set = menu.calibration();
     // Вкладки способа (D-89): выбранная — ярче.
-    const bool camera = set.method == core::HardwareMethod::Camera;
-    for (const auto& [i, name] : {std::pair{0, "Ввод чисел"}, std::pair{1, "Съёмка телефоном"}}) {
+    for (const auto& [i, name] : {std::pair{0, "Ввод чисел"}, std::pair{1, "Съёмка телефоном"},
+                                  std::pair{2, "Вторая мышь"}}) {
         const Rect tab = core::calibration_tab(i);
-        const bool on = (i == 1) == camera;
+        const bool on = i == static_cast<int>(set.method);
         c.fill_round_rect(tab, 8, 8, on ? th.button : th.control);
         c.text_centered(tab, core::tr(name), kText, on ? th.button_text : th.text_dim);
     }
@@ -324,8 +382,10 @@ void render_calibration(Canvas& c, const core::Theme& th, const core::Menu& menu
                             y + (k + 1) * core::kCalibrationHintH,
                             core::tr(hint.at(static_cast<std::size_t>(k))), kText, th.text_dim);
     };
-    if (camera) {
+    if (set.method == core::HardwareMethod::Camera) {
         render_shoot_tab(c, th, menu);
+    } else if (set.method == core::HardwareMethod::Sensor) {
+        render_sensor_tab(c, th, menu);
     } else {
         row(core::kCalibrationMonitor, core::trf("Монитор: {:.1f} мс", set.monitor_ms),
             core::trf("Монитор: {:.1f} мс", core::kMaxMonitorMs), kMonitorHint);

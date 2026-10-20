@@ -19,6 +19,7 @@
 #include <format>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -239,6 +240,7 @@ public:
     core::Profile& profile() { return profile_; }
     core::Flow& flow() { return flow_; }
     [[nodiscard]] const core::Menu& menu() const { return menu_; }
+    core::Menu& menu() { return menu_; }
     [[nodiscard]] Nanoseconds now() const { return now_; }
     Screens& screens() { return screens_; }
 
@@ -588,6 +590,75 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         tour.frame();  // уведомление «Набор … записан и выбран»
         tour.wait(core::ms(400));
         tour.shot("settings_hardware_camera");
+        tour.key(core::Key::Escape);
+        // Вторая мышь (D-89, способ 3): без своего сырого ввода — кнопка
+        // бледная; с ним — экран замера: датчик — нажатием его кнопки,
+        // опрос, смены полос с отчётами датчика через 20 мс после показа,
+        // итог — в калибровке, набор записан.
+        for (int i = 0; i < 3 && tour.menu().panel() != core::Panel::None; ++i)
+            tour.key(core::Key::Escape);
+        tour.click(center(core::mini_button(core::MiniButton::Settings)));
+        tour.click(center(core::settings_hardware_calibrate()));
+        tour.click(center(core::calibration_tab(2)));
+        ASSERT_EQ(tour.menu().calibration().method, core::HardwareMethod::Sensor);
+        tour.type("Sensor mouse");
+        tour.shot("calibration_sensor_off");
+        tour.click(center(core::calibration_shoot_button()));
+        ASSERT_EQ(tour.flow().screen(), core::Screen::Menu) << "без сырого ввода — нет замера";
+        tour.menu().set_sensor_available(true);
+        tour.click(center(core::calibration_shoot_button()));
+        ASSERT_EQ(tour.flow().screen(), core::Screen::Sensor);
+        tour.shot("sensor_choose");
+        constexpr std::uint64_t kSensorDevice = 7;
+        const Nanoseconds pressed = tour.now();
+        const core::RawReport press{
+            .time = pressed, .device = kSensorDevice, .dx = 0, .dy = 0, .pressed = true};
+        tour.flow().sensor_reports(std::span(&press, 1));
+        tour.frame();
+        tour.shot("sensor_poll");
+        std::vector<core::RawReport> moves;
+        for (int i = 1; i <= 250; ++i)
+            moves.push_back({.time = pressed + core::ms(static_cast<std::uint64_t>(i)),
+                             .device = kSensorDevice,
+                             .dx = 1,
+                             .dy = 0,
+                             .pressed = false});
+        tour.flow().sensor_reports(moves);
+        tour.frame();
+        tour.shot("sensor_place");
+        tour.key(core::Key::Space);
+        std::size_t reported = 0;
+        for (int i = 0; i < 3'000 && tour.flow().sensor() != nullptr &&
+                        tour.flow().sensor()->step() != core::SensorStep::Done;
+             ++i) {
+            tour.frame(kFrame, false);
+            const core::Sensor& sensor = *tour.flow().sensor();
+            std::vector<core::RawReport> seen;
+            for (; reported < sensor.flips().size() && sensor.flips()[reported].presented;
+                 ++reported)
+                seen.push_back(
+                    {.time = sensor.flips()[reported].presented.value_or(0) + core::ms(20),
+                     .device = kSensorDevice,
+                     .dx = 1,
+                     .dy = 0,
+                     .pressed = false});
+            tour.flow().sensor_reports(seen);
+            if (reported == 30 && seen.size() == 1) {
+                tour.frame();
+                tour.shot("sensor_flips");
+            }
+        }
+        ASSERT_EQ(tour.flow().sensor()->step(), core::SensorStep::Done);
+        tour.frame();
+        tour.shot("sensor_done");
+        tour.key(core::Key::Escape);
+        ASSERT_EQ(tour.flow().screen(), core::Screen::Menu);
+        ASSERT_TRUE(tour.menu().sensor_correction().has_value());
+        for (int i = 0; i < 3; ++i)
+            tour.click(center(core::sensor_mouse_plus()));
+        tour.shot("calibration_sensor");
+        tour.click(center(core::calibration_button(core::CalibrationButton::Save)));
+        ASSERT_EQ(tour.menu().panel(), core::Panel::Settings);
         tour.key(core::Key::Escape);
 
         // Свой сценарий с четырьмя кнопками (D-55): подсказка — четыре
