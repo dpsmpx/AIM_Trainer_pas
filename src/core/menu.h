@@ -4,7 +4,8 @@
 // выбор щелчком, замер — щелчком по выбранной строке или плашке (D-70),
 // «✎» — редактор
 // сценария: имя и все опции замера (конструктор, D-37), сохранить, новым
-// или удалить; кнопки внизу и панели поверх меню, туториал первого
+// или удалить; «★» и рекорд на плашке — страница сценария (D-90); кнопки
+// внизу и панели поверх меню, туториал первого
 // запуска, переключатель эффектов — щелчок по пустому месту и строка
 // настроек (D-47), редактор темы (D-51). Геометрия — core/layout.h.
 //
@@ -30,13 +31,13 @@ enum class Panel : std::uint8_t {
     None,
     Help,
     Settings,
-    Records,
+    Scenario,  ///< страница сценария: рекорд, лучшие замеры, его замеры (D-90)
     Achievements,
     History,
     Profiles,
     Constructor,  ///< редактор сценария: имя и конструктор опций (D-37, D-65)
     ThemeEditor,  ///< редактор темы (D-51)
-    Calibration,  ///< калибровка оборудования: ввод чисел (D-89)
+    Calibration,  ///< калибровка оборудования: ввод чисел и съёмка (D-89)
 };
 
 /// Записать профиль: изменились настройки, тема, туториал, сценарии.
@@ -70,8 +71,8 @@ struct SaveHardware {
 /// «Экран съёмки» в калибровке (D-89, способ 2): программа открывает его в
 /// Flow; по возврату — set_shots.
 struct StartShoot {};
-/// Реплей лучшего замера набора параметров — щелчок по строке «Рекордов
-/// сценариев» (D-39); есть ли он — знает программа.
+/// Реплей лучшего замера набора параметров — «▶» на странице сценария или
+/// щелчок по набору в «Истории» (D-39, D-90); есть ли он — знает программа.
 struct PlayReplay {
     MeasureOptions options;
 };
@@ -166,9 +167,15 @@ public:
     [[nodiscard]] int tutorial_step() const { return tutorial_step_; }
     /// Справка: первая видимая строка (0…kHelpMaxScroll).
     [[nodiscard]] int help_scroll() const { return help_scroll_; }
-    /// «Рекорды наборов» и «История»: первый видимый набор и замер, свежие
-    /// сверху; листаются, как справка.
-    [[nodiscard]] int records_scroll() const { return records_scroll_; }
+    /// Страница сценария (D-90): какой сценарий — номер в списке; первый
+    /// видимый его замер, свежие сверху.
+    [[nodiscard]] int page_scenario() const { return page_; }
+    [[nodiscard]] int page_scroll() const { return page_scroll_; }
+    /// «История»: вкладка «Все наборы» (D-90) — наборы параметров с рекордом
+    /// и средним вместо замеров.
+    [[nodiscard]] bool history_sets() const { return history_sets_; }
+    /// «История»: первый видимый замер или набор, свежие сверху; листаются,
+    /// как справка.
     [[nodiscard]] int history_scroll() const { return history_scroll_; }
     [[nodiscard]] int profile_number() const { return profile_number_; }
     [[nodiscard]] Nanoseconds entered_at() const { return entered_at_; }
@@ -183,7 +190,10 @@ private:
     void key_calibration(Key key);
     void save_hardware();
     void click_help(Vec2 p);
-    void click_records(Vec2 p);
+    void click_history(Vec2 p);
+    void click_page(Vec2 p);
+    /// Страница сценария index (D-90): он же выбран.
+    void open_page(int index);
     void click_theme_editor(Vec2 p);
     /// Канал channel цвета — по месту x на его ползунке.
     void set_channel_at(int channel, double x);
@@ -209,8 +219,11 @@ private:
     void select(int index);
     [[nodiscard]] int list_rows() const;
     void scroll_help(int lines);
-    /// Листать открытый список — «Рекорды» или «Историю» — на rows.
+    /// Листать открытый список — страницу сценария или «Историю» — на rows.
     void scroll_list(int rows);
+    /// Строк открытого списка на экран: страница — kPageRows, «История» —
+    /// kHistoryRows.
+    [[nodiscard]] int list_page() const;
     /// Прокрутка по высоте курсора на полосе: верх — начало, низ — конец.
     void scroll_help_to(double y);
     /// Начать выбранный сценарий: он же — сценарий профиля; «Новый
@@ -234,7 +247,9 @@ private:
     std::vector<int> shot_frames_;                     // и кадров на видео
     bool delete_asked_ = false;
     int help_scroll_ = 0;
-    int records_scroll_ = 0;
+    int page_ = 0;  // страница сценария: номер в списке (D-90)
+    int page_scroll_ = 0;
+    bool history_sets_ = false;  // «История»: вкладка «Все наборы»
     int history_scroll_ = 0;
     bool dragging_help_ = false;  // ЛКМ нажата на полосе и ещё не отпущена
     ThemeEditor editor_;

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Обход экранов C++-версии (D-27, D-43): с чистой папки игрока — туториал,
 # каждый пункт меню, каждая панель, справка до конца, конструктор, каждый
-# набор (отсчёт, замер, итог), реплей с итога и из «Рекордов наборов», меню
+# набор (отсчёт, замер, итог), реплей с итога и со страницы сценария, меню
 # без эффектов — снимок каждого в КАТАЛОГ.
 # Программа идёт с --text-check: надписи, которые не поместились в свой
 # прямоугольник, — в конце, из журнала программы.
@@ -53,7 +53,7 @@ done
 
 # Кнопки внизу: середина кнопки — 55 + i·100, 577.
 i=0
-for name in help settings records achievements history profiles; do
+for name in help settings achievements history profiles; do
     gui click $(( 55 + i * 100 )) 577
     sleep 0.4
     shot "03_panel_$name"
@@ -130,13 +130,17 @@ for i in 0 1 2 3 4 5 6; do
     sleep 1.0
 done
 
-# Реплей рекорда — первая строка «Рекордов наборов».
-gui click 255 577
+# Страница «Классики» — «★» во второй строке списка (core/layout.h,
+# menu_row_page), реплей рекорда с неё — «▶ Реплей рекорда» (page_replay),
+# Esc — назад на страницу, Esc — в меню (D-90).
+gui click 708 66
 sleep 0.4
-shot 06_records_after
-gui click 400 133
+shot 06_page_after
+gui click 670 143
 sleep 2
 shot 06_replay
+gui key Escape
+sleep 0.3
 gui key Escape
 sleep 0.3
 

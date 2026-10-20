@@ -177,14 +177,11 @@ TEST_F(MenuTest, EmptySpaceTogglesEffectsRightClickDoesNothing) {
 }
 
 TEST_F(MenuTest, InformationPanelsCloseOnAnyClick) {
-    for (const auto& [button, panel] : {std::pair{MiniButton::Records, Panel::Records},
-                                        std::pair{MiniButton::Achievements, Panel::Achievements}}) {
-        menu_.click(click_at(center(mini_button(button))));
-        EXPECT_EQ(menu_.panel(), panel);
-        // Щелчок по кнопке набора под панелью только закрывает её.
-        EXPECT_EQ(menu_.click(click_at(center(menu_row(0, kLater)))), std::nullopt);
-        EXPECT_EQ(menu_.panel(), Panel::None);
-    }
+    menu_.click(click_at(center(mini_button(MiniButton::Achievements))));
+    EXPECT_EQ(menu_.panel(), Panel::Achievements);
+    // Щелчок по кнопке набора под панелью только закрывает её.
+    EXPECT_EQ(menu_.click(click_at(center(menu_row(0, kLater)))), std::nullopt);
+    EXPECT_EQ(menu_.panel(), Panel::None);
 }
 
 // Строка «Новый сценарий» — последняя в списке (D-65).
@@ -435,33 +432,81 @@ TEST_F(MenuTest, EscapeClosesEditorWithoutSaving) {
     EXPECT_TRUE(menu_.take_requests().empty());
 }
 
-TEST_F(MenuTest, RecordsRowAsksForItsReplay) {
-    // Два набора в истории: свежий — сверху (D-38).
+TEST_F(MenuTest, HistorySetsRowAsksForItsReplay) {
+    // «История» → «Все наборы» (D-90): два набора, свежий — сверху (D-38).
     RunRecord classic;
     classic.summary.options = preset_options(1, {});
     classic.summary.score = 100;
     RunRecord flick = classic;
     flick.summary.options = preset_options(4, {});
     profile_.runs = {classic, flick};
-    menu_.click(click_at(center(mini_button(MiniButton::Records))));
-    ASSERT_EQ(menu_.panel(), Panel::Records);
+    menu_.click(click_at(center(mini_button(MiniButton::History))));
+    ASSERT_EQ(menu_.panel(), Panel::History);
+    EXPECT_FALSE(menu_.history_sets()) << "открыта — на замерах";
     menu_.take_requests();
-    menu_.click(click_at(center(records_row(1))));
+    menu_.click(click_at(center(history_row(1))));
+    EXPECT_TRUE(menu_.take_requests().empty()) << "строка замера реплея не просит";
+    menu_.click(click_at(center(history_tab(1))));
+    ASSERT_TRUE(menu_.history_sets());
+    menu_.click(click_at(center(history_row(1))));
     const std::vector<MenuRequest> requests = menu_.take_requests();
     ASSERT_EQ(requests.size(), 1U);
     const auto* play = std::get_if<PlayReplay>(&requests.front());
     ASSERT_NE(play, nullptr);
     EXPECT_EQ(play->options, classic.summary.options) << "вторая строка — набор постарше";
-    EXPECT_EQ(menu_.panel(), Panel::Records) << "реплей просит программу, панель открыта";
-    // Строки без набора — мимо: панель закрывается, реплея не просит.
-    menu_.click(click_at(center(records_row(2))));
+    EXPECT_EQ(menu_.panel(), Panel::History) << "реплей просит программу, панель открыта";
+    // Строка без набора — ничего; вне панели — закрыть.
+    menu_.click(click_at(center(history_row(2))));
     EXPECT_TRUE(menu_.take_requests().empty());
+    EXPECT_EQ(menu_.panel(), Panel::History);
+    menu_.click(click_at({5, 5}));
     EXPECT_EQ(menu_.panel(), Panel::None);
+    menu_.click(click_at(center(mini_button(MiniButton::History))));
+    EXPECT_FALSE(menu_.history_sets()) << "открыта заново — с замеров";
 }
 
-TEST_F(MenuTest, RecordsAndHistoryScrollLikeHelp) {
-    // 12 наборов «Классики» разного размера цели: на панели — 10, остальные
-    // листаются (D-38, D-39); 12 замеров в «Истории» — видно 8.
+TEST_F(MenuTest, ScenarioPageFromStarAndPlateRecord) {
+    // Страница сценария (D-90): «★» в строке — его страница, он и выбран;
+    // «▶» — реплей рекорда, если рекорд есть; Esc — в меню.
+    EXPECT_EQ(menu_.click(click_at(center(menu_row_page(1, kLater)))), std::nullopt);
+    ASSERT_EQ(menu_.panel(), Panel::Scenario);
+    EXPECT_EQ(menu_.page_scenario(), 1);
+    EXPECT_EQ(menu_.selected(), 1);
+    menu_.take_requests();
+    menu_.click(click_at(center(page_replay())));
+    EXPECT_TRUE(menu_.take_requests().empty()) << "замеров нет — рекорда нет";
+    menu_.key({.key = Key::Escape, .time = kLater});
+    EXPECT_EQ(menu_.panel(), Panel::None);
+    EXPECT_FALSE(menu_.quit_asked());
+
+    RunRecord classic;
+    classic.summary.options = profile_.scenarios[1].options;
+    classic.summary.score = 100;
+    profile_.runs = {classic};
+    // Рекорд на плашке — страница выбранного; мимо него плашка — замер.
+    EXPECT_EQ(menu_.click(click_at(center(plate_record()))), std::nullopt);
+    ASSERT_EQ(menu_.panel(), Panel::Scenario);
+    EXPECT_EQ(menu_.page_scenario(), 1);
+    menu_.click(click_at(center(page_replay())));
+    const std::vector<MenuRequest> requests = menu_.take_requests();
+    ASSERT_EQ(requests.size(), 1U);
+    const auto* play = std::get_if<PlayReplay>(&requests.front());
+    ASSERT_NE(play, nullptr);
+    EXPECT_EQ(play->options, profile_.scenarios[1].options);
+    // Щелчок по панели — ничего; вне неё — в меню, сценарий под ней не
+    // запускается.
+    EXPECT_EQ(menu_.click(click_at(center(menu_row(1, kLater)))), std::nullopt);
+    EXPECT_EQ(menu_.panel(), Panel::Scenario);
+    EXPECT_EQ(menu_.click(click_at({5, 5})), std::nullopt);
+    EXPECT_EQ(menu_.panel(), Panel::None);
+    EXPECT_EQ(menu_.click(click_at({kPlate.x1 + 20.0, kPlate.y1 + 20.0})),
+              profile_.scenarios[1].options);
+}
+
+TEST_F(MenuTest, PageSetsAndHistoryScrollLikeHelp) {
+    // 12 наборов «Классики» разного размера цели: в «Всех наборах» — 8,
+    // остальные листаются (D-38, D-39, D-90); 12 замеров в «Истории» —
+    // видно 8; 14 замеров сценария на его странице — видно 12.
     for (int i = 0; i < 12; ++i) {
         RunRecord r;
         r.summary.options = preset_options(1, {.target_size = 20 + 2 * i});
@@ -469,27 +514,44 @@ TEST_F(MenuTest, RecordsAndHistoryScrollLikeHelp) {
     }
     const std::vector<ComboStats> all = all_combo_stats(profile_.runs, 50);
     ASSERT_EQ(all.size(), 12U);
-    menu_.click(click_at(center(mini_button(MiniButton::Records))));
-    ASSERT_EQ(menu_.panel(), Panel::Records);
+    menu_.click(click_at(center(mini_button(MiniButton::History))));
+    menu_.click(click_at(center(history_tab(1))));
+    ASSERT_TRUE(menu_.history_sets());
     menu_.key({.key = Key::PageDown, .time = kLater});
-    EXPECT_EQ(menu_.records_scroll(), 2) << "до последнего набора, не дальше";
+    EXPECT_EQ(menu_.history_scroll(), 12 - kHistoryRows) << "до последнего набора, не дальше";
     menu_.wheel({.y = 1, .time = kLater});  // от себя — к свежим
-    EXPECT_EQ(menu_.records_scroll(), 1);
+    EXPECT_EQ(menu_.history_scroll(), 12 - kHistoryRows - 1);
     menu_.key({.key = Key::Down, .time = kLater});
-    menu_.key({.key = Key::Down, .time = kLater});
-    EXPECT_EQ(menu_.records_scroll(), 2);
     menu_.take_requests();
-    menu_.click(click_at(center(records_row(0))));
+    menu_.click(click_at(center(history_row(0))));
     const std::vector<MenuRequest> requests = menu_.take_requests();
     ASSERT_EQ(requests.size(), 1U);
     const auto* play = std::get_if<PlayReplay>(&requests.front());
     ASSERT_NE(play, nullptr);
-    EXPECT_EQ(play->options, all.at(2).options) << "первая видимая строка — третий набор";
-    menu_.key({.key = Key::Escape, .time = kLater});
-    menu_.click(click_at(center(mini_button(MiniButton::Records))));
-    EXPECT_EQ(menu_.records_scroll(), 0) << "открыта заново — со свежих";
+    EXPECT_EQ(play->options, all.at(12 - kHistoryRows).options)
+        << "первая видимая строка — набор после пролистанных";
+    menu_.click(click_at(center(history_tab(0))));
+    EXPECT_EQ(menu_.history_scroll(), 0) << "другая вкладка — со свежих";
     menu_.key({.key = Key::Escape, .time = kLater});
 
+    profile_.runs.clear();
+    for (int i = 0; i < 14; ++i) {
+        RunRecord r;
+        r.summary.options = profile_.scenarios[1].options;
+        profile_.runs.push_back(r);
+    }
+    menu_.click(click_at(center(menu_row_page(1, kLater))));
+    ASSERT_EQ(menu_.panel(), Panel::Scenario);
+    menu_.key({.key = Key::PageDown, .time = kLater});
+    EXPECT_EQ(menu_.page_scroll(), 14 - kPageRows);
+    menu_.wheel({.y = 1, .time = kLater});
+    EXPECT_EQ(menu_.page_scroll(), 14 - kPageRows - 1);
+    menu_.key({.key = Key::PageUp, .time = kLater});
+    EXPECT_EQ(menu_.page_scroll(), 0);
+    EXPECT_EQ(menu_.panel(), Panel::Scenario) << "клавиши листают, а не закрывают";
+    menu_.key({.key = Key::Escape, .time = kLater});
+
+    profile_.runs.resize(12);
     menu_.click(click_at(center(mini_button(MiniButton::History))));
     ASSERT_EQ(menu_.panel(), Panel::History);
     menu_.key({.key = Key::PageDown, .time = kLater});
@@ -923,7 +985,7 @@ TEST(Layout, MiniButtonsAreTheDrawnRectangles) {
     EXPECT_EQ(help.x2, 100);
     EXPECT_EQ(help.y1, kH - 35);
     EXPECT_EQ(help.y2, kH - 10);
-    EXPECT_EQ(mini_button(MiniButton::Profile).x1, 510);
+    EXPECT_EQ(mini_button(MiniButton::Profile).x1, 410) << "«Рекордов» нет (D-90)";
     EXPECT_FALSE(help.contains({103, 570})) << "у образца попадание шло до 105";
 }
 

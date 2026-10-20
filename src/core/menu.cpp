@@ -337,18 +337,13 @@ std::optional<MeasureOptions> Menu::click(const ClickInput& click) {
     }
     switch (panel_) {
         case Panel::Help: click_help(p); return std::nullopt;
-        case Panel::Records: click_records(p); return std::nullopt;
+        case Panel::Scenario: click_page(p); return std::nullopt;
         case Panel::Achievements:
             // Любой щелчок закрывает и дальше не идёт: набор под панелью не
             // выбирается.
             panel_ = Panel::None;
             return std::nullopt;
-        case Panel::History:
-            if (history_export().contains(p))
-                requests_.emplace_back(ExportHistory{});
-            else if (!history_panel().contains(p))
-                panel_ = Panel::None;
-            return std::nullopt;
+        case Panel::History: click_history(p); return std::nullopt;
         case Panel::Profiles:
             for (int n = 1; n <= kProfileCount; ++n) {
                 if (profile_row(n).contains(p)) {
@@ -364,10 +359,9 @@ std::optional<MeasureOptions> Menu::click(const ClickInput& click) {
         case Panel::Calibration: click_calibration(p); return std::nullopt;
         case Panel::None: break;
     }
-    constexpr std::array<std::pair<MiniButton, Panel>, 6> kOpens{{
+    constexpr std::array<std::pair<MiniButton, Panel>, 5> kOpens{{
         {MiniButton::Help, Panel::Help},
         {MiniButton::Settings, Panel::Settings},
-        {MiniButton::Records, Panel::Records},
         {MiniButton::Achievements, Panel::Achievements},
         {MiniButton::History, Panel::History},
         {MiniButton::Profile, Panel::Profiles},
@@ -375,15 +369,21 @@ std::optional<MeasureOptions> Menu::click(const ClickInput& click) {
     for (const auto& [button, panel] : kOpens) {
         if (mini_button(button).contains(p)) {
             panel_ = panel;
-            // Открытая заново — с начала: справка — сверху, списки — со
-            // свежих.
+            // Открытая заново — с начала: справка — сверху, «История» — с
+            // замеров, свежих.
             help_scroll_ = 0;
-            records_scroll_ = 0;
+            history_sets_ = false;
             history_scroll_ = 0;
             return std::nullopt;
         }
     }
     if (auto started = click_list(click)) return *started;
+    // Рекорд на плашке — страница сценария (D-90); у «Нового сценария»
+    // рекорда нет.
+    if (selected() < static_cast<int>(profile_.scenarios.size()) && plate_record().contains(p)) {
+        open_page(selected());
+        return std::nullopt;
+    }
     if (kPlate.contains(p)) return start_selected();
     // Щелчок по пустому месту — эффекты меню вкл./выкл., как строка
     // настроек (D-47).
@@ -400,9 +400,13 @@ std::optional<std::optional<MeasureOptions>> Menu::click_list(const ClickInput& 
     for (int i = 0; i < rows; ++i) {
         if (!menu_row(i, since).contains(p)) continue;
         const int at = list_scroll_ + i;
-        // «✎» — редактор сценария сразу (D-65); строка: невыбранная —
-        // выбрать, выбранная — замер, у «Нового сценария» — его редактор
-        // (D-70).
+        // «✎» — редактор сценария сразу (D-65), «★» — его страница (D-90);
+        // строка: невыбранная — выбрать, выбранная — замер, у «Нового
+        // сценария» — его редактор (D-70).
+        if (at < scenarios && menu_row_page(i, since).contains(p)) {
+            open_page(at);
+            return std::optional<MeasureOptions>{};
+        }
         if (at < scenarios && menu_row_edit(i, since).contains(p)) {
             select(at);
             open_editor(at);
@@ -429,14 +433,22 @@ void Menu::scroll_help(int lines) {
 }
 
 void Menu::scroll_list(int rows) {
-    if (panel_ == Panel::Records) {
-        const auto sets =
-            static_cast<int>(all_combo_stats(profile_.runs, profile_.settings.average_runs).size());
-        records_scroll_ = std::clamp(records_scroll_ + rows, 0, std::max(0, sets - kRecordsRows));
+    if (panel_ == Panel::Scenario) {
+        const auto runs = static_cast<int>(
+            combo_runs(profile_.runs,
+                       profile_.scenarios.at(static_cast<std::size_t>(page_)).options)
+                .size());
+        page_scroll_ = std::clamp(page_scroll_ + rows, 0, std::max(0, runs - kPageRows));
     } else if (panel_ == Panel::History) {
-        const auto runs = static_cast<int>(profile_.runs.size());
-        history_scroll_ = std::clamp(history_scroll_ + rows, 0, std::max(0, runs - kHistoryRows));
+        const auto total = static_cast<int>(
+            history_sets_ ? all_combo_stats(profile_.runs, profile_.settings.average_runs).size()
+                          : profile_.runs.size());
+        history_scroll_ = std::clamp(history_scroll_ + rows, 0, std::max(0, total - kHistoryRows));
     }
+}
+
+int Menu::list_page() const {
+    return panel_ == Panel::Scenario ? kPageRows : kHistoryRows;
 }
 
 std::optional<MeasureOptions> Menu::click_constructor(Vec2 p) {
@@ -476,20 +488,52 @@ std::optional<MeasureOptions> Menu::click_constructor(Vec2 p) {
     return std::nullopt;
 }
 
-void Menu::click_records(Vec2 p) {
-    // Строки — как на панели: наборы истории, свежие сверху (core/records.h).
-    const std::vector<ComboStats> all =
-        all_combo_stats(profile_.runs, profile_.settings.average_runs);
-    const int rows = std::min(kRecordsRows, static_cast<int>(all.size()) - records_scroll_);
-    for (int i = 0; i < rows; ++i) {
-        if (records_row(i).contains(p)) {
-            const int at = records_scroll_ + i;
-            requests_.emplace_back(PlayReplay{all.at(static_cast<std::size_t>(at)).options});
+void Menu::open_page(int index) {
+    select(index);
+    page_ = index;
+    page_scroll_ = 0;
+    panel_ = Panel::Scenario;
+}
+
+void Menu::click_page(Vec2 p) {
+    // «▶» — реплей рекорда сценария: есть ли он, знает программа (D-39).
+    const MeasureOptions& options = profile_.scenarios.at(static_cast<std::size_t>(page_)).options;
+    if (page_replay().contains(p)) {
+        if (combo_stats(profile_.runs, options, profile_.settings.average_runs).best)
+            requests_.emplace_back(PlayReplay{options});
+        return;
+    }
+    // Мимо панели — в меню; сценарий под панелью не выбирается.
+    if (!page_panel().contains(p)) panel_ = Panel::None;
+}
+
+void Menu::click_history(Vec2 p) {
+    for (int tab = 0; tab < 2; ++tab) {
+        if (history_tab(tab).contains(p)) {
+            history_sets_ = tab == 1;
+            history_scroll_ = 0;
             return;
         }
     }
-    // Мимо строк — закрыть; набор под панелью не выбирается.
-    panel_ = Panel::None;
+    if (history_export().contains(p)) {
+        requests_.emplace_back(ExportHistory{});
+        return;
+    }
+    // «Все наборы» (D-90): строка — реплей рекорда набора, как прежде в
+    // «Рекордах»; наборы — свежие сверху (core/records.h).
+    if (history_sets_) {
+        const std::vector<ComboStats> all =
+            all_combo_stats(profile_.runs, profile_.settings.average_runs);
+        const int rows = std::min(kHistoryRows, static_cast<int>(all.size()) - history_scroll_);
+        for (int i = 0; i < rows; ++i) {
+            if (history_row(i).contains(p)) {
+                const int at = history_scroll_ + i;
+                requests_.emplace_back(PlayReplay{all.at(static_cast<std::size_t>(at)).options});
+                return;
+            }
+        }
+    }
+    if (!history_panel().contains(p)) panel_ = Panel::None;
 }
 
 void Menu::scroll_help_to(double y) {
@@ -593,8 +637,8 @@ void Menu::wheel(const WheelInput& wheel) {
         wheel_theme_editor(notches);
         return;
     }
-    // Списки — по набору и замеру на щелчок колёсика.
-    if (panel_ == Panel::Records || panel_ == Panel::History) {
+    // Списки — по замеру и набору на щелчок колёсика.
+    if (panel_ == Panel::Scenario || panel_ == Panel::History) {
         scroll_list(-notches);
         return;
     }
@@ -688,8 +732,8 @@ void Menu::key(const KeyInput& key) {
             case Key::Backspace: break;
         }
     }
-    if ((panel_ == Panel::Records || panel_ == Panel::History) && !tutorial_) {
-        const int page = panel_ == Panel::Records ? kRecordsRows : kHistoryRows;
+    if ((panel_ == Panel::Scenario || panel_ == Panel::History) && !tutorial_) {
+        const int page = list_page();
         switch (key.key) {
             case Key::Up: scroll_list(-1); return;
             case Key::Down: scroll_list(1); return;
@@ -710,7 +754,7 @@ void Menu::key(const KeyInput& key) {
         if (key.key == Key::Enter || key.key == Key::Escape) quit_asked_ = false;
         return;
     }
-    // Список сценариев листается, как «Рекорды» (D-65).
+    // Список сценариев листается, как «История» (D-65).
     if (panel_ == Panel::None && !tutorial_) {
         switch (key.key) {
             case Key::Up: scroll_menu(-1); return;

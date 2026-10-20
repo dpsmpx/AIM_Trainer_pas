@@ -23,6 +23,15 @@ Rect menu_row_edit(int i, Nanoseconds since_enter) {
     return {r.x2 - 28, r.y1, r.x2, r.y2};
 }
 
+Rect menu_row_page(int i, Nanoseconds since_enter) {
+    const Rect r = menu_row(i, since_enter);
+    return {r.x2 - 56, r.y1, r.x2 - 28, r.y2};
+}
+
+Rect plate_record() {
+    return {kPlate.x1 + 30, kPlate.y2 - 58, kPlate.x2 - 30, kPlate.y2 - 34};
+}
+
 Rect menu_track() {
     const int y2 = kButtonsY + kMenuRows * (kButtonH + kButtonGap) - kButtonGap;
     return {kButtonsX + kButtonW + 3, kButtonsY, kButtonsX + kButtonW + 9, y2};
@@ -303,21 +312,32 @@ Rect theme_editor_cancel() {
     return {cx + 12, p.y2 - 50, cx + 200, p.y2 - 18};
 }
 
-Rect records_panel() {
-    const int x = (kW - kRecordsW) / 2;
-    const int y = (kH - kRecordsH) / 2;
-    return {x, y, x + kRecordsW, y + kRecordsH};
+Rect page_panel() {
+    const int x = (kW - kPageW) / 2;
+    const int y = (kH - kPageH) / 2;
+    return {x, y, x + kPageW, y + kPageH};
 }
 
-Rect records_row(int i) {
-    const Rect p = records_panel();
-    const int y = p.y1 + 50 + i * 46;
-    return {p.x1 + 12, y, p.x2 - 12, y + 42};
+Rect page_replay() {
+    const Rect p = page_panel();
+    return {p.x2 - 200, p.y1 + 98, p.x2 - 20, p.y1 + 128};
 }
 
-Rect records_track() {
-    const Rect first = records_row(0);
-    const Rect last = records_row(kRecordsRows - 1);
+Rect page_best_row(int i) {
+    const Rect p = page_panel();
+    const int y = p.y1 + 176 + i * 30;
+    return {p.x1 + 16, y, p.x1 + 256, y + 26};
+}
+
+Rect page_run_row(int i) {
+    const Rect p = page_panel();
+    const int y = p.y1 + 176 + i * 25;
+    return {p.x1 + 272, y, p.x2 - 24, y + 23};
+}
+
+Rect page_track() {
+    const Rect first = page_run_row(0);
+    const Rect last = page_run_row(kPageRows - 1);
     return {first.x2 + 3, first.y1, first.x2 + 9, last.y2};
 }
 
@@ -337,6 +357,14 @@ Rect history_panel() {
     const int x = (kW - kHistoryW) / 2;
     const int y = (kH - kHistoryH) / 2;
     return {x, y, x + kHistoryW, y + kHistoryH};
+}
+
+Rect history_tab(int i) {
+    const Rect p = history_panel();
+    constexpr int kTab = 220;
+    constexpr int kGap = 12;
+    const int x = p.x1 + (kHistoryW - 2 * kTab - kGap) / 2 + i * (kTab + kGap);
+    return {x, p.y1 + 42, x + kTab, p.y1 + 64};
 }
 
 Rect history_export() {

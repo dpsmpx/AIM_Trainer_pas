@@ -192,16 +192,19 @@ void render_list(Canvas& c, const core::Theme& theme, const core::Menu& menu,
             c.fill_round_rect(b, 8, 8, with_alpha(button, base));
             c.stroke_round_rect(b, 8, 8, {.color = with_alpha(theme.text, entry), .width = 2});
         }
-        // Имя — посередине строки, длинное — с «…»: справа — место «✎».
+        // Имя — посередине строки, длинное — с «…»: справа — место «★» и
+        // «✎».
         const std::string name =
             add ? core::trf("+ {}", core::tr("Новый сценарий"))
-                : fit_text(c, core::scenario_title(*s), core::kButtonW - 64, kTextBold);
+                : fit_text(c, core::scenario_title(*s), core::kButtonW - 120, kTextBold);
         const int tw = c.text_width(name, kTextBold);
         c.text(b.x1 + (core::kButtonW - tw) / 2, b.y1 + (core::kButtonH - 16) / 2, name, kTextBold,
                with_alpha(theme.text, entry));
-        if (!add)
-            c.text_centered(core::menu_row_edit(i, since), "✎", kText,
-                            with_alpha(theme.text, chosen ? entry : entry / 2));
+        if (!add) {
+            const core::Rgba icon = with_alpha(theme.text, chosen ? entry : entry / 2);
+            c.text_centered(core::menu_row_page(i, since), "★", kText, icon);
+            c.text_centered(core::menu_row_edit(i, since), "✎", kText, icon);
+        }
     }
     list_bar(c, theme, core::menu_track(), first, core::kMenuRows, scenarios + 1);
 }
@@ -293,10 +296,10 @@ void render_bottom(Canvas& c, const core::Theme& theme, const core::Profile& pro
                         stats.at(static_cast<std::size_t>(i)), kText, theme.label, theme.text);
 
     // Кнопки внизу (DrawMiniButton).
-    const std::array<std::string, 6> labels{
+    const std::array<std::string, 5> labels{
         std::string(core::tr("Справка")), std::string(core::tr("Настройки")),
-        std::string(core::tr("Рекорды")), std::string(core::tr("Награды")),
-        std::string(core::tr("История")), core::trf("Профиль {}", profile_number)};
+        std::string(core::tr("Награды")), std::string(core::tr("История")),
+        core::trf("Профиль {}", profile_number)};
     for (std::size_t i = 0; i < core::kMiniButtons.size(); ++i) {
         const Rect b = core::mini_button(core::kMiniButtons.at(i));
         c.stroke_round_rect(b, 10, 10, {.color = faded(theme.text, 0.8)});
@@ -381,7 +384,7 @@ void MenuView::render_particles(Canvas& c, const core::Theme& theme, const core:
 }
 
 void MenuView::render_plate(Canvas& c, const core::Theme& theme, std::string_view title, int kind,
-                            core::Vec2 mouse) const {
+                            std::string_view record, core::Vec2 mouse) const {
     const Rect& plate = core::kPlate;
     const int x = plate.x1;
     const int y = plate.y1;
@@ -406,6 +409,14 @@ void MenuView::render_plate(Canvas& c, const core::Theme& theme, std::string_vie
 
     render_preview(c, theme, kind, x + w / 2, y + h / 2 + 12, static_cast<long long>(anim_ms_));
 
+    // Рекорд — щелчок открывает страницу сценария (D-90); под курсором —
+    // плотнее.
+    if (!record.empty()) {
+        const Rect r = core::plate_record();
+        c.fill_round_rect(r, 8, 8, faded(theme.row, r.contains(mouse) ? 1.0 : 0.6));
+        c.text_centered(r, fit_text(c, record, r.x2 - r.x1 - 12), kText, theme.gold);
+    }
+
     const std::string_view hint = core::tr("Кликни для старта");
     c.text(x + (w - c.text_width(hint, kText)) / 2, y + h - 24, hint, kText, theme.text);
 }
@@ -422,7 +433,17 @@ void MenuView::render(Canvas& c, Toasts& toasts, const core::Theme& theme, const
         selected < static_cast<int>(profile.scenarios.size())
             ? core::scenario_title(profile.scenarios.at(static_cast<std::size_t>(selected)))
             : std::string(core::tr("Новый сценарий"));
-    render_plate(c, theme, title, core::preset_like(options), mouse);
+    // Рекорд выбранного сценария на плашке (D-90); у «Нового сценария» — нет.
+    std::string record;
+    if (selected < static_cast<int>(profile.scenarios.size())) {
+        const core::ComboStats st =
+            core::combo_stats(profile.runs, options, profile.settings.average_runs);
+        record = st.best ? core::trf("★ Рекорд: {}",
+                                     primary_text(options, core::primary_value(
+                                                               profile.runs.at(*st.best).summary)))
+                         : std::string(core::tr("★ Рекорда пока нет"));
+    }
+    render_plate(c, theme, title, core::preset_like(options), record, mouse);
     render_list(c, theme, menu, profile, now - std::min(now, menu.entered_at()));
     render_description(c, theme, menu, profile);
     render_graph(c, theme, profile, options);
@@ -433,13 +454,13 @@ void MenuView::render(Canvas& c, Toasts& toasts, const core::Theme& theme, const
         case core::Panel::Settings:
             render_settings(c, theme, profile, files.folder(), files.current_hardware());
             break;
-        case core::Panel::Records:
-            render_records(c, theme, profile, files, menu.records_scroll());
+        case core::Panel::Scenario:
+            render_page(c, theme, profile, files, menu.page_scenario(), menu.page_scroll());
             break;
         case core::Panel::Achievements: render_achievements(c, theme, profile); break;
         case core::Panel::History:
-            render_history(c, theme, profile, core::runs_file_name(menu.profile_number()),
-                           menu.history_scroll());
+            render_history(c, theme, profile, files, core::runs_file_name(menu.profile_number()),
+                           menu.history_sets(), menu.history_scroll());
             break;
         case core::Panel::Profiles: render_profiles(c, theme, menu.profile_number()); break;
         case core::Panel::Constructor: render_editor(c, theme, menu); break;

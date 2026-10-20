@@ -65,6 +65,15 @@ std::vector<ComboStats> all_combo_stats(const std::vector<RunRecord>& runs, int 
 /// кнопкой «любая». Не выбор, нет реакций или нет рекорда — пусто.
 std::optional<double> decision_ms(const std::vector<RunRecord>& runs, const GameSummary& summary);
 
+/// Страница сценария (D-90): замеры набора options — индексы в истории,
+/// свежие первыми.
+std::vector<std::size_t> combo_runs(const std::vector<RunRecord>& runs,
+                                    const MeasureOptions& options);
+/// Лучшие замеры набора — до count годных в рекорд (counts_for_record),
+/// лучший первым; из равных — сыгранный раньше, как у рекорда.
+std::vector<std::size_t> best_runs(const std::vector<RunRecord>& runs,
+                                   const MeasureOptions& options, std::size_t count);
+
 /// Главные меры последних count замеров набора с ними (has_primary), старые
 /// первыми, — график.
 std::vector<double> recent_primary(const std::vector<RunRecord>& runs,

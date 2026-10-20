@@ -50,15 +50,20 @@ Rect menu_row(int i, Nanoseconds since_enter);
 double menu_row_entry(int i, Nanoseconds since_enter);
 /// Значок «✎» у правого края строки i: щелчок — редактор сценария (D-65).
 Rect menu_row_edit(int i, Nanoseconds since_enter);
+/// Значок «★» левее «✎»: щелчок — страница сценария (D-90).
+Rect menu_row_page(int i, Nanoseconds since_enter);
+/// Рекорд выбранного сценария на плашке-превью: щелчок — его страница
+/// (D-90); мимо него плашка — замер.
+Rect plate_record();
 /// Полоса прокрутки списка — справа от строк.
 Rect menu_track();
 
-/// Кнопки внизу меню: Справка, Настройки, Рекорды, Награды, История,
-/// Профиль.
-enum class MiniButton : unsigned char { Help, Settings, Records, Achievements, History, Profile };
-inline constexpr std::array<MiniButton, 6> kMiniButtons{
-    MiniButton::Help,         MiniButton::Settings, MiniButton::Records,
-    MiniButton::Achievements, MiniButton::History,  MiniButton::Profile};
+/// Кнопки внизу меню: Справка, Настройки, Награды, История, Профиль;
+/// рекорды — на странице сценария (D-90).
+enum class MiniButton : unsigned char { Help, Settings, Achievements, History, Profile };
+inline constexpr std::array<MiniButton, 5> kMiniButtons{MiniButton::Help, MiniButton::Settings,
+                                                        MiniButton::Achievements,
+                                                        MiniButton::History, MiniButton::Profile};
 Rect mini_button(MiniButton b);
 
 // ---- Итог замера (D-46) ----
@@ -200,16 +205,21 @@ Rect theme_editor_reset();
 Rect theme_editor_save();
 Rect theme_editor_cancel();
 
-// ---- Рекорды сценариев: по наборам параметров (D-38, D-65) ----
-inline constexpr int kRecordsW = 760;
-inline constexpr int kRecordsH = 540;
-inline constexpr int kRecordsRows = 10;  ///< строк наборов на панели сразу
-Rect records_panel();
-/// Видимая строка набора параметров i (0…kRecordsRows − 1), свежие сверху:
-/// щелчок — реплей его лучшего замера (D-39). Наборов больше — листаются.
-Rect records_row(int i);
-/// Полоса прокрутки списка — справа от строк.
-Rect records_track();
+// ---- Страница сценария (D-90) ----
+inline constexpr int kPageW = 760;
+inline constexpr int kPageH = 540;
+inline constexpr int kPageBest = 10;  ///< лучших замеров на странице
+inline constexpr int kPageRows = 12;  ///< замеров сценария сразу; больше — листаются
+Rect page_panel();
+/// «▶ Реплей рекорда» — правее рекорда.
+Rect page_replay();
+/// Лучший замер i (0…kPageBest − 1) — левый столбец.
+Rect page_best_row(int i);
+/// Видимый замер сценария i (0…kPageRows − 1), свежие сверху, — правый
+/// столбец.
+Rect page_run_row(int i);
+/// Полоса прокрутки замеров — справа от них.
+Rect page_track();
 
 // ---- История и профили ----
 inline constexpr int kHistoryW = 760;  ///< строка замера Mono с полем — до ~75 знаков (D-43, D-52)
@@ -222,6 +232,9 @@ Rect history_row(int i);
 /// Полоса прокрутки истории — справа от замеров.
 Rect history_track();
 Rect history_export();
+/// Вкладки «Истории»: 0 — замеры, 1 — все наборы параметров с рекордом и
+/// средним (D-90); у наборов строки — те же history_row.
+Rect history_tab(int i);
 inline constexpr int kAchievementsW = 560;
 inline constexpr int kAchievementsH = 470;
 Rect achievements_panel();
