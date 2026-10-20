@@ -119,6 +119,27 @@ void render_preview(Canvas& c, const core::Theme& theme, int kind, int ax, int a
             cross(ax, ay, theme.text);
             break;
         }
+        case 8: {  // 3D: два прохода — противник выходит то из левого, то из
+                   // правого (D-66)
+            c.fill_round_rect(ax - 110, ay - 60, ax + 110, ay + 60, 8, 8, theme.scene_far);
+            c.fill_rect(ax - 110, ay + 34, ax + 110, ay + 60, theme.scene_floor);
+            const long long round = timer / 2400;
+            const int door = round % 2 == 0 ? -1 : 1;
+            const double cycle = timer_mod(2400) / 2400;
+            const double out = cycle < 0.2   ? cycle / 0.2
+                               : cycle < 0.6 ? 1.0
+                               : cycle < 0.8 ? 1.0 - (cycle - 0.6) / 0.2
+                                             : 0.0;
+            // Из-за внешнего края прохода — к его середине.
+            const int ex = ax + door * (80 - round_int(28 * out));
+            c.fill_rect(ex - 7, ay - 6, ex + 7, ay + 38, theme.enemy);
+            c.fill_circle(ex, ay - 12, 6, theme.enemy);
+            c.fill_rect(ax - 110, ay - 60, ax - 70, ay + 60, theme.scene_wall);
+            c.fill_rect(ax - 34, ay - 60, ax + 34, ay + 60, theme.scene_wall);
+            c.fill_rect(ax + 70, ay - 60, ax + 110, ay + 60, theme.scene_wall);
+            cross(ax, ay, theme.text);
+            break;
+        }
         case 6: {  // 3D: противник выходит из-за ящика — по очереди ближнего,
                    // дальнего и среднего (D-61)
             c.fill_round_rect(ax - 110, ay - 60, ax + 110, ay + 60, 8, 8, theme.scene_far);
@@ -407,7 +428,8 @@ void MenuView::render_plate(Canvas& c, const core::Theme& theme, std::string_vie
     const std::string shown = fit_text(c, title, w - 24, kTitleBold);
     c.text(x + (w - c.text_width(shown, kTitleBold)) / 2, y + 14, shown, kTitleBold, theme.text);
 
-    render_preview(c, theme, kind, x + w / 2, y + h / 2 + 12, static_cast<long long>(anim_ms_));
+    // Превью — над строкой рекорда (core::plate_record): у 3D оно ±60 px.
+    render_preview(c, theme, kind, x + w / 2, y + h / 2 + 2, static_cast<long long>(anim_ms_));
 
     // Рекорд — щелчок открывает страницу сценария (D-90); под курсором —
     // плотнее.

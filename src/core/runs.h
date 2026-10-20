@@ -34,7 +34,8 @@ struct RunRecord {
 };
 
 /// Первая строка файла — версия формата; вторая — заголовок столбцов.
-/// Версия 6 — с пустыми пробами, подсказкой и выбором кнопки в конце
+/// Версия 7 — столбцы те же, что у 6; новое — значения опций 3D: сцена
+/// «два прохода» (`doors`, D-66). Версия 6 — с пустыми пробами, подсказкой и выбором кнопки в конце
 /// строки: опция, пустых проб и щелчков в них (D-83), опция подсказки,
 /// ложных подсказок и щелчков после них (D-86), кнопки у смены цвета и
 /// ошибок выбора (D-84), набор оборудования и его поправка (D-89); строки до
@@ -47,13 +48,15 @@ struct RunRecord {
 /// умолчанию (набор прежних 3D-замеров не меняется); версия 2 — с полем
 /// замера (D-52), одна цель без ускорения; строки версии 1 — ещё и без
 /// поля, поле 800×600.
-inline constexpr std::string_view kRunsVersionLine = "# DP AIM Trainer runs v6";
+inline constexpr std::string_view kRunsVersionLine = "# DP AIM Trainer runs v7";
 inline constexpr std::string_view kRunsHeader =
     "date,time,seed,stimulus,action,buttons,moving,appear,bombs,size,lifetime_ms,ending,lives,"
     "duration_s,score,hits,shots,misses,expired,tracked,max_combo,accuracy,precision,"
     "avg_reaction_ms,median_reaction_ms,run_ms,end,field_w,field_h,targets,speedup,arena,range,"
     "walking,net_avg_ms,net_median_ms,display_hits,display_ms,input_ms,catch,catch_trials,"
     "catch_clicks,cue,cue_false,cue_false_clicks,choice,choice_errors,hardware,correction_ms";
+/// Заголовок версии 6 — тот же kRunsHeader.
+inline constexpr std::string_view kRunsVersionLineV6 = "# DP AIM Trainer runs v6";
 inline constexpr std::string_view kRunsVersionLineV5 = "# DP AIM Trainer runs v5";
 inline constexpr std::string_view kRunsHeaderV5 =
     "date,time,seed,stimulus,action,buttons,moving,appear,bombs,size,lifetime_ms,ending,lives,"

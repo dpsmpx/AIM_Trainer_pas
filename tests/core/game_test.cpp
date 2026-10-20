@@ -1041,6 +1041,7 @@ TEST(Median, OddEvenAndEmpty) {
 
 constexpr int kPeek = 5;
 constexpr int kRange = 6;
+constexpr int kDoors = 8;
 
 Vec2 look(View v) {
     return {v.yaw, v.pitch};
@@ -1069,6 +1070,31 @@ TEST(GamePeek, HeadHitReactionFromShownFrameDoublePoints) {
     EXPECT_EQ(events.front().points, 2 * kBasePoints);
     EXPECT_GT(g.enemies().front().peek.x_at(t + ms(3000)), -100.0) << "следующий выход";
     EXPECT_FALSE(g.enemies().front().shown);
+}
+
+TEST(GamePeek, DoorsHitFromEveryEdge) {
+    // Два прохода (D-66): пауза 1 с, край side прохода door; выстрел в
+    // голову через 200 мс после показа — попадание с реакцией от кадра
+    // показа.
+    for (const int door : {0, 1})
+        for (const int side : {0, 1}) {
+            ScriptedRandom rng;
+            rng.ints({1000, side, door});
+            Game g(preset(kDoors), rng, kT0);
+            ASSERT_EQ(g.options().arena, Arena::Doors);
+            const Peek& peek = g.enemies().front().peek;
+            EXPECT_EQ(peek.door(), door == 0 ? -1 : 1);
+            EXPECT_EQ(peek.side(), side == 0 ? -1 : 1);
+            const Nanoseconds t = kT0 + ms(1500);
+            g.update(t, at_head(g, 0, t));
+            g.frame_presented(t, t + ms(2));
+            ASSERT_EQ(g.enemies().front().shown, t + ms(2)) << door << side;
+            g.click(MouseButton::Left, at_head(g, 0, t + ms(200)), t + ms(200));
+            const std::vector<GameEvent> events = g.take_events();
+            ASSERT_EQ(events.size(), 1U);
+            EXPECT_EQ(events.front().kind, GameEventKind::Hit) << door << side;
+            EXPECT_EQ(events.front().reaction, ms(198));
+        }
 }
 
 TEST(GamePeek, ShotWhenNobodyIsVisibleIsFalseStart) {

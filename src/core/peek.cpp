@@ -32,11 +32,12 @@ double past_corner(Spot from, double x, double cz, double z) {
     return from.x + (x - from.x) * (z - from.z) / (cz - from.z);
 }
 
-// Видимый из from край прохода на глубине z справа (side > 0) или слева:
-// ближний к середине из лучей мимо переднего и заднего угла стены. Из
-// начала замера — луч через задний угол, kGapHalf · z / kWallFar.
-double gap_edge(int side, double z, Spot from) {
-    const double x = side > 0 ? kGapHalf : -kGapHalf;
+// Видимый из from край прохода с серединой center на глубине z справа
+// (side > 0) или слева: ближний к середине прохода из лучей мимо переднего
+// и заднего угла стены. Прохода посередине из начала замера — луч через
+// задний угол, kGapHalf · z / kWallFar.
+double gap_edge(int side, double z, Spot from, double center = 0.0) {
+    const double x = center + (side > 0 ? kGapHalf : -kGapHalf);
     const double front = past_corner(from, x, kWallNear, z);
     const double back = past_corner(from, x, kWallFar, z);
     return side > 0 ? std::min(front, back) : std::max(front, back);
@@ -97,6 +98,20 @@ Scene doorway_scene() {
     s.obstacles = {
         {{-kWallHalfWidth, 0.0, kWallNear}, {-kGapHalf, kWallHeight, kWallFar}},
         {{kGapHalf, 0.0, kWallNear}, {kWallHalfWidth, kWallHeight, kWallFar}},
+    };
+    return s;
+}
+
+// Стена с двумя проходами (D-66): та же стена, что у прохода, проходы —
+// серединами на ±kDoorsOffset.
+Scene doors_scene() {
+    Scene s = doorway_scene();
+    constexpr double kInner = kDoorsOffset - kGapHalf;
+    constexpr double kOuter = kDoorsOffset + kGapHalf;
+    s.obstacles = {
+        {{-kWallHalfWidth, 0.0, kWallNear}, {-kOuter, kWallHeight, kWallFar}},
+        {{-kInner, 0.0, kWallNear}, {kInner, kWallHeight, kWallFar}},
+        {{kOuter, 0.0, kWallNear}, {kWallHalfWidth, kWallHeight, kWallFar}},
     };
     return s;
 }
@@ -249,7 +264,13 @@ std::optional<double> ray_box(Vec3 origin, Vec3 dir, const Box& b) {
 const Scene& scene_of(Arena a) {
     static const Scene doorway = doorway_scene();
     static const Scene yard = yard_scene();
-    return a == Arena::Yard ? yard : doorway;
+    static const Scene doors = doors_scene();
+    switch (a) {
+        case Arena::Yard: return yard;
+        case Arena::Doors: return doors;
+        case Arena::Doorway: break;
+    }
+    return doorway;
 }
 
 CrateSpan crates_of(Range r) {
@@ -351,13 +372,17 @@ Peek Peek::start(Arena arena, Range range, Nanoseconds start, Nanoseconds exposu
     p.arena_ = arena;
     p.side_ = rng.between(0, 1) == 0 ? -1 : 1;
     const double side = p.side_;
-    if (arena == Arena::Doorway) {
+    if (arena != Arena::Yard) {
+        // Два прохода (D-66): выход — у края левого или правого; у прохода
+        // посередине обращений к rng столько же, сколько было.
+        if (arena == Arena::Doors) p.door_ = rng.between(0, 1) == 0 ? -1 : 1;
+        const double center = p.door_ * kDoorsOffset;
         // Края — с места игрока перед стеной; из прохода и из-за стены — из
         // начала замера: оттуда выход не честен, Game возьмёт другой.
         const Spot at = from.z < kWallNear - kPlayerRadius ? from : Spot{};
         p.z_ = kEnemyNearZ + rng.unit() * (kEnemyFarZ - kEnemyNearZ);
-        const double right = gap_edge(1, p.z_, at);
-        const double left = gap_edge(-1, p.z_, at);
+        const double right = gap_edge(1, p.z_, at, center);
+        const double left = gap_edge(-1, p.z_, at, center);
         // За стеной — целиком; на виду — целиком, на случайном шаге от края;
         // ходит по проходу от края до края.
         const double step = rng.unit() * 0.6;
@@ -441,8 +466,8 @@ double Peek::x_at(Nanoseconds t) const {
 bool Peek::overlaps(const Peek& other) const {
     if (start_ >= other.gone_at_ || other.start_ >= gone_at_) return false;
     if (arena_ != other.arena_) return false;
-    if (arena_ == Arena::Doorway) return std::abs(z_ - other.z_) < 2 * kBodyHalfDepth + 0.2;
-    return crate_ == other.crate_;
+    if (arena_ == Arena::Yard) return crate_ == other.crate_;
+    return door_ == other.door_ && std::abs(z_ - other.z_) < 2 * kBodyHalfDepth + 0.2;
 }
 
 bool Peek::visible(Nanoseconds t, View v, Field f, Spot at) const {

@@ -88,10 +88,25 @@ TEST(ProfileFile, SoundBuiltinComesToOldProfiles) {
                              "scenario.1.name=Классика\nscenario.1.builtin=classic\n";
     const LoadedProfile loaded = read_profile(text);
     const std::vector<Scenario>& list = loaded.profile.scenarios;
-    ASSERT_EQ(list.size(), 2U);
-    EXPECT_EQ(list.back(), builtin_scenario(7));
-    EXPECT_EQ(list.back().name, "Реакция на звук");
+    ASSERT_EQ(list.size(), 3U) << "и «Два прохода» (D-66)";
+    EXPECT_EQ(list.at(1), builtin_scenario(7));
+    EXPECT_EQ(list.at(1).name, "Реакция на звук");
     EXPECT_NE(write_profile(loaded.profile, "\n").find("builtin=sound"), std::string::npos);
+}
+
+TEST(ProfileFile, DoorsBuiltinComesToOldProfiles) {
+    // Профиль до двух проходов (D-66): «Два прохода» — в конце списка.
+    const std::string text = std::string(kProfileVersionLine) +
+                             "\nbuiltins=color,classic,dual,tracking,flick,peek,range,sound\n"
+                             "scenarios=1\nselected=1\n"
+                             "scenario.1.name=Классика\nscenario.1.builtin=classic\n";
+    const LoadedProfile loaded = read_profile(text);
+    const std::vector<Scenario>& list = loaded.profile.scenarios;
+    ASSERT_EQ(list.size(), 2U);
+    EXPECT_EQ(list.back(), builtin_scenario(8));
+    EXPECT_EQ(list.back().name, "Два прохода");
+    EXPECT_EQ(list.back().options.arena, Arena::Doors);
+    EXPECT_NE(write_profile(loaded.profile, "\n").find("builtin=doors"), std::string::npos);
 }
 
 TEST(ProfileFile, BuiltinsUnknownToWriterAreAppended) {

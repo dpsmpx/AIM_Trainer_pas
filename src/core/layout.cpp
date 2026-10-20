@@ -29,7 +29,8 @@ Rect menu_row_page(int i, Nanoseconds since_enter) {
 }
 
 Rect plate_record() {
-    return {kPlate.x1 + 30, kPlate.y2 - 58, kPlate.x2 - 30, kPlate.y2 - 34};
+    // Между превью (до kPlate.y2 − 58) и «Кликни для старта».
+    return {kPlate.x1 + 30, kPlate.y2 - 54, kPlate.x2 - 30, kPlate.y2 - 32};
 }
 
 Rect menu_track() {

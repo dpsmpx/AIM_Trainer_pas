@@ -11,6 +11,16 @@ namespace aim::core {
 
 namespace {
 
+// Сцена для игрока.
+std::string_view arena_text(Arena a) {
+    switch (a) {
+        case Arena::Yard: return "площадка с ящиками";
+        case Arena::Doors: return "два прохода";
+        case Arena::Doorway: break;
+    }
+    return "проход";
+}
+
 // Дальность для игрока.
 std::string_view range_text(Range r) {
     switch (r) {
@@ -59,6 +69,11 @@ const std::array<Preset, kPresetCount> kPresets{{
      "Через случайную паузу звучит тон — щёлкни как можно быстрее. Щелчок раньше — фальстарт.",
      {.stimulus = Stimulus::Sound, .ending = Ending::Time},
      1.0},
+    {"Два прохода",
+     "3D: стена с двумя проходами — противник выходит из любого. Взгляд — мышью, WASD — шаг, "
+     "выстрел — ЛКМ.",
+     {.stimulus = Stimulus::Peek, .bombs = false, .arena = Arena::Doors},
+     1.0},
 }};
 
 MeasureOptions normalized(const MeasureOptions& options) {
@@ -87,7 +102,7 @@ MeasureOptions normalized(const MeasureOptions& options) {
         o.target_size = defaults.target_size;
         o.targets = std::min(o.targets, kMaxEnemies);
         // Дальность — только у площадки.
-        if (o.arena == Arena::Doorway) o.range = defaults.range;
+        if (o.arena != Arena::Yard) o.range = defaults.range;
     } else if (o.action == Action::Hover) {
         o.buttons = Buttons::Left;
         o.bombs = false;
@@ -153,8 +168,7 @@ std::vector<std::string> describe(const MeasureOptions& options) {
     if (o.catch_trials) lines.emplace_back(tr("Пустые пробы: да"));
     if (o.cue) lines.emplace_back(tr("Подсказка: да"));
     if (o.stimulus == Stimulus::Peek) {
-        lines.emplace_back(
-            tr(o.arena == Arena::Yard ? "Сцена: площадка с ящиками" : "Сцена: проход"));
+        lines.push_back(trf("Сцена: {}", tr(arena_text(o.arena))));
         if (o.arena == Arena::Yard) lines.push_back(trf("Дальность: {}", tr(range_text(o.range))));
         if (o.targets > 1) lines.push_back(trf("Противников сразу: {}", o.targets));
         lines.emplace_back(tr(o.moving ? "Движение: да" : "Движение: нет"));
@@ -193,7 +207,9 @@ std::string describe_short(const MeasureOptions& options) {
         if (o.catch_trials) text += tr(", пустые пробы");
         if (o.cue) text += tr(", подсказка");
     } else if (o.stimulus == Stimulus::Peek) {
-        text = tr(o.arena == Arena::Yard ? "3D, площадка" : "3D, проход");
+        text = tr(o.arena == Arena::Yard    ? "3D, площадка"
+                  : o.arena == Arena::Doors ? "3D, два прохода"
+                                            : "3D, проход");
         if (o.arena == Arena::Yard && o.range != Range::Any)
             text += trf(", {}", tr(range_text(o.range)));
         if (o.moving) text += tr(", движение");
@@ -248,7 +264,8 @@ int preset_like(const MeasureOptions& options) {
     const MeasureOptions o = normalized(options);
     if (o.stimulus == Stimulus::Screen) return 0;
     if (o.stimulus == Stimulus::Sound) return 7;
-    if (o.stimulus == Stimulus::Peek) return o.arena == Arena::Yard ? 6 : 5;
+    if (o.stimulus == Stimulus::Peek)
+        return o.arena == Arena::Yard ? 6 : o.arena == Arena::Doors ? 8 : 5;
     if (o.action == Action::Hover) return 3;
     if (o.buttons != Buttons::Left) return 2;
     if (!o.grows) return 4;
@@ -329,7 +346,10 @@ void toggle_option(MeasureOptions& o, OptionRow row) {
             break;
         case OptionRow::Speedup: o.speedup = !o.speedup; break;
         case OptionRow::Arena:
-            o.arena = o.arena == Arena::Doorway ? Arena::Yard : Arena::Doorway;
+            // По кругу: проход, площадка, два прохода (D-66).
+            o.arena = o.arena == Arena::Doorway ? Arena::Yard
+                      : o.arena == Arena::Yard  ? Arena::Doors
+                                                : Arena::Doorway;
             break;
         case OptionRow::Range:
             o.range = o.range == Range::Any    ? Range::Near
@@ -419,8 +439,7 @@ std::string option_value(const MeasureOptions& o, OptionRow row) {
                                   : o.stimulus == Stimulus::Peek  ? "3D"
                                   : o.stimulus == Stimulus::Sound ? "звук"
                                                                   : "цель"));
-        case OptionRow::Arena:
-            return std::string(tr(o.arena == Arena::Yard ? "площадка с ящиками" : "проход"));
+        case OptionRow::Arena: return std::string(tr(arena_text(o.arena)));
         case OptionRow::Range: return std::string(tr(range_text(o.range)));
         case OptionRow::Walking: return std::string(tr(o.walking ? "да" : "нет"));
         case OptionRow::Catch: return std::string(tr(o.catch_trials ? "да" : "нет"));
@@ -533,7 +552,12 @@ std::optional<Ending> parse_ending(std::string_view word) {
 }
 
 std::string_view arena_word(Arena a) {
-    return a == Arena::Yard ? "yard" : "doorway";
+    switch (a) {
+        case Arena::Yard: return "yard";
+        case Arena::Doors: return "doors";
+        case Arena::Doorway: break;
+    }
+    return "doorway";
 }
 
 std::string_view range_word(Range r) {
@@ -549,6 +573,7 @@ std::string_view range_word(Range r) {
 std::optional<Arena> parse_arena(std::string_view word) {
     if (word == "doorway") return Arena::Doorway;
     if (word == "yard") return Arena::Yard;
+    if (word == "doors") return Arena::Doors;
     return std::nullopt;
 }
 

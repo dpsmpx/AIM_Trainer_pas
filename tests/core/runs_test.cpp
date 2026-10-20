@@ -259,6 +259,11 @@ TEST(Runs, PeekOptionsRoundTripOldLinesAreDoorwayWithWalking) {
     std::string four = line;
     four.replace(four.find(",2,0,yard"), 9, ",4,0,yard");
     EXPECT_FALSE(parse_run_line(four)) << four;
+    // Два прохода (D-66) — слово doors, версия 7.
+    o = preset_options(8, {});
+    const std::string doors = run_line(r);
+    EXPECT_NE(doors.find(",doors,any,1,"), std::string::npos) << doors;
+    EXPECT_EQ(parse_run_line(doors).value_or(RunRecord{}).summary.options, o);
 }
 
 TEST(Runs, FieldIsWrittenAndOldLinesAre800x600) {
@@ -322,7 +327,14 @@ TEST(Runs, OldHeaderIsUpgradedLinesKept) {
     EXPECT_TRUE(up5.value_or("").starts_with(std::string(kRunsVersionLine) + "\n" +
                                              std::string(kRunsHeader) + "\n"));
     EXPECT_EQ(read_runs(up5.value_or("")).size(), 1U);
-    EXPECT_FALSE(upgrade_runs_header(runs_file_header("\n"), "\n")) << "уже версия 6";
+    // Версия 6 — те же столбцы: меняется только строка версии (D-66).
+    const std::string v6 = std::string(kRunsVersionLineV6) + "\n" + std::string(kRunsHeader) +
+                           "\n" + run_line(sample()) + "\n";
+    const std::optional<std::string> up6 = upgrade_runs_header(v6, "\n");
+    ASSERT_TRUE(up6.has_value());
+    EXPECT_EQ(up6.value_or(""), std::string(kRunsVersionLine) + "\n" + std::string(kRunsHeader) +
+                                    "\n" + run_line(sample()) + "\n");
+    EXPECT_FALSE(upgrade_runs_header(runs_file_header("\n"), "\n")) << "уже версия 7";
     EXPECT_FALSE(upgrade_runs_header("", "\n"));
 }
 

@@ -435,6 +435,19 @@ TEST(ReplayFile, RoundTrip) {
     EXPECT_FALSE(read_replay(early));
 }
 
+TEST(ReplayFile, VersionSixReadsAsSeven) {
+    // Версия 7 (D-66) — те же шаги: файл версии 6 читается, как был.
+    const Played p = play(5, Ending::Lives, 1500, 11U);
+    ASSERT_NE(p.replay, nullptr);
+    std::string text = write_replay(*p.replay);
+    ASSERT_TRUE(text.starts_with(kReplayVersionLine));
+    text.replace(0, kReplayVersionLine.size(), kReplayVersionLineV6);
+    const std::optional<Replay> read = read_replay(text);
+    ASSERT_TRUE(read.has_value());
+    expect_same(replay_summary(std::make_shared<const Replay>(read.value_or(Replay{})), kT0),
+                p.summary);
+}
+
 TEST(ReplayFile, ToneStepsOnlyInVersionSix) {
     // Шаги тона (D-85): подача и забор, вывод — не раньше подачи.
     Replay r;

@@ -5,8 +5,9 @@
 // Мир — в метрах: x вправо, y вверх, z вперёд от начала замера; игрок
 // стоит на полу в точке Spot, глаза — на высоте Spot::eye (стоя —
 // kEyeHeight, ниже в приседе и выше в прыжке, D-68). Сцены: стена с
-// проходом (выглядывание из-за угла) и площадка с ящиками на разной
-// дальности. Противник выходит из-за края прохода или ящика, стоит (или
+// проходом (выглядывание из-за угла), площадка с ящиками на разной
+// дальности и стена с двумя проходами (D-66). Противник выходит из-за края
+// прохода или ящика, стоит (или
 // ходит) и уходит обратно; до выхода и после ухода его нет. Взгляд —
 // рыскание yaw (вправо — плюс) и тангаж pitch (вверх — плюс) в градусах,
 // поворот — как в CS2: чувствительность × 0,022° на отсчёт мыши. Поле
@@ -118,7 +119,9 @@ struct Scene {
 const Scene& scene_of(Arena a);
 
 /// Проход: стена на глубине kWallNear…kWallFar, проход — |x| < kGapHalf.
+/// Два прохода (D-66) — в той же стене, серединами на ±kDoorsOffset.
 inline constexpr double kGapHalf = 1.0;
+inline constexpr double kDoorsOffset = 3.0;
 inline constexpr double kWallNear = 5.0;
 inline constexpr double kWallFar = 6.0;
 inline constexpr double kWallHeight = 2.6;
@@ -267,8 +270,9 @@ public:
     /// в тени укрытия, выходит из неё целиком (игрок за укрытием или вровень
     /// с ним — от начала замера); в краевую стену не заходит. Порядок
     /// обращений к rng — проход: between(0, 1) — сторона; unit — глубина;
-    /// unit — насколько выйдет. Площадка: between(0, 1) — сторона; between —
-    /// ящик дальности; unit — насколько выйдет.
+    /// unit — насколько выйдет. Два прохода: between(0, 1) — сторона;
+    /// between(0, 1) — проход; дальше — как у прохода. Площадка: between(0,
+    /// 1) — сторона; between — ящик дальности; unit — насколько выйдет.
     static Peek start(Arena arena, Range range, Nanoseconds start, Nanoseconds exposure,
                       bool moving, Random& rng, Spot from = {});
     /// Выхода нет до until: противник ждёт (Game: честного выхода с места
@@ -297,6 +301,9 @@ public:
         return s ? s->where : PeekHit::None;
     }
     [[nodiscard]] int side() const { return side_; }
+    /// Проход выхода у двух проходов: −1 — левый, +1 — правый; у прохода и
+    /// площадки — 0.
+    [[nodiscard]] int door() const { return door_; }
     /// Из at противник в момент t виден хоть одной точкой при каком-нибудь
     /// взгляде: его не закрывает сцена.
     [[nodiscard]] bool in_sight(Nanoseconds t, Spot at) const;
@@ -304,8 +311,8 @@ public:
     /// когда вышел — его голова на виду (D-61).
     [[nodiscard]] bool fair_from(Spot at) const;
     /// Выход other мешает этому: оба на виду в одно время и в одном месте —
-    /// у прохода на близкой глубине (ходят от края до края), на площадке —
-    /// у одного ящика.
+    /// у прохода (того же из двух) на близкой глубине (ходят от края до
+    /// края), на площадке — у одного ящика.
     [[nodiscard]] bool overlaps(const Peek& other) const;
 
 private:
@@ -313,7 +320,8 @@ private:
     [[nodiscard]] double standing_x(Nanoseconds t) const;
 
     Arena arena_ = Arena::Doorway;
-    int side_ = 1;    // −1 — слева, +1 — справа
+    int side_ = 1;  // −1 — слева, +1 — справа
+    int door_ = 0;  // два прохода: −1 — левый, +1 — правый; иначе 0
     int crate_ = -1;  // ящик площадки в kCrates; у прохода — −1
     double z_ = kEnemyNearZ;
     double hidden_x_ = 0.0;  // в укрытии

@@ -345,7 +345,8 @@ std::optional<std::string> upgrade_runs_header(std::string_view csv, std::string
     const bool v3 = first == kRunsVersionLineV3 && second == kRunsHeaderV3;
     const bool v4 = first == kRunsVersionLineV4 && second == kRunsHeaderV4;
     const bool v5 = first == kRunsVersionLineV5 && second == kRunsHeaderV5;
-    if (!v1 && !v2 && !v3 && !v4 && !v5) return std::nullopt;
+    const bool v6 = first == kRunsVersionLineV6 && second == kRunsHeader;
+    if (!v1 && !v2 && !v3 && !v4 && !v5 && !v6) return std::nullopt;
     return std::format("{}{}{}{}{}", kRunsVersionLine, newline, kRunsHeader, newline, rest);
 }
 
