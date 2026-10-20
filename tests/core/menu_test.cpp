@@ -18,6 +18,13 @@
 namespace aim::core {
 namespace {
 
+// Сценарий без постоянного номера (D-87): номер выдаёт список, а не
+// встроенный сценарий сам по себе.
+Scenario unnumbered(Scenario s) {
+    s.id = 0;
+    return s;
+}
+
 // Меню давно открыто: кнопки режимов уже на месте.
 constexpr Nanoseconds kEntered = ms(1'000);
 constexpr Nanoseconds kLater = ms(5'000);
@@ -283,7 +290,7 @@ TEST_F(MenuTest, PencilOpensEditorRowsChangeOnlyDraft) {
     menu_.click(click_at(center(constructor_row(row(OptionRow::Stimulus)))));
     EXPECT_EQ(menu_.draft().stimulus, Stimulus::Target);
     // Правки — только в редакторе: список и файл — по «Сохранить».
-    EXPECT_EQ(profile_.scenarios[1], builtin_scenario(1));
+    EXPECT_EQ(unnumbered(profile_.scenarios[1]), builtin_scenario(1));
     EXPECT_TRUE(menu_.take_requests().empty());
     // Мимо панели — ничего: правки не теряются от случайного щелчка.
     menu_.click(click_at({5, 5}));
@@ -475,7 +482,7 @@ TEST_F(MenuTest, EscapeClosesEditorWithoutSaving) {
     menu_.key({.key = Key::Escape, .time = kLater});
     EXPECT_EQ(menu_.panel(), Panel::None);
     EXPECT_FALSE(menu_.quit_asked());
-    EXPECT_EQ(profile_.scenarios[1], builtin_scenario(1));
+    EXPECT_EQ(unnumbered(profile_.scenarios[1]), builtin_scenario(1));
     EXPECT_TRUE(menu_.take_requests().empty());
 }
 
@@ -849,7 +856,7 @@ TEST_F(MenuTest, RestoreBuiltinsAddsMissingKeepsEdited) {
     menu_.take_requests();
     menu_.click(click_at(center(settings_toggle(kSettingsBuiltinsRow))));
     ASSERT_EQ(profile_.scenarios.size(), builtin_scenarios().size());
-    EXPECT_EQ(profile_.scenarios.back(), builtin_scenario(4)) << "в конец, исходным";
+    EXPECT_EQ(unnumbered(profile_.scenarios.back()), builtin_scenario(4)) << "в конец, исходным";
     EXPECT_EQ(profile_.scenarios[1].options.target_size, 30) << "изменённый — как есть";
     EXPECT_EQ(count<SaveProfile>(menu_.take_requests()), 1);
     // Все на месте — писать нечего.

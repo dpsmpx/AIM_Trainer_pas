@@ -164,6 +164,9 @@ std::string write_profile(const Profile& p, std::string_view newline) {
         if (sc.builtin)
             line(std::format("{}.builtin={}", prefix,
                              kBuiltinWords.at(static_cast<std::size_t>(*sc.builtin))));
+        // Номер — каталог реплеев сценария, последних — сколько хранить (D-87).
+        if (sc.id > 0) line(std::format("{}.id={}", prefix, sc.id));
+        line(std::format("{}.keep={}", prefix, sc.keep));
         write_options(out, prefix, sc.options, newline);
     }
     for (std::size_t i = 0; i < kAchievements.size(); ++i)
@@ -270,6 +273,20 @@ bool apply(std::string_view key, std::string_view value, Profile& p, Reading& r)
         if (field == "builtin") {
             sc.builtin = parse_builtin(value);
             return sc.builtin.has_value();
+        }
+        // Номер вне смысла — новый (number_scenarios); последних — в
+        // границах 0…kMaxReplayKeep (D-87).
+        if (field == "id") {
+            const std::optional<int> id = parse_int(value);
+            if (!id || *id < 1 || *id > kMaxScenarioId) return false;
+            sc.id = *id;
+            return true;
+        }
+        if (field == "keep") {
+            const std::optional<int> keep = parse_int(value);
+            if (!keep || *keep < 0 || *keep > kMaxReplayKeep) return false;
+            sc.keep = *keep;
+            return true;
         }
         return apply_option(field, value, sc.options).value_or(true);
     }
@@ -378,6 +395,8 @@ LoadedProfile read_profile(std::string_view text) {
         build_list(reading, *reading.count, p, loaded.reset_fields);
     else
         migrate_list(reading, p, loaded.reset_fields);
+    // Профиль без номеров сценариев — номера по порядку (D-87).
+    number_scenarios(p.scenarios);
     if (reset_out_of_range(p.settings) > 0) loaded.reset_fields.emplace_back("settings");
     return loaded;
 }

@@ -14,6 +14,13 @@
 namespace aim::core {
 namespace {
 
+// Сценарий без постоянного номера (D-87): номер выдаёт список, а не
+// встроенный сценарий сам по себе.
+Scenario unnumbered(Scenario s) {
+    s.id = 0;
+    return s;
+}
+
 TEST(ProfileFile, WriteThenReadKeepsEverything) {
     Profile p;
     p.tutorial_seen = true;
@@ -53,6 +60,9 @@ TEST(ProfileFile, WriteThenReadKeepsEverything) {
                                        .choice = Buttons::Four},
                            .builtin = {}});
     p.selected = 6;
+    p.scenarios.back().keep = 0;
+    number_scenarios(p.scenarios);
+    ASSERT_EQ(p.scenarios.back().id, kPresetCount + 1) << "следующий после наибольшего";
     const std::string text = write_profile(p, "\r\n");
     EXPECT_TRUE(text.starts_with(kProfileVersionLine));
     EXPECT_NE(text.find("scenario.2.name=Разминка = 1\r\n"), std::string::npos);
@@ -69,6 +79,33 @@ TEST(ProfileFile, WriteThenReadKeepsEverything) {
     EXPECT_EQ(loaded.profile.settings.font, 1) << "Mono (D-43)";
     EXPECT_FALSE(loaded.profile.settings.hud);
     EXPECT_FALSE(loaded.profile.settings.replays);
+}
+
+TEST(ProfileFile, ScenarioNumbersAndReplayKeep) {
+    // Постоянный номер сценария и «Хранить последних» (D-87, D-95): номер
+    // — из файла, нет его или повтор — следующий после наибольшего;
+    // последних — 0…100, иное — по умолчанию и в сброшенных.
+    const std::string text = std::string(kProfileVersionLine) +
+                             "\nbuiltins=color,classic,dual,tracking,flick,peek,range,sound,"
+                             "doors,prefire,dash\nscenarios=4\nselected=1\n"
+                             "scenario.1.name=А\nscenario.1.id=7\nscenario.1.keep=0\n"
+                             "scenario.2.name=Б\nscenario.2.id=7\nscenario.2.keep=101\n"
+                             "scenario.3.name=В\nscenario.3.id=x\n"
+                             "scenario.4.name=Г\nscenario.4.id=3\nscenario.4.keep=100\n";
+    const LoadedProfile loaded = read_profile(text);
+    const std::vector<Scenario>& list = loaded.profile.scenarios;
+    ASSERT_EQ(list.size(), 4U);
+    EXPECT_EQ(list[0].id, 7);
+    EXPECT_EQ(list[0].keep, 0);
+    EXPECT_EQ(list[1].id, 8) << "повтор — следующий после наибольшего";
+    EXPECT_EQ(list[1].keep, kDefaultReplayKeep);
+    EXPECT_EQ(list[2].id, 9);
+    EXPECT_EQ(list[3].id, 3);
+    EXPECT_EQ(list[3].keep, kMaxReplayKeep);
+    EXPECT_EQ(loaded.reset_fields, (std::vector<std::string>{"scenario.2.keep", "scenario.3.id"}));
+    const std::string written = write_profile(loaded.profile, "\n");
+    EXPECT_NE(written.find("scenario.2.id=8\nscenario.2.keep=20\n"), std::string::npos);
+    EXPECT_EQ(read_profile(written).profile.scenarios, list);
 }
 
 TEST(ProfileFile, EmptyListStaysEmpty) {
@@ -89,7 +126,7 @@ TEST(ProfileFile, SoundBuiltinComesToOldProfiles) {
     const LoadedProfile loaded = read_profile(text);
     const std::vector<Scenario>& list = loaded.profile.scenarios;
     ASSERT_EQ(list.size(), 5U) << "и «Два прохода», «Префайр», «Перебежка» (D-66, D-67)";
-    EXPECT_EQ(list.at(1), builtin_scenario(7));
+    EXPECT_EQ(unnumbered(list.at(1)), builtin_scenario(7));
     EXPECT_EQ(list.at(1).name, "Реакция на звук");
     EXPECT_NE(write_profile(loaded.profile, "\n").find("builtin=sound"), std::string::npos);
 }
@@ -103,12 +140,12 @@ TEST(ProfileFile, DoorsBuiltinComesToOldProfiles) {
     const LoadedProfile loaded = read_profile(text);
     const std::vector<Scenario>& list = loaded.profile.scenarios;
     ASSERT_EQ(list.size(), 4U) << "и «Префайр» (D-67), «Перебежка» (D-66)";
-    EXPECT_EQ(list.at(1), builtin_scenario(8));
+    EXPECT_EQ(unnumbered(list.at(1)), builtin_scenario(8));
     EXPECT_EQ(list.at(1).name, "Два прохода");
     EXPECT_EQ(list.at(1).options.arena, Arena::Doors);
-    EXPECT_EQ(list.at(2), builtin_scenario(9));
+    EXPECT_EQ(unnumbered(list.at(2)), builtin_scenario(9));
     EXPECT_TRUE(list.at(2).options.prefire);
-    EXPECT_EQ(list.back(), builtin_scenario(10));
+    EXPECT_EQ(unnumbered(list.back()), builtin_scenario(10));
     EXPECT_EQ(list.back().options.dash, Dash::Run);
     const std::string written = write_profile(loaded.profile, "\n");
     EXPECT_NE(written.find("builtin=doors"), std::string::npos);
@@ -132,7 +169,7 @@ TEST(ProfileFile, BuiltinsUnknownToWriterAreAppended) {
     EXPECT_EQ(list[0].builtin, 1);
     EXPECT_EQ(list[0].options, MeasureOptions{}) << "опции — из файла: тут их нет";
     for (int i = 2; i < kPresetCount; ++i)
-        EXPECT_EQ(list.at(static_cast<std::size_t>(i - 1)), builtin_scenario(i));
+        EXPECT_EQ(unnumbered(list.at(static_cast<std::size_t>(i - 1))), builtin_scenario(i));
 }
 
 TEST(ProfileFile, BadScenarioValuesAreReset) {
@@ -179,7 +216,11 @@ TEST(ProfileFile, OldProfileMovesSettingsIntoBuiltins) {
         .target_size = 32, .lifetime_ms = 1500, .lives = 7, .ending = Ending::Time};
     ASSERT_EQ(p.scenarios.size(), builtin_scenarios().size() + 1);
     for (int i = 0; i < kPresetCount; ++i)
-        EXPECT_EQ(p.scenarios.at(static_cast<std::size_t>(i)), builtin_scenario(i, old));
+        EXPECT_EQ(unnumbered(p.scenarios.at(static_cast<std::size_t>(i))),
+                  builtin_scenario(i, old));
+    // Номера — по порядку (D-87): прежний профиль их не знал.
+    for (int i = 0; i < static_cast<int>(p.scenarios.size()); ++i)
+        EXPECT_EQ(p.scenarios.at(static_cast<std::size_t>(i)).id, i + 1);
     EXPECT_EQ(p.scenarios.back().name, kCustomScenarioName);
     EXPECT_EQ(p.scenarios.back().builtin, std::nullopt);
     EXPECT_TRUE(p.scenarios.back().options.moving);
