@@ -20,7 +20,8 @@ namespace {
 // Встроенный сценарий в профиле — словом, по порядку kPresets: номер
 // «Своего набора» сдвинулся, когда появилось «Выглядывание» (D-58).
 constexpr std::array<std::string_view, kPresetCount> kBuiltinWords{
-    "color", "classic", "dual", "tracking", "flick", "peek", "range", "sound", "doors", "prefire"};
+    "color", "classic", "dual",  "tracking", "flick", "peek",
+    "range", "sound",   "doors", "prefire",  "dash"};
 // Пункт меню прежних профилей (ключ preset): встроенный или «Свой набор».
 constexpr std::string_view kOldCustomWord = "custom";
 // Номер в профилях первых версий: 0–4 — наборы, 5 — «Свой набор».
@@ -63,6 +64,7 @@ void write_options(std::string& out, std::string_view prefix, const MeasureOptio
     line("speedup", o.speedup ? 1 : 0);
     line("arena", arena_word(o.arena));
     line("range", range_word(o.range));
+    line("dash", dash_word(o.dash));
     line("walking", o.walking ? 1 : 0);
     line("catch", o.catch_trials ? 1 : 0);
     line("cue", o.cue ? 1 : 0);
@@ -106,6 +108,7 @@ std::optional<bool> apply_option(std::string_view key, std::string_view value, M
     if (key == "speedup") return as_bool(o.speedup);
     if (key == "arena") return as(o.arena, parse_arena);
     if (key == "range") return as(o.range, parse_range);
+    if (key == "dash") return as(o.dash, parse_dash);
     if (key == "walking") return as_bool(o.walking);
     if (key == "catch") return as_bool(o.catch_trials);
     if (key == "cue") return as_bool(o.cue);

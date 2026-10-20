@@ -143,6 +143,22 @@ void render_preview(Canvas& c, const core::Theme& theme, int kind, int ax, int a
             cross(ax, ay, theme.text);
             break;
         }
+        case 10: {  // 3D: перебежка — от ящика к ящику через открытое место (D-66)
+            c.fill_round_rect(ax - 110, ay - 60, ax + 110, ay + 60, 8, 8, theme.scene_far);
+            c.fill_rect(ax - 110, ay + 4, ax + 110, ay + 60, theme.scene_floor);
+            // Туда и обратно: за ящиком — пауза, через открытое — бегом.
+            const double cycle = timer_mod(3000) / 3000;
+            const double run = cycle < 0.15 ? 0.0 : cycle < 0.5 ? (cycle - 0.15) / 0.35 : 1.0;
+            const bool back = timer % 6000 >= 3000;
+            const double along = back ? 1.0 - run : run;
+            const int ex = ax - 70 + round_int(140 * along);
+            c.fill_rect(ex - 6, ay + 4, ex + 6, ay + 38, theme.enemy);
+            c.fill_circle(ex, ay - 2, 6, theme.enemy);
+            for (const int bx : {-70, 70})
+                c.fill_rect(ax + bx - 22, ay - 14, ax + bx + 22, ay + 40, theme.scene_wall);
+            cross(ax, ay, theme.text);
+            break;
+        }
         case 6: {  // 3D: противник выходит из-за ящика — по очереди ближнего,
                    // дальнего и среднего (D-61)
             c.fill_round_rect(ax - 110, ay - 60, ax + 110, ay + 60, 8, 8, theme.scene_far);

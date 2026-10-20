@@ -17,7 +17,8 @@ TEST(Constructor, RowsApplyLikeNormalized) {
     for (int r = 0; r < kOptionRows; ++r) {
         const auto row = static_cast<OptionRow>(r);
         const bool only_3d = row == OptionRow::Arena || row == OptionRow::Range ||
-                             row == OptionRow::Walking || row == OptionRow::Prefire;
+                             row == OptionRow::Dash || row == OptionRow::Walking ||
+                             row == OptionRow::Prefire;
         const bool only_screen = row == OptionRow::Catch || row == OptionRow::Cue;
         EXPECT_EQ(option_applies(o, row), !only_3d && !only_screen)
             << "у цели со щелчком — все, кроме 3D и смены цвета";
@@ -158,12 +159,34 @@ TEST(Constructor, PeekRowsAndShownOrder) {
     EXPECT_FALSE(shown_row(o, OptionRow::Range));
     o.arena = Arena::Yard;
     EXPECT_EQ(shown_row(o, OptionRow::Range), 2) << "сразу под сценой";
-    EXPECT_EQ(shown_row(o, OptionRow::Walking), 6);
+    EXPECT_EQ(shown_row(o, OptionRow::Dash), 3) << "перебежка — под дальностью (D-66)";
+    EXPECT_EQ(shown_row(o, OptionRow::Walking), 7);
+    // Перебежка по кругу: нет, шагом, бегом, с ножом; у неё нет движения и
+    // «На виду» — бег сам задаёт, сколько противник на виду.
+    for (const Dash d : {Dash::Walk, Dash::Run, Dash::Knife}) {
+        toggle_option(o, OptionRow::Dash);
+        EXPECT_EQ(o.dash, d);
+        EXPECT_FALSE(shown_row(o, OptionRow::Moving));
+        EXPECT_FALSE(shown_row(o, OptionRow::Lifetime));
+    }
+    o.moving = true;
+    o.lifetime_ms = 700;
+    EXPECT_FALSE(normalized(o).moving);
+    EXPECT_EQ(normalized(o).lifetime_ms, MeasureOptions{}.lifetime_ms);
+    EXPECT_EQ(options_key(o), "peek;still;life=1000;yard;lives=15;dash=knife");
+    toggle_option(o, OptionRow::Dash);
+    EXPECT_EQ(o.dash, Dash::None);
+    o.moving = false;
+    o.lifetime_ms = MeasureOptions{}.lifetime_ms;
     // Сцена по кругу: проход, площадка, два прохода (D-66); у двух проходов
     // дальности нет.
+    o.dash = Dash::Run;
     toggle_option(o, OptionRow::Arena);
     EXPECT_EQ(o.arena, Arena::Doors);
     EXPECT_FALSE(shown_row(o, OptionRow::Range));
+    EXPECT_FALSE(shown_row(o, OptionRow::Dash));
+    EXPECT_EQ(normalized(o).dash, Dash::None) << "перебежка — только на площадке";
+    o.dash = Dash::None;
     EXPECT_EQ(shown_rows(o), doorway);
     toggle_option(o, OptionRow::Arena);
     EXPECT_EQ(o.arena, Arena::Doorway);

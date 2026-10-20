@@ -1043,6 +1043,7 @@ constexpr int kPeek = 5;
 constexpr int kRange = 6;
 constexpr int kDoors = 8;
 constexpr int kPrefire = 9;
+constexpr int kDash = 10;
 
 Vec2 look(View v) {
     return {v.yaw, v.pitch};
@@ -1145,6 +1146,33 @@ TEST(GamePrefire, MarkIsAtTheCornerOfTheExit) {
         ASSERT_TRUE(g.enemies().front().shown) << side;
         EXPECT_LT(g.aim_angle().value_or(99), 3.0) << "прицел на метке — голова рядом";
     }
+}
+
+TEST(GamePeek, DashHitOnTheRunAndMissedRunIsExpired) {
+    // Перебежка (D-66): выстрел в голову бегущему — попадание с реакцией от
+    // показа; добежал до ящика не взятым — пропуск и минус жизнь.
+    ScriptedRandom rng;
+    Game g(preset(kDash), rng, kT0);
+    ASSERT_TRUE(g.enemies().front().peek.dash_to().has_value());
+    Nanoseconds t = kT0;
+    while (!g.enemies().front().shown && t < kT0 + ms(10'000)) {
+        t += ms(16);
+        g.update(t, at_head(g, 0, t));
+        g.frame_presented(t, t + ms(2));
+    }
+    ASSERT_TRUE(g.enemies().front().shown);
+    g.click(MouseButton::Left, at_head(g, 0, t + ms(100)), t + ms(100));
+    std::vector<GameEvent> events = g.take_events();
+    ASSERT_EQ(events.size(), 1U);
+    EXPECT_EQ(events.front().kind, GameEventKind::Hit);
+    // Следующая — не трогать: добежит и скроется.
+    const int lives = g.lives_left();
+    for (Nanoseconds u = t + ms(116); u < t + ms(30'000) && g.summary().expired == 0; u += ms(16)) {
+        g.update(u, {0.0, 80.0});
+        g.frame_presented(u, u + ms(2));
+    }
+    EXPECT_EQ(g.summary().expired, 1);
+    EXPECT_EQ(g.lives_left(), lives - 1);
 }
 
 TEST(GamePeek, ShotWhenNobodyIsVisibleIsFalseStart) {

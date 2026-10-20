@@ -15,8 +15,8 @@
 namespace aim::core {
 namespace {
 
-// Конец строки версии 7 у sample(): префайра нет (D-67).
-constexpr std::string_view kPrefireTail = ",0,0.00";
+// Конец строки версии 7 у sample(): префайра и перебежки нет (D-67, D-66).
+constexpr std::string_view kPrefireTail = ",0,0.00,none";
 // Конец строки версии 6 у sample(): пустых проб, подсказки, выбора кнопки и
 // набора оборудования нет (D-83, D-86, D-84, D-89).
 constexpr std::string_view kCatchTail = ",0,0,0,0,0,0,left,0,,0.0000";
@@ -74,7 +74,7 @@ TEST(Runs, LineRoundTrip) {
     EXPECT_EQ(line,
               "2026-10-16,09:05:07,1234567890123,target,click,color,0,grow,1,36,1200,lives,9,60,"
               "345,30,33,3,4,0,12,90.91,71.25,412.50,398.75,54321,lives,800,600,1,0,doorway,any,1,"
-              "400.25,386.50,28,9.75,0.5000,0,0,0,0,0,0,left,0,,0.0000,0,0.00");
+              "400.25,386.50,28,9.75,0.5000,0,0,0,0,0,0,left,0,,0.0000,0,0.00,none");
     const auto parsed = parse_run_line(line);
     ASSERT_TRUE(parsed.has_value());
     const RunRecord back = parsed.value_or(RunRecord{});
@@ -215,7 +215,7 @@ TEST(Runs, PrefireRoundTripOldLinesAreWithout) {
     r.summary.options = preset_options(9, {});
     r.summary.aim_angle_deg = 3.25;
     const std::string line = run_line(r);
-    EXPECT_TRUE(line.ends_with(",1,3.25")) << line;
+    EXPECT_TRUE(line.ends_with(",1,3.25,none")) << line;
     const GameSummary back = parse_run_line(line).value_or(RunRecord{}).summary;
     EXPECT_TRUE(back.options.prefire);
     EXPECT_DOUBLE_EQ(back.aim_angle_deg, 3.25);
@@ -225,9 +225,26 @@ TEST(Runs, PrefireRoundTripOldLinesAreWithout) {
     EXPECT_DOUBLE_EQ(old.aim_angle_deg, 0.0);
     // Флаг не 0/1, угол не число или вне 0…180, угол без опции, префайр не у
     // 3D.
-    for (const std::string_view bad : {",2,1.00", ",1,x", ",1,-1.00", ",1,181.00", ",0,1.00"})
+    for (const std::string_view bad :
+         {",2,1.00,none", ",1,x,none", ",1,-1.00,none", ",1,181.00,none", ",0,1.00,none"})
         EXPECT_FALSE(parse_run_line(v6_of(line) + std::string(bad))) << bad;
-    EXPECT_FALSE(parse_run_line(v6_of(run_line(sample())) + ",1,0.00")) << "у цели префайра нет";
+    EXPECT_FALSE(parse_run_line(v6_of(run_line(sample())) + ",1,0.00,none"))
+        << "у цели префайра нет";
+}
+
+TEST(Runs, DashRoundTripOnlyInTheYard) {
+    // Перебежка (D-66) — слово в конце строки версии 7; только на площадке.
+    RunRecord r = sample();
+    r.summary.options = preset_options(10, {});
+    const std::string line = run_line(r);
+    EXPECT_TRUE(line.ends_with(",0,0.00,run")) << line;
+    EXPECT_NE(line.find(",yard,any,1,"), std::string::npos) << line;
+    EXPECT_EQ(parse_run_line(line).value_or(RunRecord{}).summary.options.dash, Dash::Run);
+    for (const std::string_view bad : {",0,0.00,sprint", ",0,0.00,"})
+        EXPECT_FALSE(parse_run_line(v6_of(line) + std::string(bad))) << bad;
+    std::string doorway = line;
+    doorway.replace(doorway.find(",yard,"), 6, ",doorway,");
+    EXPECT_FALSE(parse_run_line(doorway)) << "у прохода перебежки нет";
 }
 
 TEST(Runs, FourButtonsWordRoundTrip) {

@@ -183,7 +183,7 @@ void drop_tail(std::string& text, int fields) {
 // Строка замера без концов версий 7 (D-67), 6 (D-83, D-86, D-84, D-89) и 5
 // (D-75) — как у версии 4.
 void drop_net_tail(std::string& text) {
-    drop_tail(text, 2 + 10 + 5);
+    drop_tail(text, 3 + 10 + 5);
 }
 
 void expect_same(const GameSummary& a, const GameSummary& b) {
@@ -419,7 +419,7 @@ TEST(ReplayFile, RoundTrip) {
     std::string v5 = text;
     v5.replace(0, kReplayVersionLine.size() + 2 + kRunsHeader.size(),
                std::string(kReplayVersionLineV5) + "\r\n" + std::string(kRunsHeaderV5));
-    drop_tail(v5, 2 + 10);
+    drop_tail(v5, 3 + 10);
     const std::optional<Replay> five = read_replay(v5);
     ASSERT_TRUE(five.has_value());
     EXPECT_EQ(five.value_or(Replay{}).displays, r.displays);
@@ -446,7 +446,7 @@ TEST(ReplayFile, VersionSixReadsAsSeven) {
     ASSERT_TRUE(text.starts_with(head));
     text.replace(0, head.size(),
                  std::string(kReplayVersionLineV6) + "\n" + std::string(kRunsHeaderV6) + "\n");
-    drop_tail(text, 2);
+    drop_tail(text, 3);
     const std::optional<Replay> read = read_replay(text);
     ASSERT_TRUE(read.has_value());
     expect_same(replay_summary(std::make_shared<const Replay>(read.value_or(Replay{})), kT0),
@@ -467,7 +467,7 @@ TEST(ReplayFile, ToneStepsOnlyInVersionSix) {
     std::string v5 = text;
     v5.replace(0, kReplayVersionLine.size() + 1 + kRunsHeader.size(),
                std::string(kReplayVersionLineV5) + "\n" + std::string(kRunsHeaderV5));
-    drop_tail(v5, 2 + 10);
+    drop_tail(v5, 3 + 10);
     EXPECT_FALSE(read_replay(v5)) << "в версии 5 звука нет";
 }
 

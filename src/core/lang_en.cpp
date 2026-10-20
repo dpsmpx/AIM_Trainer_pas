@@ -376,6 +376,9 @@ constexpr auto kEnglish = std::to_array<Translation>({
     {"«Префайр» — 3D: метка — откуда выйдет; в итоге —",
      "“Prefire” — 3D: a mark shows the exit; the result has"},
     {"и угол наводки на голову в кадре показа", "the aim angle to the head when shown"},
+    {"«Перебежка» — 3D: бежит от ящика к ящику; в редакторе —",
+     "“Dash” — 3D: runs from crate to crate; the editor has"},
+    {"шагом 3 м/с, бегом 5,5, с ножом 6,4", "walking 3 m/s, running 5.5, knife 6.4"},
     {"«Чувствительность 3D» — в настройках, как в CS2",
      "“3D sensitivity” — in Settings, same as in CS2"},
     {"«Флик» — круг сразу полный и живёт недолго",
@@ -449,6 +452,16 @@ constexpr auto kEnglish = std::to_array<Translation>({
     {"Реакция на звук", "Sound reaction"},
     {"Два прохода", "Two doorways"},
     {"Префайр", "Prefire"},
+    {"Перебежка", "Dash"},
+    {"3D: противник перебегает от ящика к ящику, не останавливаясь. Успей взять его на открытом "
+     "месте.",
+     "3D: the enemy dashes from crate to crate without stopping. Catch them in the open."},
+    {"Перебежка: {}", "Dash: {}"},
+    {", перебежка {}", ", dash {}"},
+    {"шагом", "walking"},
+    {"бегом", "running"},
+    {"с ножом", "with a knife"},
+    {"строки вида «Перебежка»", "rows of the “Dash” kind"},
     {"3D: метка на краю прохода — оттуда выйдет противник. Наведись заранее: в итоге — реакция и "
      "угол наводки.",
      "3D: a mark on the doorway edge — the enemy comes out there. Aim in advance: the result has "

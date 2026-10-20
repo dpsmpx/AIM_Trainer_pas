@@ -24,7 +24,7 @@ constexpr std::size_t kRunFieldsV3 = 31;
 constexpr std::size_t kRunFieldsV4 = 34;
 constexpr std::size_t kRunFieldsV5 = 39;
 constexpr std::size_t kRunFieldsV6 = 49;
-constexpr std::size_t kRunFields = 51;
+constexpr std::size_t kRunFields = 52;
 // Угол наводки префайра (D-67) — не больше полуоборота.
 constexpr double kMaxAimAngle = 180.0;
 // Вычет вывода кадра у реакции — не больше этого: дольше — испорченная
@@ -95,7 +95,7 @@ std::string run_line(const RunRecord& run) {
     return std::format(
         "{:04}-{:02}-{:02},{:02}:{:02}:{:02},{},{},{},{},{},{},{},{},{},{},{},{},"
         "{},{},{},{},{},{},{},{:.2f},{:.2f},{:.2f},{:.2f},{},{},{},{},{},{},{},{},{},"
-        "{:.2f},{:.2f},{},{:.2f},{:.4f},{},{},{},{},{},{},{},{},{},{:.4f},{},{:.2f}",
+        "{:.2f},{:.2f},{},{:.2f},{:.4f},{},{},{},{},{},{},{},{},{},{:.4f},{},{:.2f},{}",
         w.year, w.month, w.day, w.hour, w.minute, w.second, s.seed, stimulus_word(o.stimulus),
         action_word(o.action), buttons_word(o.buttons), o.moving ? 1 : 0, o.grows ? "grow" : "full",
         o.bombs ? 1 : 0, o.target_size, o.lifetime_ms, ending_word(o.ending), o.lives, o.duration_s,
@@ -105,7 +105,7 @@ std::string run_line(const RunRecord& run) {
         range_word(o.range), o.walking ? 1 : 0, s.avg_net_ms, s.median_net_ms, s.display_hits,
         s.display_ms, s.input_ms, o.catch_trials ? 1 : 0, s.catch_trials, s.catch_clicks,
         o.cue ? 1 : 0, s.cue_false, s.cue_false_clicks, buttons_word(o.choice), s.choice_errors,
-        s.hardware, s.correction_ms, o.prefire ? 1 : 0, s.aim_angle_deg);
+        s.hardware, s.correction_ms, o.prefire ? 1 : 0, s.aim_angle_deg, dash_word(o.dash));
 }
 
 std::optional<RunRecord> parse_run_line(std::string_view line) {
@@ -159,16 +159,20 @@ std::optional<RunRecord> parse_run_line(std::string_view line) {
     int choice_errors = 0;
     std::string hardware;
     double correction_ms = 0.0;
-    // Префайр (D-67) — с версии 7: опция и угол наводки.
+    // Префайр (D-67) и перебежка (D-66) — с версии 7.
     bool prefire = false;
     double aim_angle = 0.0;
+    Dash dash = Dash::None;
     if (f.size() >= kRunFields) {
         const auto flag = parse_flag(f[49], "1", "0");
         const auto angle = parse_real(f[50]);
-        if (!flag || !angle || *angle < 0.0 || *angle > kMaxAimAngle || (!*flag && *angle > 0.0))
+        const auto dash_value = parse_dash(f[51]);
+        if (!flag || !angle || !dash_value || *angle < 0.0 || *angle > kMaxAimAngle ||
+            (!*flag && *angle > 0.0))
             return std::nullopt;
         prefire = *flag;
         aim_angle = *angle;
+        dash = *dash_value;
     }
     if (f.size() >= kRunFieldsV6) {
         const auto flag = parse_flag(f[39], "1", "0");
@@ -258,6 +262,7 @@ std::optional<RunRecord> parse_run_line(std::string_view line) {
                                  .speedup = speedup,
                                  .arena = arena,
                                  .range = range,
+                                 .dash = dash,
                                  .walking = walking,
                                  .prefire = prefire,
                                  .catch_trials = catch_trials,
@@ -273,8 +278,10 @@ std::optional<RunRecord> parse_run_line(std::string_view line) {
     // ошибки выбора — промахи (D-83, D-86, D-84).
     if ((catch_trials || cue || choice != Buttons::Left) && written.stimulus != Stimulus::Screen)
         return std::nullopt;
-    // Префайр — только у 3D (D-67).
+    // Префайр — только у 3D (D-67), перебежка — только на площадке (D-66).
     if (prefire && written.stimulus != Stimulus::Peek) return std::nullopt;
+    if (dash != Dash::None && (written.stimulus != Stimulus::Peek || written.arena != Arena::Yard))
+        return std::nullopt;
     if (catch_count < 0 || catch_clicks < 0 || cue_false < 0 || cue_clicks < 0 ||
         choice_errors < 0 || catch_clicks + cue_clicks + choice_errors > *misses ||
         (!catch_trials && (catch_count > 0 || catch_clicks > 0)) ||

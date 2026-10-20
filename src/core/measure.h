@@ -37,6 +37,9 @@ enum class Arena : std::uint8_t { Doorway, Yard, Doors };
 /// Дальность противника на площадке (D-61): любая, близко 5–15 м, средне
 /// 15–30 м, далеко 30–50 м.
 enum class Range : std::uint8_t { Any, Near, Mid, Far };
+/// Перебежка на площадке (D-66): нет — противник выходит из-за ящика;
+/// иначе перебегает от ящика к ящику шагом, бегом или с ножом.
+enum class Dash : std::uint8_t { None, Walk, Run, Knife };
 
 // Границы опций — конструктор и разбор файла.
 inline constexpr int kMinTargetSize = 20;
@@ -87,6 +90,7 @@ struct MeasureOptions {
     bool speedup = false;  ///< ускорение по попаданиям, только по жизням (D-57)
     Arena arena = Arena::Doorway;  ///< сцена 3D (D-61)
     Range range = Range::Any;      ///< дальность на площадке (D-61)
+    Dash dash = Dash::None;        ///< перебежка на площадке (D-66)
     bool walking = true;           ///< ходьба WASD в 3D (D-60)
     /// 3D: префайр (D-67) — место выхода известно заранее, метка на краю
     /// укрытия; мера — и угол наведения в момент показа.
@@ -106,14 +110,16 @@ struct MeasureOptions {
 /// опций; выглядывание — только движение, жизнь цели (сколько противник на
 /// виду), окончание и ускорение; наведение — без кнопок и бомб; окончание
 /// по жизням — без времени, по времени — без жизней и ускорения; пустые пробы,
-/// подсказка и выбор кнопки — только у смены цвета, префайр — только у 3D.
+/// подсказка и выбор кнопки — только у смены цвета, префайр — только у 3D,
+/// перебежка — только на площадке, у неё нет движения и жизни цели: бег
+/// сам задаёт, сколько противник на виду.
 MeasureOptions normalized(const MeasureOptions& options);
 
 /// Ключ набора: одна строка из нормализованных опций — рекорд и среднее
 /// считаются по ней (D-38). Число целей больше одной и ускорение — в конце
 /// ключа, только когда заданы: ключи прежних наборов не меняются (D-56,
-/// D-57); так же пустые пробы (D-83), подсказка (D-86), выбор кнопки (D-84)
-/// и префайр (D-67).
+/// D-57); так же пустые пробы (D-83), подсказка (D-86), выбор кнопки (D-84),
+/// префайр (D-67) и перебежка (D-66).
 std::string options_key(const MeasureOptions& options);
 
 /// Параметры замера для игрока, по одному на строку: «Стимул: цель», …
@@ -131,7 +137,7 @@ struct Preset {
     double lifetime_factor = 1.0;
 };
 
-inline constexpr int kPresetCount = 10;
+inline constexpr int kPresetCount = 11;
 /// Наборы по порядку списка: первым — замер на цвет (D-37).
 extern const std::array<Preset, kPresetCount> kPresets;
 
@@ -163,6 +169,7 @@ enum class OptionRow : std::uint8_t {
     Stimulus,  ///< цель, смена цвета окна или 3D
     Arena,     ///< 3D: проход или площадка (D-61)
     Range,     ///< 3D на площадке: дальность (D-61)
+    Dash,      ///< 3D на площадке: перебежка и её скорость (D-66)
     Action,    ///< щелчок или наведение
     Buttons,  ///< ЛКМ или по цвету цели; у смены цвета — любая или по цвету (D-84)
     Moving,
@@ -179,7 +186,7 @@ enum class OptionRow : std::uint8_t {
     Amount,   ///< жизни или секунды — по окончанию
     Speedup,  ///< ускорение по попаданиям (D-57)
 };
-inline constexpr int kOptionRows = 18;
+inline constexpr int kOptionRows = 19;
 /// Строк конструктора на экране — не больше: видны только те, что
 /// относятся к замеру (shown_rows).
 inline constexpr int kShownRowsMax = 12;
@@ -229,11 +236,13 @@ std::string_view ending_word(Ending e);
 std::string_view buttons_word(Buttons b);
 std::string_view arena_word(Arena a);
 std::string_view range_word(Range r);
+std::string_view dash_word(Dash d);
 std::optional<Stimulus> parse_stimulus(std::string_view word);
 std::optional<Action> parse_action(std::string_view word);
 std::optional<Ending> parse_ending(std::string_view word);
 std::optional<Buttons> parse_buttons(std::string_view word);
 std::optional<Arena> parse_arena(std::string_view word);
 std::optional<Range> parse_range(std::string_view word);
+std::optional<Dash> parse_dash(std::string_view word);
 
 }  // namespace aim::core

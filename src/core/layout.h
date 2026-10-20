@@ -31,16 +31,16 @@ inline constexpr int kH = kWindowHeight;
 // ---- Меню ----
 inline constexpr Rect kPlate{50, 40, 50 + 330, 40 + 240};  ///< плашка-превью сценария
 // Список сценариев (D-65): kMenuRows строк сразу — сценарии и последней
-// «Новый сценарий»; длиннее — листается. Одиннадцать строк по 18 px от
-// верха окна — все встроенные с «Префайром» (D-67) и «Новый сценарий» над
+// «Новый сценарий»; длиннее — листается. Двенадцать строк по 18 px от
+// верха окна — все встроенные с «Перебежкой» (D-66) и «Новый сценарий» над
 // описанием.
 inline constexpr int kButtonsX = 420;
 inline constexpr int kButtonsY = 12;
 inline constexpr int kButtonW = 330;
 inline constexpr int kButtonH = 18;
 inline constexpr int kButtonGap = 2;
-inline constexpr int kMenuRows = 11;
-inline constexpr Rect kDescription{420, 234, 420 + 330, 234 + 90};
+inline constexpr int kMenuRows = 12;
+inline constexpr Rect kDescription{420, 252, 420 + 330, 252 + 90};  ///< график — ниже
 // Список — над описанием.
 static_assert(kButtonsY + kMenuRows * (kButtonH + kButtonGap) - kButtonGap <= kDescription.y1);
 

@@ -184,8 +184,11 @@ void Game::next_peek(std::size_t slot, Nanoseconds from) {
     constexpr int kPeekTries = 16;
     std::optional<Peek> found;
     for (int i = 0; i < kPeekTries && !found; ++i) {
-        const Peek peek = Peek::start(options_.arena, options_.range, start, rules_now().lifetime,
-                                      rules_.moves, rng_, spot_);
+        // Перебежка (D-66) — от ящика к ящику; иначе выход из-за укрытия.
+        const Peek peek = options_.dash != Dash::None
+                              ? Peek::dash(options_.range, options_.dash, start, rng_, spot_)
+                              : Peek::start(options_.arena, options_.range, start,
+                                            rules_now().lifetime, rules_.moves, rng_, spot_);
         if (fits(peek)) found = peek;
     }
     Enemy3D& enemy = enemies_.at(slot);
