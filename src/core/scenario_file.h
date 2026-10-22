@@ -26,6 +26,7 @@
 #include <vector>
 
 #include "core/scenarios.h"
+#include "core/time.h"
 
 namespace aim::core {
 
@@ -72,6 +73,16 @@ enum class ScenarioSource : std::uint8_t {
 /// его даёт список без повтора (unique_name).
 ScenarioSource settle_scenario(Scenario& s, std::optional<std::string_view> text, bool from_profile,
                                std::vector<std::string>& reset);
+
+/// Имя файла экспорта сценария id (D-97): export_scenario_<номер>_ГГГГММДД.ini
+/// в папке сохранений, как экспорт истории (D-33).
+std::string scenario_export_name(int id, const LocalTime& when);
+/// Файл экспорта сценария — файл игрока: копируется при смене папки.
+bool is_scenario_export(std::string_view name);
+/// Сценарий из прочитанного файла импорта f (D-97): этапы — из файла, имя —
+/// без повтора в list (нет — «Свой сценарий»), не встроенный, без номера
+/// (его даёт number_scenarios).
+Scenario imported_scenario(const ScenarioFile& f, const std::vector<Scenario>& list);
 
 /// Ключ сценария (D-97): 16 шестнадцатеричных знаков от этапов к сути
 /// (normalized_stage), варианты этапа — по ключу набора, без имени.

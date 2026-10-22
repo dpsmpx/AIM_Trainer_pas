@@ -106,6 +106,16 @@ Rect settings_hardware_calibrate() {
     return {t.x2 - 120, t.y1, t.x2, t.y2};
 }
 
+Rect settings_import() {
+    const Rect t = settings_toggle(kSettingsBuiltinsRow);
+    return {t.x2 - 120, t.y1, t.x2, t.y2};
+}
+
+Rect settings_builtins() {
+    const Rect t = settings_toggle(kSettingsBuiltinsRow);
+    return {t.x1, t.y1, settings_import().x1 - 8, t.y2};
+}
+
 Rect settings_hardware_cycle() {
     const Rect t = settings_toggle(kSettingsHardwareRow);
     return {t.x1, t.y1, settings_hardware_calibrate().x1 - 8, t.y2};
@@ -465,6 +475,11 @@ Rect page_set_prev() {
 Rect page_set_next() {
     const Rect p = page_panel();
     return {p.x2 - 52, p.y1 + 50, p.x2 - 20, p.y1 + 82};
+}
+
+Rect page_export() {
+    const Rect p = page_panel();
+    return {p.x2 - 126, p.y1 + 12, p.x2 - 16, p.y1 + 40};
 }
 
 Rect page_totals() {

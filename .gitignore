@@ -26,5 +26,6 @@ profile*_stats.ini
 profile*_sessions.csv
 profile*_corrupt_backup.txt
 export_profile*.csv
+export_scenario*.ini
 AimProbe_*.log
 AimProbe_*.csv

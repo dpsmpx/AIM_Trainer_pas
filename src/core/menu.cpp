@@ -454,7 +454,9 @@ void Menu::click_settings(Vec2 p) {
         requests_.emplace_back(OpenDataFolder{});
     } else if (settings_toggle(kSettingsChooseFolderRow).contains(p)) {
         requests_.emplace_back(ChooseDataFolder{});
-    } else if (settings_toggle(kSettingsBuiltinsRow).contains(p)) {
+    } else if (settings_import().contains(p)) {
+        requests_.emplace_back(ImportScenario{});
+    } else if (settings_builtins().contains(p)) {
         // Встроенные, которых в списке нет, — в конец (D-65).
         if (restore_builtins(profile_.scenarios) > 0) requests_.emplace_back(SaveProfile{});
     } else if (settings_hardware_calibrate().contains(p)) {
@@ -831,6 +833,20 @@ bool Menu::health_key_changed() const {
     return last != nullptr && last->hardware != health_key_;
 }
 
+bool Menu::import_scenario(Scenario scenario) {
+    std::vector<Scenario>& list = profile_.scenarios;
+    if (static_cast<int>(list.size()) >= kMaxScenarios) return false;
+    scenario.id = 0;
+    scenario.builtin.reset();
+    list.push_back(std::move(scenario));
+    number_scenarios(list);
+    selected_ = static_cast<int>(list.size()) - 1;
+    profile_.selected = selected_;
+    show_row(selected_);
+    requests_.emplace_back(SaveProfile{});
+    return true;
+}
+
 void Menu::open_page(int index) {
     select(index);
     page_ = index;
@@ -866,6 +882,10 @@ void Menu::click_page(Vec2 p) {
     Scenario& sc = profile_.scenarios.at(static_cast<std::size_t>(page_));
     // «▶» — реплей рекорда сценария: есть ли он, знает программа (D-39).
     const MeasureOptions options = page_options();
+    if (page_export().contains(p)) {
+        requests_.emplace_back(ExportScenario{.scenario = page_});
+        return;
+    }
     // Наборы составного сценария (D-97): «◀»/«▶» — по кругу.
     if (const auto sets = static_cast<int>(scenario_sets(sc).size()); sets > 1) {
         for (const int step : {-1, 1}) {

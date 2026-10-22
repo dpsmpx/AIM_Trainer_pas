@@ -886,6 +886,27 @@ TEST_F(PlayerFilesTest, ScenarioTotalsAreAppendedAndReadBack) {
     EXPECT_FALSE(again.log_scenario_run(total, error_));
 }
 
+TEST_F(PlayerFilesTest, ScenarioExportAndImportFile) {
+    // Экспорт (D-97): файл сценария в папке сохранений; он же читается
+    // импортом; чужой файл и нет файла — ошибка.
+    PlayerFiles f = files();
+    core::Profile p = f.load(messages_);
+    core::Scenario& classic = p.scenarios.at(1);
+    classic.stages.push_back(core::stage_of(core::preset_options(0, {})));
+    std::string name;
+    ASSERT_TRUE(f.export_scenario(classic, kWhen, name, error_)) << error_;
+    EXPECT_EQ(name, "export_scenario_2_20261016.ini");
+    EXPECT_TRUE(core::is_player_file(name)) << "смена папки копирует";
+    const std::optional<core::ScenarioFile> read = PlayerFiles::read_import(dir_ + name, error_);
+    ASSERT_TRUE(read.has_value()) << error_;
+    EXPECT_EQ(read->name, "Классика");
+    EXPECT_EQ(read->stages, classic.stages);
+    ASSERT_TRUE(disk_.write("чужой.ini", "[Stats]\n", error_));
+    EXPECT_FALSE(PlayerFiles::read_import(dir_ + "чужой.ini", error_).has_value());
+    EXPECT_NE(error_.find("чужой.ini"), std::string::npos) << error_;
+    EXPECT_FALSE(PlayerFiles::read_import(dir_ + "нет.ini", error_).has_value());
+}
+
 TEST_F(PlayerFilesTest, UnreadableOrForeignHealthFileIsNotAppended) {
     ASSERT_TRUE(SDL_CreateDirectory((dir_ + "profile1_health.csv").c_str()));
     PlayerFiles f = files();

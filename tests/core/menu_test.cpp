@@ -658,6 +658,33 @@ TEST_F(MenuTest, EditorDeletesStageAndVariantButKeepsOne) {
     EXPECT_LE(static_cast<int>(menu_.editor_stages().size()), kMaxStages);
 }
 
+TEST_F(MenuTest, ExportFromPageImportFromSettings) {
+    // «Экспорт» на странице — запрос с номером в списке; «Импорт…» в
+    // настройках — запрос диалога; импортированный — в конец, выбран (D-97).
+    menu_.click(click_at(center(menu_row_page(2, kLater))));
+    menu_.take_requests();
+    menu_.click(click_at(center(page_export())));
+    std::vector<MenuRequest> requests = menu_.take_requests();
+    ASSERT_EQ(requests.size(), 1U);
+    EXPECT_EQ(std::get<ExportScenario>(requests.front()).scenario, 2);
+    menu_.key({.key = Key::Escape, .time = kLater});
+    menu_.click(click_at(center(mini_button(MiniButton::Settings))));
+    menu_.click(click_at(center(settings_import())));
+    EXPECT_EQ(count<ImportScenario>(menu_.take_requests()), 1);
+    const std::size_t size = profile_.scenarios.size();
+    Scenario s{.name = "Чужой", .stages = {stage_of(preset_options(4, {}))}, .builtin = 4};
+    s.id = 3;
+    ASSERT_TRUE(menu_.import_scenario(s));
+    ASSERT_EQ(profile_.scenarios.size(), size + 1);
+    EXPECT_FALSE(profile_.scenarios.back().builtin.has_value()) << "импорт — не встроенный";
+    EXPECT_GT(profile_.scenarios.back().id, static_cast<int>(size)) << "номер — новый";
+    EXPECT_EQ(menu_.selected(), static_cast<int>(size));
+    EXPECT_EQ(profile_.selected, static_cast<int>(size));
+    EXPECT_EQ(count<SaveProfile>(menu_.take_requests()), 1);
+    profile_.scenarios.resize(kMaxScenarios, profile_.scenarios.back());
+    EXPECT_FALSE(menu_.import_scenario(s)) << "список полон";
+}
+
 TEST_F(MenuTest, PageOfCompositeScenarioSwitchesSets) {
     // Составной сценарий (D-97): статистика страницы — набора, выбранного
     // «◀»/«▶» по кругу; у простого «◀»/«▶» нет — набор один.

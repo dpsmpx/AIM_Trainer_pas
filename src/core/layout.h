@@ -124,6 +124,10 @@ Rect settings_theme_edit();
 /// «Калибровка» (мастер калибровки).
 Rect settings_hardware_cycle();
 Rect settings_hardware_calibrate();
+/// Строка сценариев: слева — «Вернуть встроенные» (D-65), справа —
+/// «Импорт» сценария из файла (D-97).
+Rect settings_builtins();
+Rect settings_import();
 
 // ---- Калибровка (D-89): ввод чисел, съёмка телефоном, вторая мышь ----
 inline constexpr int kCalibrationW = 680;
@@ -263,6 +267,8 @@ Rect page_keep_plus();
 Rect page_set_prev();
 Rect page_set_next();
 Rect page_totals();
+/// «Экспорт» сценария в файл (D-97) — в правом верхнем углу страницы.
+Rect page_export();
 
 // ---- «Здоровье» (D-88, D-96) ----
 inline constexpr int kHealthW = 760;

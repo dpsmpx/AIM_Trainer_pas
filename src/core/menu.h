@@ -117,6 +117,14 @@ struct ScenarioChanged {
 struct ScenarioDeleted {
     int scenario = 0;
 };
+/// «Экспорт» на странице сценария index (D-97): его файл — в папку
+/// сохранений.
+struct ExportScenario {
+    int scenario = 0;
+};
+/// «Импорт» в настройках (D-97): системный диалог выбора файла сценария;
+/// прочитанный — import_scenario.
+struct ImportScenario {};
 /// «Изменить» у темы в настройках: открыть редактор темой из настроек —
 /// какая она и куда запишется, знает программа (D-51).
 struct EditTheme {};
@@ -130,8 +138,9 @@ struct SaveTheme {
 using MenuRequest =
     std::variant<SaveProfile, SwitchProfile, ExportHistory, OpenDataFolder, ChooseDataFolder,
                  PlayReplay, PlayRunReplay, ToggleFavorite, KeepReplays, ScenarioChanged,
-                 ScenarioDeleted, NextTheme, EditTheme, SaveTheme, NextLanguage, Quit, NextHardware,
-                 SaveHardware, StartShoot, StartSensor, StartHealth>;
+                 ScenarioDeleted, ExportScenario, ImportScenario, NextTheme, EditTheme, SaveTheme,
+                 NextLanguage, Quit, NextHardware, SaveHardware, StartShoot, StartSensor,
+                 StartHealth>;
 
 /// Шагов туториала первого запуска.
 inline constexpr int kTutorialSteps = 4;
@@ -155,6 +164,10 @@ public:
     void key(const KeyInput& key) override;
     void wheel(const WheelInput& wheel) override;
     void text(const TextInput& text) override;
+
+    /// Сценарий из файла импорта (D-97) — в конец списка с новым номером,
+    /// он и выбран; список полон — false.
+    bool import_scenario(Scenario scenario);
 
     /// Профиль сменился (программа открыла другой файл): номер и выбранный
     /// сценарий — его.

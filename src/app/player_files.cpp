@@ -768,6 +768,38 @@ bool PlayerFiles::log_health(const core::HealthSession& session, std::string& er
     return storage_->append(name, text, error);
 }
 
+bool PlayerFiles::export_scenario(const core::Scenario& scenario, const core::LocalTime& when,
+                                  std::string& file_name, std::string& error) {
+    if (!storage_) {
+        error = core::tr("нет папки игрока");
+        return false;
+    }
+    file_name = core::scenario_export_name(scenario.id, when);
+    return storage_->write(file_name,
+                           core::write_scenario_file(core::scenario_title(scenario),
+                                                     scenario.stages, platform::kNewline),
+                           error);
+}
+
+std::optional<core::ScenarioFile> PlayerFiles::read_import(const std::string& path,
+                                                           std::string& error) {
+    // Путь из диалога — папка и имя: читает Storage, как прочие файлы.
+    const std::size_t slash = path.find_last_of("/\\");
+    const std::string dir = slash == std::string::npos ? std::string(".") : path.substr(0, slash);
+    const std::string name = slash == std::string::npos ? path : path.substr(slash + 1);
+    const std::optional<std::string> text = platform::Storage(dir + "/").read(name);
+    if (!text) {
+        error = core::trf("{} не читается", name);
+        return std::nullopt;
+    }
+    core::ScenarioFile file = core::read_scenario_file(*text);
+    if (!file.ok) {
+        error = core::trf("{} — не файл сценария этой версии", name);
+        return std::nullopt;
+    }
+    return file;
+}
+
 bool PlayerFiles::export_history(const core::LocalTime& when, std::string& file_name,
                                  std::string& error) {
     const std::optional<std::string> history =

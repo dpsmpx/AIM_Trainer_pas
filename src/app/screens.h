@@ -81,6 +81,8 @@ private:
     void save_theme(const core::SaveTheme& t);
     /// Ответ диалога выбора папки сохранений (D-33): перейти на неё.
     void take_folder_choice();
+    /// Ответ диалога импорта сценария (D-97): прочитать файл — в список.
+    void take_import_choice();
     /// Звук, если он включён в настройках.
     void play(core::Beep beep);
     /// Тема из настроек (D-44): встроенная или файл игрока; перечитывается,
@@ -100,9 +102,10 @@ private:
     CursorTrail trail_;
     Toasts toasts_;
     platform::FolderPicker folder_picker_;
-    bool quit_requested_ = false;  ///< подтверждён выход (D-62)
-    bool in_run_ = false;          ///< идёт замер: профиль не пишется
-    bool save_pending_ = false;    ///< профиль ждёт конца замера
+    platform::FolderPicker import_picker_;  ///< файл сценария для импорта (D-97)
+    bool quit_requested_ = false;           ///< подтверждён выход (D-62)
+    bool in_run_ = false;        ///< идёт замер: профиль не пишется
+    bool save_pending_ = false;  ///< профиль ждёт конца замера
     bool scenario_record_ = false;  ///< итог сценария — его новый рекорд (D-97)
     core::Theme theme_ = core::kThemes.front().theme;
     std::string theme_for_;  ///< папка и имя темы, по которым прочитана theme_

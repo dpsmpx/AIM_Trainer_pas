@@ -130,6 +130,32 @@ void Screens::take_folder_choice() {
         message(std::move(m));
 }
 
+void Screens::take_import_choice() {
+    const std::optional<platform::FolderChoice> choice = import_picker_.take();
+    if (!choice) return;
+    if (!choice->error.empty()) {
+        message(core::trf("Выбор файла недоступен: {}", choice->error));
+        return;
+    }
+    if (choice->path.empty()) return;  // отмена
+    std::string error;
+    const std::optional<core::ScenarioFile> file = PlayerFiles::read_import(choice->path, error);
+    if (!file) {
+        message(core::trf("Сценарий не импортирован: {}", error));
+        return;
+    }
+    core::Scenario scenario = core::imported_scenario(*file, profile_.scenarios);
+    const std::string name = scenario.name;
+    if (!menu_.import_scenario(std::move(scenario))) {
+        message(core::trf("Сценарий не импортирован: в списке уже {}", core::kMaxScenarios));
+        return;
+    }
+    message(file->reset.empty()
+                ? core::trf("Сценарий «{}» импортирован", name)
+                : core::trf("Сценарий «{}» импортирован, неверных значений сброшено — {}", name,
+                            file->reset.size()));
+}
+
 void Screens::before_input(const core::Flow& flow, core::Vec2 mouse, bool left_held,
                            core::Nanoseconds now) {
     if (flow.screen() != core::Screen::Menu) return;
@@ -266,6 +292,21 @@ void Screens::menu_request(const core::MenuRequest& r, core::Flow& flow, core::N
                     message(core::trf("Папка не открылась: {}", error));
             },
             [&](const core::ChooseDataFolder&) { folder_picker_.show(window_, files_.folder()); },
+            [&](const core::ImportScenario&) {
+                import_picker_.show_file(window_, files_.folder());
+            },
+            [&](const core::ExportScenario& e) {
+                if (e.scenario < 0 || e.scenario >= static_cast<int>(profile_.scenarios.size()))
+                    return;
+                std::string name;
+                std::string error;
+                if (files_.export_scenario(
+                        profile_.scenarios.at(static_cast<std::size_t>(e.scenario)), local_now(),
+                        name, error))
+                    message(core::trf("Сценарий экспортирован: {}", name));
+                else
+                    message(core::trf("Ошибка экспорта: {}", error));
+            },
             [&](const core::NextTheme&) {
                 profile_.settings.theme =
                     core::next_theme(profile_.settings.theme, files_.themes());
@@ -390,7 +431,10 @@ void Screens::after_update(core::Flow& flow, core::Vec2 mouse, core::Nanoseconds
     // Ответ диалога папки посреди замера ждёт его конца: копирование и
     // запись файлов — не в кадре замера (AUD-40, D-41). На Linux диалог не
     // модальный — замер можно начать, пока он открыт.
-    if (!in_run_) take_folder_choice();
+    if (!in_run_) {
+        take_folder_choice();
+        take_import_choice();
+    }
     // Ввод текста системы — только пока открыт редактор сценария (D-65): с
     // ним SDL шлёт набранный текст, а на Windows включает IME (§10).
     const bool text_wanted = flow.screen() == core::Screen::Menu && menu_.wants_text();

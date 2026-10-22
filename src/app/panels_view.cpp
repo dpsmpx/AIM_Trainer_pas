@@ -189,11 +189,18 @@ void render_settings(Canvas& c, const core::Theme& th, const core::Profile& prof
     const Rect folder_row = core::settings_toggle(core::kSettingsChooseFolderRow);
     toggle(core::kSettingsChooseFolderRow,
            fit_path(c, core::tr("Папка: "), folder, folder_row.x2 - folder_row.x1 - 16));
-    // Каких встроенных в списке нет — их и вернёт щелчок (D-65).
+    // Каких встроенных в списке нет — их и вернёт щелчок (D-65); справа —
+    // «Импорт» сценария из файла (D-97).
     const int missing = core::missing_builtins(profile.scenarios);
-    toggle(core::kSettingsBuiltinsRow,
-           missing > 0 ? core::trf("Вернуть встроенные сценарии: нет {}", missing)
-                       : std::string(core::tr("Вернуть встроенные сценарии: все в списке")));
+    const Rect builtins = core::settings_builtins();
+    c.fill_round_rect(builtins, 8, 8, th.row);
+    c.pair_centered(builtins,
+                    missing > 0 ? core::trf("Вернуть встроенные: нет {}", missing)
+                                : std::string(core::tr("Встроенные: все в списке")),
+                    kText, th.label, th.text);
+    const Rect import = core::settings_import();
+    c.fill_round_rect(import, 8, 8, th.control);
+    c.text_centered(import, core::tr("Импорт…"), kText, th.text);
     // «Оборудование» — набор по кругу, «Калибровка» — новый набор (D-89).
     const Rect hw = core::settings_hardware_cycle();
     c.fill_round_rect(hw, 8, 8, th.row);
@@ -827,9 +834,13 @@ void render_page(Canvas& c, const core::Theme& th, const core::Profile& profile,
     const core::Scenario& sc = profile.scenarios.at(static_cast<std::size_t>(menu.page_scenario()));
     const core::MeasureOptions o = menu.page_options();
     panel_back(c, th, p);
-    c.text_centered(p.x1 + 20, p.y1 + 10, p.x2 - 20, p.y1 + 44,
-                    fit_text(c, core::scenario_title(sc), p.x2 - p.x1 - 40, kTitle), kTitle,
+    // Имя — между краями, справа — «Экспорт» (D-97).
+    c.text_centered(p.x1 + 140, p.y1 + 10, p.x2 - 140, p.y1 + 44,
+                    fit_text(c, core::scenario_title(sc), p.x2 - p.x1 - 280, kTitle), kTitle,
                     th.text);
+    const Rect export_button = core::page_export();
+    c.fill_round_rect(export_button, 8, 8, th.control);
+    c.text_centered(export_button, core::tr("Экспорт"), kText, th.text);
     // Параметры — все опции замера (D-38), до двух строк; у составного
     // сценария — набора страницы, с его этапом и «◀»/«▶» (D-97).
     std::string params = core::describe_short(o);

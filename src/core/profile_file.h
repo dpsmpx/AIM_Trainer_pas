@@ -81,7 +81,7 @@ AppState read_app_state(std::string_view text);
 /// Файл игрока — то, что копируется в новую папку сохранений (D-33, D-35):
 /// profileN.ini, profileN_runs.csv, profileN_health.csv,
 /// profileN_scenario_runs.csv (D-97), profileN_corrupt_backup.txt,
-/// export_profileN_ГГГГММДД.csv.
+/// export_profileN_ГГГГММДД.csv, export_scenario_<номер>_ГГГГММДД.ini (D-97).
 bool is_player_file(std::string_view name);
 
 /// Папка для файлов новой папки сохранений, заменённых копией из прежней

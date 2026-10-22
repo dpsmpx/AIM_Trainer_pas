@@ -194,5 +194,25 @@ TEST(ScenarioFile, SettleFromFileProfileOrPreset) {
     EXPECT_EQ(dash.name, builtin_scenario(10).name);
 }
 
+TEST(ScenarioFile, ExportNameAndImport) {
+    const LocalTime when{.year = 2026, .month = 10, .day = 22, .hour = 23};
+    EXPECT_EQ(scenario_export_name(12, when), "export_scenario_12_20261022.ini");
+    EXPECT_TRUE(is_scenario_export("export_scenario_12_20261022.ini"));
+    EXPECT_FALSE(is_scenario_export("export_scenario__20261022.ini"));
+    EXPECT_FALSE(is_scenario_export("export_scenario_12_2026102.ini"));
+    EXPECT_FALSE(is_scenario_export("export_scenario_x_20261022.ini"));
+    EXPECT_FALSE(is_scenario_export("export_scenario_12_20261022.txt"));
+    // Импорт: этапы — из файла, имя — без повтора, не встроенный, без номера.
+    std::vector<Scenario> list = builtin_scenarios();
+    ScenarioFile f = read_scenario_file(write_scenario_file("Классика", sample()));
+    const Scenario s = imported_scenario(f, list);
+    EXPECT_EQ(s.name, "Классика 2");
+    EXPECT_EQ(s.stages, sample());
+    EXPECT_FALSE(s.builtin.has_value());
+    EXPECT_EQ(s.id, 0);
+    f.name.clear();
+    EXPECT_EQ(imported_scenario(f, list).name, kCustomScenarioName);
+}
+
 }  // namespace
 }  // namespace aim::core

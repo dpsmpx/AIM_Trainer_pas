@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "core/palette.h"
+#include "core/scenario_file.h"
 #include "core/text.h"
 
 namespace aim::core {
@@ -505,6 +506,7 @@ bool numbered(std::string_view name, std::string_view prefix, std::string_view s
 }  // namespace
 
 bool is_player_file(std::string_view name) {
+    if (is_scenario_export(name)) return true;
     if (numbered(name, "profile", ".ini") || numbered(name, "profile", "_runs.csv") ||
         numbered(name, "profile", "_health.csv") ||
         numbered(name, "profile", "_scenario_runs.csv") ||
