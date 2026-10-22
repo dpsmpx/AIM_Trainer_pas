@@ -316,6 +316,9 @@ void Flow::update(Nanoseconds now, Vec2 cursor, std::uint8_t walk) {
                 seed_ = (static_cast<std::uint64_t>(seeds_.between(0, INT_MAX)) << 31U) ^
                         static_cast<std::uint64_t>(seeds_.between(0, INT_MAX));
                 run_random_ = make_random_(seed_);
+                // Замер здоровья: окно ушло во весь экран на отсчёте (D-96) —
+                // поле — уже его.
+                if (health_) run_field_ = field_;
                 game_.emplace(options_, *run_random_, countdown_started_ + kCountdown, run_field_,
                               health_);
                 game_->set_input_delay(input_delay_);

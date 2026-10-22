@@ -202,6 +202,13 @@ void Screens::game_event(const core::GameEvent& g, core::Stimulus stimulus, core
     }
 }
 
+void Screens::health_finished(core::HealthSession session) {
+    std::string error;
+    if (!files_.log_health(session, error))
+        message(core::trf("Замер здоровья не записан: {}", error));
+    profile_.health.push_back(std::move(session));
+}
+
 void Screens::run_finished(const core::RunFinished& run) {
     std::string error;
     if (!files_.log_run(run.record, error))
@@ -257,6 +264,7 @@ void Screens::menu_request(const core::MenuRequest& r, core::Flow& flow, core::N
             // Наборы оборудования (D-89) — у компьютера: aim_trainer.ini;
             // замер берёт выбранный при начале.
             [&](const core::StartShoot&) { flow.start_shoot(); },
+            [&](const core::StartHealth& h) { flow.start_health(h.protocol, h.survey, now); },
             [&](const core::StartSensor&) { flow.start_sensor(); },
             [&](const core::NextHardware&) {
                 std::string error;

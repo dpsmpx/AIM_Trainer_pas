@@ -76,6 +76,12 @@ struct StartShoot {};
 /// «Экран замера» второй мышью (D-89, способ 3): программа открывает его в
 /// Flow; по возврату — set_sensor_result.
 struct StartSensor {};
+/// «Начать» замер здоровья (D-88, D-96): протокол и ответы опроса перед
+/// ним (опрос выключен или пропущен — пусто); программа начинает его в Flow.
+struct StartHealth {
+    HealthProtocol protocol = HealthProtocol::Short;
+    std::optional<HealthSurvey> survey;
+};
 /// Реплей лучшего замера набора параметров — «▶» на странице сценария или
 /// щелчок по набору в «Истории» (D-39, D-90); есть ли он — знает программа.
 struct PlayReplay {
@@ -123,7 +129,7 @@ using MenuRequest =
     std::variant<SaveProfile, SwitchProfile, ExportHistory, OpenDataFolder, ChooseDataFolder,
                  PlayReplay, PlayRunReplay, ToggleFavorite, KeepReplays, ScenarioChanged,
                  ScenarioDeleted, NextTheme, EditTheme, SaveTheme, NextLanguage, Quit, NextHardware,
-                 SaveHardware, StartShoot, StartSensor>;
+                 SaveHardware, StartShoot, StartSensor, StartHealth>;
 
 /// Шагов туториала первого запуска.
 inline constexpr int kTutorialSteps = 4;
