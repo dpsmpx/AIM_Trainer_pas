@@ -418,7 +418,8 @@ void Screens::render(const core::Flow& flow, core::Vec2 mouse, int fps, core::Na
             if (const core::Game* g = flow.game()) {
                 const bool hud = profile_.settings.hud;
                 render_game(canvas_, th, *g, effects_, trail_, fps, now, hud);
-                if (hud) toasts_.render(canvas_, th, now, field.w);
+                // Замер здоровья — без уведомлений поверх поля (D-96).
+                if (hud && !g->health()) toasts_.render(canvas_, th, now, field.w);
             }
             break;
         case core::Screen::GameOver:

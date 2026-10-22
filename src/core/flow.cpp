@@ -38,9 +38,10 @@ void Flow::start_countdown(Nanoseconds now) {
 void Flow::pass_game_events() {
     if (!game_) return;
     for (const GameEvent& e : game_->take_events()) {
-        events_.emplace_back(e);
-        // Замер здоровья — не игра: достижений за него нет.
+        // Замер здоровья — не игра (D-96): ни звука, ни эффектов, ни
+        // достижений — на поле только сигнал и реакция числом.
         if (health_) continue;
+        events_.emplace_back(e);
         for (const int id : achievements_on_event(profile_, e, game_->options().stimulus))
             events_.emplace_back(AchievementUnlocked{.id = id});
     }

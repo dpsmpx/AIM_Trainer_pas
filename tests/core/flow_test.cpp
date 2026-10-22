@@ -533,6 +533,7 @@ TEST(Flow, HealthRunIsASessionNotAHistoryRun) {
     const std::vector<FlowEvent> events = f.flow.take_events();
     EXPECT_EQ(count_of<RunFinished>(events), 0);
     EXPECT_EQ(count_of<AchievementUnlocked>(events), 0);
+    EXPECT_EQ(count_of<GameEvent>(events), 0) << "ни звука, ни эффектов (D-96)";
     EXPECT_TRUE(f.profile.runs.empty());
     const std::optional<HealthSession> s = f.flow.take_health();
     ASSERT_TRUE(s.has_value());
