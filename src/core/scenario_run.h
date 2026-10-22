@@ -30,6 +30,14 @@ struct StageResult {
 /// относится (accuracy_applies), медиана чистой реакции — по попаданиям.
 StageResult check_stage(const Stage& stage, const GameSummary& summary);
 
+/// Замер хода: этап (с 0), попытка (с 1), замер и итог по условию.
+struct StageRun {
+    int stage = 0;
+    int attempt = 1;
+    RunRecord run;
+    StageResult result;
+};
+
 class ScenarioRun {
 public:
     /// Что после итога этапа.
@@ -77,7 +85,7 @@ public:
     /// Сценарий пройден: все этапы.
     [[nodiscard]] bool passed() const { return stages_passed() == stages(); }
     /// Замеры хода по порядку — все попытки всех этапов.
-    [[nodiscard]] const std::vector<RunRecord>& runs() const { return runs_; }
+    [[nodiscard]] const std::vector<StageRun>& runs() const { return runs_; }
     /// План.
     [[nodiscard]] const std::vector<Stage>& plan() const { return stages_; }
 
@@ -92,7 +100,7 @@ private:
     MeasureOptions options_;
     std::optional<StageResult> last_;
     std::optional<StageResult> retry_;
-    std::vector<RunRecord> runs_;
+    std::vector<StageRun> runs_;
 };
 
 }  // namespace aim::core

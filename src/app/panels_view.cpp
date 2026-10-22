@@ -17,6 +17,8 @@
 #include "core/layout.h"
 #include "core/menu.h"
 #include "core/records.h"
+#include "core/scenario_file.h"
+#include "core/scenario_totals.h"
 #include "core/theme.h"
 #include "core/wrap.h"
 
@@ -709,14 +711,49 @@ void render_page(Canvas& c, const core::Theme& th, const core::Profile& profile,
     const Rect p = core::page_panel();
     const int scroll = menu.page_scroll();
     const core::Scenario& sc = profile.scenarios.at(static_cast<std::size_t>(menu.page_scenario()));
-    const core::MeasureOptions& o = core::main_options(sc);
+    const core::MeasureOptions o = menu.page_options();
     panel_back(c, th, p);
     c.text_centered(p.x1 + 20, p.y1 + 10, p.x2 - 20, p.y1 + 44,
                     fit_text(c, core::scenario_title(sc), p.x2 - p.x1 - 40, kTitle), kTitle,
                     th.text);
-    // Параметры — все опции замера (D-38), до двух строк.
-    c.text_centered(p.x1 + 20, p.y1 + 46, p.x2 - 20, p.y1 + 86, core::describe_short(o), kText,
-                    th.text_dim);
+    // Параметры — все опции замера (D-38), до двух строк; у составного
+    // сценария — набора страницы, с его этапом и «◀»/«▶» (D-97).
+    std::string params = core::describe_short(o);
+    const bool staged = core::composite(sc.stages);
+    if (staged) {
+        const core::SetPlace at = core::set_place(sc, o).value_or(core::SetPlace{});
+        const bool variants = sc.stages.at(static_cast<std::size_t>(at.stage)).variants.size() > 1;
+        params = (variants ? core::trf("Этап {} · вариант {}: ", at.stage + 1, at.variant + 1)
+                           : core::trf("Этап {}: ", at.stage + 1)) +
+                 params;
+    }
+    const int margin = core::scenario_sets(sc).size() > 1 ? 60 : 20;
+    if (margin > 20) {
+        for (const auto& [r, mark] :
+             {std::pair{core::page_set_prev(), "◀"}, std::pair{core::page_set_next(), "▶"}}) {
+            c.fill_round_rect(r, 6, 6, th.control);
+            c.text_centered(r, mark, kText, th.text);
+        }
+    }
+    c.text_centered(p.x1 + margin, p.y1 + 46, p.x2 - margin, p.y1 + 86, params, kText, th.text_dim);
+    // Итог составного сценария — под лучшими замерами: рекорд и сколько
+    // пройдено (D-97).
+    if (staged) {
+        const std::string key = core::scenario_key(sc.stages);
+        const std::optional<std::size_t> best = core::scenario_record(profile.scenario_runs, key);
+        const core::ScenarioCounts counts = core::scenario_counts(profile.scenario_runs, key);
+        const Rect t = core::page_totals();
+        c.text(
+            t.x1, t.y1,
+            fit_text(c,
+                     best ? core::trf("Рекорд сценария: {:.0f} мс",
+                                      profile.scenario_runs.at(*best).median_net_ms.value_or(0.0))
+                          : std::string(core::tr("Рекорда сценария пока нет")),
+                     t.x2 - t.x1),
+            kText, th.gold);
+        c.text(t.x1, t.y1 + 22, core::trf("Пройден: {} из {}", counts.passed, counts.runs), kText,
+               th.text_dim);
+    }
     const int n = profile.settings.average_runs;
     const core::ComboStats st = core::combo_stats(profile.runs, o, n);
     const std::string_view measure = core::tr(core::lower_is_better(o) ? "медиана" : "очки");

@@ -226,6 +226,21 @@ void Screens::run_finished(const core::RunFinished& run) {
     save();
 }
 
+void Screens::scenario_finished(const core::ScenarioFinished& done) {
+    // Этапы уже записаны замерами; здесь — итог прохождения (D-97).
+    core::ScenarioTotal total =
+        core::scenario_total(done.plan, done.runs, done.stages_passed, done.passed);
+    total.when = local_now();
+    total.scenario = menu_.run_scenario().value_or(0);
+    profile_.scenario_runs.push_back(total);
+    const std::optional<std::size_t> best =
+        core::scenario_record(profile_.scenario_runs, total.key);
+    scenario_record_ = best && *best + 1 == profile_.scenario_runs.size();
+    std::string error;
+    if (!files_.log_scenario_run(total, error))
+        message(core::trf("Итог сценария не записан: {}", error));
+}
+
 void Screens::menu_request(const core::MenuRequest& r, core::Flow& flow, core::Nanoseconds now) {
     std::visit(
         core::Overload{
@@ -366,9 +381,7 @@ void Screens::after_update(core::Flow& flow, core::Vec2 mouse, core::Nanoseconds
                     save();
                 },
                 [&](const core::RunFinished& run) { run_finished(run); },
-                // Итог составного сценария — строкой его итогов (D-97, следующий
-                // шаг); его этапы уже записаны замерами.
-                [&](const core::ScenarioFinished&) {},
+                [&](const core::ScenarioFinished& done) { scenario_finished(done); },
             },
             e);
     }
@@ -400,6 +413,7 @@ void Screens::after_update(core::Flow& flow, core::Vec2 mouse, core::Nanoseconds
             break;
         case core::Screen::Countdown:
         case core::Screen::GameOver:
+        case core::Screen::ScenarioOver:
         case core::Screen::Shoot:
         case core::Screen::Sensor: break;
     }
@@ -431,6 +445,14 @@ void Screens::render(const core::Flow& flow, core::Vec2 mouse, int fps, core::Na
         case core::Screen::GameOver:
             if (const core::Game* g = flow.game()) {
                 render_game_over(canvas_, th, *g, flow, profile_, mouse, now);
+                toasts_.render(canvas_, th, now);
+            }
+            break;
+        case core::Screen::ScenarioOver:
+            if (const core::ScenarioRun* run = flow.scenario();
+                run != nullptr && !profile_.scenario_runs.empty()) {
+                render_scenario_over(canvas_, th, *run, profile_.scenario_runs.back(),
+                                     scenario_record_, profile_, flow, mouse, now);
                 toasts_.render(canvas_, th, now);
             }
             break;

@@ -390,18 +390,39 @@ TEST(Flow, StagesGoOnRepeatAndFinish) {
     EXPECT_EQ(f.flow.scenario()->next(), ScenarioRun::Next::Done);
     f.flow.take_events();
     f.send({key(Key::Space, t)}, t);
-    EXPECT_EQ(f.flow.screen(), Screen::Menu);
-    EXPECT_EQ(f.flow.scenario(), nullptr);
+    EXPECT_EQ(f.flow.screen(), Screen::ScenarioOver) << "итог сценария";
+    ASSERT_NE(f.flow.scenario(), nullptr);
     const std::vector<FlowEvent> events = f.flow.take_events();
     ASSERT_EQ(count_of<ScenarioFinished>(events), 1);
     for (const FlowEvent& e : events)
         if (const auto* done = std::get_if<ScenarioFinished>(&e)) {
             EXPECT_FALSE(done->passed);
             EXPECT_EQ(done->stages_passed, 1);
-            EXPECT_EQ(done->runs.size(), 3U);
+            ASSERT_EQ(done->runs.size(), 3U);
+            EXPECT_EQ(done->runs[2].stage, 1);
+            EXPECT_EQ(done->runs[2].attempt, 2);
             EXPECT_EQ(done->plan, two_stages());
         }
     EXPECT_EQ(f.profile.runs.size(), 3U) << "этапы — обычные замеры";
+    // Итог сценария: кнопки — через задержку; «Ещё раз» — с первого этапа,
+    // Space — в меню.
+    const Rect again = result_button(ResultButton::Again, false);
+    const Vec2 at{(again.x1 + again.x2) / 2.0, (again.y1 + again.y2) / 2.0};
+    f.send({click_at(at.x, at.y, t + kResultButtonsDelay - 1)}, t + kResultButtonsDelay - 1);
+    EXPECT_EQ(f.flow.screen(), Screen::ScenarioOver);
+    f.send({click_at(at.x, at.y, t + kResultButtonsDelay)}, t + kResultButtonsDelay);
+    ASSERT_EQ(f.flow.screen(), Screen::Countdown);
+    EXPECT_EQ(f.flow.scenario()->stage(), 0);
+    t = play_stage(f, t + kResultButtonsDelay);
+    f.send({key(Key::Space, t)}, t);
+    t = play_stage(f, t);
+    f.send({key(Key::Space, t)}, t);
+    t = play_stage(f, t);
+    f.send({key(Key::Space, t)}, t);
+    ASSERT_EQ(f.flow.screen(), Screen::ScenarioOver);
+    f.send({key(Key::Space, t)}, t);
+    EXPECT_EQ(f.flow.screen(), Screen::Menu);
+    EXPECT_EQ(f.flow.scenario(), nullptr);
 }
 
 TEST(Flow, StageResultRestartsOrLeavesScenario) {

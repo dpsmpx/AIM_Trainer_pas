@@ -42,6 +42,14 @@ void render_game_over(Canvas& canvas, const core::Theme& theme, const core::Game
                       const core::Flow& flow, const core::Profile& profile, core::Vec2 mouse,
                       core::Nanoseconds now);
 
+/// Итог составного сценария (D-97): пройден ли, имя, этапы — мера и точность
+/// последней попытки каждого, итог прохождения total и рекорд сценария
+/// (new_record — этот итог и есть рекорд), кнопки «Ещё раз» и «В меню».
+void render_scenario_over(Canvas& canvas, const core::Theme& theme, const core::ScenarioRun& run,
+                          const core::ScenarioTotal& total, bool new_record,
+                          const core::Profile& profile, const core::Flow& flow, core::Vec2 mouse,
+                          core::Nanoseconds now);
+
 /// Реплей: кадр замера из записи, курсор игрока, плашка «Реплей» с
 /// именем сценария title и датой; в конце — как выйти: в меню или на итог
 /// (back, D-46).

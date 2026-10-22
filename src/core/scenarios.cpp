@@ -114,6 +114,17 @@ bool plays_set(const Scenario& s, const MeasureOptions& options) {
     });
 }
 
+std::optional<SetPlace> set_place(const Scenario& s, const MeasureOptions& options) {
+    const std::string key = options_key(options);
+    for (std::size_t i = 0; i < s.stages.size(); ++i) {
+        const std::vector<MeasureOptions>& variants = s.stages[i].variants;
+        for (std::size_t j = 0; j < variants.size(); ++j)
+            if (options_key(variants[j]) == key)
+                return SetPlace{.stage = static_cast<int>(i), .variant = static_cast<int>(j)};
+    }
+    return std::nullopt;
+}
+
 Scenario builtin_scenario(int index, const PresetSettings& settings) {
     const int i = std::clamp(index, 0, kPresetCount - 1);
     return {.name = std::string(kPresets.at(static_cast<std::size_t>(i)).name),

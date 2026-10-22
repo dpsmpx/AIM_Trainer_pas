@@ -8,8 +8,9 @@
 //    └──── M (с записью) из замера; Space, M, «В меню» из итога
 //
 //   составной сценарий (D-97): итог этапа ──«Дальше», Space, Enter──►
-//   отсчёт следующего этапа или повтора; после последнего — меню с
-//   ScenarioFinished; R и «Ещё раз» — сценарий с первого этапа
+//   отсчёт следующего этапа или повтора; после последнего — экран с
+//   итогом сценария (ScenarioFinished): Space, M, «В меню» — меню, R и
+//   «Ещё раз» — сценарий с первого этапа; так же R и «Ещё раз» у этапа
 //
 //   меню ──реплей набора──► реплей ──Esc, Space, M──► меню
 //   итог ──«Реплей» нового рекорда──► реплей ──Esc, Space, M──► итог (D-46)
@@ -57,7 +58,17 @@ namespace aim::core {
 
 /// Shoot — экран съёмки калибровки (D-89, core/shoot.h); Sensor — экран
 /// замера второй мышью (D-89, core/sensor.h).
-enum class Screen : std::uint8_t { Menu, Countdown, Game, GameOver, Replay, Shoot, Sensor };
+/// ScenarioOver — итог составного сценария (D-97).
+enum class Screen : std::uint8_t {
+    Menu,
+    Countdown,
+    Game,
+    GameOver,
+    Replay,
+    Shoot,
+    Sensor,
+    ScenarioOver
+};
 
 /// Клавиши, которые читают экраны; остальные программа не передаёт.
 enum class Key : std::uint8_t {
@@ -160,7 +171,7 @@ struct SensorFinished {
 /// попытка — и «Дальше». Брошенный (M, «В меню») — без него.
 struct ScenarioFinished {
     RunPlan plan;
-    std::vector<RunRecord> runs;  ///< все замеры хода по порядку
+    std::vector<StageRun> runs;  ///< все замеры хода по порядку
     int stages_passed = 0;
     bool passed = false;
 };
@@ -245,8 +256,8 @@ public:
 
     [[nodiscard]] Screen screen() const { return screen_; }
     [[nodiscard]] const MeasureOptions& options() const { return options_; }
-    /// Ход составного сценария (D-97) — на отсчёте, в замере и на итоге его
-    /// этапа; простой сценарий и прочее — пусто.
+    /// Ход составного сценария (D-97) — на отсчёте, в замере, на итоге его
+    /// этапа и на итоге сценария; простой сценарий и прочее — пусто.
     [[nodiscard]] const ScenarioRun* scenario() const;
     /// Замер — в игре, на итоге (итоги и тепловая карта) и в реплее; иначе
     /// нет.
@@ -286,6 +297,8 @@ private:
     bool handle_menu(const Input& event);
     bool handle_game(const Input& event);
     bool handle_result(const Input& event);
+    /// Итог сценария (D-97): кнопки «Ещё раз», «В меню»; Space, M, R.
+    bool handle_scenario_over(const Input& event);
 
     Profile& profile_;
     Random& seeds_;

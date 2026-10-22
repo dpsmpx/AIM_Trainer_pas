@@ -419,6 +419,21 @@ Rect page_keep_plus() {
     return {k.x2 - 28, k.y1, k.x2, k.y2};
 }
 
+Rect page_set_prev() {
+    const Rect p = page_panel();
+    return {p.x1 + 20, p.y1 + 50, p.x1 + 52, p.y1 + 82};
+}
+
+Rect page_set_next() {
+    const Rect p = page_panel();
+    return {p.x2 - 52, p.y1 + 50, p.x2 - 20, p.y1 + 82};
+}
+
+Rect page_totals() {
+    const Rect last = page_best_row(kPageBest - 1);
+    return {last.x1, last.y2 + 10, last.x2, last.y2 + 56};
+}
+
 Rect health_panel() {
     const int x = (kW - kHealthW) / 2;
     const int y = (kH - kHealthH) / 2;

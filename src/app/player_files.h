@@ -69,6 +69,9 @@ public:
     /// Дописать сессию замера здоровья в profileN_health.csv (D-88; строка
     /// версии и заголовки — если файла ещё нет).
     bool log_health(const core::HealthSession& session, std::string& error);
+    /// Дописать итог составного сценария в profileN_scenario_runs.csv (D-97;
+    /// строка версии и заголовок — если файла ещё нет).
+    bool log_scenario_run(const core::ScenarioTotal& total, std::string& error);
 
     /// Реплей лучшего замера набора без сценария (D-39, D-95) — в replays/
     /// папки сохранений; прежний реплей набора заменяется.
@@ -172,6 +175,8 @@ private:
     bool write_state(const core::AppState& state, std::string& error);
     /// Сессии здоровья профиля — в profile.health (open).
     void read_health(core::Profile& profile, std::vector<std::string>& messages);
+    /// Итоги составных сценариев — в profile.scenario_runs (open).
+    void read_scenario_runs(core::Profile& profile, std::vector<std::string>& messages);
     /// Имя и этапы сценариев профиля — из их файлов (D-97, open):
     /// from_profile — по сценариям, имя и опции из профиля прежней версии
     /// (нет — все из памяти: профиль по умолчанию). Свой без файла — вон из
@@ -215,6 +220,7 @@ private:
     bool profile_locked_ = false;  ///< файл профиля есть, но не прочитан: не писать
     bool history_locked_ = false;  ///< история есть, но не прочитана: ни замеров, ни реплеев
     bool health_locked_ = false;  ///< файл здоровья есть, но не прочитан или чужой: не дописывать
+    bool totals_locked_ = false;  ///< файл итогов сценариев есть, но не прочитан: не дописывать
     std::set<std::string, std::less<>> replays_;  ///< файлы папки реплеев
     std::map<int, core::ScenarioReplays> shelf_;  ///< каталоги сценариев профиля
     std::map<int, std::string> scenario_texts_;  ///< файлы сценариев, как на диске (D-97)

@@ -106,6 +106,13 @@ MeasureOptions& main_options(Scenario& s);
 std::vector<MeasureOptions> scenario_sets(const Scenario& s);
 /// Сценарий играет набор options: он — вариант одного из этапов.
 bool plays_set(const Scenario& s, const MeasureOptions& options);
+/// Где набор options в сценарии впервые: этап и вариант (с 0); не играет —
+/// пусто.
+struct SetPlace {
+    int stage = 0;
+    int variant = 0;
+};
+std::optional<SetPlace> set_place(const Scenario& s, const MeasureOptions& options);
 
 /// Встроенный сценарий index: опции набора с общими настройками settings —
 /// по умолчанию или прежнего профиля (D-65: они переходят во встроенные).

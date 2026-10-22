@@ -69,6 +69,9 @@ private:
                     const core::Theme& th, bool replay, core::Nanoseconds now);
     /// Замер записан в профиль: строка истории, реплей рекорда, профиль.
     void run_finished(const core::RunFinished& run);
+    /// Составной сценарий окончен (D-97): итог — в профиль и файл итогов,
+    /// новый ли рекорд сценария — экрану итога.
+    void scenario_finished(const core::ScenarioFinished& done);
     /// Запрос меню: файлы, папка, тема, реплей.
     void menu_request(const core::MenuRequest& r, core::Flow& flow, core::Nanoseconds now);
     /// Редактор темы (D-51) — темой из настроек: встроенная запишется новой
@@ -100,6 +103,7 @@ private:
     bool quit_requested_ = false;  ///< подтверждён выход (D-62)
     bool in_run_ = false;          ///< идёт замер: профиль не пишется
     bool save_pending_ = false;    ///< профиль ждёт конца замера
+    bool scenario_record_ = false;  ///< итог сценария — его новый рекорд (D-97)
     core::Theme theme_ = core::kThemes.front().theme;
     std::string theme_for_;  ///< папка и имя темы, по которым прочитана theme_
 };

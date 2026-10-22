@@ -144,6 +144,7 @@ core::Profile PlayerFiles::open(int number, std::vector<std::string>& messages) 
                                          number_, skipped));
     }
     read_health(profile, messages);
+    read_scenario_runs(profile, messages);
     scan_replays();
     adopt_replays(profile.scenarios, messages);
     scan_themes();
@@ -704,6 +705,47 @@ void PlayerFiles::read_health(core::Profile& profile, std::vector<std::string>& 
     if (file.skipped > 0)
         messages.push_back(core::trf("Файл здоровья профиля {}: испорченных сессий пропущено — {}",
                                      number_, file.skipped));
+}
+
+void PlayerFiles::read_scenario_runs(core::Profile& profile, std::vector<std::string>& messages) {
+    totals_locked_ = false;
+    if (!storage_) return;
+    const std::string name = core::scenario_runs_file_name(number_);
+    const std::optional<std::string> text = storage_->read(name);
+    if (!text) {
+        // Есть, но не читается: рекорд сценария без прежних итогов — ложный.
+        totals_locked_ = storage_->exists(name);
+        if (totals_locked_)
+            messages.push_back(core::trf(
+                "Итоги сценариев профиля {} не читаются — итоги не записываются", number_));
+        return;
+    }
+    std::size_t skipped = 0;
+    profile.scenario_runs = core::read_scenario_runs(*text, &skipped);
+    if (skipped > 0)
+        messages.push_back(core::trf("Итоги сценариев профиля {}: испорченных строк пропущено — {}",
+                                     number_, skipped));
+}
+
+bool PlayerFiles::log_scenario_run(const core::ScenarioTotal& total, std::string& error) {
+    if (!storage_) {
+        error = core::tr("нет папки игрока");
+        return false;
+    }
+    if (totals_locked_) {
+        error = core::tr("итоги сценариев не прочитаны");
+        return false;
+    }
+    const std::string name = core::scenario_runs_file_name(number_);
+    std::string text;
+    if (!storage_->exists(name)) {
+        text += core::scenario_runs_header(platform::kNewline);
+    } else if (!storage_->ends_with_newline(name)) {
+        text += platform::kNewline;
+    }
+    text += core::scenario_run_line(total);
+    text += platform::kNewline;
+    return storage_->append(name, text, error);
 }
 
 bool PlayerFiles::log_health(const core::HealthSession& session, std::string& error) {

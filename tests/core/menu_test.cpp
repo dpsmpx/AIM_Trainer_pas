@@ -577,6 +577,43 @@ LocalTime hour_of(int hour) {
     return {.year = 2026, .month = 10, .day = 20, .hour = hour, .minute = 0, .second = 0};
 }
 
+TEST_F(MenuTest, PageOfCompositeScenarioSwitchesSets) {
+    // Составной сценарий (D-97): статистика страницы — набора, выбранного
+    // «◀»/«▶» по кругу; у простого «◀»/«▶» нет — набор один.
+    Scenario& s = profile_.scenarios[1];
+    Stage second = stage_of(preset_options(0, {}));
+    second.variants.push_back(preset_options(4, {}));
+    s.stages.push_back(second);
+    menu_.click(click_at(center(menu_row_page(1, kLater))));
+    ASSERT_EQ(menu_.panel(), Panel::Scenario);
+    EXPECT_EQ(menu_.page_options(), main_options(s));
+    menu_.click(click_at(center(page_set_next())));
+    EXPECT_EQ(menu_.page_set(), 1);
+    EXPECT_EQ(menu_.page_options(), preset_options(0, {}));
+    menu_.click(click_at(center(page_set_prev())));
+    menu_.click(click_at(center(page_set_prev())));
+    EXPECT_EQ(menu_.page_set(), 2) << "по кругу";
+    EXPECT_EQ(menu_.page_options(), preset_options(4, {}));
+    EXPECT_EQ(menu_.panel(), Panel::Scenario);
+    // Замеры страницы — набора страницы.
+    RunRecord flick;
+    flick.summary.options = preset_options(4, {});
+    RunRecord classic;
+    classic.summary.options = main_options(s);
+    profile_.runs = {flick, classic, flick};
+    EXPECT_EQ(menu_.page_runs(), (std::vector<std::size_t>{2, 0}));
+    // Открыта заново — с главного набора.
+    menu_.key({.key = Key::Escape, .time = kLater});
+    menu_.click(click_at(center(menu_row_page(1, kLater))));
+    EXPECT_EQ(menu_.page_set(), 0);
+    // Простой: «▶» набора — мимо, страница открыта.
+    menu_.key({.key = Key::Escape, .time = kLater});
+    menu_.click(click_at(center(menu_row_page(2, kLater))));
+    menu_.click(click_at(center(page_set_next())));
+    EXPECT_EQ(menu_.page_set(), 0);
+    EXPECT_EQ(menu_.panel(), Panel::Scenario);
+}
+
 TEST_F(MenuTest, PageRunReplaysFavoritesAndKeep) {
     // Реплеи сценария на его странице (D-95): у замера с реплеем «▶» и
     // «☆/★»; «Избранные» — замеры избранных реплеев; «Хранить последних» —

@@ -51,8 +51,8 @@ void ScenarioRun::restart(Random& rng) {
 }
 
 void ScenarioRun::finish(const RunRecord& run) {
-    runs_.push_back(run);
     last_ = check_stage(current(), run.summary);
+    runs_.push_back({.stage = stage_, .attempt = attempt_, .run = run, .result = *last_});
 }
 
 ScenarioRun::Next ScenarioRun::next() const {

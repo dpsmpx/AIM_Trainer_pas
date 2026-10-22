@@ -46,6 +46,7 @@ add_executable(aim_core_tests
     core/scenario_file_test.cpp
     core/scenario_replays_test.cpp
     core/scenario_run_test.cpp
+    core/scenario_totals_test.cpp
     core/scenarios_test.cpp
     core/target_test.cpp
     core/theme_editor_test.cpp

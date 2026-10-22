@@ -712,8 +712,18 @@ void Menu::open_page(int index) {
     select(index);
     page_ = index;
     page_scroll_ = 0;
+    page_set_ = 0;
     page_favorites_ = false;
     panel_ = Panel::Scenario;
+}
+
+MeasureOptions Menu::page_options() const {
+    if (page_ < 0 || page_ >= static_cast<int>(profile_.scenarios.size())) return {};
+    const std::vector<MeasureOptions> sets =
+        scenario_sets(profile_.scenarios.at(static_cast<std::size_t>(page_)));
+    if (sets.empty()) return {};
+    return sets.at(
+        static_cast<std::size_t>(std::clamp(page_set_, 0, static_cast<int>(sets.size()) - 1)));
 }
 
 ScenarioReplays Menu::page_replays() const {
@@ -726,14 +736,22 @@ std::vector<std::size_t> Menu::page_runs() const {
     if (page_ < 0 || page_ >= static_cast<int>(profile_.scenarios.size())) return {};
     // «Избранные» — и прежних параметров сценария (D-95).
     if (page_favorites_) return favorite_runs(profile_.runs, page_replays());
-    return combo_runs(profile_.runs,
-                      main_options(profile_.scenarios.at(static_cast<std::size_t>(page_))));
+    return combo_runs(profile_.runs, page_options());
 }
 
 void Menu::click_page(Vec2 p) {
     Scenario& sc = profile_.scenarios.at(static_cast<std::size_t>(page_));
     // «▶» — реплей рекорда сценария: есть ли он, знает программа (D-39).
-    const MeasureOptions& options = main_options(sc);
+    const MeasureOptions options = page_options();
+    // Наборы составного сценария (D-97): «◀»/«▶» — по кругу.
+    if (const auto sets = static_cast<int>(scenario_sets(sc).size()); sets > 1) {
+        for (const int step : {-1, 1}) {
+            if (!(step < 0 ? page_set_prev() : page_set_next()).contains(p)) continue;
+            page_set_ = (page_set_ + step + sets) % sets;
+            page_scroll_ = 0;
+            return;
+        }
+    }
     if (page_replay().contains(p)) {
         if (combo_stats(profile_.runs, options, profile_.settings.average_runs).best)
             requests_.emplace_back(PlayReplay{options});

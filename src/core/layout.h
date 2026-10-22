@@ -248,6 +248,12 @@ Rect page_filter(int tab);
 Rect page_keep();
 Rect page_keep_minus();
 Rect page_keep_plus();
+/// Составной сценарий (D-97): «◀»/«▶» — набор этапа, чью статистику
+/// показывает страница, — по краям строки параметров; итог сценария —
+/// под лучшими замерами.
+Rect page_set_prev();
+Rect page_set_next();
+Rect page_totals();
 
 // ---- «Здоровье» (D-88, D-96) ----
 inline constexpr int kHealthW = 760;

@@ -65,7 +65,9 @@ void Flow::next_stage() {
                                               .runs = plan_->runs(),
                                               .stages_passed = plan_->stages_passed(),
                                               .passed = plan_->passed()});
-        go(Screen::Menu);
+        // Итог сценария: кнопки — тоже через kResultButtonsDelay.
+        result_shown_ = now_;
+        go(Screen::ScenarioOver);
         return;
     }
     plan_->advance(seeds_);
@@ -73,8 +75,8 @@ void Flow::next_stage() {
 }
 
 const ScenarioRun* Flow::scenario() const {
-    const bool shown =
-        screen_ == Screen::Countdown || screen_ == Screen::Game || screen_ == Screen::GameOver;
+    const bool shown = screen_ == Screen::Countdown || screen_ == Screen::Game ||
+                       screen_ == Screen::GameOver || screen_ == Screen::ScenarioOver;
     return shown && plan_ && plan_->composite() && !health_ ? &*plan_ : nullptr;
 }
 
@@ -309,6 +311,35 @@ bool Flow::handle_result(const Input& event) {
     return true;
 }
 
+bool Flow::handle_scenario_over(const Input& event) {
+    if (const auto* c = std::get_if<ClickInput>(&event)) {
+        if (c->button != MouseButton::Left || c->time < result_shown_ + kResultButtonsDelay)
+            return true;
+        if (result_button(ResultButton::Again, false).contains(c->position)) {
+            plan_->restart(seeds_);
+            start_stage();
+            return false;
+        }
+        if (result_button(ResultButton::Menu, false).contains(c->position)) {
+            go(Screen::Menu);
+            return false;
+        }
+        return true;
+    }
+    const auto* k = std::get_if<KeyInput>(&event);
+    if (k == nullptr) return true;
+    if (k->key == Key::Space || k->key == Key::M) {
+        go(Screen::Menu);
+        return false;
+    }
+    if (k->key == Key::R) {
+        plan_->restart(seeds_);
+        start_stage();
+        return false;
+    }
+    return true;
+}
+
 bool Flow::handle(const Input& event) {
     switch (screen_) {
         case Screen::Menu: return handle_menu(event);
@@ -324,6 +355,7 @@ bool Flow::handle(const Input& event) {
             return true;
         case Screen::Game: return handle_game(event);
         case Screen::GameOver: return handle_result(event);
+        case Screen::ScenarioOver: return plan_ ? handle_scenario_over(event) : true;
         case Screen::Shoot: {
             // Съёмка (D-89): щелчок любой кнопкой — вспышка; Esc или M — назад.
             if (const auto* c = std::get_if<ClickInput>(&event)) {
@@ -436,6 +468,7 @@ void Flow::update(Nanoseconds now, Vec2 cursor, std::uint8_t walk) {
             break;
         case Screen::Menu:
         case Screen::GameOver:
+        case Screen::ScenarioOver:
         case Screen::Shoot: break;
     }
 }
@@ -511,7 +544,8 @@ std::optional<Field> Flow::field() const {
         case Screen::Shoot:
         case Screen::Sensor: return field_;
         case Screen::Menu:
-        case Screen::GameOver: return std::nullopt;
+        case Screen::GameOver:
+        case Screen::ScenarioOver: return std::nullopt;
     }
     return std::nullopt;
 }

@@ -850,6 +850,42 @@ TEST_F(PlayerFilesTest, HealthSessionsAreAppendedAndReadBack) {
     EXPECT_TRUE(p.runs.empty()) << "сессии здоровья — не замеры истории";
 }
 
+TEST_F(PlayerFilesTest, ScenarioTotalsAreAppendedAndReadBack) {
+    // Итоги составных сценариев (D-97): дописываются с заголовком, читаются
+    // в профиль; файл не читается — не дописывается.
+    core::ScenarioTotal total;
+    total.when = {.year = 2026, .month = 10, .day = 22, .hour = 22};
+    total.scenario = 2;
+    total.key = "0123456789abcdef";
+    total.passed = true;
+    total.stages = total.stages_passed = 2;
+    total.runs = 3;
+    total.hits = 10;
+    total.shots = 12;
+    total.accuracy = 83.3;
+    total.median_net_ms = 241.5;
+    total.play_ms = 61'000;
+    PlayerFiles f = files();
+    EXPECT_TRUE(f.load(messages_).scenario_runs.empty());
+    ASSERT_TRUE(f.log_scenario_run(total, error_)) << error_;
+    ASSERT_TRUE(f.log_scenario_run(total, error_)) << error_;
+    const std::string csv = disk_.read("profile1_scenario_runs.csv").value_or("");
+    EXPECT_TRUE(csv.starts_with(core::scenario_runs_header(platform::kNewline)));
+    PlayerFiles again = files();
+    messages_.clear();
+    const core::Profile p = again.load(messages_);
+    EXPECT_TRUE(messages_.empty());
+    ASSERT_EQ(p.scenario_runs.size(), 2U);
+    EXPECT_EQ(p.scenario_runs.back(), total);
+    EXPECT_TRUE(core::is_player_file("profile1_scenario_runs.csv")) << "смена папки копирует";
+
+    ASSERT_TRUE(SDL_CreateDirectory((dir_ + "profile2_scenario_runs.csv").c_str()));
+    messages_.clear();
+    again.open(2, messages_);
+    EXPECT_EQ(messages_.size(), 1U);
+    EXPECT_FALSE(again.log_scenario_run(total, error_));
+}
+
 TEST_F(PlayerFilesTest, UnreadableOrForeignHealthFileIsNotAppended) {
     ASSERT_TRUE(SDL_CreateDirectory((dir_ + "profile1_health.csv").c_str()));
     PlayerFiles f = files();

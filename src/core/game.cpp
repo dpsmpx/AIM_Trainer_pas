@@ -812,6 +812,9 @@ GameSummary Game::summary() const {
     const std::vector<Nanoseconds> net = net_reactions();
     s.avg_net_ms = mean_ms(net);
     s.median_net_ms = median_ms(net);
+    s.net_ms.reserve(net.size());
+    for (const Nanoseconds r : net)
+        s.net_ms.push_back(to_ms(r));
     std::vector<Nanoseconds> display;
     for (const HitTiming& h : hit_timing_)
         if (h.display) display.push_back(*h.display);

@@ -507,6 +507,7 @@ bool numbered(std::string_view name, std::string_view prefix, std::string_view s
 bool is_player_file(std::string_view name) {
     if (numbered(name, "profile", ".ini") || numbered(name, "profile", "_runs.csv") ||
         numbered(name, "profile", "_health.csv") ||
+        numbered(name, "profile", "_scenario_runs.csv") ||
         numbered(name, "profile", "_corrupt_backup.txt"))
         return true;
     // export_profileN_ГГГГММДД.csv

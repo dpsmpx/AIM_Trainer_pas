@@ -268,6 +268,11 @@ public:
     /// Страница сценария (D-90): какой сценарий — номер в списке; первый
     /// видимый его замер, свежие сверху.
     [[nodiscard]] int page_scenario() const { return page_; }
+    /// Набор параметров, чью статистику показывает страница: у составного
+    /// сценария — по «◀»/«▶» (scenario_sets, D-97), у простого — его набор.
+    [[nodiscard]] MeasureOptions page_options() const;
+    /// Номер набора страницы среди наборов сценария (с 0).
+    [[nodiscard]] int page_set() const { return page_set_; }
     [[nodiscard]] int page_scroll() const { return page_scroll_; }
     /// «История»: вкладка «Все наборы» (D-90) — наборы параметров с рекордом
     /// и средним вместо замеров.
@@ -386,6 +391,7 @@ private:
     int help_scroll_ = 0;
     int page_ = 0;  // страница сценария: номер в списке (D-90)
     int page_scroll_ = 0;
+    int page_set_ = 0;  // набор страницы среди наборов сценария (D-97)
     bool history_sets_ = false;  // «История»: вкладка «Все наборы»
     int history_scroll_ = 0;
     bool dragging_help_ = false;  // ЛКМ нажата на полосе и ещё не отпущена
