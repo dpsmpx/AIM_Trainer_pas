@@ -40,6 +40,8 @@ enum class Panel : std::uint8_t {
     Constructor,  ///< редактор сценария: имя и конструктор опций (D-37, D-65)
     ThemeEditor,  ///< редактор темы (D-51)
     Calibration,  ///< калибровка оборудования: ввод чисел и съёмка (D-89)
+    Health,  ///< «Здоровье»: оценка, замер, серия, год рождения (D-88, D-96)
+    HealthSurvey,  ///< опрос перед замером здоровья (D-96)
 };
 
 /// Записать профиль: изменились настройки, тема, туториал, сценарии.
@@ -76,6 +78,12 @@ struct StartShoot {};
 /// «Экран замера» второй мышью (D-89, способ 3): программа открывает его в
 /// Flow; по возврату — set_sensor_result.
 struct StartSensor {};
+/// «Начать» замер здоровья (D-88, D-96): протокол и ответы опроса перед
+/// ним (опрос выключен или пропущен — пусто); программа начинает его в Flow.
+struct StartHealth {
+    HealthProtocol protocol = HealthProtocol::Short;
+    std::optional<HealthSurvey> survey;
+};
 /// Реплей лучшего замера набора параметров — «▶» на странице сценария или
 /// щелчок по набору в «Истории» (D-39, D-90); есть ли он — знает программа.
 struct PlayReplay {
@@ -123,7 +131,7 @@ using MenuRequest =
     std::variant<SaveProfile, SwitchProfile, ExportHistory, OpenDataFolder, ChooseDataFolder,
                  PlayReplay, PlayRunReplay, ToggleFavorite, KeepReplays, ScenarioChanged,
                  ScenarioDeleted, NextTheme, EditTheme, SaveTheme, NextLanguage, Quit, NextHardware,
-                 SaveHardware, StartShoot, StartSensor>;
+                 SaveHardware, StartShoot, StartSensor, StartHealth>;
 
 /// Шагов туториала первого запуска.
 inline constexpr int kTutorialSteps = 4;
@@ -171,6 +179,30 @@ public:
     /// Тема из SaveTheme записана: редактор — к настройкам. Не записана —
     /// редактор открыт с правками.
     void theme_saved();
+
+    // ---- «Здоровье» (D-88, D-96) ----
+
+    /// Открыть «Здоровье» — и после замера здоровья: оценка его сессии.
+    void open_health();
+    /// Сегодня — для недели оценки; ключ оборудования сейчас — подсказать
+    /// новую серию (программа даёт, пока «Здоровье» открыто).
+    void set_today(const LocalTime& today) { today_ = today; }
+    [[nodiscard]] const LocalTime& today() const { return today_; }
+    void set_health_key(std::string key) { health_key_ = std::move(key); }
+    /// Протокол вкладки — оценки и замера.
+    [[nodiscard]] HealthProtocol health_protocol() const {
+        return health_long_ ? HealthProtocol::Long : HealthProtocol::Short;
+    }
+    /// Сессии серии игрока и протокола вкладки и их оценка: считается заново,
+    /// когда сменились вкладка, серия, число сессий или день.
+    [[nodiscard]] const std::vector<HealthSession>& health_sessions() const;
+    [[nodiscard]] const HealthReport& health_report() const;
+    /// Ключ оборудования сейчас — не тот, что у последней сессии серии.
+    [[nodiscard]] bool health_key_changed() const;
+    /// Опрос перед замером: ответы до «Начать».
+    [[nodiscard]] const HealthSurvey& survey() const { return survey_; }
+    /// Плашка «Начать новую серию?»: Enter — новая, Esc — прежняя.
+    [[nodiscard]] bool series_asked() const { return series_asked_; }
 
     /// Выбранная строка списка: сценарий profile.scenarios или, равная их
     /// числу, — «Новый сценарий».
@@ -257,6 +289,12 @@ private:
     void click_page(Vec2 p);
     /// Страница сценария index (D-90): он же выбран.
     void open_page(int index);
+    void click_health(Vec2 p);
+    void click_survey(Vec2 p);
+    /// Начать замер здоровья протокола вкладки с ответами survey.
+    void start_health(std::optional<HealthSurvey> survey);
+    /// Сессии и оценка — заново, если сменилось, от чего они.
+    void refresh_health() const;
     void click_theme_editor(Vec2 p);
     /// Канал channel цвета — по месту x на его ползунке.
     void set_channel_at(int channel, double x);
@@ -321,6 +359,24 @@ private:
     int sensor_seen_ = 0;                      // замечено смен
     int sensor_flips_ = 0;                     // из скольких
     bool delete_asked_ = false;
+    // «Здоровье» (D-88, D-96): вкладка 10 мин, опрос, плашка новой серии,
+    // сегодня, ключ оборудования и кэш оценки.
+    bool health_long_ = false;
+    HealthSurvey survey_;
+    bool series_asked_ = false;
+    LocalTime today_;
+    std::string health_key_;
+    struct HealthCache {
+        HealthProtocol protocol = HealthProtocol::Short;
+        int series = 0;
+        std::size_t count = 0;
+        int day = 0;
+        LocalTime last;  // последняя сессия профиля
+        std::vector<HealthSession> sessions;
+        HealthReport report;
+    };
+    mutable HealthCache health_cache_;
+    mutable bool health_cached_ = false;
     int help_scroll_ = 0;
     int page_ = 0;  // страница сценария: номер в списке (D-90)
     int page_scroll_ = 0;

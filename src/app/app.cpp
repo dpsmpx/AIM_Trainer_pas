@@ -240,6 +240,12 @@ private:
     void on_mouse_down(SDL_Event& event);
     /// F11: полный экран рабочего стола и обратно (D-50).
     void toggle_fullscreen();
+    /// Замер здоровья (D-96): на время замера — во весь экран, после —
+    /// обычное окно, если оно было обычным.
+    void track_health_window();
+    /// Ключ оборудования для серии «Здоровья» (D-88): система, монитор,
+    /// частота, режим, сырой ввод, набор оборудования.
+    [[nodiscard]] std::string health_key() const;
     /// Окно сменило размер в пикселях: раскладка и текст — по нему (D-50).
     void on_resized();
     /// Окно — как при прошлом закрытии (D-53), затем показать его.
@@ -288,6 +294,8 @@ private:
     platform::DisplayTiming display_;  // вывод кадра на экран (D-75)
     float hz_ = 0;
     Nanoseconds period_ = 0;
+    bool health_window_ = false;  // замер здоровья шёл в прошлом кадре
+    bool restore_window_ = false;  // до замера здоровья окно было обычным
     std::vector<std::string> messages_;  // для игрока при запуске
     PlayerFiles files_;
     core::Profile profile_;
@@ -433,8 +441,10 @@ void App::on_mouse_down(SDL_Event& event) {
     const core::View view = look_at_click(click);
     const core::Vec2 point =
         looking_ ? core::Vec2{view.yaw, view.pitch} : core::Vec2{event.button.x, event.button.y};
-    inputs_.emplace_back(
-        core::ClickInput{.button = *button, .position = point, .time = click.time});
+    inputs_.emplace_back(core::ClickInput{.button = *button,
+                                          .position = point,
+                                          .time = click.time,
+                                          .raw = click.source == ClickTimeSource::RawInput});
 }
 
 core::View App::look_at_click(const ClickTime& click) const {
@@ -484,6 +494,8 @@ void App::update_look() {
 
 void App::update_sensor() {
     menu_.set_sensor_available(raw_mouse_.active());
+    // Ключ оборудования — подсказать новую серию «Здоровья» (D-88).
+    if (menu_.panel() == core::Panel::Health) menu_.set_health_key(health_key());
     const bool sensing = flow_.screen() == core::Screen::Sensor;
     if (sensing != sensing_) {
         sensing_ = sensing;
@@ -507,11 +519,42 @@ void App::toggle_fullscreen() {
         SDL_Log("полный экран не %s: %s", full ? "снят" : "включён", SDL_GetError());
 }
 
+void App::track_health_window() {
+    const bool health = flow_.health_running();
+    if (health == health_window_) return;
+    health_window_ = health;
+    const bool full = (SDL_GetWindowFlags(window_) & SDL_WINDOW_FULLSCREEN) != 0;
+    if (health) {
+        restore_window_ = !full;
+        if (!full && !SDL_SetWindowFullscreen(window_, true))
+            SDL_Log("полный экран для замера здоровья не включён: %s", SDL_GetError());
+        return;
+    }
+    if (restore_window_ && full && !SDL_SetWindowFullscreen(window_, false))
+        SDL_Log("полный экран после замера здоровья не снят: %s", SDL_GetError());
+    restore_window_ = false;
+}
+
+std::string App::health_key() const {
+    // Данные файла, не перевод: сравниваются целиком, чтобы подсказать
+    // новую серию (D-88).
+    const SDL_DisplayID display = SDL_GetDisplayForWindow(window_);
+    const char* name = SDL_GetDisplayName(display);
+    const SDL_DisplayMode* mode = SDL_GetCurrentDisplayMode(display);
+    const std::optional<core::HardwareSet> set = files_.current_hardware();
+    return std::format("{}; {}; {:.0f} Hz; {}x{}; raw {}; set {}", SDL_GetPlatform(),
+                       name != nullptr ? name : "?", static_cast<double>(hz_),
+                       mode != nullptr ? mode->w : 0, mode != nullptr ? mode->h : 0,
+                       raw_mouse_.active() ? "yes" : "no", set ? set->name : "-");
+}
+
 void App::on_resized() {
     // Раскладку экрана ставит отрисовка (Screens::render); здесь — поле
-    // окна для следующего замера (D-52).
+    // окна для следующего замера (D-52). Посреди замера здоровья — помеха
+    // (Q6, D-88).
     const core::Field field = window_field(window_, renderer_);
     flow_.set_field(field);
+    flow_.health_disturbed(false, true);
     int w = 0;
     int h = 0;
     SDL_GetRenderOutputSize(renderer_, &w, &h);
@@ -611,6 +654,8 @@ void App::poll_events() {
             case SDL_EVENT_WINDOW_RESIZED: track_window(); break;
             // Развёрнуто ли — помнится и на время сворачивания (save_window).
             case SDL_EVENT_WINDOW_MAXIMIZED: maximized_ = true; break;
+            // Фокус ушёл посреди замера здоровья — помеха (Q6, D-88).
+            case SDL_EVENT_WINDOW_FOCUS_LOST: flow_.health_disturbed(true, false); break;
             case SDL_EVENT_WINDOW_RESTORED: maximized_ = false; break;
             case SDL_EVENT_WINDOW_DISPLAY_CHANGED:
             case SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED:
@@ -691,6 +736,8 @@ void App::frame() {
     // Экран съёмки калибровки (D-89) вычитает опрос так же.
     if (flow_.screen() == core::Screen::Countdown || flow_.screen() == core::Screen::Shoot)
         flow_.set_input_delay(input_delay());
+    if (flow_.screen() == core::Screen::Countdown && flow_.health_running())
+        flow_.set_health_hardware(health_key(), raw_mouse_.active());
     flow_.input(inputs_, now);
     update_sensor();
     // У 3D-замера «курсор» кадра — взгляд (D-58), а клавиши хода — WASD,
@@ -716,6 +763,7 @@ void App::frame() {
     if (const std::optional<platform::Sound::Output> out = sound_.take_output())
         flow_.tone_output(out->put_at, out->out_at);
     screens_.after_update(flow_, mouse, now);
+    track_health_window();
     screens_.render(flow_, mouse, fps_.fps(), now);
     ++frame_;
     const bool last = options_.frames > 0 && frame_ >= options_.frames;
@@ -740,6 +788,17 @@ void App::track_budget(Nanoseconds frame_begin) {
     const bool in_run = flow_.screen() == core::Screen::Game;
     if (in_run && !measuring_) budget_.start(period_);
     if (in_run) budget_.add(SDL_GetTicksNS() - frame_begin);
+    // Замер здоровья окончен: доля кадров сверх запаса — в его сессию (Q4,
+    // D-88), сессия — в файл.
+    if (!in_run && measuring_) {
+        if (std::optional<core::HealthSession> s = flow_.take_health()) {
+            const core::FrameBudgetReport r = budget_.report();
+            s->slow_frames_pct = r.frames > 0 ? 100.0 * static_cast<double>(r.over_half) /
+                                                    static_cast<double>(r.frames)
+                                              : 0.0;
+            screens_.health_finished(std::move(*s));
+        }
+    }
     if (!in_run && measuring_ && !budget_.empty()) {
         std::string report = core::describe(budget_.report());
         if (const auto& run = flow_.last_run()) {

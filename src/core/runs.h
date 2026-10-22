@@ -12,20 +12,9 @@
 
 #include "core/game.h"
 #include "core/measure.h"
+#include "core/time.h"
 
 namespace aim::core {
-
-/// Местные дата и время записи.
-struct LocalTime {
-    int year = 2026;
-    int month = 1;
-    int day = 1;
-    int hour = 0;
-    int minute = 0;
-    int second = 0;
-
-    friend bool operator==(const LocalTime&, const LocalTime&) = default;
-};
 
 /// Замер в истории: когда и итог без списка реакций.
 struct RunRecord {
@@ -95,6 +84,9 @@ inline constexpr std::string_view kRunsHeaderV1 =
     "date,time,seed,stimulus,action,buttons,moving,appear,bombs,size,lifetime_ms,ending,lives,"
     "duration_s,score,hits,shots,misses,expired,tracked,max_combo,accuracy,precision,"
     "avg_reaction_ms,median_reaction_ms,run_ms,end";
+
+/// Дата ГГГГ-ММ-ДД и время ЧЧ:ММ:СС — как в истории; не они — пусто.
+std::optional<LocalTime> parse_when(std::string_view date, std::string_view time);
 
 /// Строка истории без перевода строки.
 std::string run_line(const RunRecord& run);

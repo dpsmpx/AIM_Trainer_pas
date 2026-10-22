@@ -54,6 +54,16 @@ void render_quit(Canvas& c, const core::Theme& th);
 /// Плашка «Удалить сценарий «…»?» (D-65): Enter — удалить, Esc — оставить.
 void render_delete(Canvas& c, const core::Theme& th, std::string_view name,
                    const core::ScenarioReplays& replays);
+/// «Здоровье» (D-88, D-96): слева — оценка последней сессии серии и
+/// протокола вкладки, меры против нормы, неделя, тренд, причины, совет
+/// врачу и пометка «не медицинский диагноз»; справа — вкладки, «Начать
+/// замер», опрос, серия, год рождения и справка о возрасте.
+void render_health(Canvas& c, const core::Theme& th, const core::Profile& profile,
+                   const core::Menu& menu);
+/// Опрос перед замером здоровья (D-96): ответы и «Начать», «Пропустить».
+void render_survey(Canvas& c, const core::Theme& th, const core::Menu& menu);
+/// Плашка «Начать новую серию?» (D-88): Enter — новая, Esc — прежняя.
+void render_series_plate(Canvas& c, const core::Theme& th);
 
 /// Полоса прокрутки списка в track: first — первый видимый из total,
 /// visible — сколько видно. Всё видно — полосы нет.

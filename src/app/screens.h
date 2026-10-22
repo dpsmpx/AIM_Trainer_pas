@@ -50,6 +50,8 @@ public:
     void render(const core::Flow& flow, core::Vec2 mouse, int fps, core::Nanoseconds now);
     /// Программа закрывается: отложенная запись профиля — сейчас.
     void shutdown();
+    /// Замер здоровья окончен (D-88): сессия — в файл здоровья и профиль.
+    void health_finished(core::HealthSession session);
     /// Проверка текста (--text-check, D-43): не поместившиеся надписи — в
     /// журнал.
     void check_text(bool on) { canvas_.check_text(on); }

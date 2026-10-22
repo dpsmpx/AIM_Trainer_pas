@@ -135,6 +135,8 @@ void Screens::before_input(const core::Flow& flow, core::Vec2 mouse, bool left_h
     if (flow.screen() != core::Screen::Menu) return;
     menu_.hover(mouse, now);
     menu_.drag(mouse, left_held);
+    // «Здоровье» (D-88): неделя оценки — от сегодняшнего дня.
+    if (menu_.panel() == core::Panel::Health) menu_.set_today(local_now());
 }
 
 void Screens::screen_changed(const core::ScreenChanged& s, core::Nanoseconds now) {
@@ -202,6 +204,16 @@ void Screens::game_event(const core::GameEvent& g, core::Stimulus stimulus, core
     }
 }
 
+void Screens::health_finished(core::HealthSession session) {
+    std::string error;
+    if (!files_.log_health(session, error))
+        message(core::trf("Замер здоровья не записан: {}", error));
+    profile_.health.push_back(std::move(session));
+    // Оценка новой сессии — сразу: «Здоровье» открыто с ней.
+    menu_.set_today(local_now());
+    menu_.open_health();
+}
+
 void Screens::run_finished(const core::RunFinished& run) {
     std::string error;
     if (!files_.log_run(run.record, error))
@@ -257,6 +269,7 @@ void Screens::menu_request(const core::MenuRequest& r, core::Flow& flow, core::N
             // Наборы оборудования (D-89) — у компьютера: aim_trainer.ini;
             // замер берёт выбранный при начале.
             [&](const core::StartShoot&) { flow.start_shoot(); },
+            [&](const core::StartHealth& h) { flow.start_health(h.protocol, h.survey, now); },
             [&](const core::StartSensor&) { flow.start_sensor(); },
             [&](const core::NextHardware&) {
                 std::string error;
@@ -405,7 +418,8 @@ void Screens::render(const core::Flow& flow, core::Vec2 mouse, int fps, core::Na
             if (const core::Game* g = flow.game()) {
                 const bool hud = profile_.settings.hud;
                 render_game(canvas_, th, *g, effects_, trail_, fps, now, hud);
-                if (hud) toasts_.render(canvas_, th, now, field.w);
+                // Замер здоровья — без уведомлений поверх поля (D-96).
+                if (hud && !g->health()) toasts_.render(canvas_, th, now, field.w);
             }
             break;
         case core::Screen::GameOver:

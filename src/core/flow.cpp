@@ -38,10 +38,58 @@ void Flow::start_countdown(Nanoseconds now) {
 void Flow::pass_game_events() {
     if (!game_) return;
     for (const GameEvent& e : game_->take_events()) {
+        // Замер здоровья — не игра (D-96): ни звука, ни эффектов, ни
+        // достижений — на поле только сигнал и реакция числом.
+        if (health_) continue;
         events_.emplace_back(e);
         for (const int id : achievements_on_event(profile_, e, game_->options().stimulus))
             events_.emplace_back(AchievementUnlocked{.id = id});
     }
+}
+
+void Flow::finish_health() {
+    if (!game_ || !health_) return;
+    pass_game_events();
+    HealthSession s;
+    s.when = health_when_;
+    s.protocol = *health_;
+    s.series = profile_.settings.health_series;
+    s.hardware = health_key_;
+    s.complete = game_->end_reason() == EndReason::Time;
+    s.raw_input = health_raw_;
+    s.focus_lost = health_focus_lost_;
+    s.resized = health_resized_;
+    s.survey = health_survey_;
+    s.probes = game_->health_probes();
+    health_done_ = std::move(s);
+    health_.reset();
+    go(Screen::Menu);
+}
+
+void Flow::start_health(HealthProtocol protocol, std::optional<HealthSurvey> survey,
+                        Nanoseconds now) {
+    if (screen_ != Screen::Menu) return;
+    health_ = protocol;
+    health_survey_ = survey;
+    options_ = health_options(protocol);
+    start_countdown(now);
+}
+
+void Flow::set_health_hardware(std::string key, bool raw_input) {
+    health_key_ = std::move(key);
+    health_raw_ = raw_input;
+}
+
+void Flow::health_disturbed(bool focus_lost, bool resized) {
+    if (!health_ || screen_ != Screen::Game) return;
+    health_focus_lost_ = health_focus_lost_ || focus_lost;
+    health_resized_ = health_resized_ || resized;
+}
+
+std::optional<HealthSession> Flow::take_health() {
+    std::optional<HealthSession> out = std::move(health_done_);
+    health_done_.reset();
+    return out;
 }
 
 void Flow::finish_run() {
@@ -104,6 +152,7 @@ bool Flow::handle_menu(const Input& event) {
     return std::visit(Overload{[&](const ClickInput& c) {
                                    const std::optional<MeasureOptions> options = menu_.click(c);
                                    if (!options) return true;
+                                   health_.reset();
                                    options_ = normalized(*options);
                                    start_countdown(now_);
                                    return false;
@@ -129,10 +178,13 @@ bool Flow::handle_game(const Input& event) {
     Game& game = *game_;
     if (const auto* c = std::get_if<ClickInput>(&event)) {
         if (recorder_) recorder_->click(c->button, c->position, c->time, now_);
-        game.click(c->button, c->position, c->time);
+        game.click(c->button, c->position, c->time, c->raw);
         pass_game_events();
         if (!game.over()) return true;
-        show_result();
+        if (health_)
+            finish_health();
+        else
+            show_result();
         return false;
     }
     const auto* key = std::get_if<KeyInput>(&event);
@@ -144,13 +196,20 @@ bool Flow::handle_game(const Input& event) {
         case Key::M:  // в меню, замер записывается
             if (recorder_) recorder_->finish(EndReason::ToMenu, key->time, now_);
             game.finish(EndReason::ToMenu, key->time);
+            if (health_) {
+                finish_health();
+                return false;
+            }
             finish_run();
             go(Screen::Menu);
             return false;
         case Key::Escape:  // конец попытки (D-40)
             if (recorder_) recorder_->finish(EndReason::GaveUp, key->time, now_);
             game.finish(EndReason::GaveUp, key->time);
-            show_result();
+            if (health_)
+                finish_health();
+            else
+                show_result();
             return false;
         case Key::Space:
         case Key::Up:
@@ -187,7 +246,10 @@ bool Flow::handle(const Input& event) {
         case Screen::Menu: return handle_menu(event);
         case Screen::Countdown:
             // Щелчки отсчёт не читает и гасит: в замер они не попадут (AUD-02).
-            if (const auto* k = std::get_if<KeyInput>(&event); k && k->key == Key::M) {
+            // M — в меню; у замера здоровья и Esc, как обещает его отсчёт.
+            if (const auto* k = std::get_if<KeyInput>(&event);
+                k && (k->key == Key::M || (health_ && k->key == Key::Escape))) {
+                health_.reset();
                 go(Screen::Menu);
                 return false;
             }
@@ -257,14 +319,24 @@ void Flow::update(Nanoseconds now, Vec2 cursor, std::uint8_t walk) {
                 seed_ = (static_cast<std::uint64_t>(seeds_.between(0, INT_MAX)) << 31U) ^
                         static_cast<std::uint64_t>(seeds_.between(0, INT_MAX));
                 run_random_ = make_random_(seed_);
-                game_.emplace(options_, *run_random_, countdown_started_ + kCountdown, run_field_);
+                // Замер здоровья: окно ушло во весь экран на отсчёте (D-96) —
+                // поле — уже его.
+                if (health_) run_field_ = field_;
+                game_.emplace(options_, *run_random_, countdown_started_ + kCountdown, run_field_,
+                              health_);
                 game_->set_input_delay(input_delay_);
                 if (hardware_)
                     game_->set_correction(hardware_->name,
                                           correction(*hardware_, options_.stimulus));
-                // Запись реплеев выключена — вход не пишется (D-45).
-                if (profile_.settings.replays)
+                // Запись реплеев выключена — вход не пишется (D-45); у замера
+                // здоровья реплея нет — его пробы в файле здоровья.
+                if (profile_.settings.replays && !health_)
                     recorder_.emplace(options_, seed_, countdown_started_ + kCountdown);
+                if (health_) {
+                    health_when_ = clock_ ? clock_() : LocalTime{};
+                    health_focus_lost_ = false;
+                    health_resized_ = false;
+                }
                 finished_ = false;
                 go(Screen::Game);
             }
@@ -275,7 +347,12 @@ void Flow::update(Nanoseconds now, Vec2 cursor, std::uint8_t walk) {
             if (recorder_) recorder_->update(now, cursor, walk);
             game.update(now, cursor, walk);
             pass_game_events();
-            if (game.over()) show_result();
+            if (game.over()) {
+                if (health_)
+                    finish_health();
+                else
+                    show_result();
+            }
             break;
         }
         case Screen::Replay:

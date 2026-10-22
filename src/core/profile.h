@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "core/game.h"
+#include "core/health.h"
 #include "core/measure.h"
 #include "core/records.h"
 #include "core/runs.h"
@@ -42,7 +43,18 @@ struct Settings {
     bool replays = true;  ///< писать вход замера и реплей рекорда (D-45)
     /// Чувствительность 3D-замера, как в CS2: × 0,022° на отсчёт (D-58).
     double sensitivity = kDefaultSensitivity;
+    /// «Здоровье» (D-88, D-96): серия замеров — новая по кнопке «Новая
+    /// серия»; опрос перед замером; год рождения для справки о возрасте —
+    /// 0, не указан.
+    int health_series = 1;
+    bool health_survey = true;
+    int birth_year = 0;
 };
+
+/// Номер серии «Здоровья» — не больше; год рождения — в границах.
+inline constexpr int kMaxHealthSeries = 9'999;
+inline constexpr int kMinBirthYear = 1900;
+inline constexpr int kMaxBirthYear = 2100;
 
 /// Ряд панели настроек со ступенями «−»/«+».
 enum class SettingRow : std::uint8_t { AverageRuns, Sensitivity };
@@ -85,6 +97,8 @@ struct Profile {
     bool tutorial_seen = false;
     std::array<bool, kAchievementCount> achievements{};
     std::vector<RunRecord> runs;  ///< история замеров, по порядку
+    /// Сессии замера здоровья (D-88, D-96), по порядку файла здоровья.
+    std::vector<HealthSession> health;
 };
 
 /// Опции сценария index; нет такого (список пуст) — встроенная «Классика».

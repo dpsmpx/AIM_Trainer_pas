@@ -15,6 +15,7 @@
 #include <string>
 #include <vector>
 
+#include "core/health_file.h"
 #include "core/profile_file.h"
 #include "core/replay.h"
 #include "core/runs.h"
@@ -698,6 +699,66 @@ TEST_F(PlayerFilesTest, UnreadableHistoryStopsRunsAndReplays) {
     error_.clear();
     EXPECT_FALSE(f.save_run(replay_of(1, 10), core::Profile{}.scenarios, 2, true, error_));
     EXPECT_FALSE(error_.empty());
+}
+
+// Сессия замера здоровья с одной пробой (D-88).
+core::HealthSession health_session(int minute) {
+    core::HealthSession s;
+    s.when = {.year = 2026, .month = 10, .day = 22, .hour = 20, .minute = minute};
+    s.complete = true;
+    s.hardware = "ПК";
+    s.probes.push_back(
+        {.signal = 1'000'000'000, .click = 1'250'000'000, .reaction_ms = 250, .net_ms = 240});
+    return s;
+}
+
+TEST_F(PlayerFilesTest, HealthSessionsAreAppendedAndReadBack) {
+    PlayerFiles f = files();
+    EXPECT_TRUE(f.load(messages_).health.empty());
+    ASSERT_TRUE(f.log_health(health_session(0), error_)) << error_;
+    ASSERT_TRUE(f.log_health(health_session(5), error_)) << error_;
+    const std::string csv = disk_.read("profile1_health.csv").value_or("");
+    EXPECT_TRUE(csv.starts_with(core::health_file_header(platform::kNewline)));
+    // Оборванная последняя строка — следующая сессия с новой строки,
+    // испорченная сессия пропущена, и игрок видит, сколько.
+    ASSERT_TRUE(disk_.write("profile1_health.csv", csv.substr(0, csv.size() - 4), error_));
+    ASSERT_TRUE(f.log_health(health_session(9), error_)) << error_;
+    PlayerFiles again = files();
+    messages_.clear();
+    const core::Profile p = again.load(messages_);
+    ASSERT_EQ(p.health.size(), 2U);
+    EXPECT_EQ(p.health.front(), health_session(0));
+    EXPECT_EQ(p.health.back(), health_session(9));
+    EXPECT_EQ(messages_.size(), 1U);
+    EXPECT_TRUE(p.runs.empty()) << "сессии здоровья — не замеры истории";
+}
+
+TEST_F(PlayerFilesTest, UnreadableOrForeignHealthFileIsNotAppended) {
+    ASSERT_TRUE(SDL_CreateDirectory((dir_ + "profile1_health.csv").c_str()));
+    PlayerFiles f = files();
+    f.load(messages_);
+    EXPECT_EQ(messages_.size(), 1U);
+    EXPECT_FALSE(f.log_health(health_session(0), error_));
+    EXPECT_EQ(error_, core::tr("файл здоровья не прочитан"));
+    // Чужой файл с тем же именем не дописывается и не теряется.
+    ASSERT_TRUE(disk_.write("profile2_health.csv", std::string("чужое\n"), error_));
+    messages_.clear();
+    f.open(2, messages_);
+    EXPECT_EQ(messages_.size(), 1U);
+    EXPECT_FALSE(f.log_health(health_session(0), error_));
+    EXPECT_EQ(disk_.read("profile2_health.csv"), std::string("чужое\n"));
+}
+
+TEST_F(PlayerFilesTest, ChangeFolderCopiesTheHealthFile) {
+    const std::string other = dir_ + "other/";
+    PlayerFiles f = files();
+    f.load(messages_);
+    ASSERT_TRUE(f.log_health(health_session(0), error_)) << error_;
+    const std::optional<core::Profile> moved = f.change_folder(other, kWhen, messages_);
+    ASSERT_TRUE(moved.has_value());
+    EXPECT_EQ(moved.value_or(core::Profile{}).health.size(), 1U);
+    EXPECT_EQ(platform::Storage(other).read("profile1_health.csv"),
+              disk_.read("profile1_health.csv"));
 }
 
 TEST_F(PlayerFilesTest, RunAfterCutLineStartsOnNewLine) {

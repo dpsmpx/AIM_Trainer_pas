@@ -394,6 +394,133 @@ TEST(Game, ScreenReactionFromShownSignal) {
     EXPECT_TRUE(g.signal_lit(kT0 + ms(3756)));
 }
 
+// ---- Замер здоровья (D-88, D-96) ----
+
+// Замер здоровья 3 мин с паузами pauses (мс) по порядку.
+Game health_game(ScriptedRandom& rng, std::initializer_list<int> pauses) {
+    rng.ints(pauses);
+    return {health_options(HealthProtocol::Short), rng, kT0, {}, HealthProtocol::Short};
+}
+
+TEST(Game, HealthPausesAreOfTheProtocol) {
+    ScriptedRandom rng;
+    // ЗЗ-10: паузы 2–10 с — генератор проверяет границы.
+    rng.ints({2000, 10000});
+    const Game g(health_options(HealthProtocol::Long), rng, kT0, {}, HealthProtocol::Long);
+    EXPECT_EQ(g.health(), HealthProtocol::Long);
+    EXPECT_FALSE(g.signal_lit(kT0 + ms(1999)));
+    EXPECT_TRUE(g.signal_lit(kT0 + ms(2000)));
+    EXPECT_EQ(g.time_left(kT0), ms(600'000)) << "десять минут — протокол, не границы опций";
+}
+
+TEST(Game, HealthProbesWithDeductionsFalseStartsAndTimeouts) {
+    ScriptedRandom rng;
+    Game g = health_game(rng, {1500, 1000, 2000, 1000});
+    g.set_input_delay(ms(1) / 2);
+    g.set_correction("ПК", ms(3));
+    g.frame_presented(kT0 + ms(1504), kT0 + ms(1506));
+    g.click(MouseButton::Right, {10, 10}, kT0 + ms(1756), true);
+    // Вывод кадра узнался после щелчка — вычет задним числом (D-75).
+    EXPECT_TRUE(g.frame_displayed({.presented_at = kT0 + ms(1506), .out_at = kT0 + ms(1516)}));
+    const std::optional<Game::Feedback> shown = g.health_feedback(kT0 + ms(2000));
+    ASSERT_TRUE(shown.has_value());
+    EXPECT_EQ(shown.value_or(Game::Feedback{}).kind, ProbeKind::Response);
+    EXPECT_DOUBLE_EQ(shown.value_or(Game::Feedback{}).net_ms, 250.0 - 10.0 - 0.5 - 3.0);
+    EXPECT_FALSE(g.health_feedback(kT0 + ms(2756))) << "реакция видна секунду";
+    // Щелчок в паузе — фальстарт и новая пауза от него; жизней нет.
+    g.click(MouseButton::Left, {10, 10}, kT0 + ms(2000));
+    EXPECT_FALSE(g.over());
+    EXPECT_EQ(g.health_feedback(kT0 + ms(2100)).value_or(Game::Feedback{}).kind,
+              ProbeKind::FalseStart);
+    EXPECT_FALSE(g.signal_lit(kT0 + ms(3999)));
+    EXPECT_TRUE(g.signal_lit(kT0 + ms(4000)));
+    // Сигнал показан, ответа нет 30 с — провал, новая пауза от него.
+    g.frame_presented(kT0 + ms(4000), kT0 + ms(4002));
+    g.update(kT0 + ms(34'001), {});
+    EXPECT_TRUE(g.signal_lit(kT0 + ms(34'001))) << "30 с — от показа";
+    g.update(kT0 + ms(34'002), {});
+    EXPECT_FALSE(g.signal_lit(kT0 + ms(34'002)));
+    EXPECT_EQ(g.health_feedback(kT0 + ms(34'500)).value_or(Game::Feedback{}).kind,
+              ProbeKind::Timeout);
+    EXPECT_TRUE(g.signal_lit(kT0 + ms(35'002)));
+    const std::vector<HealthProbe> p = g.health_probes();
+    ASSERT_EQ(p.size(), 3U);
+    EXPECT_EQ(p[0].kind, ProbeKind::Response);
+    EXPECT_EQ(p[0].signal, ms(1506));
+    EXPECT_EQ(p[0].click, ms(1756));
+    EXPECT_DOUBLE_EQ(p[0].reaction_ms, 250.0);
+    EXPECT_DOUBLE_EQ(p[0].display_ms, 10.0);
+    EXPECT_DOUBLE_EQ(p[0].input_ms, 0.5);
+    EXPECT_DOUBLE_EQ(p[0].correction_ms, 3.0);
+    EXPECT_DOUBLE_EQ(p[0].net_ms, 236.5);
+    EXPECT_EQ(p[0].button, MouseButton::Right);
+    EXPECT_TRUE(p[0].raw);
+    EXPECT_EQ(p[1].kind, ProbeKind::FalseStart);
+    EXPECT_EQ(p[1].click, ms(2000));
+    EXPECT_FALSE(p[1].raw);
+    EXPECT_EQ(p[2].kind, ProbeKind::Timeout);
+    EXPECT_EQ(p[2].signal, ms(4002));
+    EXPECT_EQ(p[2].click, ms(34'002));
+    EXPECT_DOUBLE_EQ(p[2].net_ms, 30'000.0);
+}
+
+TEST(Game, HealthEndsInAPauseButFinishesAStartedProbe) {
+    // Паузы по 1 с, ответ через 250 мс после показа: 143-й ответ — на
+    // 179,036 с, следующий сигнал — после конца: конец в паузе, ровно в 180 с.
+    ScriptedRandom calm;
+    Game a = health_game(calm, {});
+    Nanoseconds t = kT0;
+    for (int i = 0; i < 143; ++i) {
+        const Nanoseconds lit = t + ms(1000);
+        a.frame_presented(lit, lit + ms(2));
+        t = lit + ms(252);
+        a.click(MouseButton::Left, {1, 1}, t);
+    }
+    EXPECT_FALSE(a.over());
+    a.update(kT0 + ms(180'000), {});
+    EXPECT_TRUE(a.over());
+    EXPECT_EQ(a.end_reason(), EndReason::Time);
+    EXPECT_EQ(a.summary().duration_ms, 180'000);
+    EXPECT_EQ(a.health_probes().size(), 143U);
+    // Кадра с сигналом не было (окно свёрнуто) — провал по таймауту всё
+    // равно, от смены в логике.
+    ScriptedRandom hidden;
+    Game h = health_game(hidden, {1500});
+    h.update(kT0 + ms(31'500), {});
+    ASSERT_EQ(h.health_probes().size(), 1U);
+    EXPECT_EQ(h.health_probes().front().kind, ProbeKind::Timeout);
+    EXPECT_EQ(h.health_probes().front().signal, ms(1500));
+    // Ответы через 1,25 с: 144-й сигнал — на 179,75 с, до конца; ответ
+    // после конца — ещё в замере.
+    ScriptedRandom late;
+    Game b = health_game(late, {});
+    t = kT0;
+    for (int i = 0; i < 143; ++i) {
+        const Nanoseconds lit = t + ms(1000);
+        b.frame_presented(lit, lit);
+        t = lit + ms(250);
+        b.click(MouseButton::Left, {1, 1}, t);
+    }
+    b.frame_presented(kT0 + ms(179'750), kT0 + ms(179'750));
+    b.update(kT0 + ms(180'100), {});
+    EXPECT_FALSE(b.over()) << "начатая проба доигрывается";
+    b.click(MouseButton::Left, {1, 1}, kT0 + ms(180'200));
+    EXPECT_TRUE(b.over());
+    EXPECT_EQ(b.health_probes().size(), 144U);
+    EXPECT_EQ(b.summary().duration_ms, 180'200);
+}
+
+TEST(Game, OrdinaryGameHasNoHealthProbes) {
+    ScriptedRandom rng;
+    rng.ints({1500});
+    Game g(preset(kScreen), rng, kT0);
+    g.frame_presented(kT0 + ms(1504), kT0 + ms(1506));
+    g.click(MouseButton::Left, {10, 10}, kT0 + ms(1756), true);
+    EXPECT_FALSE(g.health());
+    EXPECT_TRUE(g.health_probes().empty());
+    EXPECT_FALSE(g.health_feedback(kT0 + ms(1800)));
+}
+
 // ---- Пустые пробы (D-83) ----
 
 MeasureOptions with_catch() {

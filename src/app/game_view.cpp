@@ -186,8 +186,37 @@ void render_sensor(Canvas& c, const core::Sensor& s, core::Field field, core::Na
                         kText, kDim);
 }
 
+// Замер здоровья (D-96): свои цвета, не из темы — всё поле почти чёрное,
+// сигнал — светло-серый; надписи в паузе — приглушённые.
+constexpr core::Rgba kHealthDark{.r = 0x14, .g = 0x14, .b = 0x14, .a = 255};
+constexpr core::Rgba kHealthLit{.r = 0xD8, .g = 0xD8, .b = 0xD8, .a = 255};
+constexpr core::Rgba kHealthText{.r = 0x8C, .g = 0x8C, .b = 0x8C, .a = 255};
+
+// Отсчёт замера здоровья: протокол, что делать, как прервать.
+void render_health_countdown(Canvas& c, const core::Flow& flow, core::Nanoseconds now) {
+    c.clear(kHealthDark);
+    const core::Field f = flow.field().value_or(core::Field{});
+    const int w = f.w;
+    const int cy = f.h / 2;
+    const bool long_run = flow.options().duration_s > 300;
+    c.text_centered(0, cy - 154, w, cy - 120,
+                    core::tr(long_run ? "Замер здоровья, 10 минут" : "Замер здоровья, 3 минуты"),
+                    kTitle, kHealthLit);
+    c.text_centered(0, cy - 100, w, cy + 100, std::to_string(flow.countdown_value(now)), kCountdown,
+                    kHealthLit);
+    c.text_centered(0, cy + 114, w, cy + 148,
+                    core::tr("Жми, как только экран посветлеет, — и только тогда"), kTitle,
+                    kHealthLit);
+    c.text_centered(0, cy + 156, w, cy + 180, core::tr("Esc — прервать · не медицинский диагноз"),
+                    kText, kHealthText);
+}
+
 void render_countdown(Canvas& c, const core::Theme& theme, const core::Flow& flow,
                       std::string_view title, core::Nanoseconds now) {
+    if (flow.health_running()) {
+        render_health_countdown(c, flow, now);
+        return;
+    }
     c.clear(theme.background);
     const core::MeasureOptions& o = flow.options();
     // Посередине поля замера (D-52).
@@ -305,6 +334,20 @@ void render_hud(Canvas& c, const core::Theme& theme, core::Field f,
 
 void render_game(Canvas& c, const core::Theme& theme, const core::Game& game, Effects& effects,
                  const CursorTrail& trail, int fps, core::Nanoseconds now, bool hud) {
+    if (game.health()) {
+        // Замер здоровья (D-88, D-96): только поле своих цветов и, первую
+        // секунду паузы, — чистая реакция ответа, «рано» или «нет ответа».
+        c.clear(game.signal_lit(now) ? kHealthLit : kHealthDark);
+        if (const std::optional<core::Game::Feedback> fb = game.health_feedback(now)) {
+            const core::Field f = game.field();
+            const std::string text =
+                fb->kind == core::ProbeKind::Response     ? core::trf("{:.0f} мс", fb->net_ms)
+                : fb->kind == core::ProbeKind::FalseStart ? std::string(core::tr("Рано"))
+                                                          : std::string(core::tr("Нет ответа"));
+            c.text_centered(0, f.h / 2 - 30, f.w, f.h / 2 + 30, text, kHeadline, kHealthText);
+        }
+        return;
+    }
     const bool screen = game.screen_stimulus();
     if (game.peek_stimulus()) {
         // 3D-сцена и прицел (D-58).

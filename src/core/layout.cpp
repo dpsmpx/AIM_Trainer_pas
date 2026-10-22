@@ -415,6 +415,83 @@ Rect page_keep_plus() {
     return {k.x2 - 28, k.y1, k.x2, k.y2};
 }
 
+Rect health_panel() {
+    const int x = (kW - kHealthW) / 2;
+    const int y = (kH - kHealthH) / 2;
+    return {x, y, x + kHealthW, y + kHealthH};
+}
+
+Rect health_report_area() {
+    const Rect p = health_panel();
+    return {p.x1 + 20, p.y1 + 50, p.x1 + 480, p.y2 - 34};
+}
+
+Rect health_controls_area() {
+    const Rect p = health_panel();
+    return {p.x1 + 500, p.y1 + 50, p.x2 - 20, p.y2 - 34};
+}
+
+Rect health_tab(int i) {
+    const Rect a = health_controls_area();
+    const int w = (a.x2 - a.x1 - 8) / 2;
+    const int x = a.x1 + i * (w + 8);
+    return {x, a.y1, x + w, a.y1 + 26};
+}
+
+Rect health_start() {
+    const Rect a = health_controls_area();
+    return {a.x1, a.y1 + 34, a.x2, a.y1 + 68};
+}
+
+Rect health_survey_toggle() {
+    const Rect a = health_controls_area();
+    return {a.x1, a.y1 + 76, a.x2, a.y1 + 102};
+}
+
+Rect health_new_series() {
+    const Rect a = health_controls_area();
+    return {a.x1, a.y1 + 148, a.x2, a.y1 + 174};
+}
+
+Rect health_birth(int i) {
+    const Rect a = health_controls_area();
+    constexpr int kGap = 5;
+    const int w = (a.x2 - a.x1 - kGap * (kBirthButtons - 1)) / kBirthButtons;
+    const int x = a.x1 + i * (w + kGap);
+    return {x, a.y1 + 270, x + w, a.y1 + 294};
+}
+
+Rect survey_panel() {
+    constexpr int kSurveyW = 560;
+    constexpr int kSurveyH = 340;
+    const int x = (kW - kSurveyW) / 2;
+    const int y = (kH - kSurveyH) / 2;
+    return {x, y, x + kSurveyW, y + kSurveyH};
+}
+
+Rect survey_row(int i) {
+    const Rect p = survey_panel();
+    const int y = p.y1 + 64 + i * 36;
+    return {p.x1 + 20, y, p.x2 - 20, y + 28};
+}
+
+Rect survey_minus(int i) {
+    const Rect r = survey_row(i);
+    return {r.x2 - 70, r.y1 + 2, r.x2 - 40, r.y2 - 2};
+}
+
+Rect survey_plus(int i) {
+    const Rect r = survey_row(i);
+    return {r.x2 - 34, r.y1 + 2, r.x2 - 4, r.y2 - 2};
+}
+
+Rect survey_button(int i) {
+    const Rect p = survey_panel();
+    const int w = (p.x2 - p.x1 - 60) / 2;
+    const int x = p.x1 + 20 + i * (w + 20);
+    return {x, p.y2 - 74, x + w, p.y2 - 42};
+}
+
 Rect history_row(int i) {
     const Rect p = history_panel();
     const int y = p.y1 + 68 + i * 40;

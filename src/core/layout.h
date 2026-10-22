@@ -61,10 +61,10 @@ Rect menu_track();
 
 /// Кнопки внизу меню: Справка, Настройки, Награды, История, Профиль;
 /// рекорды — на странице сценария (D-90).
-enum class MiniButton : unsigned char { Help, Settings, Achievements, History, Profile };
-inline constexpr std::array<MiniButton, 5> kMiniButtons{MiniButton::Help, MiniButton::Settings,
-                                                        MiniButton::Achievements,
-                                                        MiniButton::History, MiniButton::Profile};
+enum class MiniButton : unsigned char { Help, Settings, Achievements, History, Profile, Health };
+inline constexpr std::array<MiniButton, 6> kMiniButtons{
+    MiniButton::Help,    MiniButton::Settings, MiniButton::Achievements,
+    MiniButton::History, MiniButton::Profile,  MiniButton::Health};
 Rect mini_button(MiniButton b);
 
 // ---- Итог замера (D-46) ----
@@ -244,6 +244,32 @@ Rect page_filter(int tab);
 Rect page_keep();
 Rect page_keep_minus();
 Rect page_keep_plus();
+
+// ---- «Здоровье» (D-88, D-96) ----
+inline constexpr int kHealthW = 760;
+inline constexpr int kHealthH = 540;
+Rect health_panel();
+/// Слева — оценка, справа — управление.
+Rect health_report_area();
+Rect health_controls_area();
+/// Протокол оценки и замера: «3 мин» (0) и «10 мин» (1).
+Rect health_tab(int i);
+Rect health_start();
+/// «Опрос перед замером: ON/OFF» (D-96).
+Rect health_survey_toggle();
+Rect health_new_series();
+/// Год рождения (D-88): −10, −1, +1, +10 и «Убрать» (i = 0…4).
+inline constexpr int kBirthButtons = 5;
+Rect health_birth(int i);
+/// Опрос перед замером: строки — сон, сонливость, кофеин, алкоголь,
+/// «нездоровится»; у первых двух — «−»/«+»; кнопки «Начать» (0) и
+/// «Пропустить» (1).
+inline constexpr int kSurveyRows = 5;
+Rect survey_panel();
+Rect survey_row(int i);
+Rect survey_minus(int i);
+Rect survey_plus(int i);
+Rect survey_button(int i);
 
 // ---- История и профили ----
 inline constexpr int kHistoryW = 760;  ///< строка замера Mono с полем — до ~75 знаков (D-43, D-52)

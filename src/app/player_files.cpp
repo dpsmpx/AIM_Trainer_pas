@@ -134,6 +134,7 @@ core::Profile PlayerFiles::open(int number, std::vector<std::string>& messages) 
             messages.push_back(core::trf("История профиля {}: испорченных строк пропущено — {}",
                                          number_, skipped));
     }
+    read_health(profile, messages);
     scan_replays();
     adopt_replays(profile.scenarios, messages);
     scan_themes();
@@ -561,6 +562,54 @@ bool PlayerFiles::log_run(const core::RunRecord& run, std::string& error) {
     }
     text += core::run_line(run);
     text += platform::kNewline;
+    return storage_->append(name, text, error);
+}
+
+void PlayerFiles::read_health(core::Profile& profile, std::vector<std::string>& messages) {
+    health_locked_ = false;
+    if (!storage_) return;
+    const std::string name = core::health_file_name(number_);
+    const std::optional<std::string> text = storage_->read(name);
+    if (!text) {
+        // Есть, но не читается: дописанная сессия легла бы в хвост файла,
+        // которого программа не видит.
+        health_locked_ = storage_->exists(name);
+        if (health_locked_)
+            messages.push_back(core::trf(
+                "Файл здоровья профиля {} не читается — замеры здоровья не записываются", number_));
+        return;
+    }
+    core::HealthFile file = core::read_health(*text);
+    if (!file.known) {
+        health_locked_ = true;
+        messages.push_back(core::trf(
+            "{} — не файл здоровья: он не перезаписывается, замеры здоровья не записываются",
+            name));
+        return;
+    }
+    profile.health = std::move(file.sessions);
+    if (file.skipped > 0)
+        messages.push_back(core::trf("Файл здоровья профиля {}: испорченных сессий пропущено — {}",
+                                     number_, file.skipped));
+}
+
+bool PlayerFiles::log_health(const core::HealthSession& session, std::string& error) {
+    if (!storage_) {
+        error = core::tr("нет папки игрока");
+        return false;
+    }
+    if (health_locked_) {
+        error = core::tr("файл здоровья не прочитан");
+        return false;
+    }
+    const std::string name = core::health_file_name(number_);
+    std::string text;
+    if (!storage_->exists(name)) {
+        text += core::health_file_header(platform::kNewline);
+    } else if (!storage_->ends_with_newline(name)) {
+        text += platform::kNewline;
+    }
+    text += core::health_session_text(session, platform::kNewline);
     return storage_->append(name, text, error);
 }
 

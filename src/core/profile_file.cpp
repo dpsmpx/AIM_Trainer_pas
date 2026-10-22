@@ -148,6 +148,9 @@ std::string write_profile(const Profile& p, std::string_view newline) {
     line(std::format("font={}", s.font == 1 ? "mono" : "condensed"));
     line(std::format("hud={}", s.hud ? 1 : 0));
     line(std::format("replays={}", s.replays ? 1 : 0));
+    line(std::format("health_series={}", s.health_series));
+    line(std::format("health_survey={}", s.health_survey ? 1 : 0));
+    line(std::format("birth_year={}", s.birth_year));
     // Сценарии (D-65): какие встроенные программа знает — новые встроенные
     // следующих версий добавятся в список, удалённые игроком не вернутся.
     std::string words;
@@ -248,6 +251,9 @@ bool apply(std::string_view key, std::string_view value, Profile& p, Reading& r)
     }
     if (key == "hud") return as_bool(s.hud);
     if (key == "replays") return as_bool(s.replays);
+    if (key == "health_series") return as_int(s.health_series);
+    if (key == "health_survey") return as_bool(s.health_survey);
+    if (key == "birth_year") return as_int(s.birth_year);
     // Список сценариев (D-65).
     if (key == "scenarios") {
         const std::optional<int> n = parse_int(value);
@@ -556,6 +562,7 @@ bool numbered(std::string_view name, std::string_view prefix, std::string_view s
 
 bool is_player_file(std::string_view name) {
     if (numbered(name, "profile", ".ini") || numbered(name, "profile", "_runs.csv") ||
+        numbered(name, "profile", "_health.csv") ||
         numbered(name, "profile", "_corrupt_backup.txt"))
         return true;
     // export_profileN_ГГГГММДД.csv

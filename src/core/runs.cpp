@@ -44,7 +44,8 @@ std::optional<std::uint64_t> parse_u64(std::string_view text) {
     return value;
 }
 
-// Дата ГГГГ-ММ-ДД и время ЧЧ:ММ:СС.
+}  // namespace
+
 std::optional<LocalTime> parse_when(std::string_view date, std::string_view time) {
     const std::vector<std::string_view> d = split(date, '-');
     const std::vector<std::string_view> t = split(time, ':');
@@ -66,8 +67,6 @@ std::optional<LocalTime> parse_when(std::string_view date, std::string_view time
                      .minute = *minute,
                      .second = *second};
 }
-
-}  // namespace
 
 std::string_view end_word(EndReason end) {
     switch (end) {

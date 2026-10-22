@@ -87,6 +87,9 @@ int reset_out_of_range(Settings& settings) {
         ++reset;
     }
     check(settings.font, 0, kFontCount - 1, defaults.font);
+    check(settings.health_series, 1, kMaxHealthSeries, defaults.health_series);
+    if (settings.birth_year != 0)
+        check(settings.birth_year, kMinBirthYear, kMaxBirthYear, defaults.birth_year);
     const double sensitivity = settings.sensitivity;
     if (std::isnan(sensitivity) || sensitivity < kMinSensitivity || sensitivity > kMaxSensitivity) {
         settings.sensitivity = defaults.sensitivity;

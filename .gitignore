@@ -13,11 +13,14 @@ __pycache__/
 *.pcu
 *.mdb
 
-# Файлы игрока и журналы замеров: Pascal-версии и C++-версии (D-38, D-39)
+# Файлы игрока и журналы замеров: Pascal-версии и C++-версии (D-38, D-39,
+# D-87, D-88)
 profile*.ini
 profile*_runs.csv
+profile*_health.csv
 aim_trainer.ini
 replays/
+scenarios/
 profile*_stats.ini
 profile*_sessions.csv
 profile*_corrupt_backup.txt

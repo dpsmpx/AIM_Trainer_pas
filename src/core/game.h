@@ -20,6 +20,7 @@
 #include <string>
 #include <vector>
 
+#include "core/health.h"
 #include "core/latency.h"
 #include "core/measure.h"
 #include "core/mouse.h"
@@ -113,6 +114,9 @@ struct GameSummary {
 /// Медиана; пусто — 0.
 double median(std::vector<double> values);
 
+/// Опции замера здоровья protocol (D-88): смена цвета окна, по времени.
+[[nodiscard]] MeasureOptions health_options(HealthProtocol protocol);
+
 /// У замера что-то вычтено (D-75, D-89); нет — он «без вычета».
 [[nodiscard]] bool deducted(const GameSummary& summary);
 
@@ -121,12 +125,21 @@ public:
     /// Замер с опциями options на поле field с момента start; первая цель —
     /// сразу, остальные — вразнобой, i-я через i/N жизни цели (D-56); первые
     /// цели — не бомбы; у замера на цвет — первая пауза.
-    Game(const MeasureOptions& options, Random& rng, Nanoseconds start, Field field = {});
+    ///
+    /// health — замер здоровья (D-88, D-96; опции — health_options): смена
+    /// цвета всего поля без жизней, пауза протокола (health_rules) от
+    /// ответа, фальстарт — новая пауза, 30 с без ответа — провал и новая
+    /// пауза; время вышло посреди пробы — она доигрывается. Пробы —
+    /// health_probes.
+    Game(const MeasureOptions& options, Random& rng, Nanoseconds start, Field field = {},
+         std::optional<HealthProtocol> health = std::nullopt);
 
     /// Щелчок кнопкой в точку окна в момент t. По цели — ЛКМ и ПКМ, у целей
     /// четырёх цветов — ещё кнопки 4 и 5 (D-55), у замера на цвет — ЛКМ, ПКМ
-    /// и СКМ; наведение и законченный замер щелчков не принимают.
-    void click(MouseButton button, Vec2 point, Nanoseconds t);
+    /// и СКМ; наведение и законченный замер щелчков не принимают. raw —
+    /// время щелчка из потока сырого ввода (D-24): у замера здоровья — в
+    /// пробу.
+    void click(MouseButton button, Vec2 point, Nanoseconds t, bool raw = false);
 
     /// Кадр на момент now: конец по времени, истечение цели, движение и
     /// наводка. cursor — курсор в окне (у 3D — взгляд); walk — клавиши хода,
@@ -251,6 +264,20 @@ public:
 
     [[nodiscard]] GameSummary summary() const;
 
+    /// Замер здоровья (D-88): протокол; обычный замер — пусто.
+    [[nodiscard]] std::optional<HealthProtocol> health() const { return health_; }
+    /// Пробы замера здоровья по порядку, вычеты — какие известны сейчас:
+    /// вывод кадра узнаётся позже щелчка (D-75).
+    [[nodiscard]] std::vector<HealthProbe> health_probes() const;
+    /// Что показать в паузе замера здоровья в момент now: первую секунду
+    /// после ответа — его чистую реакцию, после фальстарта — «рано», после
+    /// провала — «нет ответа» (kHealthFeedback); иначе — пусто.
+    struct Feedback {
+        ProbeKind kind = ProbeKind::Response;
+        double net_ms = 0.0;
+    };
+    [[nodiscard]] std::optional<Feedback> health_feedback(Nanoseconds now) const;
+
 private:
     /// Новая цель на месте цели slot.
     void respawn(std::size_t slot, Nanoseconds now);
@@ -289,7 +316,24 @@ private:
     };
     [[nodiscard]] Nanoseconds net_of(const HitTiming& hit) const;
 
+    // Замер здоровья (D-88): проба по порядку; у ответа — его попадание в
+    // hit_timing_.
+    struct HealthMark {
+        ProbeKind kind = ProbeKind::Response;
+        Nanoseconds signal = 0;  // абсолютное время показа сигнала
+        Nanoseconds click = 0;  // абсолютное время щелчка или провала
+        MouseButton button = MouseButton::Left;
+        bool raw = false;
+        std::size_t hit = 0;
+    };
+    /// Замер здоровья к моменту now: провал по таймауту, конец по времени.
+    void update_health(Nanoseconds now);
+
     MeasureOptions options_;
+    std::optional<HealthProtocol> health_;
+    std::vector<HealthMark> health_marks_;
+    Nanoseconds probe_done_ = 0;  // здоровье: когда решилась последняя проба
+    bool raw_click_ = false;  // здоровье: время щелчка — из сырого ввода
     TargetRules rules_;
     int max_lives_;
     Random& rng_;
