@@ -497,6 +497,19 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         tour.click(center(core::menu_row_page(1 - tour.menu().list_scroll(), core::ms(10'000))));
         ASSERT_EQ(tour.menu().panel(), core::Panel::Scenario);
         tour.shot("page_after");
+        // Реплеи сценария (D-95): «☆» у свежего замера — «Избранные» с ним;
+        // снова «★» — избранных нет; «Все» — назад. Часы обхода стоят
+        // (kWhen): дата избранного — у всех замеров, они все в списке.
+        tour.click(center(core::page_run_star(0)));
+        tour.click(center(core::page_filter(1)));
+        ASSERT_TRUE(tour.menu().page_favorites());
+        ASSERT_FALSE(tour.menu().page_runs().empty());
+        tour.shot("page_favorites");
+        tour.click(center(core::page_run_star(0)));
+        ASSERT_TRUE(tour.menu().page_runs().empty());
+        tour.shot("page_favorites_empty");
+        tour.click(center(core::page_filter(0)));
+        ASSERT_FALSE(tour.menu().page_favorites());
         tour.click(center(core::page_replay()));
         ASSERT_EQ(tour.flow().screen(), core::Screen::Replay);
         tour.wait(core::ms(1'500));
