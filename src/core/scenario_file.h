@@ -18,6 +18,8 @@
 //   stimulus=target
 //   …
 
+#include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -52,6 +54,24 @@ std::string write_scenario_file(std::string_view name, std::span<const Stage> st
 /// разделы — мимо; этап без вариантов, лишние этапы и варианты — в
 /// сторону, в reset.
 ScenarioFile read_scenario_file(std::string_view text);
+
+/// Откуда сценарий списка после чтения его файла (D-97).
+enum class ScenarioSource : std::uint8_t {
+    File,     ///< из файла
+    Profile,  ///< файла нет, имя и опции — из профиля прежней версии: файл записать
+    Builtin,  ///< файла нет, встроенный — по набору: файл записать
+    Broken,  ///< файл не прочитан: копия, сценарий по умолчанию, файл записать
+    Missing,  ///< файла нет, сценарий свой — убрать из списка
+};
+
+/// Сценарий s списка профиля — по тексту его файла text (нет файла — пусто):
+/// файл прочитан — имя и этапы из него, что сброшено — в reset; не прочитан
+/// — встроенный по набору, свой — «Классика». Файла нет: from_profile —
+/// имя и опции из профиля прежней версии остаются; встроенный — по набору;
+/// свой — Missing. Имя встроенного без имени — имя набора; своего — пусто:
+/// его даёт список без повтора (unique_name).
+ScenarioSource settle_scenario(Scenario& s, std::optional<std::string_view> text, bool from_profile,
+                               std::vector<std::string>& reset);
 
 /// Ключ сценария (D-97): 16 шестнадцатеричных знаков от этапов к сути
 /// (normalized_stage), варианты этапа — по ключу набора, без имени.

@@ -158,6 +158,36 @@ ScenarioFile read_scenario_file(std::string_view text) {
     return f;
 }
 
+ScenarioSource settle_scenario(Scenario& s, std::optional<std::string_view> text, bool from_profile,
+                               std::vector<std::string>& reset) {
+    const auto preset_name = [&] {
+        if (s.name.empty() && s.builtin)
+            s.name = std::string(kPresets.at(static_cast<std::size_t>(*s.builtin)).name);
+    };
+    // По умолчанию: встроенный — его набор, свой — «Классика».
+    const auto defaults = [&] {
+        s.stages = builtin_scenario(s.builtin.value_or(1)).stages;
+        if (!from_profile && !s.builtin) s.name.clear();
+        preset_name();
+    };
+    if (text) {
+        ScenarioFile f = read_scenario_file(*text);
+        if (!f.ok) {
+            defaults();
+            return ScenarioSource::Broken;
+        }
+        s.name = std::move(f.name);
+        s.stages = std::move(f.stages);
+        reset = std::move(f.reset);
+        preset_name();
+        return ScenarioSource::File;
+    }
+    if (from_profile) return ScenarioSource::Profile;
+    if (!s.builtin) return ScenarioSource::Missing;
+    defaults();
+    return ScenarioSource::Builtin;
+}
+
 std::string scenario_key(std::span<const Stage> stages) {
     // Каноничный текст: этапы к сути, варианты — по ключу набора (он и есть
     // их суть, D-38), порядок вариантов не в счёт — выбор случайный.

@@ -155,5 +155,44 @@ TEST(ScenarioFile, KeyFollowsEssenceNotName) {
     EXPECT_EQ(scenario_key(a), scenario_key(b));
 }
 
+TEST(ScenarioFile, SettleFromFileProfileOrPreset) {
+    std::vector<std::string> reset;
+    // Файл прочитан — имя и этапы из него; встроенный без имени — имя набора.
+    Scenario s = builtin_scenario(1);
+    s.name.clear();
+    const std::string text = write_scenario_file("", sample());
+    EXPECT_EQ(settle_scenario(s, text, false, reset), ScenarioSource::File);
+    EXPECT_EQ(s.name, "Классика");
+    EXPECT_EQ(s.stages, sample());
+    EXPECT_EQ(reset, std::vector<std::string>{"name"});
+
+    // Файла нет: профиль прежней версии — как прочитан; встроенный — по
+    // набору; свой — убрать.
+    Scenario old{.name = "Моя", .stages = {stage_of(preset_options(0, {}))}, .builtin = {}};
+    Scenario kept = old;
+    EXPECT_EQ(settle_scenario(kept, std::nullopt, true, reset), ScenarioSource::Profile);
+    EXPECT_EQ(kept, old);
+    Scenario builtin{.name = "", .builtin = 4};
+    EXPECT_EQ(settle_scenario(builtin, std::nullopt, false, reset), ScenarioSource::Builtin);
+    EXPECT_EQ(builtin.stages, builtin_scenario(4).stages);
+    EXPECT_EQ(builtin.name, builtin_scenario(4).name);
+    Scenario own{.name = "", .builtin = {}};
+    EXPECT_EQ(settle_scenario(own, std::nullopt, false, reset), ScenarioSource::Missing);
+
+    // Файл не прочитан: встроенный — по набору, свой — «Классика»; имя из
+    // профиля прежней версии остаётся, иначе — пусто.
+    Scenario broken = old;
+    EXPECT_EQ(settle_scenario(broken, "мусор", true, reset), ScenarioSource::Broken);
+    EXPECT_EQ(broken.name, "Моя");
+    EXPECT_EQ(broken.stages, builtin_scenario(1).stages);
+    Scenario nameless{.name = "", .builtin = {}};
+    EXPECT_EQ(settle_scenario(nameless, "мусор", false, reset), ScenarioSource::Broken);
+    EXPECT_TRUE(nameless.name.empty()) << "имя даст список без повтора";
+    Scenario dash{.name = "", .builtin = 10};
+    EXPECT_EQ(settle_scenario(dash, "", false, reset), ScenarioSource::Broken);
+    EXPECT_EQ(dash.stages, builtin_scenario(10).stages);
+    EXPECT_EQ(dash.name, builtin_scenario(10).name);
+}
+
 }  // namespace
 }  // namespace aim::core

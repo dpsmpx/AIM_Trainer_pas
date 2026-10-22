@@ -4,6 +4,7 @@
 #include <format>
 #include <tuple>
 
+#include "core/scenario_file.h"
 #include "core/text.h"
 
 namespace aim::core {
@@ -70,8 +71,17 @@ std::string scenario_folder(int profile, int id) {
     return std::format("{}/{}", scenarios_folder(profile), id);
 }
 
-bool is_scenario_replay_file(std::string_view name) {
-    return name == kRecordReplayName || parse_run_replay(std::string(name)).has_value();
+std::string record_replay_name(const MeasureOptions& options) {
+    std::string key = options_key(options);
+    std::ranges::replace(key, ';', '_');
+    return std::format("record_{}.replay", key);
+}
+
+bool is_scenario_file(std::string_view name) {
+    return name == kOldRecordReplayName || name == kScenarioFileName ||
+           name == kScenarioBackupName ||
+           (name.starts_with("record_") && name.ends_with(".replay")) ||
+           parse_run_replay(std::string(name)).has_value();
 }
 
 std::string run_replay_name(bool favorite, const LocalTime& when, int attempt) {
@@ -92,15 +102,21 @@ int ScenarioReplays::favorites() const {
     return static_cast<int>(std::ranges::count_if(runs, &ReplayEntry::favorite));
 }
 
+bool ScenarioReplays::has_record(const MeasureOptions& options) const {
+    return std::ranges::find(records, record_replay_name(options)) != records.end();
+}
+
 int ScenarioReplays::total() const {
-    return static_cast<int>(runs.size()) + (record ? 1 : 0);
+    return static_cast<int>(runs.size() + records.size()) + (old_record ? 1 : 0);
 }
 
 ScenarioReplays scenario_replays(const std::vector<std::string>& files) {
     ScenarioReplays out;
     for (const std::string& name : files) {
-        if (name == kRecordReplayName) {
-            out.record = true;
+        if (name == kOldRecordReplayName) {
+            out.old_record = true;
+        } else if (name.starts_with("record_") && name.ends_with(".replay")) {
+            out.records.push_back(name);
         } else if (std::optional<ReplayEntry> e = parse_run_replay(name)) {
             out.runs.push_back(std::move(*e));
         }

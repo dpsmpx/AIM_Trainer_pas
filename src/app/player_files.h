@@ -172,6 +172,15 @@ private:
     bool write_state(const core::AppState& state, std::string& error);
     /// Сессии здоровья профиля — в profile.health (open).
     void read_health(core::Profile& profile, std::vector<std::string>& messages);
+    /// Имя и этапы сценариев профиля — из их файлов (D-97, open):
+    /// from_profile — по сценариям, имя и опции из профиля прежней версии
+    /// (нет — все из памяти: профиль по умолчанию). Свой без файла — вон из
+    /// списка, испорченный — копия и по умолчанию. true — профиль и файлы
+    /// записать.
+    bool settle_scenarios(core::Profile& profile, std::vector<bool> from_profile,
+                          std::vector<std::string>& messages);
+    /// Файлы сценариев профиля, которые отличаются от записанных (save).
+    bool write_scenarios(const core::Profile& profile, std::string& error);
     /// Перечитать, какие реплеи и темы есть в папке сохранений.
     void scan_replays();
     /// Перечитать каталог сценария id.
@@ -208,6 +217,8 @@ private:
     bool health_locked_ = false;  ///< файл здоровья есть, но не прочитан или чужой: не дописывать
     std::set<std::string, std::less<>> replays_;  ///< файлы папки реплеев
     std::map<int, core::ScenarioReplays> shelf_;  ///< каталоги сценариев профиля
+    std::map<int, std::string> scenario_texts_;  ///< файлы сценариев, как на диске (D-97)
+    std::set<int> scenario_locked_;  ///< файл сценария есть, но не прочитан: не писать
     std::vector<std::string> themes_;
 };
 

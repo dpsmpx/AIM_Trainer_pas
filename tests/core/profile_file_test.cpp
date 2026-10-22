@@ -7,12 +7,23 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <vector>
 
 namespace aim::core {
 namespace {
+
+// Список профиля без имён и этапов (D-97): номер, встроенный, «Хранить
+// последних».
+std::vector<std::tuple<int, std::optional<int>, int>> list_of(const std::vector<Scenario>& list) {
+    std::vector<std::tuple<int, std::optional<int>, int>> out;
+    for (const Scenario& s : list)
+        out.emplace_back(s.id, s.builtin, s.keep);
+    return out;
+}
 
 // Сценарий без постоянного номера (D-87): номер выдаёт список, а не
 // встроенный сценарий сам по себе.
@@ -65,14 +76,18 @@ TEST(ProfileFile, WriteThenReadKeepsEverything) {
     ASSERT_EQ(p.scenarios.back().id, kPresetCount + 1) << "следующий после наибольшего";
     const std::string text = write_profile(p, "\r\n");
     EXPECT_TRUE(text.starts_with(kProfileVersionLine));
-    EXPECT_NE(text.find("scenario.2.name=Разминка = 1\r\n"), std::string::npos);
     EXPECT_NE(text.find("scenario.2.builtin=classic\r\n"), std::string::npos);
     EXPECT_NE(text.find("selected=7\r\n"), std::string::npos) << "номер в файле — с 1";
+    // Имя и опции — в файле сценария (D-97): в профиле — только список.
+    EXPECT_EQ(text.find("name="), std::string::npos);
+    EXPECT_EQ(text.find("stimulus="), std::string::npos);
     const LoadedProfile loaded = read_profile(text);
     EXPECT_FALSE(loaded.corrupt);
     EXPECT_TRUE(loaded.reset_fields.empty());
     EXPECT_EQ(write_profile(loaded.profile, "\r\n"), text);
-    EXPECT_EQ(loaded.profile.scenarios, p.scenarios) << "опции — как оставлены, даже не к замеру";
+    EXPECT_EQ(list_of(loaded.profile.scenarios), list_of(p.scenarios));
+    EXPECT_EQ(loaded.from_profile, std::vector<bool>(p.scenarios.size(), false));
+    EXPECT_TRUE(loaded.profile.scenarios.back().name.empty()) << "имя — из файла сценария";
     EXPECT_EQ(loaded.profile.selected, 6);
     EXPECT_TRUE(loaded.profile.achievements[7]);
     EXPECT_FALSE(loaded.profile.achievements[0]);
@@ -105,7 +120,8 @@ TEST(ProfileFile, ScenarioNumbersAndReplayKeep) {
     EXPECT_EQ(loaded.reset_fields, (std::vector<std::string>{"scenario.2.keep", "scenario.3.id"}));
     const std::string written = write_profile(loaded.profile, "\n");
     EXPECT_NE(written.find("scenario.2.id=8\nscenario.2.keep=20\n"), std::string::npos);
-    EXPECT_EQ(read_profile(written).profile.scenarios, list);
+    EXPECT_EQ(list_of(read_profile(written).profile.scenarios), list_of(list));
+    EXPECT_EQ(loaded.from_profile, std::vector<bool>(4, true)) << "имена — профиль прежней версии";
 }
 
 TEST(ProfileFile, EmptyListStaysEmpty) {
@@ -150,10 +166,10 @@ TEST(ProfileFile, DoorsBuiltinComesToOldProfiles) {
     const std::string written = write_profile(loaded.profile, "\n");
     EXPECT_NE(written.find("builtin=doors"), std::string::npos);
     EXPECT_NE(written.find("builtin=prefire"), std::string::npos);
-    EXPECT_NE(written.find(".prefire=1"), std::string::npos);
     EXPECT_NE(written.find("builtin=dash"), std::string::npos);
-    EXPECT_NE(written.find(".dash=run"), std::string::npos);
-    EXPECT_EQ(read_profile(written).profile.scenarios, list) << "опция префайра — в файле";
+    EXPECT_EQ(list_of(read_profile(written).profile.scenarios), list_of(list));
+    EXPECT_EQ(loaded.from_profile, (std::vector<bool>{true, false, false, false}))
+        << "новые встроенные — по набору, не из профиля";
 }
 
 TEST(ProfileFile, BuiltinsUnknownToWriterAreAppended) {
