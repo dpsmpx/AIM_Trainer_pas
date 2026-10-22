@@ -116,5 +116,66 @@ TEST(Scenarios, NamesAreCleanedAndUnique) {
     set_lang(Lang::Ru);
 }
 
+TEST(Stages, ConditionAndAccuracyByVariants) {
+    Stage s;
+    EXPECT_FALSE(has_condition(s));
+    s.pass_reaction_ms = 300;
+    EXPECT_TRUE(has_condition(s));
+    s.pass_reaction_ms = 0;
+    s.pass_accuracy = 80;
+    EXPECT_TRUE(has_condition(s));
+    // У наведения условия точности нет; у смены цвета наведения нет вовсе.
+    s.variants.front().action = Action::Hover;
+    EXPECT_FALSE(accuracy_applies(s.variants.front()));
+    EXPECT_FALSE(has_condition(s));
+    MeasureOptions screen;
+    screen.stimulus = Stimulus::Screen;
+    screen.action = Action::Hover;  // скрытое прежнее значение
+    EXPECT_TRUE(accuracy_applies(screen));
+    s.variants.push_back(screen);
+    EXPECT_TRUE(has_condition(s));
+}
+
+TEST(Stages, NormalizedDropsWhatDoesNotApply) {
+    Stage s;
+    s.variants.front().action = Action::Hover;
+    s.variants.front().bombs = true;
+    s.pass_accuracy = 80;
+    s.attempts = 7;
+    const Stage n = normalized_stage(s);
+    EXPECT_EQ(n.variants.front(), normalized(s.variants.front()));
+    EXPECT_EQ(n.pass_accuracy, 0) << "точность — не к наведению";
+    EXPECT_EQ(n.attempts, kDefaultAttempts) << "без условия попытки не в счёт";
+    s.pass_reaction_ms = 250;
+    EXPECT_EQ(normalized_stage(s).attempts, 7);
+}
+
+TEST(Stages, ResetOutOfRange) {
+    Stage ok;
+    ok.pass_accuracy = 100;
+    ok.pass_reaction_ms = kMaxPassReactionMs;
+    ok.attempts = kMaxAttempts;
+    Stage copy = ok;
+    EXPECT_EQ(reset_out_of_range(copy), 0);
+    EXPECT_EQ(copy, ok);
+
+    Stage bad;
+    bad.variants.clear();
+    bad.pass_accuracy = 101;
+    bad.pass_reaction_ms = 95;
+    bad.attempts = 0;
+    EXPECT_EQ(reset_out_of_range(bad), 4);
+    EXPECT_EQ(bad, Stage{});
+
+    Stage many;
+    many.variants.resize(kMaxVariants + 2);
+    many.variants.front().lives = 0;
+    many.pass_reaction_ms = 255;  // не кратно шагу
+    EXPECT_EQ(reset_out_of_range(many), 3);
+    EXPECT_EQ(static_cast<int>(many.variants.size()), kMaxVariants);
+    EXPECT_EQ(many.variants.front().lives, MeasureOptions{}.lives);
+    EXPECT_EQ(many.pass_reaction_ms, 0);
+}
+
 }  // namespace
 }  // namespace aim::core

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <format>
+#include <utility>
 
 #include "core/lang.h"
 
@@ -16,6 +17,56 @@ bool starts_char(char c) {
 }
 
 }  // namespace
+
+bool accuracy_applies(const MeasureOptions& options) {
+    // Наведение — только у цели: у прочих стимулов normalized его снимает.
+    return normalized(options).action != Action::Hover;
+}
+
+bool has_condition(const Stage& stage) {
+    const bool accuracy =
+        stage.pass_accuracy > 0 && std::ranges::any_of(stage.variants, accuracy_applies);
+    return accuracy || stage.pass_reaction_ms > 0;
+}
+
+Stage normalized_stage(const Stage& stage) {
+    Stage out = stage;
+    for (MeasureOptions& v : out.variants)
+        v = normalized(v);
+    if (!std::ranges::any_of(out.variants, accuracy_applies)) out.pass_accuracy = 0;
+    if (!has_condition(out)) out.attempts = kDefaultAttempts;
+    return out;
+}
+
+int reset_out_of_range(Stage& stage) {
+    int reset = 0;
+    if (stage.variants.empty()) {
+        stage.variants.emplace_back();
+        ++reset;
+    }
+    if (std::cmp_greater(stage.variants.size(), kMaxVariants)) {
+        stage.variants.resize(kMaxVariants);
+        ++reset;
+    }
+    for (MeasureOptions& v : stage.variants)
+        reset += reset_out_of_range(v);
+    if (stage.pass_accuracy < 0 || stage.pass_accuracy > kMaxPassAccuracy ||
+        stage.pass_accuracy % kPassAccuracyStep != 0) {
+        stage.pass_accuracy = 0;
+        ++reset;
+    }
+    if (stage.pass_reaction_ms != 0 && (stage.pass_reaction_ms < kMinPassReactionMs ||
+                                        stage.pass_reaction_ms > kMaxPassReactionMs ||
+                                        stage.pass_reaction_ms % kPassReactionStepMs != 0)) {
+        stage.pass_reaction_ms = 0;
+        ++reset;
+    }
+    if (stage.attempts < kMinAttempts || stage.attempts > kMaxAttempts) {
+        stage.attempts = kDefaultAttempts;
+        ++reset;
+    }
+    return reset;
+}
 
 Scenario builtin_scenario(int index, const PresetSettings& settings) {
     const int i = std::clamp(index, 0, kPresetCount - 1);

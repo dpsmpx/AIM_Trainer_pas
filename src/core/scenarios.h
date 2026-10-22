@@ -30,6 +30,48 @@ inline constexpr int kMaxScenarioId = 999'999;
 /// которого в списке нет (D-65).
 inline constexpr std::string_view kCustomScenarioName = "Свой сценарий";
 
+// ---- Этапы сценария (D-97) ----
+
+/// Этапов в сценарии и вариантов в этапе — не больше.
+inline constexpr int kMaxStages = 10;
+inline constexpr int kMaxVariants = 4;
+/// Попыток этапа с условием: границы и по умолчанию.
+inline constexpr int kMinAttempts = 1;
+inline constexpr int kMaxAttempts = 10;
+inline constexpr int kDefaultAttempts = 3;
+/// Условие точности: 0 — без условия, иначе до 100 % шагом.
+inline constexpr int kMaxPassAccuracy = 100;
+inline constexpr int kPassAccuracyStep = 5;
+/// Условие медианы чистой реакции: 0 — без условия, иначе в границах
+/// шагом, мс.
+inline constexpr int kMinPassReactionMs = 100;
+inline constexpr int kMaxPassReactionMs = 1000;
+inline constexpr int kPassReactionStepMs = 10;
+
+/// Этап: варианты опций замера — один из них случайно при каждом начале,
+/// и условие перехода: не выполнено — повтор, пока есть попытки.
+struct Stage {
+    std::vector<MeasureOptions> variants{MeasureOptions{}};
+    int pass_accuracy = 0;  ///< точность не ниже, %; 0 — без условия
+    int pass_reaction_ms = 0;  ///< медиана чистой реакции не выше, мс; 0 — без условия
+    int attempts = kDefaultAttempts;
+
+    friend bool operator==(const Stage&, const Stage&) = default;
+};
+
+/// Условие точности относится к варианту: у наведения его нет (D-97).
+bool accuracy_applies(const MeasureOptions& options);
+/// У этапа есть условие перехода, которое хоть к одному варианту относится.
+bool has_condition(const Stage& stage);
+/// Этап к сути: варианты — normalized; условие точности, которое ни к
+/// одному варианту не относится, — 0; попытки без условия — по умолчанию.
+/// Одинаковые по сути этапы дают один ключ сценария.
+Stage normalized_stage(const Stage& stage);
+/// Этап в границах: вариантов 1…kMaxVariants (лишние — вон, нет — один по
+/// умолчанию), опции вариантов, условие и попытки — в границах, вне —
+/// по умолчанию. Возвращает, сколько сброшено.
+int reset_out_of_range(Stage& stage);
+
 struct Scenario {
     /// Имя, как ввёл игрок; у встроенного, пока его не переименовали, —
     /// имя набора kPresets (показывается на языке интерфейса).

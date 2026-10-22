@@ -1,9 +1,9 @@
 // Разбор файлов игрока на испорченном тексте (AUD-49): мутации верных
-// файлов — профиля, последнего профиля, истории, реплея, темы — замена,
-// вставка и удаление байтов, обрезка, повтор и перестановка строк — не
-// роняют разбор и не дают неопределённого поведения (пресет linux-asan:
-// ASan и UBSan). Что прочитано из испорченного файла, то пишется и читается
-// снова тем же: в память не попадает ничего, что не переживёт записи.
+// файлов — профиля, последнего профиля, истории, реплея, темы, сценария
+// (D-97) — замена, вставка и удаление байтов, обрезка, повтор и
+// перестановка строк — не роняют разбор и не дают неопределённого
+// поведения (пресет linux-asan: ASan и UBSan). Что прочитано из испорченного файла, то пишется и
+// читается снова тем же: в память не попадает ничего, что не переживёт записи.
 
 #include <gtest/gtest.h>
 
@@ -19,6 +19,7 @@
 #include "core/profile_file.h"
 #include "core/replay.h"
 #include "core/runs.h"
+#include "core/scenario_file.h"
 #include "core/theme.h"
 
 namespace aim::core {
@@ -225,6 +226,27 @@ TEST(ParseFuzz, Theme) {
         const ParsedTheme again = read_theme(write_theme(parsed.theme));
         EXPECT_EQ(again.bad_lines, 0) << i;
         EXPECT_EQ(write_theme(again.theme), write_theme(parsed.theme)) << i;
+    }
+}
+
+TEST(ParseFuzz, Scenario) {
+    std::vector<Stage> stages(3);
+    stages[0].variants.front().stimulus = Stimulus::Screen;
+    stages[0].pass_reaction_ms = 300;
+    stages[1].variants.push_back(preset_options(5, PresetSettings{}));
+    stages[2].pass_accuracy = 75;
+    const std::string text = write_scenario_file("Проба", stages, "\r\n");
+    Mutator mutate(6);
+    for (int i = 0; i < kRounds; ++i) {
+        const ScenarioFile read = read_scenario_file(mutate(text));
+        if (!read.ok) continue;
+        const ScenarioFile again = read_scenario_file(write_scenario_file(read.name, read.stages));
+        EXPECT_TRUE(again.ok) << i;
+        EXPECT_EQ(again.name, read.name) << i;
+        EXPECT_EQ(again.stages, read.stages) << i;
+        const std::vector<std::string> expected =
+            read.name.empty() ? std::vector<std::string>{"name"} : std::vector<std::string>{};
+        EXPECT_EQ(again.reset, expected) << i;
     }
 }
 

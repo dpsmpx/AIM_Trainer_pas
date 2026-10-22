@@ -43,6 +43,7 @@ add_executable(aim_core_tests
     core/replay_compat_test.cpp
     core/replay_test.cpp
     core/runs_test.cpp
+    core/scenario_file_test.cpp
     core/scenario_replays_test.cpp
     core/scenarios_test.cpp
     core/target_test.cpp
