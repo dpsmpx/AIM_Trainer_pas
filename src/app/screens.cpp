@@ -135,6 +135,8 @@ void Screens::before_input(const core::Flow& flow, core::Vec2 mouse, bool left_h
     if (flow.screen() != core::Screen::Menu) return;
     menu_.hover(mouse, now);
     menu_.drag(mouse, left_held);
+    // «Здоровье» (D-88): неделя оценки — от сегодняшнего дня.
+    if (menu_.panel() == core::Panel::Health) menu_.set_today(local_now());
 }
 
 void Screens::screen_changed(const core::ScreenChanged& s, core::Nanoseconds now) {
@@ -207,6 +209,9 @@ void Screens::health_finished(core::HealthSession session) {
     if (!files_.log_health(session, error))
         message(core::trf("Замер здоровья не записан: {}", error));
     profile_.health.push_back(std::move(session));
+    // Оценка новой сессии — сразу: «Здоровье» открыто с ней.
+    menu_.set_today(local_now());
+    menu_.open_health();
 }
 
 void Screens::run_finished(const core::RunFinished& run) {

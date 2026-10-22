@@ -239,6 +239,9 @@ inline constexpr int kDoctorDays = 3;
 inline constexpr int kTrendSessions = 20;
 inline constexpr int kTrendDays = 60;
 inline constexpr int kBootstrapRounds = 2000;
+/// Тренд — по последним сессиям нормы, не больше: бутстреп — 2000 раз по
+/// парам сессий, при сотнях сессий экран «Здоровье» открывался бы секунды.
+inline constexpr int kTrendMaxSessions = 150;
 
 /// Наклон Тейла — Сена в месяц и 95 % доверительный интервал бутстрепа.
 struct Slope {

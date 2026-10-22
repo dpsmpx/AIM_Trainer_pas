@@ -338,10 +338,10 @@ void render_bottom(Canvas& c, const core::Theme& theme, const core::Profile& pro
                         stats.at(static_cast<std::size_t>(i)), kText, theme.label, theme.text);
 
     // Кнопки внизу (DrawMiniButton).
-    const std::array<std::string, 5> labels{
-        std::string(core::tr("Справка")), std::string(core::tr("Настройки")),
-        std::string(core::tr("Награды")), std::string(core::tr("История")),
-        core::trf("Профиль {}", profile_number)};
+    const std::array<std::string, 6> labels{
+        std::string(core::tr("Справка")),        std::string(core::tr("Настройки")),
+        std::string(core::tr("Награды")),        std::string(core::tr("История")),
+        core::trf("Профиль {}", profile_number), std::string(core::tr("Здоровье"))};
     for (std::size_t i = 0; i < core::kMiniButtons.size(); ++i) {
         const Rect b = core::mini_button(core::kMiniButtons.at(i));
         c.stroke_round_rect(b, 10, 10, {.color = faded(theme.text, 0.8)});
@@ -507,8 +507,11 @@ void MenuView::render(Canvas& c, Toasts& toasts, const core::Theme& theme, const
         case core::Panel::Constructor: render_editor(c, theme, menu); break;
         case core::Panel::ThemeEditor: render_theme_editor(c, theme, menu.theme_editor()); break;
         case core::Panel::Calibration: render_calibration(c, theme, menu); break;
+        case core::Panel::Health: render_health(c, theme, profile, menu); break;
+        case core::Panel::HealthSurvey: render_survey(c, theme, menu); break;
         case core::Panel::None: break;
     }
+    if (menu.series_asked()) render_series_plate(c, theme);
     if (menu.tutorial_shown()) render_tutorial(c, theme, menu.tutorial_step());
     if (menu.quit_asked()) render_quit(c, theme);
     if (const std::optional<int> editing = menu.editing(); menu.delete_asked() && editing) {

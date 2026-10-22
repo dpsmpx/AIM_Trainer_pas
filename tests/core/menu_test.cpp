@@ -1219,5 +1219,115 @@ TEST(Layout, MiniButtonsAreTheDrawnRectangles) {
     EXPECT_FALSE(help.contains({103, 570})) << "у образца попадание шло до 105";
 }
 
+// ---- «Здоровье» (D-88, D-96) ----
+
+// Запрос начала замера здоровья среди requests; нет — пусто.
+std::optional<StartHealth> start_request(const std::vector<MenuRequest>& requests) {
+    for (const MenuRequest& r : requests)
+        if (const auto* h = std::get_if<StartHealth>(&r)) return *h;
+    return std::nullopt;
+}
+
+TEST_F(MenuTest, HealthButtonOpensThePanelAndStartAsksTheSurveyFirst) {
+    EXPECT_EQ(menu_.click(click_at(center(mini_button(MiniButton::Health)))), std::nullopt);
+    EXPECT_EQ(menu_.panel(), Panel::Health);
+    EXPECT_EQ(menu_.health_protocol(), HealthProtocol::Short);
+    menu_.click(click_at(center(health_tab(1))));
+    EXPECT_EQ(menu_.health_protocol(), HealthProtocol::Long);
+    // Опрос включён по умолчанию (D-96): сперва он, ответы — с чистого листа.
+    menu_.click(click_at(center(health_start())));
+    EXPECT_EQ(menu_.panel(), Panel::HealthSurvey);
+    EXPECT_FALSE(menu_.survey().sleep_hours);
+    EXPECT_TRUE(menu_.take_requests().empty());
+    // Сон: первый шаг — 7 ч, затем полчаса; сонливость — 3, затем по 1.
+    menu_.click(click_at(center(survey_plus(0))));
+    menu_.click(click_at(center(survey_plus(0))));
+    menu_.click(click_at(center(survey_minus(1))));
+    menu_.click(click_at(center(survey_minus(1))));
+    menu_.click(click_at(center(survey_row(4))));
+    EXPECT_EQ(menu_.survey().sleep_hours, 7.5);
+    EXPECT_EQ(menu_.survey().sleepiness, 2);
+    EXPECT_TRUE(menu_.survey().unwell);
+    menu_.click(click_at(center(survey_button(0))));
+    const std::optional<StartHealth> start = start_request(menu_.take_requests());
+    ASSERT_TRUE(start.has_value());
+    EXPECT_EQ(start.value_or(StartHealth{}).protocol, HealthProtocol::Long);
+    EXPECT_EQ(start.value_or(StartHealth{}).survey, menu_.survey());
+    EXPECT_EQ(menu_.panel(), Panel::Health) << "после замера — снова «Здоровье»";
+    // «Пропустить» — без ответов; Esc в опросе — назад к «Здоровью».
+    menu_.click(click_at(center(health_start())));
+    menu_.key({.key = Key::Escape});
+    EXPECT_EQ(menu_.panel(), Panel::Health);
+    menu_.click(click_at(center(health_start())));
+    menu_.click(click_at(center(survey_button(1))));
+    const std::optional<StartHealth> skipped = start_request(menu_.take_requests());
+    ASSERT_TRUE(skipped.has_value());
+    EXPECT_FALSE(skipped.value_or(StartHealth{.survey = HealthSurvey{}}).survey);
+}
+
+TEST_F(MenuTest, HealthSurveyOffStartsAtOnceAndIsSaved) {
+    menu_.open_health();
+    menu_.click(click_at(center(health_survey_toggle())));
+    EXPECT_FALSE(profile_.settings.health_survey);
+    EXPECT_EQ(count<SaveProfile>(menu_.take_requests()), 1);
+    menu_.click(click_at(center(health_start())));
+    const std::optional<StartHealth> start = start_request(menu_.take_requests());
+    ASSERT_TRUE(start.has_value());
+    EXPECT_FALSE(start.value_or(StartHealth{.survey = HealthSurvey{}}).survey);
+    EXPECT_EQ(menu_.panel(), Panel::Health);
+}
+
+TEST_F(MenuTest, NewSeriesIsAskedFirstAndBirthYearSteps) {
+    menu_.open_health();
+    menu_.click(click_at(center(health_new_series())));
+    EXPECT_TRUE(menu_.series_asked());
+    menu_.key({.key = Key::Escape});
+    EXPECT_FALSE(menu_.series_asked());
+    EXPECT_EQ(profile_.settings.health_series, 1) << "Esc — прежняя серия";
+    menu_.click(click_at(center(health_new_series())));
+    menu_.key({.key = Key::Enter});
+    EXPECT_EQ(profile_.settings.health_series, 2);
+    EXPECT_EQ(count<SaveProfile>(menu_.take_requests()), 1);
+    // Год рождения: не указан — первый шаг ставит 1990; не позже, чем за
+    // пять лет до сегодня; «×» — снова не указан.
+    menu_.set_today({.year = 2026, .month = 10, .day = 22});
+    menu_.click(click_at(center(health_birth(2))));
+    EXPECT_EQ(profile_.settings.birth_year, 1990);
+    menu_.click(click_at(center(health_birth(0))));
+    EXPECT_EQ(profile_.settings.birth_year, 1980);
+    for (int i = 0; i < 6; ++i)
+        menu_.click(click_at(center(health_birth(3))));
+    EXPECT_EQ(profile_.settings.birth_year, 2021);
+    menu_.click(click_at(center(health_birth(kBirthButtons - 1))));
+    EXPECT_EQ(profile_.settings.birth_year, 0);
+    // Мимо панели — в меню.
+    menu_.click(click_at({5, 5}));
+    EXPECT_EQ(menu_.panel(), Panel::None);
+}
+
+TEST_F(MenuTest, HealthReportIsOfTheSeriesAndProtocolAndHintsNewHardware) {
+    HealthSession a;
+    a.when = {.year = 2026, .month = 10, .day = 20, .hour = 20};
+    a.hardware = "ПК 1";
+    HealthSession b = a;
+    b.protocol = HealthProtocol::Long;
+    HealthSession c = a;
+    c.series = 2;
+    profile_.health = {a, b, a, c};
+    menu_.open_health();
+    EXPECT_EQ(menu_.health_sessions().size(), 2U);
+    EXPECT_EQ(menu_.health_report().sessions.size(), 2U);
+    menu_.click(click_at(center(health_tab(1))));
+    EXPECT_EQ(menu_.health_sessions().size(), 1U);
+    // Новая сессия — оценка заново.
+    profile_.health.push_back(b);
+    EXPECT_EQ(menu_.health_report().sessions.size(), 2U);
+    EXPECT_FALSE(menu_.health_key_changed()) << "ключа ещё нет";
+    menu_.set_health_key("ПК 1");
+    EXPECT_FALSE(menu_.health_key_changed());
+    menu_.set_health_key("ПК 2");
+    EXPECT_TRUE(menu_.health_key_changed());
+}
+
 }  // namespace
 }  // namespace aim::core

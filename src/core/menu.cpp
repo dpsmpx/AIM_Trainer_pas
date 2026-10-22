@@ -372,9 +372,10 @@ void Menu::click_settings(Vec2 p) {
 std::optional<MeasureOptions> Menu::click(const ClickInput& click) {
     // Плашки «Выйти?» (D-62) и «Удалить сценарий?» (D-65): щелчок любой
     // кнопкой — обратно, дальше не идёт.
-    if (quit_asked_ || delete_asked_) {
+    if (quit_asked_ || delete_asked_ || series_asked_) {
         quit_asked_ = false;
         delete_asked_ = false;
+        series_asked_ = false;
         return std::nullopt;
     }
     // Меню читает только ЛКМ, как образец.
@@ -407,14 +408,17 @@ std::optional<MeasureOptions> Menu::click(const ClickInput& click) {
         case Panel::Constructor: return click_constructor(p);
         case Panel::ThemeEditor: click_theme_editor(p); return std::nullopt;
         case Panel::Calibration: click_calibration(p); return std::nullopt;
+        case Panel::Health: click_health(p); return std::nullopt;
+        case Panel::HealthSurvey: click_survey(p); return std::nullopt;
         case Panel::None: break;
     }
-    constexpr std::array<std::pair<MiniButton, Panel>, 5> kOpens{{
+    constexpr std::array<std::pair<MiniButton, Panel>, 6> kOpens{{
         {MiniButton::Help, Panel::Help},
         {MiniButton::Settings, Panel::Settings},
         {MiniButton::Achievements, Panel::Achievements},
         {MiniButton::History, Panel::History},
         {MiniButton::Profile, Panel::Profiles},
+        {MiniButton::Health, Panel::Health},
     }};
     for (const auto& [button, panel] : kOpens) {
         if (mini_button(button).contains(p)) {
@@ -552,6 +556,133 @@ std::optional<MeasureOptions> Menu::click_constructor(Vec2 p) {
     }
     // Мимо панели — ничего: правки не теряются от случайного щелчка.
     return std::nullopt;
+}
+
+void Menu::open_health() {
+    panel_ = Panel::Health;
+    series_asked_ = false;
+}
+
+void Menu::start_health(std::optional<HealthSurvey> survey) {
+    requests_.emplace_back(StartHealth{.protocol = health_protocol(), .survey = std::move(survey)});
+    // После замера — снова «Здоровье», с оценкой его сессии.
+    panel_ = Panel::Health;
+}
+
+void Menu::click_health(Vec2 p) {
+    for (int tab = 0; tab < 2; ++tab) {
+        if (health_tab(tab).contains(p)) {
+            health_long_ = tab == 1;
+            return;
+        }
+    }
+    Settings& s = profile_.settings;
+    if (health_start().contains(p)) {
+        // Опрос включён — сперва он (D-96), ответы — с чистого листа.
+        if (s.health_survey) {
+            survey_ = {};
+            panel_ = Panel::HealthSurvey;
+        } else {
+            start_health(std::nullopt);
+        }
+        return;
+    }
+    if (health_survey_toggle().contains(p)) {
+        s.health_survey = !s.health_survey;
+        requests_.emplace_back(SaveProfile{});
+        return;
+    }
+    if (health_new_series().contains(p)) {
+        series_asked_ = true;
+        return;
+    }
+    // Год рождения (D-88): −10, −1, +1, +10, «Убрать»; не указан — первый
+    // шаг ставит 1990.
+    constexpr std::array<int, kBirthButtons - 1> kSteps{-10, -1, 1, 10};
+    constexpr int kFirstYear = 1990;
+    for (int i = 0; i < kBirthButtons; ++i) {
+        if (!health_birth(i).contains(p)) continue;
+        if (i == kBirthButtons - 1) {
+            s.birth_year = 0;
+        } else {
+            const int year = s.birth_year == 0
+                                 ? kFirstYear
+                                 : s.birth_year + kSteps.at(static_cast<std::size_t>(i));
+            // Не позже, чем за пять лет до сегодня: справка — о взрослых.
+            constexpr int kMinAge = 5;
+            s.birth_year =
+                std::clamp(year, kMinBirthYear, std::max(kMinBirthYear, today_.year - kMinAge));
+        }
+        requests_.emplace_back(SaveProfile{});
+        return;
+    }
+    if (!health_panel().contains(p)) panel_ = Panel::None;
+}
+
+void Menu::click_survey(Vec2 p) {
+    // Сон — шагом полчаса 0–14 ч, сонливость — 1–9; без ответа первый шаг
+    // ставит 7 ч и 3.
+    constexpr double kSleepStep = 0.5;
+    constexpr double kMaxSleep = 14.0;
+    constexpr double kFirstSleep = 7.0;
+    constexpr int kFirstSleepiness = 3;
+    for (const int step : {-1, 1}) {
+        if ((step < 0 ? survey_minus(0) : survey_plus(0)).contains(p)) {
+            survey_.sleep_hours =
+                survey_.sleep_hours
+                    ? std::clamp(*survey_.sleep_hours + step * kSleepStep, 0.0, kMaxSleep)
+                    : kFirstSleep;
+            return;
+        }
+        if ((step < 0 ? survey_minus(1) : survey_plus(1)).contains(p)) {
+            survey_.sleepiness = survey_.sleepiness ? std::clamp(*survey_.sleepiness + step,
+                                                                 kSleepinessMin, kSleepinessMax)
+                                                    : kFirstSleepiness;
+            return;
+        }
+    }
+    if (survey_row(2).contains(p)) survey_.caffeine = !survey_.caffeine;
+    if (survey_row(3).contains(p)) survey_.alcohol = !survey_.alcohol;
+    if (survey_row(4).contains(p)) survey_.unwell = !survey_.unwell;
+    if (survey_button(0).contains(p)) start_health(survey_);
+    if (survey_button(1).contains(p)) start_health(std::nullopt);
+}
+
+void Menu::refresh_health() const {
+    const HealthProtocol protocol = health_protocol();
+    const int series = profile_.settings.health_series;
+    const int day = day_number(today_);
+    const std::size_t count = profile_.health.size();
+    if (health_cache_ && health_cache_->protocol == protocol && health_cache_->series == series &&
+        health_cache_->count == count && health_cache_->day == day)
+        return;
+    HealthCache cache;
+    cache.protocol = protocol;
+    cache.series = series;
+    cache.count = count;
+    cache.day = day;
+    cache.sessions = series_sessions(profile_.health, series, protocol);
+    // Бутстреп тренда — с началом по данным: та же история — та же оценка.
+    EngineRandom rng(static_cast<std::uint64_t>(count) * 7919U + static_cast<std::uint64_t>(day));
+    cache.report = assess_series(cache.sessions, today_, rng);
+    health_cache_ = std::move(cache);
+}
+
+const std::vector<HealthSession>& Menu::health_sessions() const {
+    refresh_health();
+    return health_cache_->sessions;
+}
+
+const HealthReport& Menu::health_report() const {
+    refresh_health();
+    return health_cache_->report;
+}
+
+bool Menu::health_key_changed() const {
+    if (health_key_.empty()) return false;
+    for (auto it = profile_.health.rbegin(); it != profile_.health.rend(); ++it)
+        if (it->series == profile_.settings.health_series) return it->hardware != health_key_;
+    return false;
 }
 
 void Menu::open_page(int index) {
@@ -827,6 +958,21 @@ void Menu::key(const KeyInput& key) {
     if (delete_asked_) {
         if (key.key == Key::Enter) delete_edited();
         if (key.key == Key::Enter || key.key == Key::Escape) delete_asked_ = false;
+        return;
+    }
+    // Плашка «Начать новую серию?» (D-88): Enter — новая, Esc — прежняя.
+    if (series_asked_) {
+        if (key.key == Key::Enter) {
+            profile_.settings.health_series =
+                std::min(profile_.settings.health_series + 1, kMaxHealthSeries);
+            requests_.emplace_back(SaveProfile{});
+        }
+        if (key.key == Key::Enter || key.key == Key::Escape) series_asked_ = false;
+        return;
+    }
+    // Опрос: Esc — назад к «Здоровью».
+    if (panel_ == Panel::HealthSurvey && !tutorial_ && key.key == Key::Escape) {
+        panel_ = Panel::Health;
         return;
     }
     if (panel_ == Panel::Constructor && !tutorial_) {

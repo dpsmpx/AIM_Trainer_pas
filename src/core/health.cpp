@@ -483,6 +483,12 @@ HealthReport assess_series(const std::vector<HealthSession>& sessions, const Loc
         med.push_back(f[i].m.median_ms);
         speed.push_back(f[i].m.speed);
     }
+    if (std::cmp_greater(t.size(), kTrendMaxSessions)) {
+        const auto drop = static_cast<std::ptrdiff_t>(t.size()) - kTrendMaxSessions;
+        t.erase(t.begin(), t.begin() + drop);
+        med.erase(med.begin(), med.begin() + drop);
+        speed.erase(speed.begin(), speed.begin() + drop);
+    }
     if (std::cmp_less(t.size(), kTrendSessions) || t.back() - t.front() < kTrendDays) return report;
     HealthTrend trend{.median_ms = {.per_month = kDaysPerMonth * theil_sen(t, med)},
                       .speed = {.per_month = kDaysPerMonth * theil_sen(t, speed)},

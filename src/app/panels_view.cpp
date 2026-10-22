@@ -896,6 +896,304 @@ void render_quit(Canvas& c, const core::Theme& th) {
     panel_footer(c, th, plate, "Enter — выйти · Esc — остаться");
 }
 
+namespace {
+
+// Абзац от левого края с переносом по ширине; возвращает его низ с
+// отступом.
+int paragraph(Canvas& c, int x1, int y, int x2, std::string_view s, Font font, core::Rgba color) {
+    const int h = c.text_lines(s, font, x2 - x1) * c.line_height(font);
+    c.text_left(x1, y, x2, y + h, s, font, color);
+    return y + h + 6;
+}
+
+std::string_view verdict_text(core::HealthVerdict v) {
+    switch (v) {
+        case core::HealthVerdict::Usual: return "Как обычно";
+        case core::HealthVerdict::Worse: return "Хуже обычного";
+        case core::HealthVerdict::MuchWorse: return "Заметно хуже обычного";
+        case core::HealthVerdict::Better: return "Лучше обычного";
+        case core::HealthVerdict::MuchBetter: return "Заметно лучше обычного";
+        case core::HealthVerdict::NoVerdict: break;
+    }
+    return "Без оценки";
+}
+
+// Тексты по узору мер (М10, docs/research/REACTION_HEALTH.md).
+std::string_view note_text(core::HealthNote n) {
+    switch (n) {
+        case core::HealthNote::InNorm: return "В пределах вашей обычной нормы.";
+        case core::HealthNote::SlowAndLapses:
+            return "Больше медленных ответов и провалов внимания. Так бывает при недосыпе, в "
+                   "непривычное время суток, при усталости, после алкоголя, при простуде.";
+        case core::HealthNote::FastestSlower:
+            return "Медленнее самые быстрые ответы: усталость, холодные руки, другая поза или "
+                   "мышь.";
+        case core::HealthNote::ManyFalseStarts:
+            return "Много нажатий наугад — скорость сегодня ненадёжна.";
+        case core::HealthNote::Faster:
+            return "Быстрее нормы. Так бывает после кофе, разминки и с опытом; «быстрее» не "
+                   "значит «здоровее».";
+        case core::HealthNote::OddHour:
+            return "Непривычное для этой нормы время — сравнение грубее.";
+    }
+    return "";
+}
+
+std::string_view cause_text(core::HealthCause c) {
+    switch (c) {
+        case core::HealthCause::ShortSleep:
+            return "Вы отметили короткий сон — это частая причина медленной реакции.";
+        case core::HealthCause::Alcohol:
+            return "Вы отметили алкоголь за сутки — он замедляет реакцию.";
+        case core::HealthCause::Unwell:
+            return "Вы отметили, что нездоровится, — в такие дни реакция медленнее.";
+    }
+    return "";
+}
+
+std::string_view flaw_text(core::HealthFlaw f) {
+    switch (f) {
+        case core::HealthFlaw::Interrupted: return "прерван";
+        case core::HealthFlaw::FewResponses: return "мало ответов";
+        case core::HealthFlaw::ManyFalseStarts: return "много фальстартов";
+        case core::HealthFlaw::SlowFrames: return "кадры не успевали";
+        case core::HealthFlaw::NoRawTime: return "время щелчков не из сырого ввода";
+        case core::HealthFlaw::FocusLost: return "окно теряло фокус";
+        case core::HealthFlaw::Resized: return "окно меняло размер";
+    }
+    return "";
+}
+
+std::string_view part_text(core::DayPart p) {
+    switch (p) {
+        case core::DayPart::Morning: return "утро";
+        case core::DayPart::Day: return "день";
+        case core::DayPart::Evening: return "вечер";
+    }
+    return "";
+}
+
+// z недели — словами, с теми же порогами (D-88).
+std::string_view week_text(double z) {
+    if (z >= core::kHealthMuchWorse) return "заметно хуже обычного";
+    if (z >= core::kHealthWorse) return "хуже обычного";
+    if (z <= -core::kHealthMuchWorse) return "заметно лучше обычного";
+    if (z <= -core::kHealthWorse) return "лучше обычного";
+    return "как обычно";
+}
+
+// Оценка последней сессии: вердикт или почему его нет.
+int render_health_report(Canvas& c, const core::Theme& th, const core::Menu& menu, int x1, int y,
+                         int x2) {
+    const std::vector<core::HealthSession>& sessions = menu.health_sessions();
+    const core::HealthReport& r = menu.health_report();
+    if (sessions.empty()) {
+        y = paragraph(c, x1, y, x2, core::tr("Замеров здоровья в этой серии ещё нет"), kTitleBold,
+                      th.text);
+        return paragraph(
+            c, x1, y, x2,
+            core::trf("Первые {} — привыкание, норма — с {} замеров на {} разных "
+                      "днях, своя у утра, дня и вечера.",
+                      core::kHealthHabituation, core::kHealthNormMin, core::kHealthNormDays),
+            kText, th.text_dim);
+    }
+    const core::HealthSession& last = sessions.back();
+    const core::HealthAssessment& a = r.sessions.back();
+    std::string head;
+    if (!a.flaws.empty()) {
+        std::string why;
+        for (const core::HealthFlaw f : a.flaws)
+            why += std::string(why.empty() ? "" : ", ") + std::string(core::tr(flaw_text(f)));
+        head = core::trf("Не оценён: {}", why);
+    } else if (a.habituation) {
+        head = core::tr("Привыкание к замеру — в норму не идёт");
+    } else if (a.verdict == core::HealthVerdict::NoVerdict) {
+        head = core::trf("Норма копится: ещё {} замеров в это время суток", a.norm_missing);
+    } else {
+        head = core::tr(verdict_text(a.verdict));
+    }
+    const core::Rgba head_color =
+        a.verdict == core::HealthVerdict::Worse || a.verdict == core::HealthVerdict::MuchWorse
+            ? th.warn
+            : th.text;
+    y = paragraph(c, x1, y, x2, head, kTitleBold, head_color);
+    const core::LocalTime& w = last.when;
+    y = paragraph(c, x1, y, x2,
+                  core::trf("Последний замер: {:02}.{:02} {:02}:{:02} · {}", w.day, w.month, w.hour,
+                            w.minute, core::tr(part_text(a.part))),
+                  kText, th.text_dim);
+    for (const core::HealthNote n : a.notes)
+        y = paragraph(c, x1, y, x2, core::tr(note_text(n)), kText, th.text);
+    for (const core::HealthCause cause : a.causes)
+        y = paragraph(c, x1, y, x2, core::tr(cause_text(cause)), kText, th.text);
+    // Меры против нормы.
+    const core::HealthMeasures& m = a.measures;
+    if (m.responses == 0) {
+        // Ответов нет — мер нет.
+    } else if (a.norm.kind != core::NormKind::None) {
+        y = paragraph(c, x1, y, x2,
+                      core::trf("Медиана: {:.0f} мс · норма {:.0f} мс ({} замеров)", m.median_ms,
+                                a.norm.median_ms, a.norm.sessions),
+                      kText, th.text);
+        y = paragraph(c, x1, y, x2,
+                      core::trf("Провалы: {} из {} · обычно {:.1f} · фальстарты: {}", m.lapses,
+                                m.stimuli, a.norm.lapse_rate * m.stimuli, m.false_starts),
+                      kText, th.text);
+    } else {
+        y = paragraph(c, x1, y, x2,
+                      core::trf("Медиана: {:.0f} мс · провалы: {} из {} · фальстарты: {}",
+                                m.median_ms, m.lapses, m.stimuli, m.false_starts),
+                      kText, th.text);
+    }
+    y = paragraph(c, x1, y, x2,
+                  r.week_z ? core::trf("За неделю: {}", core::tr(week_text(*r.week_z)))
+                           : std::string(core::tr("За неделю оценённых замеров нет")),
+                  kText, th.text);
+    std::string trend;
+    if (!r.trend) {
+        trend = core::trf("Тренд — от {} годных замеров за {} дней", core::kTrendSessions,
+                          core::kTrendDays);
+    } else if (r.trend->speed.contains_zero()) {
+        trend = core::trf("За {} дней устойчивого изменения не видно", r.trend->days);
+    } else {
+        trend =
+            core::trf("За {} дней медиана менялась на {:+.1f} мс в месяц (95 % ДИ {:+.1f}…{:+.1f})",
+                      r.trend->days, r.trend->median_ms.per_month, r.trend->median_ms.low,
+                      r.trend->median_ms.high);
+    }
+    y = paragraph(c, x1, y, x2, trend, kText, th.text);
+    if (r.doctor)
+        y = paragraph(c, x1, y, x2,
+                      core::tr("Несколько замеров подряд хуже вашей нормы. Если это не "
+                               "объясняется сном, временем суток, нагрузкой или простудой и вы "
+                               "замечаете изменения самочувствия — это повод обсудить с врачом."),
+                      kText, th.warn);
+    return y;
+}
+
+}  // namespace
+
+void render_health(Canvas& c, const core::Theme& th, const core::Profile& profile,
+                   const core::Menu& menu) {
+    const Rect p = core::health_panel();
+    panel_back(c, th, p);
+    panel_title(c, th, p, 10, "Здоровье");
+    const Rect left = core::health_report_area();
+    const Rect right = core::health_controls_area();
+    // Пометка (М10) — внизу слева, всегда.
+    const std::string_view note = core::tr(
+        "Не медицинский диагноз. Оценка сравнивает ваши замеры с вашей же нормой на этом "
+        "компьютере и в этих настройках. Скорость реакции зависит от сна, времени суток, "
+        "усталости, кофеина, болезни и оборудования; это не измерение «скорости нейронов».");
+    const int note_h = c.text_lines(note, kText, left.x2 - left.x1) * c.line_height(kText);
+    c.text_left(left.x1, left.y2 - note_h, left.x2, left.y2, note, kText, th.text_dim);
+    render_health_report(c, th, menu, left.x1, left.y1, left.x2);
+
+    // Вкладки протокола и «Начать замер».
+    const bool long_tab = menu.health_protocol() == core::HealthProtocol::Long;
+    for (int tab = 0; tab < 2; ++tab) {
+        const Rect r = core::health_tab(tab);
+        const bool on = long_tab == (tab == 1);
+        c.fill_round_rect(r, 6, 6, on ? th.control : th.row);
+        c.text_centered(r, core::tr(tab == 0 ? "3 минуты" : "10 минут"), kText,
+                        on ? th.text : th.text_dim);
+    }
+    const Rect start = core::health_start();
+    c.fill_round_rect(start, 8, 8, th.good);
+    c.text_centered(start, core::tr("Начать замер"), kTextBold, th.button_text);
+    const Rect survey = core::health_survey_toggle();
+    c.fill_round_rect(survey, 6, 6, th.row);
+    c.pair_centered(survey,
+                    core::tr(profile.settings.health_survey ? "Опрос перед замером: ON"
+                                                            : "Опрос перед замером: OFF"),
+                    kText, th.label, th.text);
+    // Серия (D-88): новая — по кнопке; ключ оборудования сменился — подсказка.
+    const int series = profile.settings.health_series;
+    const std::vector<core::HealthSession>& sessions = menu.health_sessions();
+    const auto valid =
+        std::count_if(menu.health_report().sessions.begin(), menu.health_report().sessions.end(),
+                      [](const core::HealthAssessment& a) { return a.flaws.empty(); });
+    c.text_left(right.x1, right.y1 + 106, right.x2, right.y1 + 148,
+                core::trf("Серия {} · замеров {}, годных {}", series, sessions.size(), valid),
+                kText, th.text_dim);
+    const Rect fresh = core::health_new_series();
+    c.fill_round_rect(fresh, 6, 6, th.control);
+    c.text_centered(fresh, core::tr("Новая серия"), kText, th.text);
+    if (menu.health_key_changed())
+        c.text_left(right.x1, right.y1 + 180, right.x2, right.y1 + 244,
+                    core::tr("Оборудование или настройки сменились: для честного сравнения "
+                             "начните новую серию — норма начнётся заново."),
+                    kText, th.warn);
+    // Год рождения и справка о возрасте (D-88, М11): по желанию.
+    const int birth = profile.settings.birth_year;
+    c.text_left(right.x1, right.y1 + 244, right.x2, right.y1 + 268,
+                birth > 0 ? core::trf("Год рождения: {}", birth)
+                          : std::string(core::tr("Год рождения: не указан")),
+                kText, th.text);
+    constexpr std::array<std::string_view, core::kBirthButtons> kBirth{"−10", "−1", "+1", "+10",
+                                                                       "×"};
+    for (int i = 0; i < core::kBirthButtons; ++i) {
+        const Rect b = core::health_birth(i);
+        c.fill_round_rect(b, 6, 6, th.button);
+        c.text_centered(b, kBirth.at(static_cast<std::size_t>(i)), kText, th.button_text);
+    }
+    if (birth > 0)
+        c.text_left(right.x1, right.y1 + 302, right.x2, right.y2,
+                    core::trf("Справка: у взрослых простая реакция — около 213 мс и медленнее на "
+                              "0,5 мс в год; вам около {} лет. В замере есть и задержка "
+                              "компьютера (5–40 мс) — прямо сравнивать нельзя.",
+                              std::max(0, menu.today().year - birth)),
+                    kText, th.text_dim);
+    panel_footer(c, th, p, "Esc или клик вне панели — в меню");
+}
+
+void render_survey(Canvas& c, const core::Theme& th, const core::Menu& menu) {
+    const Rect p = core::survey_panel();
+    panel_back(c, th, p);
+    panel_title(c, th, p, 12, "Перед замером");
+    const core::HealthSurvey& q = menu.survey();
+    const auto yes_no = [](bool v) { return std::string(core::tr(v ? "да" : "нет")); };
+    const std::array<std::string, core::kSurveyRows> rows{
+        q.sleep_hours ? core::trf("Сон прошлой ночью: {:.1f} ч", *q.sleep_hours)
+                      : std::string(core::tr("Сон прошлой ночью: не указан")),
+        q.sleepiness ? core::trf("Сонливость 1–9 (9 — засыпаю): {}", *q.sleepiness)
+                     : std::string(core::tr("Сонливость 1–9 (9 — засыпаю): не указана")),
+        core::trf("Кофеин за последние 3 часа: {}", yes_no(q.caffeine)),
+        core::trf("Алкоголь за последние сутки: {}", yes_no(q.alcohol)),
+        core::trf("Нездоровится: {}", yes_no(q.unwell)),
+    };
+    for (int i = 0; i < core::kSurveyRows; ++i) {
+        const Rect r = core::survey_row(i);
+        c.fill_round_rect(r, 6, 6, th.row);
+        c.text_left(r.x1 + 10, r.y1 + 5, r.x2 - (i < 2 ? 80 : 10), r.y2,
+                    rows.at(static_cast<std::size_t>(i)), kText, th.text);
+        if (i < 2) steppers(c, th, core::survey_minus(i), core::survey_plus(i));
+    }
+    const Rect go = core::survey_button(0);
+    const Rect skip = core::survey_button(1);
+    c.fill_round_rect(go, 8, 8, th.good);
+    c.text_centered(go, core::tr("Начать"), kTextBold, th.button_text);
+    c.fill_round_rect(skip, 8, 8, th.control);
+    c.text_centered(skip, core::tr("Пропустить"), kText, th.text);
+    const Rect last = core::survey_row(core::kSurveyRows - 1);
+    c.text_centered(p.x1, last.y2 + 4, p.x2, go.y1 - 4,
+                    core::tr("Ответы остаются только на этом компьютере"), kText, th.text_dim);
+    panel_footer(c, th, p, "Esc — назад");
+}
+
+void render_series_plate(Canvas& c, const core::Theme& th) {
+    constexpr int kHalfW = 280;
+    constexpr int kHalfH = 62;
+    const Rect plate{kW / 2 - kHalfW, kH / 2 - kHalfH, kW / 2 + kHalfW, kH / 2 + kHalfH};
+    panel_back(c, th, plate);
+    c.text_centered(plate.x1 + 12, plate.y1 + 14, plate.x2 - 12, plate.y1 + 46,
+                    core::tr("Начать новую серию?"), kTitle, th.text);
+    c.text_centered(plate.x1 + 12, plate.y1 + 50, plate.x2 - 12, plate.y1 + 92,
+                    core::tr("Норма начнётся заново: с прежней новые замеры сравнивать не будут."),
+                    kText, th.text_dim);
+    panel_footer(c, th, plate, "Enter — новая серия · Esc — оставить");
+}
+
 void render_delete(Canvas& c, const core::Theme& th, std::string_view name,
                    const core::ScenarioReplays& replays) {
     constexpr int kHalfW = 260;

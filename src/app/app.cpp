@@ -494,6 +494,8 @@ void App::update_look() {
 
 void App::update_sensor() {
     menu_.set_sensor_available(raw_mouse_.active());
+    // Ключ оборудования — подсказать новую серию «Здоровья» (D-88).
+    if (menu_.panel() == core::Panel::Health) menu_.set_health_key(health_key());
     const bool sensing = flow_.screen() == core::Screen::Sensor;
     if (sensing != sensing_) {
         sensing_ = sensing;

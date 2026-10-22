@@ -124,6 +124,10 @@ public:
             flow_.tone_output(now_, now_ + core::ms(5));
         }
         screens_.after_update(flow_, mouse_, now_);
+        // Замер здоровья окончен — сессия в файл, как у программы
+        // (App::track_budget).
+        if (std::optional<core::HealthSession> s = flow_.take_health())
+            screens_.health_finished(std::move(*s));
         if (draw) screens_.render(flow_, mouse_, 60, now_);
         flow_.frame_presented(now_, now_ + core::ms(1));
         if (presented_)
@@ -281,6 +285,33 @@ private:
     std::string snapshots_;
     int shots_ = 0;
 };
+
+// Сессии «Здоровья» за 70 дней по вечерам: норма около 250 мс, медиана
+// растёт на 0,2 мс в день, три последних дня — на 60 мс медленнее и с
+// провалами: вердикт, тренд и совет врачу на экране.
+std::vector<core::HealthSession> health_history() {
+    std::vector<core::HealthSession> out;
+    for (int d = 0; d <= 70; ++d) {
+        core::HealthSession s;
+        const int month_day = d < 30 ? d + 1 : d < 61 ? d - 29 : d - 60;
+        s.when = {.year = 2026,
+                  .month = d < 30   ? 8
+                           : d < 61 ? 9
+                                    : 10,
+                  .day = month_day,
+                  .hour = 20};
+        s.complete = true;
+        const bool late = d >= 68;
+        for (int i = 0; i < 60; ++i) {
+            const double rt = late && i < 6
+                                  ? 400.0
+                                  : 250.0 + 0.2 * d + (late ? 60.0 : 0.0) + ((i * 37) % 50) - 25.0;
+            s.probes.push_back({.reaction_ms = rt, .net_ms = rt});
+        }
+        out.push_back(std::move(s));
+    }
+    return out;
+}
 
 // Шрифт (0 — Condensed, 1 — Mono), ширина окна и язык: 800 — без масштаба,
 // 1000 — масштаб Windows 125 % (меню и поле 800×600 в масштабе), 1200 — меню
@@ -543,6 +574,42 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         tour.frame();  // уведомление появляется с первого кадра, где нарисовано
         tour.wait(core::ms(400));
         tour.shot("history_toast");
+        tour.key(core::Key::Escape);
+        // «Здоровье» (D-88, D-96): пусто, опрос, плашка новой серии; замер —
+        // отсчёт, сигнал своего цвета, реакция числом, Esc — прерванная
+        // сессия; затем — с нормой, ухудшением и советом врачу.
+        tour.click(center(core::mini_button(core::MiniButton::Health)));
+        ASSERT_EQ(tour.menu().panel(), core::Panel::Health);
+        tour.shot("health_empty");
+        tour.click(center(core::health_birth(2)));
+        tour.click(center(core::health_start()));
+        ASSERT_EQ(tour.menu().panel(), core::Panel::HealthSurvey);
+        tour.click(center(core::survey_plus(0)));
+        tour.click(center(core::survey_plus(1)));
+        tour.click(center(core::survey_row(2)));
+        tour.shot("health_survey");
+        tour.click(center(core::survey_button(0)));
+        ASSERT_EQ(tour.flow().screen(), core::Screen::Countdown);
+        ASSERT_TRUE(tour.flow().health_running());
+        tour.shot("health_countdown");
+        tour.wait(core::kCountdown + core::ms(4'100));
+        ASSERT_EQ(tour.flow().screen(), core::Screen::Game);
+        // Горящий сигнал — кадр одного цвета, как и задумано (D-96).
+        tour.click({400, 300});
+        tour.shot("health_feedback");
+        tour.key(core::Key::Escape);
+        ASSERT_EQ(tour.flow().screen(), core::Screen::Menu);
+        tour.wait(kMenuSettled);
+        ASSERT_EQ(tour.menu().panel(), core::Panel::Health) << "после замера — его оценка";
+        ASSERT_EQ(tour.profile().health.size(), 1U);
+        tour.shot("health_interrupted");
+        tour.click(center(core::health_new_series()));
+        ASSERT_TRUE(tour.menu().series_asked());
+        tour.shot("health_series_plate");
+        tour.key(core::Key::Escape);
+        tour.profile().health = health_history();
+        tour.frame();
+        tour.shot("health_report");
         tour.key(core::Key::Escape);
         // Эффекты меню выключены (D-47).
         tour.click(center(core::mini_button(core::MiniButton::Settings)));

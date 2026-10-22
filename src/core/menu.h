@@ -40,6 +40,8 @@ enum class Panel : std::uint8_t {
     Constructor,  ///< редактор сценария: имя и конструктор опций (D-37, D-65)
     ThemeEditor,  ///< редактор темы (D-51)
     Calibration,  ///< калибровка оборудования: ввод чисел и съёмка (D-89)
+    Health,  ///< «Здоровье»: оценка, замер, серия, год рождения (D-88, D-96)
+    HealthSurvey,  ///< опрос перед замером здоровья (D-96)
 };
 
 /// Записать профиль: изменились настройки, тема, туториал, сценарии.
@@ -178,6 +180,30 @@ public:
     /// редактор открыт с правками.
     void theme_saved();
 
+    // ---- «Здоровье» (D-88, D-96) ----
+
+    /// Открыть «Здоровье» — и после замера здоровья: оценка его сессии.
+    void open_health();
+    /// Сегодня — для недели оценки; ключ оборудования сейчас — подсказать
+    /// новую серию (программа даёт, пока «Здоровье» открыто).
+    void set_today(const LocalTime& today) { today_ = today; }
+    [[nodiscard]] const LocalTime& today() const { return today_; }
+    void set_health_key(std::string key) { health_key_ = std::move(key); }
+    /// Протокол вкладки — оценки и замера.
+    [[nodiscard]] HealthProtocol health_protocol() const {
+        return health_long_ ? HealthProtocol::Long : HealthProtocol::Short;
+    }
+    /// Сессии серии игрока и протокола вкладки и их оценка: считается заново,
+    /// когда сменились вкладка, серия, число сессий или день.
+    [[nodiscard]] const std::vector<HealthSession>& health_sessions() const;
+    [[nodiscard]] const HealthReport& health_report() const;
+    /// Ключ оборудования сейчас — не тот, что у последней сессии серии.
+    [[nodiscard]] bool health_key_changed() const;
+    /// Опрос перед замером: ответы до «Начать».
+    [[nodiscard]] const HealthSurvey& survey() const { return survey_; }
+    /// Плашка «Начать новую серию?»: Enter — новая, Esc — прежняя.
+    [[nodiscard]] bool series_asked() const { return series_asked_; }
+
     /// Выбранная строка списка: сценарий profile.scenarios или, равная их
     /// числу, — «Новый сценарий».
     [[nodiscard]] int selected() const;
@@ -263,6 +289,12 @@ private:
     void click_page(Vec2 p);
     /// Страница сценария index (D-90): он же выбран.
     void open_page(int index);
+    void click_health(Vec2 p);
+    void click_survey(Vec2 p);
+    /// Начать замер здоровья протокола вкладки с ответами survey.
+    void start_health(std::optional<HealthSurvey> survey);
+    /// Сессии и оценка — заново, если сменилось, от чего они.
+    void refresh_health() const;
     void click_theme_editor(Vec2 p);
     /// Канал channel цвета — по месту x на его ползунке.
     void set_channel_at(int channel, double x);
@@ -327,6 +359,22 @@ private:
     int sensor_seen_ = 0;                      // замечено смен
     int sensor_flips_ = 0;                     // из скольких
     bool delete_asked_ = false;
+    // «Здоровье» (D-88, D-96): вкладка 10 мин, опрос, плашка новой серии,
+    // сегодня, ключ оборудования и кэш оценки.
+    bool health_long_ = false;
+    HealthSurvey survey_;
+    bool series_asked_ = false;
+    LocalTime today_;
+    std::string health_key_;
+    struct HealthCache {
+        HealthProtocol protocol = HealthProtocol::Short;
+        int series = 0;
+        std::size_t count = 0;
+        int day = 0;
+        std::vector<HealthSession> sessions;
+        HealthReport report;
+    };
+    mutable std::optional<HealthCache> health_cache_;
     int help_scroll_ = 0;
     int page_ = 0;  // страница сценария: номер в списке (D-90)
     int page_scroll_ = 0;

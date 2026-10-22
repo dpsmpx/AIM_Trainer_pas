@@ -406,7 +406,7 @@ TEST(Game, HealthPausesAreOfTheProtocol) {
     ScriptedRandom rng;
     // ЗЗ-10: паузы 2–10 с — генератор проверяет границы.
     rng.ints({2000, 10000});
-    Game g(health_options(HealthProtocol::Long), rng, kT0, {}, HealthProtocol::Long);
+    const Game g(health_options(HealthProtocol::Long), rng, kT0, {}, HealthProtocol::Long);
     EXPECT_EQ(g.health(), HealthProtocol::Long);
     EXPECT_FALSE(g.signal_lit(kT0 + ms(1999)));
     EXPECT_TRUE(g.signal_lit(kT0 + ms(2000)));
