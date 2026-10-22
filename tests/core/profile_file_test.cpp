@@ -334,6 +334,26 @@ TEST(ProfileFile, SettingsOutOfRangeGoToDefault) {
     EXPECT_EQ(loaded.reset_fields.size(), 2U) << "общие настройки наборов и свои";
 }
 
+TEST(ProfileFile, HealthSettingsRoundTripAndBounds) {
+    Profile p;
+    p.settings.health_series = 4;
+    p.settings.health_survey = false;
+    p.settings.birth_year = 1990;
+    const Settings read = read_profile(write_profile(p, "\n")).profile.settings;
+    EXPECT_EQ(read.health_series, 4);
+    EXPECT_FALSE(read.health_survey);
+    EXPECT_EQ(read.birth_year, 1990);
+    EXPECT_EQ(read_profile(write_profile(Profile{}, "\n")).profile.settings.birth_year, 0)
+        << "год рождения не указан — 0 (D-88)";
+    // Вне границ — по умолчанию: серия с 1, год — 1900–2100, опрос — 0 или 1.
+    const LoadedProfile bad = read_profile(std::string(kProfileVersionLine) +
+                                           "\nhealth_series=0\nbirth_year=1800\nhealth_survey=2\n");
+    EXPECT_EQ(bad.profile.settings.health_series, 1);
+    EXPECT_EQ(bad.profile.settings.birth_year, 0);
+    EXPECT_TRUE(bad.profile.settings.health_survey);
+    EXPECT_EQ(bad.reset_fields, (std::vector<std::string>{"health_survey", "settings"}));
+}
+
 TEST(ProfileFile, ToleratesBomAndLineEndings) {
     const std::string text = "\xEF\xBB\xBF" + std::string(kProfileVersionLine) + "\r\npreset=0\r\n";
     const LoadedProfile loaded = read_profile(text);

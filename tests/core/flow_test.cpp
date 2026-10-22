@@ -491,5 +491,92 @@ TEST(Flow, WheelAndArrowsDoNotTouchRun) {
     EXPECT_TRUE(f.menu.wheels.empty());
 }
 
+// ---- Замер здоровья (D-88, D-96) ----
+
+// Паузы замера здоровья — нижняя граница: 1 с (ScriptedRandom без чисел).
+std::unique_ptr<Random> lowest(std::uint64_t /*seed*/) {
+    return std::make_unique<ScriptedRandom>();
+}
+
+struct HealthFixture {
+    Profile profile;
+    ScriptedRandom seeds;
+    FakeMenu menu;
+    Flow flow{profile, seeds, menu, lowest,
+              [] { return LocalTime{.year = 2026, .month = 10, .day = 22, .hour = 20}; }};
+};
+
+TEST(Flow, HealthRunIsASessionNotAHistoryRun) {
+    HealthFixture f;
+    f.profile.settings.health_series = 3;
+    f.flow.set_health_hardware("ПК; 144 Гц", true);
+    HealthSurvey q;
+    q.sleep_hours = 7.0;
+    f.flow.start_health(HealthProtocol::Short, q, kT0);
+    EXPECT_TRUE(f.flow.health_running());
+    EXPECT_EQ(f.flow.screen(), Screen::Countdown);
+    const Nanoseconds start = kT0 + kCountdown;
+    f.flow.update(start, {});
+    ASSERT_EQ(f.flow.screen(), Screen::Game);
+    ASSERT_NE(f.flow.game(), nullptr);
+    // Ответ через 150 мс — «Молниеносно» за замер здоровья не даётся.
+    f.flow.frame_presented(start + ms(1000), start + ms(1000));
+    f.flow.input(
+        std::vector<Input>{ClickInput{.position = {10, 10}, .time = start + ms(1150), .raw = true}},
+        start + ms(1200));
+    f.flow.health_disturbed(true, false);
+    // Кадров больше не было: провалы по таймауту досчитываются за один
+    // кадр, последний — на 187,15 с, следующий сигнал — после конца.
+    f.flow.update(start + ms(190'000), {});
+    EXPECT_EQ(f.flow.screen(), Screen::Menu) << "сразу в меню, без итога";
+    EXPECT_FALSE(f.flow.health_running());
+    const std::vector<FlowEvent> events = f.flow.take_events();
+    EXPECT_EQ(count_of<RunFinished>(events), 0);
+    EXPECT_EQ(count_of<AchievementUnlocked>(events), 0);
+    EXPECT_TRUE(f.profile.runs.empty());
+    const std::optional<HealthSession> s = f.flow.take_health();
+    ASSERT_TRUE(s.has_value());
+    const HealthSession session = s.value_or(HealthSession{});
+    EXPECT_EQ(session.when.hour, 20);
+    EXPECT_EQ(session.protocol, HealthProtocol::Short);
+    EXPECT_EQ(session.series, 3);
+    EXPECT_EQ(session.hardware, "ПК; 144 Гц");
+    EXPECT_TRUE(session.complete);
+    EXPECT_TRUE(session.raw_input);
+    EXPECT_TRUE(session.focus_lost);
+    EXPECT_FALSE(session.resized);
+    EXPECT_EQ(session.survey, q);
+    ASSERT_FALSE(session.probes.empty());
+    EXPECT_EQ(session.probes.front().kind, ProbeKind::Response);
+    EXPECT_TRUE(session.probes.front().raw);
+    EXPECT_FALSE(f.flow.take_health()) << "сессия отдаётся один раз";
+}
+
+TEST(Flow, HealthEscapeIsAnInterruptedSessionAndMInCountdownIsNone) {
+    HealthFixture f;
+    f.flow.start_health(HealthProtocol::Long, std::nullopt, kT0);
+    f.flow.update(kT0 + kCountdown, {});
+    f.flow.input(std::vector<Input>{key(Key::Escape, kT0 + kCountdown + ms(5'000))},
+                 kT0 + kCountdown + ms(5'000));
+    EXPECT_EQ(f.flow.screen(), Screen::Menu);
+    const std::optional<HealthSession> taken = f.flow.take_health();
+    ASSERT_TRUE(taken.has_value());
+    const HealthSession s = taken.value_or(HealthSession{});
+    EXPECT_FALSE(s.complete);
+    EXPECT_EQ(s.protocol, HealthProtocol::Long);
+    EXPECT_FALSE(s.survey);
+    // M в отсчёте — назад без сессии.
+    f.flow.start_health(HealthProtocol::Short, std::nullopt, kT0 + ms(20'000));
+    f.flow.input(std::vector<Input>{key(Key::M, kT0 + ms(20'100))}, kT0 + ms(20'100));
+    EXPECT_EQ(f.flow.screen(), Screen::Menu);
+    EXPECT_FALSE(f.flow.health_running());
+    EXPECT_FALSE(f.flow.take_health());
+    // Обычный замер после здоровья — снова обычный.
+    f.flow.input(std::vector<Input>{click_at(500, 50, kT0 + ms(30'000))}, kT0 + ms(30'000));
+    f.flow.update(kT0 + ms(30'000) + kCountdown, {});
+    ASSERT_NE(f.flow.game(), nullptr);
+    EXPECT_FALSE(f.flow.game()->health());
+}
+
 }  // namespace
 }  // namespace aim::core

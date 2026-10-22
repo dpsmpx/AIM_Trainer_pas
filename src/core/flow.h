@@ -71,6 +71,7 @@ struct ClickInput {
     MouseButton button = MouseButton::Left;
     Vec2 position;
     Nanoseconds time = 0;  ///< время нажатия (D-24)
+    bool raw = false;      ///< время — из потока сырого ввода (D-24)
 };
 
 struct KeyInput {
@@ -196,6 +197,20 @@ public:
     void sensor_reports(std::span<const RawReport> reports);
     /// Экран замера второй мышью сейчас; не он — пусто.
     [[nodiscard]] const Sensor* sensor() const { return sensor_ ? &*sensor_ : nullptr; }
+    /// Из меню — замер здоровья protocol (D-88, D-96): отсчёт, затем смена
+    /// цвета всего поля по протоколу; survey — ответы опроса перед ним (опрос
+    /// выключен или пропущен — пусто). Конец по времени, Esc или M — сразу в
+    /// меню, сессия — take_health; R — заново, без записи.
+    void start_health(HealthProtocol protocol, std::optional<HealthSurvey> survey, Nanoseconds now);
+    /// Ключ оборудования и есть ли время щелчка из сырого ввода — замер
+    /// здоровья берёт их при начале.
+    void set_health_hardware(std::string key, bool raw_input);
+    /// Окно потеряло фокус или сменило размер посреди замера здоровья (Q6).
+    void health_disturbed(bool focus_lost, bool resized);
+    /// Идёт замер здоровья: его отсчёт или он сам.
+    [[nodiscard]] bool health_running() const { return health_.has_value(); }
+    /// Сессия законченного замера здоровья — один раз; нет — пусто.
+    [[nodiscard]] std::optional<HealthSession> take_health();
     /// Поле окна сейчас (D-52): замер берёт его при начале отсчёта.
     void set_field(Field field) { field_ = field; }
     /// Поле экрана: у отсчёта и замера — поле замера, у реплея — записанное;
@@ -229,6 +244,8 @@ private:
     void go(Screen to);
     void start_countdown(Nanoseconds now);
     void finish_run();
+    /// Замер здоровья окончен: сессия — в take_health, экран — меню.
+    void finish_health();
     /// Замер записан, итог показан с момента разбираемого кадра.
     void show_result();
     /// Реплей с момента now; по выходу — экран back.
@@ -267,6 +284,16 @@ private:
     std::optional<ReplayRecorder> recorder_;  // вход замера game_
     std::optional<ReplayPlayer> player_;
     std::optional<RunFinished> last_run_;
+    // Замер здоровья (D-88): протокол, опрос, начало, оборудование, помехи
+    // окна и законченная сессия.
+    std::optional<HealthProtocol> health_;
+    std::optional<HealthSurvey> health_survey_;
+    LocalTime health_when_;
+    std::string health_key_;
+    bool health_raw_ = false;
+    bool health_focus_lost_ = false;
+    bool health_resized_ = false;
+    std::optional<HealthSession> health_done_;
     std::vector<FlowEvent> events_;
 };
 

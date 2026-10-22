@@ -60,8 +60,10 @@ bool deducted(const GameSummary& summary) {
     return summary.display_hits > 0 || summary.input_ms > 0.0 || summary.correction_ms > 0.0;
 }
 
-Game::Game(const MeasureOptions& options, Random& rng, Nanoseconds start, Field field)
+Game::Game(const MeasureOptions& options, Random& rng, Nanoseconds start, Field field,
+           std::optional<HealthProtocol> health)
     : options_(normalized(options)),
+      health_(health),
       rules_(target_rules(options_)),
       max_lives_(options_.lives),
       rng_(rng),
@@ -71,6 +73,8 @@ Game::Game(const MeasureOptions& options, Random& rng, Nanoseconds start, Field 
     rules_.field = field;
     if (options_.ending == Ending::Time)
         ends_at_ = start + ms(static_cast<std::uint64_t>(options_.duration_s) * 1000);
+    // Длительность замера здоровья — протокола, а не границ опций (10 мин).
+    if (health_) ends_at_ = start + health_rules(*health_).duration;
     if (signal_stimulus()) {
         next_signal(start);
     } else if (peek_stimulus()) {
@@ -115,8 +119,10 @@ TargetRules Game::rules_now() const {
 }
 
 Nanoseconds Game::after_pause(Nanoseconds from) {
-    const int delay_ms = rng_.between(static_cast<int>(kScreenMinDelay / ms(1)),
-                                      static_cast<int>(kScreenMaxDelay / ms(1)));
+    // Замер здоровья — пауза своего протокола (D-88): равномерно, как PVT.
+    const Nanoseconds lo = health_ ? health_rules(*health_).pause_min : kScreenMinDelay;
+    const Nanoseconds hi = health_ ? health_rules(*health_).pause_max : kScreenMaxDelay;
+    const int delay_ms = rng_.between(static_cast<int>(lo / ms(1)), static_cast<int>(hi / ms(1)));
     return from + ms(static_cast<std::uint64_t>(delay_ms));
 }
 
@@ -311,8 +317,20 @@ bool Game::tone_output(Nanoseconds put_at, Nanoseconds out_at) {
     return known;
 }
 
-void Game::click(MouseButton button, Vec2 point, Nanoseconds t) {
+void Game::click(MouseButton button, Vec2 point, Nanoseconds t, bool raw) {
     if (over()) return;
+    if (health_) {
+        // Время вышло в паузе — конца ждёт update; начатая проба — щелчок в
+        // неё (D-88).
+        if (t >= ends_at_ && !(signal_at_ < ends_at_)) {
+            end(EndReason::Time, std::max(ends_at_, probe_done_));
+            return;
+        }
+        raw_click_ = raw;
+        click_screen(button, point, t);
+        if (t >= ends_at_) end(EndReason::Time, t);
+        return;
+    }
     if (options_.ending == Ending::Time && t >= ends_at_) {
         // Щелчок после конца времени в замер не идёт.
         end(EndReason::Time, ends_at_);
@@ -422,6 +440,9 @@ void Game::click_screen(MouseButton button, Vec2 point, Nanoseconds t) {
                            .position = point,
                            .combo = combo_,
                            .score = score_});
+        if (health_)
+            health_marks_.push_back(
+                {.kind = ProbeKind::FalseStart, .click = t, .button = button, .raw = raw_click_});
         lose_life(t);
         next_signal(t);
         return;
@@ -444,6 +465,15 @@ void Game::click_screen(MouseButton button, Vec2 point, Nanoseconds t) {
     // тона (D-85).
     hit(*signal_shown_, {.top = 0, .bottom = static_cast<double>(rules_.field.h)}, t);
     if (sound_stimulus() && tone_out_) hit_timing_.back().display = *tone_out_ - *signal_shown_;
+    if (health_) {
+        health_marks_.push_back({.kind = ProbeKind::Response,
+                                 .signal = *signal_shown_,
+                                 .click = t,
+                                 .button = button,
+                                 .raw = raw_click_,
+                                 .hit = hit_timing_.size() - 1});
+        probe_done_ = t;
+    }
     events_.push_back({.kind = GameEventKind::Hit,
                        .position = point,
                        .reaction = reactions_.back(),
@@ -514,8 +544,38 @@ void Game::click_target(MouseButton button, Vec2 point, Nanoseconds t) {
     respawn(slot, t);
 }
 
+void Game::update_health(Nanoseconds now) {
+    // 30 с без ответа — провал и новая пауза (М0): от показа сигнала, а
+    // кадра с ним не было (окно свёрнуто) — от смены в логике. Кадры
+    // стояли дольше — провалы досчитываются все, но не после конца.
+    for (;;) {
+        std::optional<Nanoseconds> lit = signal_shown_;
+        if (!lit && signal_lit(now) && signal_at_ < ends_at_) lit = signal_at_;
+        if (!lit || now < *lit + kHealthTimeout) break;
+        const Nanoseconds at = *lit + kHealthTimeout;
+        health_marks_.push_back({.kind = ProbeKind::Timeout, .signal = *lit, .click = at});
+        ++expired_;
+        combo_ = 0;
+        events_.push_back({.kind = GameEventKind::Expired,
+                           .position = {rules_.field.w / 2.0, rules_.field.h / 2.0},
+                           .combo = combo_,
+                           .score = score_});
+        probe_done_ = at;
+        next_signal(at);
+    }
+    // Время вышло: в паузе — конец; сигнал уже начался — проба
+    // доигрывается (М1).
+    if (now >= ends_at_ && !(signal_at_ < ends_at_))
+        end(EndReason::Time, std::max(ends_at_, probe_done_));
+}
+
 void Game::update(Nanoseconds now, Vec2 cursor, std::uint8_t walk) {
     if (over()) return;
+    if (health_) {
+        last_update_ = std::max(last_update_, now);
+        update_health(now);
+        return;
+    }
     if (options_.ending == Ending::Time && now >= ends_at_) {
         end(EndReason::Time, ends_at_);
         return;
@@ -645,6 +705,48 @@ void Game::frame_presented(Nanoseconds frame_time, Nanoseconds presented_at) {
 
 void Game::finish(EndReason why, Nanoseconds now) {
     end(why, now);
+}
+
+std::vector<HealthProbe> Game::health_probes() const {
+    std::vector<HealthProbe> out;
+    out.reserve(health_marks_.size());
+    for (const HealthMark& m : health_marks_) {
+        HealthProbe p{.kind = m.kind,
+                      .signal = m.signal > start_ ? m.signal - start_ : 0,
+                      .click = m.click > start_ ? m.click - start_ : 0,
+                      .button = m.button,
+                      .raw = m.raw};
+        if (m.kind == ProbeKind::Response) {
+            const HitTiming& h = hit_timing_.at(m.hit);
+            p.reaction_ms = to_ms(h.click > h.presented ? h.click - h.presented : 0);
+            p.net_ms = to_ms(net_of(h));
+            p.display_ms = to_ms(h.display.value_or(0));
+            p.input_ms = to_ms(input_delay_);
+            p.correction_ms = to_ms(correction_);
+        } else if (m.kind == ProbeKind::Timeout) {
+            p.reaction_ms = to_ms(kHealthTimeout);
+            p.net_ms = p.reaction_ms;
+        }
+        out.push_back(p);
+    }
+    return out;
+}
+
+std::optional<Game::Feedback> Game::health_feedback(Nanoseconds now) const {
+    if (!health_ || health_marks_.empty()) return std::nullopt;
+    const HealthMark& m = health_marks_.back();
+    if (now < m.click || now >= m.click + kHealthFeedback) return std::nullopt;
+    Feedback f{.kind = m.kind};
+    if (m.kind == ProbeKind::Response) f.net_ms = to_ms(net_of(hit_timing_.at(m.hit)));
+    return f;
+}
+
+MeasureOptions health_options(HealthProtocol protocol) {
+    MeasureOptions o;
+    o.stimulus = Stimulus::Screen;
+    o.ending = Ending::Time;
+    o.duration_s = static_cast<int>(health_rules(protocol).duration / ms(1000));
+    return o;
 }
 
 Nanoseconds Game::time_left(Nanoseconds now) const {
