@@ -619,7 +619,9 @@ void render_result_buttons(Canvas& c, const core::Theme& theme, const core::Flow
           theme.good},
          {core::ResultButton::Again, core::tr("Ещё раз"), staged ? theme.control : theme.good},
          {core::ResultButton::Menu, core::tr("В меню"), theme.control},
-         {core::ResultButton::Replay, core::tr("▶ Реплей"), theme.control}}};
+         // Четыре кнопки — уже: у реплея — только знак.
+         {core::ResultButton::Replay, staged && with_replay ? "▶" : core::tr("▶ Реплей"),
+          theme.control}}};
     for (const Button& b : buttons) {
         if (b.id == core::ResultButton::Replay && !with_replay) continue;
         if (b.id == core::ResultButton::Next && !staged) continue;
@@ -630,7 +632,9 @@ void render_result_buttons(Canvas& c, const core::Theme& theme, const core::Flow
         c.text_centered(r, b.text, kTextBold, active ? theme.text : faded(theme.text, 0.5));
     }
     const int y = core::kResultButtonsY + core::kResultButtonH + 6;
-    c.text_centered(core::kResultMeasuresX1, y, core::kResultMeasuresX2, y + 22,
+    // У этапа подсказка длиннее — во всю ширину: карта промахов выше.
+    c.text_centered(staged ? core::kResultParamsX1 : core::kResultMeasuresX1, y,
+                    core::kResultMeasuresX2, y + 22,
                     core::tr(staged ? "Space — дальше, R — сначала, M — в меню"
                                     : "Space или M — в меню, R — заново"),
                     kText, theme.text_dim);

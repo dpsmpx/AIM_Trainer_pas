@@ -180,13 +180,22 @@ Rect help_track();
 
 // ---- Редактор сценария (D-65): имя и конструктор опций (D-37) ----
 inline constexpr int kConstructorW = 680;
-inline constexpr int kConstructorH = 560;
+inline constexpr int kConstructorH = 592;  ///< с вкладками этапов (D-97) — почти во всё окно
 inline constexpr int kConstructorRowH = 30;  ///< шаг строк опций
 Rect constructor_panel();
 /// Поле имени сценария вверху панели.
 Rect editor_name();
 /// Строка «Заготовки: …» под именем (D-92): щелчок открывает список.
 Rect constructor_presets();
+/// Этапы (D-97): справа от заготовок — вид «Опции» (0) или «Переход» (1);
+/// строкой ниже — вкладки этапов 0…kMaxStages и вариантов
+/// 0…kMaxVariants: вкладка с номером, равным их числу, — «+».
+Rect editor_view_tab(int tab);
+Rect editor_stage_tab(int i);
+Rect editor_variant_tab(int i);
+/// Подписи «Этап:» и «Вариант:» — левее вкладок.
+Rect editor_stage_label();
+Rect editor_variant_label();
 /// Открытый список заготовок — поверх строк опций; в нём заготовка i —
 /// встроенный сценарий i с отметкой.
 Rect constructor_presets_list();

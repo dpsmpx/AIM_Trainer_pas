@@ -5,6 +5,7 @@
 #include "core/help.h"
 #include "core/measure.h"
 #include "core/rounding.h"
+#include "core/scenarios.h"
 
 namespace aim::core {
 
@@ -243,10 +244,18 @@ Rect editor_name() {
 
 namespace {
 
-// Строки опций — под строкой заготовок (D-92).
+// Строки опций — под строкой заготовок (D-92) и вкладками этапов (D-97).
 constexpr int kPresetsTop = 48;
 constexpr int kPresetsH = 28;
-constexpr int kOptionsTop = kPresetsTop + kPresetsH + 10;
+constexpr int kPresetsW = 330;
+constexpr int kTabsTop = kPresetsTop + kPresetsH + 4;
+constexpr int kTabW = 24;
+constexpr int kTabStep = 28;
+constexpr int kStageLabelW = 52;
+constexpr int kVariantLabelW = 76;
+constexpr int kVariantsGap = 20;
+constexpr int kViewTabW = 140;
+constexpr int kOptionsTop = kTabsTop + kPresetsH + 10;
 // Список заготовок: пункт — шаг kPresetItemH, ширина kPresetsListW.
 constexpr int kPresetItemH = 26;
 constexpr int kPresetsListW = 300;
@@ -255,7 +264,36 @@ constexpr int kPresetsListW = 300;
 
 Rect constructor_presets() {
     const Rect p = constructor_panel();
-    return {p.x1 + 16, p.y1 + kPresetsTop, p.x2 - 16, p.y1 + kPresetsTop + kPresetsH};
+    return {p.x1 + 16, p.y1 + kPresetsTop, p.x1 + 16 + kPresetsW, p.y1 + kPresetsTop + kPresetsH};
+}
+
+Rect editor_view_tab(int tab) {
+    const Rect p = constructor_panel();
+    const int x2 = p.x2 - 16 - (tab == 0 ? kViewTabW + 6 : 0);
+    return {x2 - kViewTabW, p.y1 + kPresetsTop, x2, p.y1 + kPresetsTop + kPresetsH};
+}
+
+Rect editor_stage_label() {
+    const Rect p = constructor_panel();
+    return {p.x1 + 16, p.y1 + kTabsTop, p.x1 + 16 + kStageLabelW, p.y1 + kTabsTop + kPresetsH};
+}
+
+Rect editor_stage_tab(int i) {
+    const Rect label = editor_stage_label();
+    const int x = label.x2 + i * kTabStep;
+    return {x, label.y1, x + kTabW, label.y2};
+}
+
+Rect editor_variant_label() {
+    const int x = editor_stage_tab(kMaxStages).x2 + kVariantsGap;
+    const Rect stage = editor_stage_label();
+    return {x, stage.y1, x + kVariantLabelW, stage.y2};
+}
+
+Rect editor_variant_tab(int i) {
+    const Rect label = editor_variant_label();
+    const int x = label.x2 + i * kTabStep;
+    return {x, label.y1, x + kTabW, label.y2};
 }
 
 Rect constructor_presets_list() {

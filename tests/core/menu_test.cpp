@@ -577,6 +577,87 @@ LocalTime hour_of(int hour) {
     return {.year = 2026, .month = 10, .day = 20, .hour = hour, .minute = 0, .second = 0};
 }
 
+TEST_F(MenuTest, EditorStagesAndVariants) {
+    // Редактор этапов (D-97): «+» этапа — копия правимого варианта после
+    // правимого этапа; «+» варианта — копия; правки варианта не теряются при
+    // переходе между вкладками; «Сохранить» — этапы в сценарий.
+    menu_.click(click_at(center(menu_row_edit(1, kLater))));
+    ASSERT_EQ(menu_.panel(), Panel::Constructor);
+    EXPECT_EQ(menu_.editor_stages().size(), 1U);
+    menu_.click(click_at(center(editor_stage_tab(1))));  // «+»
+    ASSERT_EQ(menu_.editor_stages().size(), 2U);
+    EXPECT_EQ(menu_.draft_stage(), 1);
+    EXPECT_EQ(menu_.draft(), main_options(profile_.scenarios[1]));
+    // Второй этап — «Реакция на цвет» заготовкой.
+    menu_.click(click_at(center(constructor_presets())));
+    menu_.click(click_at(center(constructor_preset_item(1))));  // снять «Классику»
+    menu_.click(click_at(center(constructor_preset_item(0))));
+    menu_.click(click_at({5, 5}));
+    EXPECT_EQ(menu_.draft().stimulus, Stimulus::Screen);
+    menu_.click(click_at(center(editor_variant_tab(1))));  // «+» варианта
+    EXPECT_EQ(menu_.draft_variant(), 1);
+    // «Реакция на цвет» — по времени: «−» — секунды.
+    const int seconds = menu_.draft().duration_s;
+    const int amount = shown_row(menu_.draft(), OptionRow::Amount).value_or(-1);
+    menu_.click(click_at(center(constructor_minus(amount))));
+    // Туда и обратно — правка на месте.
+    menu_.click(click_at(center(editor_stage_tab(0))));
+    EXPECT_EQ(menu_.draft().stimulus, Stimulus::Target);
+    menu_.click(click_at(center(editor_stage_tab(1))));
+    menu_.click(click_at(center(editor_variant_tab(1))));
+    EXPECT_EQ(menu_.draft().duration_s, seconds - kDurationStepS);
+    // «Переход»: точность и медиана — «+», попытки — «−».
+    menu_.click(click_at(center(editor_view_tab(1))));
+    ASSERT_TRUE(menu_.editor_transition());
+    menu_.click(click_at(center(constructor_plus(0))));
+    menu_.click(click_at(center(constructor_plus(1))));
+    menu_.click(click_at(center(constructor_minus(2))));
+    const Stage& second = menu_.editor_stages()[1];
+    EXPECT_EQ(second.pass_accuracy, kPassAccuracyStep);
+    EXPECT_EQ(second.pass_reaction_ms, kDefaultPassReactionMs);
+    EXPECT_EQ(second.attempts, kDefaultAttempts - 1);
+    // Сдвинуть второй этап на первое место — и обратно.
+    menu_.click(click_at(center(constructor_minus(3))));
+    EXPECT_EQ(menu_.draft_stage(), 0);
+    EXPECT_EQ(menu_.editor_stages()[0].pass_reaction_ms, kDefaultPassReactionMs);
+    menu_.click(click_at(center(constructor_plus(3))));
+    EXPECT_EQ(menu_.draft_stage(), 1);
+    menu_.take_requests();
+    menu_.key({.key = Key::Enter, .time = kLater});
+    const std::vector<Stage>& saved = profile_.scenarios[1].stages;
+    ASSERT_EQ(saved.size(), 2U);
+    ASSERT_EQ(saved[1].variants.size(), 2U);
+    EXPECT_EQ(saved[1].variants[0].stimulus, Stimulus::Screen);
+    EXPECT_EQ(saved[1].variants[1].duration_s, seconds - kDurationStepS);
+    EXPECT_EQ(saved[1].pass_reaction_ms, kDefaultPassReactionMs);
+    EXPECT_EQ(count<SaveProfile>(menu_.take_requests()), 1);
+    EXPECT_EQ(count<ScenarioChanged>(menu_.take_requests()), 0) << "прежний набор — на месте";
+}
+
+TEST_F(MenuTest, EditorDeletesStageAndVariantButKeepsOne) {
+    menu_.click(click_at(center(menu_row_edit(1, kLater))));
+    menu_.click(click_at(center(editor_view_tab(1))));
+    menu_.click(click_at(center(constructor_row(4))));  // удалить этап
+    menu_.click(click_at(center(constructor_row(5))));  // удалить вариант
+    EXPECT_EQ(menu_.editor_stages().size(), 1U) << "последний этап не удаляется";
+    EXPECT_EQ(menu_.editor_stages()[0].variants.size(), 1U);
+    menu_.click(click_at(center(editor_variant_tab(1))));
+    menu_.click(click_at(center(editor_stage_tab(1))));
+    ASSERT_EQ(menu_.editor_stages().size(), 2U);
+    menu_.click(click_at(center(editor_stage_tab(0))));
+    menu_.click(click_at(center(editor_variant_tab(1))));
+    menu_.click(click_at(center(constructor_row(5))));
+    EXPECT_EQ(menu_.editor_stages()[0].variants.size(), 1U);
+    EXPECT_EQ(menu_.draft_variant(), 0);
+    menu_.click(click_at(center(constructor_row(4))));
+    EXPECT_EQ(menu_.editor_stages().size(), 1U);
+    EXPECT_EQ(menu_.draft_stage(), 0);
+    // Этапов не больше kMaxStages: «+» на месте последнего — нет.
+    for (int i = 1; i < kMaxStages + 2; ++i)
+        menu_.click(click_at(center(editor_stage_tab(std::min(i, kMaxStages - 1)))));
+    EXPECT_LE(static_cast<int>(menu_.editor_stages().size()), kMaxStages);
+}
+
 TEST_F(MenuTest, PageOfCompositeScenarioSwitchesSets) {
     // Составной сценарий (D-97): статистика страницы — набора, выбранного
     // «◀»/«▶» по кругу; у простого «◀»/«▶» нет — набор один.

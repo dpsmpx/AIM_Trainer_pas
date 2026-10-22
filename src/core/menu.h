@@ -220,6 +220,13 @@ public:
     [[nodiscard]] const MeasureOptions& draft() const { return draft_; }
     /// Этапы редактора с правками правимого варианта.
     [[nodiscard]] std::vector<Stage> draft_stages() const;
+    /// Редактор этапов (D-97): этапы как есть (правимый вариант — в
+    /// draft()), правимый этап и вариант (с 0), вид — «Переход» (условие,
+    /// попытки, сдвиг, удаление) или «Опции» варианта.
+    [[nodiscard]] const std::vector<Stage>& editor_stages() const { return draft_stages_; }
+    [[nodiscard]] int draft_stage() const { return draft_stage_; }
+    [[nodiscard]] int draft_variant() const { return draft_variant_; }
+    [[nodiscard]] bool editor_transition() const { return editor_transition_; }
     [[nodiscard]] const std::string& draft_name() const { return name_; }
     /// Заготовки редактора (D-92): список открыт; отмеченные — по порядку
     /// отметки, опции редактора — их сумма (preset_sum).
@@ -322,6 +329,15 @@ private:
     void toggle_preset(int i);
     /// Удалить сценарий редактора (Enter на плашке).
     void delete_edited();
+    /// Редактор этапов (D-97): правимый вариант — в этапы и обратно; выбрать,
+    /// добавить этап или вариант; щелчок в виде «Переход».
+    void commit_draft();
+    void load_draft();
+    void select_stage(int index);
+    void select_variant(int index);
+    void add_stage();
+    void add_variant();
+    void click_transition(Vec2 p);
     /// Щелчок по списку сценариев; щелчок мимо — пусто.
     std::optional<std::optional<RunPlan>> click_list(const ClickInput& click);
     /// Листать список меню на rows; строка index — на виду.
@@ -356,6 +372,7 @@ private:
     int draft_stage_ = 0;                       // правимый этап
     int draft_variant_ = 0;                     // и его вариант
     MeasureOptions draft_;                      // опции правимого варианта
+    bool editor_transition_ = false;            // вид «Переход» вместо опций
     std::string name_;
     const ReplayShelf* shelf_ = nullptr;  // реплеи сценариев (D-95)
     std::optional<int> run_scenario_;     // сценарий начатого замера

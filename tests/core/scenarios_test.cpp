@@ -211,5 +211,36 @@ TEST(Stages, CompositeSetsAndTitles) {
     EXPECT_EQ(empty.stages.front().variants.front().lives, 4);
 }
 
+TEST(Stages, StepConditionRows) {
+    Stage s;
+    step_stage(s, StageRow::Accuracy, -1);
+    EXPECT_EQ(s.pass_accuracy, 0);
+    step_stage(s, StageRow::Accuracy, 3);
+    EXPECT_EQ(s.pass_accuracy, 3 * kPassAccuracyStep);
+    step_stage(s, StageRow::Accuracy, 100);
+    EXPECT_EQ(s.pass_accuracy, kMaxPassAccuracy);
+    step_stage(s, StageRow::Reaction, -1);
+    EXPECT_EQ(s.pass_reaction_ms, 0) << "с нуля «−» — ничего";
+    step_stage(s, StageRow::Reaction, 1);
+    EXPECT_EQ(s.pass_reaction_ms, kDefaultPassReactionMs);
+    step_stage(s, StageRow::Reaction, 1);
+    EXPECT_EQ(s.pass_reaction_ms, kDefaultPassReactionMs + kPassReactionStepMs);
+    s.pass_reaction_ms = kMinPassReactionMs;
+    step_stage(s, StageRow::Reaction, -1);
+    EXPECT_EQ(s.pass_reaction_ms, 0) << "ниже меньшей — без условия";
+    s.pass_reaction_ms = kMaxPassReactionMs;
+    step_stage(s, StageRow::Reaction, 1);
+    EXPECT_EQ(s.pass_reaction_ms, kMaxPassReactionMs);
+    step_stage(s, StageRow::Attempts, -10);
+    EXPECT_EQ(s.attempts, kMinAttempts);
+    step_stage(s, StageRow::Attempts, 100);
+    EXPECT_EQ(s.attempts, kMaxAttempts);
+    Stage copy = s;
+    step_stage(copy, StageRow::Move, 1);
+    EXPECT_EQ(copy, s);
+    Stage checked = s;
+    EXPECT_EQ(reset_out_of_range(checked), 0) << "шаги — в границах файла";
+}
+
 }  // namespace
 }  // namespace aim::core

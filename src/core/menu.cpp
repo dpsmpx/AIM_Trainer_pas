@@ -238,12 +238,101 @@ void Menu::open_editor(std::optional<int> index) {
         draft_stages_ = {Stage{}};
         name_ = unique_name(profile_.scenarios, tr("Новый сценарий"));
     }
-    draft_ = draft_stages_.front().variants.front();
-    // Заготовка, равная сценарию, отмечена сразу (D-92).
+    draft_stage_ = 0;
+    draft_variant_ = 0;
+    editor_transition_ = false;
+    load_draft();
+    panel_ = Panel::Constructor;
+}
+
+void Menu::commit_draft() {
+    draft_stages_.at(static_cast<std::size_t>(draft_stage_))
+        .variants.at(static_cast<std::size_t>(draft_variant_)) = draft_;
+}
+
+void Menu::load_draft() {
+    draft_ = draft_stages_.at(static_cast<std::size_t>(draft_stage_))
+                 .variants.at(static_cast<std::size_t>(draft_variant_));
+    // Заготовка, равная варианту, отмечена сразу (D-92).
     presets_open_ = false;
     preset_marks_.clear();
     if (const std::optional<int> same = preset_index(draft_)) preset_marks_.push_back(*same);
-    panel_ = Panel::Constructor;
+}
+
+void Menu::select_stage(int index) {
+    commit_draft();
+    draft_stage_ = std::clamp(index, 0, static_cast<int>(draft_stages_.size()) - 1);
+    draft_variant_ = 0;
+    load_draft();
+}
+
+void Menu::select_variant(int index) {
+    commit_draft();
+    const auto& variants = draft_stages_.at(static_cast<std::size_t>(draft_stage_)).variants;
+    draft_variant_ = std::clamp(index, 0, static_cast<int>(variants.size()) - 1);
+    load_draft();
+}
+
+void Menu::add_stage() {
+    if (static_cast<int>(draft_stages_.size()) >= kMaxStages) return;
+    commit_draft();
+    // Новый этап — правимый вариант без условия: от него и править.
+    draft_stages_.insert(draft_stages_.begin() + draft_stage_ + 1, stage_of(draft_));
+    draft_stage_ += 1;
+    draft_variant_ = 0;
+    load_draft();
+}
+
+void Menu::add_variant() {
+    commit_draft();
+    std::vector<MeasureOptions>& variants =
+        draft_stages_.at(static_cast<std::size_t>(draft_stage_)).variants;
+    if (static_cast<int>(variants.size()) >= kMaxVariants) return;
+    variants.push_back(draft_);
+    draft_variant_ = static_cast<int>(variants.size()) - 1;
+    load_draft();
+}
+
+void Menu::click_transition(Vec2 p) {
+    commit_draft();
+    Stage& stage = draft_stages_.at(static_cast<std::size_t>(draft_stage_));
+    for (int r = 0; r < kStageRows; ++r) {
+        if (!constructor_row(r).contains(p)) continue;
+        const auto row = static_cast<StageRow>(r);
+        const int step = constructor_minus(r).contains(p)  ? -1
+                         : constructor_plus(r).contains(p) ? 1
+                                                           : 0;
+        switch (row) {
+            case StageRow::Accuracy:
+            case StageRow::Reaction:
+            case StageRow::Attempts:
+                if (step != 0) step_stage(stage, row, step);
+                return;
+            case StageRow::Move: {
+                // «◀»/«▶» — этап на место раньше или позже.
+                const int to = draft_stage_ + step;
+                if (step == 0 || to < 0 || to >= static_cast<int>(draft_stages_.size())) return;
+                std::swap(draft_stages_.at(static_cast<std::size_t>(draft_stage_)),
+                          draft_stages_.at(static_cast<std::size_t>(to)));
+                draft_stage_ = to;
+                return;
+            }
+            case StageRow::DeleteStage:
+                if (draft_stages_.size() < 2) return;
+                draft_stages_.erase(draft_stages_.begin() + draft_stage_);
+                draft_stage_ = std::min(draft_stage_, static_cast<int>(draft_stages_.size()) - 1);
+                draft_variant_ = 0;
+                load_draft();
+                return;
+            case StageRow::DeleteVariant:
+                if (stage.variants.size() < 2) return;
+                stage.variants.erase(stage.variants.begin() + draft_variant_);
+                draft_variant_ =
+                    std::min(draft_variant_, static_cast<int>(stage.variants.size()) - 1);
+                load_draft();
+                return;
+        }
+    }
 }
 
 void Menu::toggle_preset(int i) {
@@ -534,11 +623,45 @@ std::optional<RunPlan> Menu::click_constructor(Vec2 p) {
         return std::nullopt;
     }
     if (constructor_presets().contains(p)) {
+        // Заготовки — к опциям варианта: и вид — опции.
         presets_open_ = true;
+        editor_transition_ = false;
+        return std::nullopt;
+    }
+    // Этапы (D-97): вид, вкладки этапов и вариантов, «+».
+    for (int tab = 0; tab < 2; ++tab) {
+        if (editor_view_tab(tab).contains(p)) {
+            editor_transition_ = tab == 1;
+            return std::nullopt;
+        }
+    }
+    const auto stages = static_cast<int>(draft_stages_.size());
+    for (int i = 0; i <= std::min(stages, kMaxStages - 1); ++i) {
+        if (!editor_stage_tab(i).contains(p)) continue;
+        if (i == stages)
+            add_stage();
+        else
+            select_stage(i);
+        return std::nullopt;
+    }
+    const auto variants =
+        static_cast<int>(draft_stages_.at(static_cast<std::size_t>(draft_stage_)).variants.size());
+    for (int i = 0; i <= std::min(variants, kMaxVariants - 1); ++i) {
+        if (!editor_variant_tab(i).contains(p)) continue;
+        if (i == variants)
+            add_variant();
+        else
+            select_variant(i);
+        return std::nullopt;
+    }
+    if (editor_transition_ && constructor_row(0).y1 <= p.y &&
+        p.y < constructor_row(kStageRows).y1) {
+        click_transition(p);
         return std::nullopt;
     }
     // Строки — только те, что относятся к замеру (shown_rows).
-    const std::vector<OptionRow> rows = shown_rows(o);
+    const std::vector<OptionRow> rows =
+        editor_transition_ ? std::vector<OptionRow>{} : shown_rows(o);
     for (int r = 0; r < static_cast<int>(rows.size()); ++r) {
         const OptionRow row = rows.at(static_cast<std::size_t>(r));
         if (!constructor_row(r).contains(p)) continue;

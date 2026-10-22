@@ -549,6 +549,117 @@ void render_presets_list(Canvas& c, const core::Theme& th, const core::Menu& men
 }  // namespace
 
 // Строки — только те, что относятся к замеру (shown_rows).
+namespace {
+
+/// Вкладки редактора этапов (D-97): вид «Опции | Переход», этапы и
+/// варианты с «+»; правимые — ярче, этап с условием — с меткой «✓».
+void render_stage_tabs(Canvas& c, const core::Theme& th, const core::Menu& menu) {
+    for (int tab = 0; tab < 2; ++tab) {
+        const Rect r = core::editor_view_tab(tab);
+        const bool on = menu.editor_transition() == (tab == 1);
+        c.fill_round_rect(r, 8, 8, on ? th.control : th.row);
+        c.text_centered(r, core::tr(tab == 0 ? "Опции" : "Переход"), kText,
+                        on ? th.text : th.text_dim);
+    }
+    const std::vector<core::Stage>& stages = menu.editor_stages();
+    const auto label = [&](const Rect& r, std::string_view text) {
+        c.text(r.x1, r.y1 + (r.y2 - r.y1 - c.line_height(kText)) / 2, core::tr(text), kText,
+               th.label);
+    };
+    const auto tab = [&](const Rect& r, const std::string& text, bool on, bool marked) {
+        c.fill_round_rect(r, 6, 6, on ? th.accent : th.row);
+        c.text_centered(r, text, kTextBold, on ? th.background : th.text);
+        if (marked) c.fill_rect(r.x1 + 6, r.y2 - 4, r.x2 - 6, r.y2 - 2, th.good);
+    };
+    label(core::editor_stage_label(), "Этап:");
+    const auto count = static_cast<int>(stages.size());
+    for (int i = 0; i < count; ++i)
+        tab(core::editor_stage_tab(i), std::to_string(i + 1), i == menu.draft_stage(),
+            core::has_condition(stages.at(static_cast<std::size_t>(i))));
+    if (count < core::kMaxStages) tab(core::editor_stage_tab(count), "+", false, false);
+    label(core::editor_variant_label(), "Вариант:");
+    const auto variants =
+        static_cast<int>(stages.at(static_cast<std::size_t>(menu.draft_stage())).variants.size());
+    for (int i = 0; i < variants; ++i)
+        tab(core::editor_variant_tab(i), std::to_string(i + 1), i == menu.draft_variant(), false);
+    if (variants < core::kMaxVariants) tab(core::editor_variant_tab(variants), "+", false, false);
+}
+
+/// Вид «Переход» (D-97): условие перехода этапа, попытки, сдвиг этапа,
+/// удаление этапа и варианта.
+void render_transition(Canvas& c, const core::Theme& th, const core::Menu& menu) {
+    const core::Stage& stage =
+        menu.editor_stages().at(static_cast<std::size_t>(menu.draft_stage()));
+    const bool accuracy = std::ranges::any_of(stage.variants, core::accuracy_applies);
+    const bool condition = core::has_condition(stage);
+    const auto stages = static_cast<int>(menu.editor_stages().size());
+    for (int r = 0; r < core::kStageRows; ++r) {
+        const auto row = static_cast<core::StageRow>(r);
+        const Rect box = core::constructor_row(r);
+        const int row_y = box.y1 + (box.y2 - box.y1 - c.line_height(kText)) / 2;
+        std::string text;
+        std::string value;
+        bool active = true;
+        bool steps = true;
+        switch (row) {
+            case core::StageRow::Accuracy:
+                text = core::tr("Точность не ниже");
+                value = stage.pass_accuracy > 0 ? core::trf("{} %", stage.pass_accuracy)
+                                                : std::string(core::tr("нет"));
+                active = accuracy;
+                break;
+            case core::StageRow::Reaction:
+                text = core::tr("Медиана реакции не выше");
+                value = stage.pass_reaction_ms > 0 ? core::trf("{} мс", stage.pass_reaction_ms)
+                                                   : std::string(core::tr("нет"));
+                break;
+            case core::StageRow::Attempts:
+                text = core::tr("Попыток, если условие не выполнено");
+                value = std::to_string(stage.attempts);
+                active = condition;
+                break;
+            case core::StageRow::Move:
+                text = core::trf("Этап {} из {}: сдвинуть", menu.draft_stage() + 1, stages);
+                value = "◀ ▶";
+                active = stages > 1;
+                break;
+            case core::StageRow::DeleteStage:
+                text = core::trf("Удалить этап {}", menu.draft_stage() + 1);
+                active = stages > 1;
+                steps = false;
+                break;
+            case core::StageRow::DeleteVariant:
+                text = core::trf("Удалить вариант {}", menu.draft_variant() + 1);
+                active = stage.variants.size() > 1;
+                steps = false;
+                break;
+        }
+        c.fill_round_rect(box, 8, 8, th.row);
+        c.text(box.x1 + 12, row_y, text, kText, active ? th.text : th.text_dim);
+        if (!steps) continue;
+        const Rect minus = core::constructor_minus(r);
+        const Rect plus = core::constructor_plus(r);
+        if (row == core::StageRow::Move) {
+            for (const auto& [b, mark] : {std::pair{minus, "◀"}, std::pair{plus, "▶"}}) {
+                c.fill_round_rect(b, 6, 6, active ? th.control : th.row);
+                c.text_centered(b, mark, kText, active ? th.text : th.text_dim);
+            }
+            continue;
+        }
+        steppers(c, th, minus, plus);
+        c.text_centered(minus.x2, box.y1, plus.x1, box.y2, value, kText,
+                        active ? th.text : th.text_dim);
+    }
+    // Что делает переход — под строками.
+    const Rect last = core::constructor_row(core::kStageRows - 1);
+    c.text_centered(last.x1, last.y2 + 8, last.x2, last.y2 + 30,
+                    core::tr(condition ? "Условие не выполнено — этап ещё раз, пока есть попытки"
+                                       : "Без условия — следующий этап после любого итога"),
+                    kText, th.text_dim);
+}
+
+}  // namespace
+
 void render_editor(Canvas& c, const core::Theme& th, const core::Menu& menu) {
     const Rect p = core::constructor_panel();
     panel_back(c, th, p);
@@ -567,7 +678,10 @@ void render_editor(Canvas& c, const core::Theme& th, const core::Menu& menu) {
 
     const core::MeasureOptions& o = menu.draft();
     render_presets_line(c, th, menu);
-    const std::vector<core::OptionRow> rows = core::shown_rows(o);
+    render_stage_tabs(c, th, menu);
+    if (menu.editor_transition()) render_transition(c, th, menu);
+    const std::vector<core::OptionRow> rows =
+        menu.editor_transition() ? std::vector<core::OptionRow>{} : core::shown_rows(o);
     for (int r = 0; r < static_cast<int>(rows.size()); ++r) {
         const core::OptionRow row = rows.at(static_cast<std::size_t>(r));
         const Rect box = core::constructor_row(r);

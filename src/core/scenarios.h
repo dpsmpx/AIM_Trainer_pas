@@ -5,6 +5,7 @@
 // core/profile_file.h); рекорды и реплеи — по параметрам (D-38, D-39), имя
 // — только подпись.
 
+#include <cstdint>
 #include <optional>
 #include <span>
 #include <string>
@@ -48,6 +49,8 @@ inline constexpr int kPassAccuracyStep = 5;
 inline constexpr int kMinPassReactionMs = 100;
 inline constexpr int kMaxPassReactionMs = 1000;
 inline constexpr int kPassReactionStepMs = 10;
+/// Медиана, с которой условие включается «+» в редакторе.
+inline constexpr int kDefaultPassReactionMs = 300;
 
 /// Этап: варианты опций замера — один из них случайно при каждом начале,
 /// и условие перехода: не выполнено — повтор, пока есть попытки.
@@ -74,6 +77,24 @@ Stage normalized_stage(const Stage& stage);
 int reset_out_of_range(Stage& stage);
 /// Этап с одним вариантом options, без условия.
 Stage stage_of(const MeasureOptions& options);
+
+/// Строки вида «Переход» в редакторе этапов (D-97): условие и попытки —
+/// «−»/«+», сдвиг этапа — «◀»/«▶», удаление этапа и варианта — щелчок.
+enum class StageRow : std::uint8_t {
+    Accuracy,
+    Reaction,
+    Attempts,
+    Move,
+    DeleteStage,
+    DeleteVariant
+};
+inline constexpr int kStageRows = 6;
+/// Шаг строки row этапа stage на delta ступеней: точность 0 (без условия)…
+/// 100 % шагом kPassAccuracyStep; медиана — 0, затем kMinPassReactionMs…
+/// kMaxPassReactionMs шагом kPassReactionStepMs, «+» с 0 —
+/// kDefaultPassReactionMs, «−» с меньшей — 0; попытки
+/// kMinAttempts…kMaxAttempts. Прочие строки не шагают.
+void step_stage(Stage& stage, StageRow row, int delta);
 /// Составной сценарий: больше одного этапа или варианта либо условие —
 /// ход этапов и итог сценария; иначе — простой: замер, как прежде (D-97).
 bool composite(std::span<const Stage> stages);

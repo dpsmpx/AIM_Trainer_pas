@@ -74,6 +74,31 @@ Stage stage_of(const MeasureOptions& options) {
     return s;
 }
 
+void step_stage(Stage& stage, StageRow row, int delta) {
+    switch (row) {
+        case StageRow::Accuracy:
+            stage.pass_accuracy =
+                std::clamp(stage.pass_accuracy + delta * kPassAccuracyStep, 0, kMaxPassAccuracy);
+            return;
+        case StageRow::Reaction: {
+            int& ms = stage.pass_reaction_ms;
+            if (ms == 0) {
+                if (delta > 0) ms = kDefaultPassReactionMs;
+                return;
+            }
+            const int next = ms + delta * kPassReactionStepMs;
+            ms = next < kMinPassReactionMs ? 0 : std::min(next, kMaxPassReactionMs);
+            return;
+        }
+        case StageRow::Attempts:
+            stage.attempts = std::clamp(stage.attempts + delta, kMinAttempts, kMaxAttempts);
+            return;
+        case StageRow::Move:
+        case StageRow::DeleteStage:
+        case StageRow::DeleteVariant: return;
+    }
+}
+
 bool composite(std::span<const Stage> stages) {
     return stages.size() > 1 || std::ranges::any_of(stages, [](const Stage& s) {
                return s.variants.size() > 1 || has_condition(s);
