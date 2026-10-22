@@ -11,6 +11,7 @@
 #include "core/lang.h"
 #include "core/profile_file.h"
 #include "core/records.h"
+#include "core/scenario_file.h"
 
 namespace aim::core {
 
@@ -230,12 +231,13 @@ void Menu::open_editor(std::optional<int> index) {
     delete_asked_ = false;
     if (index) {
         const Scenario& s = profile_.scenarios.at(static_cast<std::size_t>(*index));
-        draft_ = s.options;
+        draft_stages_ = s.stages;
         name_ = scenario_title(s);
     } else {
-        draft_ = MeasureOptions{};
+        draft_stages_ = {Stage{}};
         name_ = unique_name(profile_.scenarios, tr("Новый сценарий"));
     }
+    draft_ = draft_stages_.front().variants.front();
     // Заготовка, равная сценарию, отмечена сразу (D-92).
     presets_open_ = false;
     preset_marks_.clear();
@@ -255,6 +257,13 @@ void Menu::toggle_preset(int i) {
     if (const std::optional<MeasureOptions> sum = preset_sum(preset_marks_)) draft_ = *sum;
 }
 
+std::vector<Stage> Menu::draft_stages() const {
+    std::vector<Stage> stages = draft_stages_;
+    stages.at(static_cast<std::size_t>(draft_stage_))
+        .variants.at(static_cast<std::size_t>(draft_variant_)) = draft_;
+    return stages;
+}
+
 bool Menu::can_save(bool as_new) const {
     if (clean_name(name_).empty()) return false;
     const bool adds = as_new || !editing_;
@@ -270,14 +279,18 @@ void Menu::save_draft(bool as_new) {
         // Имя не правилось — прежнее: имя встроенного остаётся на языке
         // интерфейса.
         if (name != scenario_title(s)) s.name = unique_name(list, name, *editing_);
-        const MeasureOptions old = s.options;
-        s.options = draft_;
-        // Параметры сменились — реплей рекорда прежних не его (D-95).
-        if (options_key(old) != options_key(draft_))
-            requests_.emplace_back(ScenarioChanged{.scenario = s.id, .old = old});
+        const std::vector<MeasureOptions> old = scenario_sets(s);
+        s.stages = draft_stages();
+        // Наборов, которых сценарий больше не играет, реплей рекорда — не
+        // его (D-95, D-97).
+        std::vector<MeasureOptions> gone;
+        for (const MeasureOptions& o : old)
+            if (!plays_set(s, o)) gone.push_back(o);
+        if (!gone.empty())
+            requests_.emplace_back(ScenarioChanged{.scenario = s.id, .gone = std::move(gone)});
         selected_ = *editing_;
     } else {
-        list.push_back({.name = unique_name(list, name), .options = draft_, .builtin = {}});
+        list.push_back({.name = unique_name(list, name), .stages = draft_stages(), .builtin = {}});
         number_scenarios(list);
         selected_ = static_cast<int>(list.size()) - 1;
     }
@@ -545,7 +558,7 @@ std::optional<MeasureOptions> Menu::click_constructor(Vec2 p) {
         run_scenario_.reset();
         if (editing_) {
             const Scenario& s = profile_.scenarios.at(static_cast<std::size_t>(*editing_));
-            if (options_key(s.options) == options_key(draft_)) run_scenario_ = s.id;
+            if (scenario_key(s.stages) == scenario_key(draft_stages())) run_scenario_ = s.id;
         }
         return draft_;
     }
@@ -713,13 +726,13 @@ std::vector<std::size_t> Menu::page_runs() const {
     // «Избранные» — и прежних параметров сценария (D-95).
     if (page_favorites_) return favorite_runs(profile_.runs, page_replays());
     return combo_runs(profile_.runs,
-                      profile_.scenarios.at(static_cast<std::size_t>(page_)).options);
+                      main_options(profile_.scenarios.at(static_cast<std::size_t>(page_))));
 }
 
 void Menu::click_page(Vec2 p) {
     Scenario& sc = profile_.scenarios.at(static_cast<std::size_t>(page_));
     // «▶» — реплей рекорда сценария: есть ли он, знает программа (D-39).
-    const MeasureOptions& options = sc.options;
+    const MeasureOptions& options = main_options(sc);
     if (page_replay().contains(p)) {
         if (combo_stats(profile_.runs, options, profile_.settings.average_runs).best)
             requests_.emplace_back(PlayReplay{options});

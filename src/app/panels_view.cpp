@@ -709,7 +709,7 @@ void render_page(Canvas& c, const core::Theme& th, const core::Profile& profile,
     const Rect p = core::page_panel();
     const int scroll = menu.page_scroll();
     const core::Scenario& sc = profile.scenarios.at(static_cast<std::size_t>(menu.page_scenario()));
-    const core::MeasureOptions& o = sc.options;
+    const core::MeasureOptions& o = core::main_options(sc);
     panel_back(c, th, p);
     c.text_centered(p.x1 + 20, p.y1 + 10, p.x2 - 20, p.y1 + 44,
                     fit_text(c, core::scenario_title(sc), p.x2 - p.x1 - 40, kTitle), kTitle,

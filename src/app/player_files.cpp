@@ -242,7 +242,7 @@ void PlayerFiles::adopt_replays(const std::vector<core::Scenario>& scenarios,
     if (!storage_ || history_locked_) return;
     const platform::Storage legacy(storage_->path(core::kReplayFolder) + "/");
     for (const core::Scenario& s : scenarios) {
-        const std::string name = core::replay_file_name(number_, s.options);
+        const std::string name = core::replay_file_name(number_, core::main_options(s));
         if (!replays_.contains(name) || replays_of(s.id).record) continue;
         std::string error;
         const std::optional<platform::Storage> folder = scenario_storage(s.id, true, error);
@@ -272,8 +272,7 @@ bool PlayerFiles::save_run(const core::Replay& replay, const std::vector<core::S
         return false;
     }
     const core::MeasureOptions& options = replay.run.summary.options;
-    const std::string key = core::options_key(options);
-    const auto same = [&](const core::Scenario& s) { return core::options_key(s.options) == key; };
+    const auto same = [&](const core::Scenario& s) { return core::plays_set(s, options); };
     const auto played = std::ranges::find_if(
         scenarios, [&](const core::Scenario& s) { return scenario == s.id && same(s); });
     const std::string text = core::write_replay(replay, platform::kNewline);
@@ -320,9 +319,8 @@ bool PlayerFiles::save_run(const core::Replay& replay, const std::vector<core::S
 std::optional<core::Replay> PlayerFiles::load_record(const std::vector<core::Scenario>& scenarios,
                                                      const core::MeasureOptions& options,
                                                      std::string& error) const {
-    const std::string key = core::options_key(options);
     for (const core::Scenario& s : scenarios) {
-        if (core::options_key(s.options) != key || !replays_of(s.id).record) continue;
+        if (!core::plays_set(s, options) || !replays_of(s.id).record) continue;
         const std::optional<platform::Storage> folder = scenario_storage(s.id, false, error);
         const std::optional<std::string> text =
             folder ? folder->read(core::kRecordReplayName) : std::nullopt;
@@ -339,9 +337,8 @@ std::optional<core::Replay> PlayerFiles::load_record(const std::vector<core::Sce
 
 bool PlayerFiles::has_record(const std::vector<core::Scenario>& scenarios,
                              const core::MeasureOptions& options) const {
-    const std::string key = core::options_key(options);
     return has_replay(options) || std::ranges::any_of(scenarios, [&](const core::Scenario& s) {
-               return core::options_key(s.options) == key && replays_of(s.id).record;
+               return core::plays_set(s, options) && replays_of(s.id).record;
            });
 }
 
@@ -398,9 +395,8 @@ bool PlayerFiles::scenario_changed(const std::vector<core::Scenario>& scenarios,
     if (!replays_of(id).record) return true;
     const std::optional<platform::Storage> from = scenario_storage(id, false, error);
     if (!from || !storage_) return false;
-    const std::string key = core::options_key(old);
     const auto heir = std::ranges::find_if(scenarios, [&](const core::Scenario& s) {
-        return s.id != id && core::options_key(s.options) == key && !replays_of(s.id).record;
+        return s.id != id && core::plays_set(s, old) && !replays_of(s.id).record;
     });
     bool ok = false;
     if (heir != scenarios.end()) {

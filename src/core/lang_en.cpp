@@ -94,6 +94,7 @@ constexpr auto kEnglish = std::to_array<Translation>({
     {"Свой сценарий", "Custom scenario"},
     {"Новый сценарий", "New scenario"},
     {"Свои опции: {}.", "Your options: {}."},
+    {"Этапов: {}. {}.", "Stages: {}. {}."},
     {"Свой сценарий: имя и любые опции замера. Щелчок — редактор.",
      "Your own scenario: any name and run options. Click to open the editor."},
     {"Пока нет замеров этого сценария", "No runs of this scenario yet"},

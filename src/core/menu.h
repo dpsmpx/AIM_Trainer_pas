@@ -107,11 +107,11 @@ struct KeepReplays {
     int scenario = 0;
     int keep = kDefaultReplayKeep;
 };
-/// Параметры сценария id сменились с old («Сохранить», D-95): реплей
-/// рекорда прежних параметров — другому сценарию или в replays/.
+/// Сценарий id больше не играет наборы gone («Сохранить», D-95, D-97):
+/// их реплеи рекорда — другому сценарию или в replays/.
 struct ScenarioChanged {
     int scenario = 0;
-    MeasureOptions old;
+    std::vector<MeasureOptions> gone;
 };
 /// Сценарий id удалён — с каталогом реплеев (D-87).
 struct ScenarioDeleted {
@@ -215,8 +215,11 @@ public:
     [[nodiscard]] int list_scroll() const { return list_scroll_; }
     /// Редактор сценария: какой правится — номер в списке; новый — пусто.
     [[nodiscard]] std::optional<int> editing() const { return editing_; }
-    /// Опции и имя в редакторе — до записи.
+    /// Опции и имя в редакторе — до записи: опции — правимого варианта
+    /// этапа (D-97).
     [[nodiscard]] const MeasureOptions& draft() const { return draft_; }
+    /// Этапы редактора с правками правимого варианта.
+    [[nodiscard]] std::vector<Stage> draft_stages() const;
     [[nodiscard]] const std::string& draft_name() const { return name_; }
     /// Заготовки редактора (D-92): список открыт; отмеченные — по порядку
     /// отметки, опции редактора — их сумма (preset_sum).
@@ -344,7 +347,10 @@ private:
     std::optional<int> hovered_;
     int list_scroll_ = 0;
     std::optional<int> editing_;
-    MeasureOptions draft_;
+    std::vector<Stage> draft_stages_{Stage{}};  // этапы редактора (D-97)
+    int draft_stage_ = 0;                       // правимый этап
+    int draft_variant_ = 0;                     // и его вариант
+    MeasureOptions draft_;                      // опции правимого варианта
     std::string name_;
     const ReplayShelf* shelf_ = nullptr;  // реплеи сценариев (D-95)
     std::optional<int> run_scenario_;     // сценарий начатого замера

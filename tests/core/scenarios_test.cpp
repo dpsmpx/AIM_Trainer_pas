@@ -27,7 +27,7 @@ TEST(Scenarios, BuiltinsArePresetsInOrderWithSettings) {
         const Scenario& s = list.at(static_cast<std::size_t>(i));
         EXPECT_EQ(s.builtin, i);
         EXPECT_EQ(s.name, kPresets.at(static_cast<std::size_t>(i)).name);
-        EXPECT_EQ(s.options, preset_options(i, {.lives = 7, .ending = Ending::Time}));
+        EXPECT_EQ(main_options(s), preset_options(i, {.lives = 7, .ending = Ending::Time}));
     }
 }
 
@@ -35,29 +35,28 @@ TEST(Scenarios, RestoreAddsOnlyMissingToTheEnd) {
     std::vector<Scenario> list = builtin_scenarios();
     list.erase(list.begin() + 2);
     list.erase(list.begin());
-    list.front().options.target_size = 22;  // «Классика» изменена
-    list.push_back({.name = "Мой", .options = {}, .builtin = {}});
+    main_options(list.front()).target_size = 22;  // «Классика» изменена
+    list.push_back({.name = "Мой", .builtin = {}});
     EXPECT_EQ(missing_builtins(list), 2);
     EXPECT_EQ(restore_builtins(list), 2);
     EXPECT_EQ(missing_builtins(list), 0);
     ASSERT_EQ(list.size(), builtin_scenarios().size() + 1);
-    EXPECT_EQ(list.front().options.target_size, 22) << "изменённый — как есть";
+    EXPECT_EQ(main_options(list.front()).target_size, 22) << "изменённый — как есть";
     EXPECT_EQ(unnumbered(list[list.size() - 2]), builtin_scenario(0));
     EXPECT_EQ(unnumbered(list.back()), builtin_scenario(2));
     EXPECT_EQ(restore_builtins(list), 0);
 }
 
 TEST(Scenarios, RestoreKeepsListWithinLimit) {
-    std::vector<Scenario> list(kMaxScenarios - 1,
-                               Scenario{.name = "x", .options = {}, .builtin = {}});
+    std::vector<Scenario> list(kMaxScenarios - 1, Scenario{.name = "x", .builtin = {}});
     EXPECT_EQ(restore_builtins(list), 1);
     EXPECT_EQ(static_cast<int>(list.size()), kMaxScenarios);
 }
 
 TEST(Scenarios, TitleTranslatesDefaultNamesOnly) {
     const Scenario classic = builtin_scenario(1);
-    const Scenario custom{.name = std::string(kCustomScenarioName), .options = {}, .builtin = {}};
-    const Scenario own{.name = "Моя разминка", .options = {}, .builtin = {}};
+    const Scenario custom{.name = std::string(kCustomScenarioName), .builtin = {}};
+    const Scenario own{.name = "Моя разминка", .builtin = {}};
     EXPECT_EQ(scenario_title(classic), "Классика");
     set_lang(Lang::En);
     EXPECT_EQ(scenario_title(classic), "Classic");
@@ -69,9 +68,9 @@ TEST(Scenarios, TitleTranslatesDefaultNamesOnly) {
 TEST(Scenarios, DescriptionOfEditedBuiltinShowsOptions) {
     Scenario s = builtin_scenario(1);
     EXPECT_EQ(scenario_description(s), kPresets[1].description);
-    s.options.target_size = 30;
+    main_options(s).target_size = 30;
     EXPECT_EQ(scenario_description(s), kPresets[1].description) << "тот же вид — описание набора";
-    s.options.moving = true;
+    main_options(s).moving = true;
     EXPECT_TRUE(scenario_description(s).starts_with("Свои опции: "));
 }
 
@@ -83,7 +82,7 @@ TEST(Scenarios, RunTitleByParametersElseCustom) {
     MeasureOptions other = preset_options(1, {});
     other.target_size = 22;
     EXPECT_EQ(run_title(list, other), "Свой сценарий");
-    list.push_back({.name = "Мелкие", .options = other, .builtin = {}});
+    list.push_back({.name = "Мелкие", .stages = {stage_of(other)}, .builtin = {}});
     EXPECT_EQ(run_title(list, other), "Мелкие");
     // Параметры — как у ключа: опции, к замеру не относящиеся, не в счёт.
     MeasureOptions same = other;
@@ -106,7 +105,7 @@ TEST(Scenarios, NamesAreCleanedAndUnique) {
     std::vector<Scenario> list = builtin_scenarios();
     EXPECT_EQ(unique_name(list, "Новый"), "Новый");
     EXPECT_EQ(unique_name(list, "Классика"), "Классика 2");
-    list.push_back({.name = "Классика 2", .options = {}, .builtin = {}});
+    list.push_back({.name = "Классика 2", .builtin = {}});
     EXPECT_EQ(unique_name(list, "Классика"), "Классика 3");
     EXPECT_EQ(unique_name(list, "Классика 2", static_cast<int>(list.size()) - 1), "Классика 2")
         << "своё имя — не повтор";
@@ -175,6 +174,41 @@ TEST(Stages, ResetOutOfRange) {
     EXPECT_EQ(static_cast<int>(many.variants.size()), kMaxVariants);
     EXPECT_EQ(many.variants.front().lives, MeasureOptions{}.lives);
     EXPECT_EQ(many.pass_reaction_ms, 0);
+}
+
+TEST(Stages, CompositeSetsAndTitles) {
+    Scenario s = builtin_scenario(1);
+    EXPECT_FALSE(composite(s.stages)) << "встроенный — один этап, один вариант";
+    EXPECT_EQ(scenario_sets(s), std::vector<MeasureOptions>{main_options(s)});
+    s.stages.front().pass_reaction_ms = 400;
+    EXPECT_TRUE(composite(s.stages)) << "условие — уже составной";
+    s.stages.front().pass_reaction_ms = 0;
+
+    // Второй этап: «Реакция на цвет» или та же «Классика» — набор не повторяется.
+    Stage second = stage_of(preset_options(0, {}));
+    second.variants.push_back(main_options(s));
+    s.stages.push_back(second);
+    EXPECT_TRUE(composite(s.stages));
+    const std::vector<MeasureOptions> sets = scenario_sets(s);
+    ASSERT_EQ(sets.size(), 2U);
+    EXPECT_EQ(sets[0], main_options(s));
+    EXPECT_EQ(sets[1], preset_options(0, {}));
+    EXPECT_TRUE(plays_set(s, preset_options(0, {})));
+    EXPECT_FALSE(plays_set(s, preset_options(2, {})));
+    EXPECT_EQ(scenario_description(s), "Этапов: 2. Классика → Реакция на цвет / Классика.");
+
+    // Имя замера — сценарий, который играет набор любым вариантом.
+    std::vector<Scenario> list{builtin_scenario(2), s};
+    list[1].name = "Разминка";
+    list[1].builtin.reset();
+    EXPECT_EQ(run_title(list, preset_options(0, {})), "Разминка");
+    EXPECT_EQ(run_title(list, preset_options(3, {})), "Свой сценарий");
+
+    // Главный набор — и для правки, пустой сценарий получает этап.
+    Scenario empty{.name = "x", .stages = {}, .builtin = {}};
+    main_options(empty).lives = 4;
+    ASSERT_EQ(empty.stages.size(), 1U);
+    EXPECT_EQ(empty.stages.front().variants.front().lives, 4);
 }
 
 }  // namespace

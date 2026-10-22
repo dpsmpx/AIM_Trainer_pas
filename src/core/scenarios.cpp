@@ -68,10 +68,56 @@ int reset_out_of_range(Stage& stage) {
     return reset;
 }
 
+Stage stage_of(const MeasureOptions& options) {
+    Stage s;
+    s.variants.front() = options;
+    return s;
+}
+
+bool composite(std::span<const Stage> stages) {
+    return stages.size() > 1 || std::ranges::any_of(stages, [](const Stage& s) {
+               return s.variants.size() > 1 || has_condition(s);
+           });
+}
+
+const MeasureOptions& main_options(const Scenario& s) {
+    static const MeasureOptions kNone;
+    if (s.stages.empty() || s.stages.front().variants.empty()) return kNone;
+    return s.stages.front().variants.front();
+}
+
+MeasureOptions& main_options(Scenario& s) {
+    if (s.stages.empty()) s.stages.emplace_back();
+    if (s.stages.front().variants.empty()) s.stages.front().variants.emplace_back();
+    return s.stages.front().variants.front();
+}
+
+std::vector<MeasureOptions> scenario_sets(const Scenario& s) {
+    std::vector<MeasureOptions> sets;
+    std::vector<std::string> keys;
+    for (const Stage& stage : s.stages) {
+        for (const MeasureOptions& v : stage.variants) {
+            std::string key = options_key(v);
+            if (std::ranges::find(keys, key) != keys.end()) continue;
+            keys.push_back(std::move(key));
+            sets.push_back(v);
+        }
+    }
+    return sets;
+}
+
+bool plays_set(const Scenario& s, const MeasureOptions& options) {
+    const std::string key = options_key(options);
+    return std::ranges::any_of(s.stages, [&](const Stage& stage) {
+        return std::ranges::any_of(stage.variants,
+                                   [&](const MeasureOptions& v) { return options_key(v) == key; });
+    });
+}
+
 Scenario builtin_scenario(int index, const PresetSettings& settings) {
     const int i = std::clamp(index, 0, kPresetCount - 1);
     return {.name = std::string(kPresets.at(static_cast<std::size_t>(i)).name),
-            .options = preset_options(i, settings),
+            .stages = {stage_of(preset_options(i, settings))},
             .builtin = i};
 }
 
@@ -126,15 +172,31 @@ std::string scenario_title(const Scenario& s) {
 }
 
 std::string scenario_description(const Scenario& s) {
-    if (s.builtin && preset_index(s.options) == s.builtin)
+    if (composite(s.stages)) {
+        // Этапы по видам: «Классика → Реакция на цвет / Выглядывание».
+        std::string chain;
+        for (const Stage& stage : s.stages) {
+            if (!chain.empty()) chain += " → ";
+            std::vector<int> kinds;
+            for (const MeasureOptions& v : stage.variants) {
+                const int kind = preset_like(v);
+                if (std::ranges::find(kinds, kind) != kinds.end()) continue;
+                if (!kinds.empty()) chain += " / ";
+                chain += tr(kPresets.at(static_cast<std::size_t>(kind)).name);
+                kinds.push_back(kind);
+            }
+        }
+        return trf("Этапов: {}. {}.", s.stages.size(), chain);
+    }
+    const MeasureOptions& o = main_options(s);
+    if (s.builtin && preset_index(o) == s.builtin)
         return std::string(tr(kPresets.at(static_cast<std::size_t>(*s.builtin)).description));
-    return trf("Свои опции: {}.", describe_short(s.options));
+    return trf("Свои опции: {}.", describe_short(o));
 }
 
 std::string run_title(const std::vector<Scenario>& list, const MeasureOptions& options) {
-    const std::string key = options_key(options);
     for (const Scenario& s : list)
-        if (options_key(s.options) == key) return scenario_title(s);
+        if (plays_set(s, options)) return scenario_title(s);
     return std::string(tr(kCustomScenarioName));
 }
 

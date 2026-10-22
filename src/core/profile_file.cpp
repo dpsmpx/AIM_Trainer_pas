@@ -96,7 +96,7 @@ std::string write_profile(const Profile& p, std::string_view newline) {
         // Номер — каталог реплеев сценария, последних — сколько хранить (D-87).
         if (sc.id > 0) line(std::format("{}.id={}", prefix, sc.id));
         line(std::format("{}.keep={}", prefix, sc.keep));
-        write_option_lines(out, prefix, sc.options, newline);
+        write_option_lines(out, prefix, main_options(sc), newline);
     }
     for (std::size_t i = 0; i < kAchievements.size(); ++i)
         line(std::format("achievement.{}={}", kAchievements.at(i).key,
@@ -220,7 +220,7 @@ bool apply(std::string_view key, std::string_view value, Profile& p, Reading& r)
             sc.keep = *keep;
             return true;
         }
-        return apply_option(field, value, sc.options).value_or(true);
+        return apply_option(field, value, sc.stages.front().variants.front()).value_or(true);
     }
     // Ключи прежних профилей: общие настройки наборов и «Свой набор» —
     // переходят в список (D-65).
@@ -258,7 +258,8 @@ void build_list(Reading& r, int count, Profile& p, std::vector<std::string>& res
             continue;
         }
         Scenario sc = std::move(it->second);
-        if (reset_out_of_range(sc.options) > 0) reset.push_back(std::format("scenario.{}", n));
+        if (reset_out_of_range(sc.stages.front()) > 0)
+            reset.push_back(std::format("scenario.{}", n));
         if (sc.name.empty()) {
             sc.name = sc.builtin
                           ? std::string(kPresets.at(static_cast<std::size_t>(*sc.builtin)).name)
@@ -295,11 +296,12 @@ void migrate_list(Reading& r, Profile& p, std::vector<std::string>& reset) {
     p.scenarios = builtin_scenarios(r.old_settings);
     const std::string custom_key = options_key(r.old_custom);
     const auto same = std::ranges::find_if(
-        p.scenarios, [&](const Scenario& s) { return options_key(s.options) == custom_key; });
+        p.scenarios, [&](const Scenario& s) { return options_key(main_options(s)) == custom_key; });
     const auto custom_at = static_cast<int>(same - p.scenarios.begin());
     if (same == p.scenarios.end())
-        p.scenarios.push_back(
-            {.name = std::string(kCustomScenarioName), .options = r.old_custom, .builtin = {}});
+        p.scenarios.push_back({.name = std::string(kCustomScenarioName),
+                               .stages = {stage_of(r.old_custom)},
+                               .builtin = {}});
     const int item = r.old_item.value_or(Profile{}.selected);
     p.selected = item == kPresetCount ? custom_at : item;
 }

@@ -6,6 +6,7 @@
 // — только подпись.
 
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -71,12 +72,19 @@ Stage normalized_stage(const Stage& stage);
 /// умолчанию), опции вариантов, условие и попытки — в границах, вне —
 /// по умолчанию. Возвращает, сколько сброшено.
 int reset_out_of_range(Stage& stage);
+/// Этап с одним вариантом options, без условия.
+Stage stage_of(const MeasureOptions& options);
+/// Составной сценарий: больше одного этапа или варианта либо условие —
+/// ход этапов и итог сценария; иначе — простой: замер, как прежде (D-97).
+bool composite(std::span<const Stage> stages);
 
 struct Scenario {
     /// Имя, как ввёл игрок; у встроенного, пока его не переименовали, —
     /// имя набора kPresets (показывается на языке интерфейса).
     std::string name;
-    MeasureOptions options;
+    /// Этапы по порядку (D-97), хотя бы один; нынешний сценарий — один этап
+    /// с одним вариантом без условия.
+    std::vector<Stage> stages{Stage{}};
     /// Встроенный: номер в kPresets — по нему «Вернуть встроенные» знает,
     /// каких нет. Правка опций и имени его не снимает.
     std::optional<int> builtin;
@@ -88,6 +96,16 @@ struct Scenario {
 
     friend bool operator==(const Scenario&, const Scenario&) = default;
 };
+
+/// Главный набор сценария — первый вариант первого этапа: превью, цвет
+/// строки, описание и страница простого сценария.
+const MeasureOptions& main_options(const Scenario& s);
+MeasureOptions& main_options(Scenario& s);
+/// Наборы параметров сценария — варианты всех этапов по порядку, без
+/// повторов по ключу набора (страница, реплеи рекорда, D-95, D-97).
+std::vector<MeasureOptions> scenario_sets(const Scenario& s);
+/// Сценарий играет набор options: он — вариант одного из этапов.
+bool plays_set(const Scenario& s, const MeasureOptions& options);
 
 /// Встроенный сценарий index: опции набора с общими настройками settings —
 /// по умолчанию или прежнего профиля (D-65: они переходят во встроенные).
@@ -109,10 +127,11 @@ int missing_builtins(const std::vector<Scenario>& list);
 /// языке интерфейса (в файле — по-русски), иначе — как ввёл игрок.
 std::string scenario_title(const Scenario& s);
 /// Описание сценария под плашкой: у встроенного того же вида, что его
-/// набор, — описание набора, иначе — опции.
+/// набор, — описание набора; у составного — этапы по видам; иначе —
+/// опции.
 std::string scenario_description(const Scenario& s);
 /// Имя замера с опциями options в рекордах, истории и итоге: сценарий
-/// списка с теми же параметрами (options_key); нет такого —
+/// списка, который играет этот набор (plays_set); нет такого —
 /// kCustomScenarioName.
 std::string run_title(const std::vector<Scenario>& list, const MeasureOptions& options);
 

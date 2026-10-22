@@ -98,7 +98,8 @@ TEST_F(PlayerFilesTest, OutOfRangeValueIsResetAndWritten) {
     const core::Profile read = f.load(messages_);
     EXPECT_EQ(messages_.size(), 1U);
     EXPECT_EQ(read.selected, 3);
-    EXPECT_EQ(read.scenarios.at(1).options.lives, core::Profile{}.scenarios.at(1).options.lives);
+    EXPECT_EQ(core::main_options(read.scenarios.at(1)).lives,
+              core::main_options(core::Profile{}.scenarios.at(1)).lives);
     EXPECT_EQ(disk_.read("profile1.ini"), core::write_profile(read, platform::kNewline));
 }
 
@@ -166,12 +167,12 @@ TEST_F(PlayerFilesTest, ChangeFolderCopiesFilesAndIsRemembered) {
     {
         PlayerFiles f = files();
         core::Profile p = f.load(messages_);
-        p.scenarios.at(1).options.lives = 27;
+        core::main_options(p.scenarios.at(1)).lives = 27;
         ASSERT_TRUE(f.save(p, error_)) << error_;
         ASSERT_TRUE(f.log_run({}, error_)) << error_;
         const std::optional<core::Profile> moved = f.change_folder(other, kWhen, messages_);
         ASSERT_TRUE(moved.has_value());
-        EXPECT_EQ(moved.value_or(core::Profile{}).scenarios.at(1).options.lives, 27);
+        EXPECT_EQ(core::main_options(moved.value_or(core::Profile{}).scenarios.at(1)).lives, 27);
         EXPECT_EQ(f.folder(), other);
     }
     const platform::Storage target(other);
@@ -182,7 +183,7 @@ TEST_F(PlayerFilesTest, ChangeFolderCopiesFilesAndIsRemembered) {
     PlayerFiles again = files();
     const core::Profile read = again.load(messages_);
     EXPECT_EQ(again.folder(), other);
-    EXPECT_EQ(read.scenarios.at(1).options.lives, 27);
+    EXPECT_EQ(core::main_options(read.scenarios.at(1)).lives, 27);
     EXPECT_EQ(read.runs.size(), 1U);
 }
 
@@ -191,18 +192,18 @@ TEST_F(PlayerFilesTest, ChangeFolderReplacesSavesThereKeepingCopies) {
     const platform::Storage theirs(other);
     ASSERT_TRUE(SDL_CreateDirectory(other.c_str()));
     core::Profile their_profile;
-    their_profile.scenarios.at(1).options.lives = 29;
+    core::main_options(their_profile.scenarios.at(1)).lives = 29;
     const std::string their_text = core::write_profile(their_profile, platform::kNewline);
     ASSERT_TRUE(theirs.write("profile1.ini", their_text, error_));
     ASSERT_TRUE(theirs.write("profile3.ini", their_text, error_));
     PlayerFiles f = files();
     core::Profile mine = f.load(messages_);
-    mine.scenarios.at(1).options.lives = 5;
+    core::main_options(mine.scenarios.at(1)).lives = 5;
     ASSERT_TRUE(f.save(mine, error_)) << error_;
     messages_.clear();
     const std::optional<core::Profile> moved = f.change_folder(other, kWhen, messages_);
     ASSERT_TRUE(moved.has_value());
-    EXPECT_EQ(moved.value_or(core::Profile{}).scenarios.at(1).options.lives, 5)
+    EXPECT_EQ(core::main_options(moved.value_or(core::Profile{}).scenarios.at(1)).lives, 5)
         << "сохранения прежней папки — в новой";
     const platform::Storage backup(other + "backup_20261016_1532/");
     EXPECT_EQ(backup.read("profile1.ini"), their_text) << "заменённый файл не потерян";
@@ -378,7 +379,7 @@ TEST_F(PlayerFilesTest, ChangedParamsHandTheRecordOver) {
     core::Profile p = f.load(messages_);
     const core::MeasureOptions classic = core::preset_options(1, {});
     ASSERT_TRUE(f.save_run(replay_of(1, 10), p.scenarios, 2, true, error_)) << error_;
-    p.scenarios.at(1).options = core::preset_options(4, {});
+    core::main_options(p.scenarios.at(1)) = core::preset_options(4, {});
     ASSERT_TRUE(f.scenario_changed(p.scenarios, 2, classic, error_)) << error_;
     EXPECT_FALSE(f.replays_of(2).record);
     EXPECT_TRUE(f.has_replay(classic));
@@ -386,7 +387,7 @@ TEST_F(PlayerFilesTest, ChangedParamsHandTheRecordOver) {
     // Есть другой сценарий прежних параметров («Флик») — рекорд ему.
     ASSERT_TRUE(f.save_run(replay_of(4, 40), p.scenarios, 2, true, error_)) << error_;
     const core::MeasureOptions flick = core::preset_options(4, {});
-    p.scenarios.at(1).options = classic;
+    core::main_options(p.scenarios.at(1)) = classic;
     ASSERT_TRUE(f.scenario_changed(p.scenarios, 2, flick, error_)) << error_;
     EXPECT_FALSE(f.replays_of(2).record);
     EXPECT_TRUE(f.replays_of(with_id(p.scenarios, 5).id).record);
@@ -554,13 +555,13 @@ TEST_F(PlayerFilesTest, SecondChangeInAMinuteGetsItsOwnBackup) {
     core::Profile p = f.load(messages_);
     // Туда-обратно с правкой профиля: в папке по умолчанию заменяется дважды.
     for (const std::string& to : {other, dir_, other, dir_}) {
-        ++p.scenarios.at(1).options.lives;
+        ++core::main_options(p.scenarios.at(1)).lives;
         ASSERT_TRUE(f.save(p, error_)) << error_;
         ASSERT_TRUE(f.change_folder(to, kWhen, messages_).has_value()) << to;
     }
     EXPECT_TRUE(platform::Storage(dir_ + "backup_20261016_1532/").exists("profile1.ini"));
     EXPECT_TRUE(platform::Storage(dir_ + "backup_20261016_1532_2/").exists("profile1.ini"));
-    EXPECT_EQ(f.load(messages_).scenarios.at(1).options.lives, 19);
+    EXPECT_EQ(core::main_options(f.load(messages_).scenarios.at(1)).lives, 19);
 }
 
 TEST_F(PlayerFilesTest, UnreadableOldFolderKeepsTheChoice) {

@@ -321,9 +321,12 @@ void Screens::menu_request(const core::MenuRequest& r, core::Flow& flow, core::N
                     message(core::trf("Лишние реплеи не удалены: {}", error));
             },
             [&](const core::ScenarioChanged& c) {
-                std::string error;
-                if (!files_.scenario_changed(profile_.scenarios, c.scenario, c.old, error))
-                    message(core::trf("Реплей рекорда прежних параметров не перенесён: {}", error));
+                for (const core::MeasureOptions& old : c.gone) {
+                    std::string error;
+                    if (!files_.scenario_changed(profile_.scenarios, c.scenario, old, error))
+                        message(
+                            core::trf("Реплей рекорда прежних параметров не перенесён: {}", error));
+                }
             },
             [&](const core::ScenarioDeleted& d) {
                 std::string error;
