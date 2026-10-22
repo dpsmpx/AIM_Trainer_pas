@@ -43,13 +43,17 @@ Rect mini_button(MiniButton b) {
     return {x, kH - 35, x + 90, kH - 10};
 }
 
-Rect result_button(ResultButton b, bool with_replay) {
+Rect result_button(ResultButton b, bool with_replay, bool with_next) {
+    if (b == ResultButton::Next && !with_next) return {};
     constexpr int kColumnCenter = (kResultMeasuresX1 + kResultMeasuresX2) / 2;
-    const int count = with_replay ? 3 : 2;
-    const int total = count * kResultButtonW + (count - 1) * kResultButtonGap;
-    const int x =
-        kColumnCenter - total / 2 + static_cast<int>(b) * (kResultButtonW + kResultButtonGap);
-    return {x, kResultButtonsY, x + kResultButtonW, kResultButtonsY + kResultButtonH};
+    const int count = (with_next ? 1 : 0) + 2 + (with_replay ? 1 : 0);
+    // Четыре обычной ширины шире столбца мер, а слева под ним — карта
+    // промахов: кнопки уже.
+    const int w = count > 3 ? kResultButtonNarrowW : kResultButtonW;
+    const int total = count * w + (count - 1) * kResultButtonGap;
+    const int index = static_cast<int>(b) - (with_next ? 0 : 1);
+    const int x = kColumnCenter - total / 2 + index * (w + kResultButtonGap);
+    return {x, kResultButtonsY, x + w, kResultButtonsY + kResultButtonH};
 }
 
 Rect settings_panel() {

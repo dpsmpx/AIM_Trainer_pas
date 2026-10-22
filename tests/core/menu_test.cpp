@@ -18,6 +18,12 @@
 namespace aim::core {
 namespace {
 
+// Главный набор плана замера (D-97): первый вариант первого этапа.
+MeasureOptions main_of(const std::optional<RunPlan>& plan) {
+    if (!plan || plan->empty() || plan->front().variants.empty()) return {};
+    return plan->front().variants.front();
+}
+
 // Сценарий без постоянного номера (D-87): номер выдаёт список, а не
 // встроенный сценарий сам по себе.
 Scenario unnumbered(Scenario s) {
@@ -135,9 +141,9 @@ TEST_F(MenuTest, FirstClickSelectsSecondStartsAndRemembers) {
     EXPECT_EQ(menu_.selected(), 3);
     EXPECT_EQ(profile_.selected, 3);
     EXPECT_EQ(count<SaveProfile>(menu_.take_requests()), 1) << "выбранный сценарий — в профиль";
-    const auto options = menu_.click(click_at(center(row)));
-    ASSERT_TRUE(options.has_value());
-    EXPECT_EQ(options.value_or(MeasureOptions{}).action, Action::Hover) << "«Слежение»";
+    const auto plan = menu_.click(click_at(center(row)));
+    ASSERT_TRUE(plan.has_value());
+    EXPECT_EQ(main_of(plan).action, Action::Hover) << "«Слежение»";
     EXPECT_TRUE(menu_.take_requests().empty()) << "тот же сценарий — писать нечего";
 }
 
@@ -153,10 +159,9 @@ TEST_F(MenuTest, HoverHighlightsButDoesNotSelect) {
 TEST_F(MenuTest, PlateStartsSelectedFirstIsScreen) {
     menu_.click(click_at(center(menu_row(0, kLater - kEntered))));
     EXPECT_EQ(menu_.selected(), 0);
-    const auto options = menu_.click(click_at(center(kPlate)));
-    ASSERT_TRUE(options.has_value());
-    EXPECT_EQ(options.value_or(MeasureOptions{}).stimulus, Stimulus::Screen)
-        << "первым — замер на цвет (D-37)";
+    const auto plan = menu_.click(click_at(center(kPlate)));
+    ASSERT_TRUE(plan.has_value());
+    EXPECT_EQ(main_of(plan).stimulus, Stimulus::Screen) << "первым — замер на цвет (D-37)";
 }
 
 TEST_F(MenuTest, ButtonIsHitWhereItIsDrawnDuringEntry) {
@@ -302,10 +307,10 @@ TEST_F(MenuTest, StartRunsDraftWithoutSavingAndKeepsEditor) {
     menu_.click(click_at(center(menu_row_edit(1, kLater))));
     const int size = shown_row(menu_.draft(), OptionRow::Size).value_or(-1);
     menu_.click(click_at(center(constructor_minus(size))));
-    const std::optional<MeasureOptions> started =
+    const std::optional<RunPlan> started =
         menu_.click(click_at(center(editor_button(EditorButton::Start))));
     ASSERT_TRUE(started.has_value());
-    EXPECT_EQ(started.value_or(MeasureOptions{}).target_size, 38);
+    EXPECT_EQ(main_of(started).target_size, 38);
     EXPECT_EQ(main_options(profile_.scenarios[1]).target_size, 40) << "«Начать» — без записи";
     EXPECT_EQ(menu_.panel(), Panel::Constructor) << "после замера правки на месте";
     EXPECT_TRUE(menu_.take_requests().empty());
@@ -555,7 +560,7 @@ TEST_F(MenuTest, ScenarioPageFromStarAndPlateRecord) {
     EXPECT_EQ(menu_.click(click_at({5, 5})), std::nullopt);
     EXPECT_EQ(menu_.panel(), Panel::None);
     EXPECT_EQ(menu_.click(click_at({kPlate.x1 + 20.0, kPlate.y1 + 20.0})),
-              main_options(profile_.scenarios[1]));
+              profile_.scenarios[1].stages);
 }
 
 // Полка реплеев для меню (D-95): каталог сценария id — заданный тестом.

@@ -212,7 +212,7 @@ void Menu::close_tutorial() {
     requests_.emplace_back(SaveProfile{});
 }
 
-std::optional<MeasureOptions> Menu::start_selected() {
+std::optional<RunPlan> Menu::start_selected() {
     const int i = selected();
     if (i >= static_cast<int>(profile_.scenarios.size())) {
         open_editor(std::nullopt);
@@ -222,8 +222,9 @@ std::optional<MeasureOptions> Menu::start_selected() {
         profile_.selected = i;
         requests_.emplace_back(SaveProfile{});
     }
-    run_scenario_ = profile_.scenarios.at(static_cast<std::size_t>(i)).id;
-    return scenario_options(profile_, i);
+    const Scenario& s = profile_.scenarios.at(static_cast<std::size_t>(i));
+    run_scenario_ = s.id;
+    return s.stages;
 }
 
 void Menu::open_editor(std::optional<int> index) {
@@ -384,7 +385,7 @@ void Menu::click_settings(Vec2 p) {
     }
 }
 
-std::optional<MeasureOptions> Menu::click(const ClickInput& click) {
+std::optional<RunPlan> Menu::click(const ClickInput& click) {
     // Плашки «Выйти?» (D-62) и «Удалить сценарий?» (D-65): щелчок любой
     // кнопкой — обратно, дальше не идёт.
     if (quit_asked_ || delete_asked_ || series_asked_) {
@@ -461,7 +462,7 @@ std::optional<MeasureOptions> Menu::click(const ClickInput& click) {
     return std::nullopt;
 }
 
-std::optional<std::optional<MeasureOptions>> Menu::click_list(const ClickInput& click) {
+std::optional<std::optional<RunPlan>> Menu::click_list(const ClickInput& click) {
     const Vec2 p = click.position;
     const Nanoseconds since = since_entered(click.time);
     const auto scenarios = static_cast<int>(profile_.scenarios.size());
@@ -474,16 +475,16 @@ std::optional<std::optional<MeasureOptions>> Menu::click_list(const ClickInput& 
         // сценария» — его редактор (D-70).
         if (at < scenarios && menu_row_page(i, since).contains(p)) {
             open_page(at);
-            return std::optional<MeasureOptions>{};
+            return std::optional<RunPlan>{};
         }
         if (at < scenarios && menu_row_edit(i, since).contains(p)) {
             select(at);
             open_editor(at);
-            return std::optional<MeasureOptions>{};
+            return std::optional<RunPlan>{};
         }
         if (at != selected()) {
             select(at);
-            return std::optional<MeasureOptions>{};
+            return std::optional<RunPlan>{};
         }
         return start_selected();
     }
@@ -492,7 +493,7 @@ std::optional<std::optional<MeasureOptions>> Menu::click_list(const ClickInput& 
         const double share = (p.y - track.y1) / (track.y2 - track.y1);
         const int top = static_cast<int>(std::lround(share * (list_rows() - kMenuRows)));
         scroll_menu(top - list_scroll_);
-        return std::optional<MeasureOptions>{};
+        return std::optional<RunPlan>{};
     }
     return std::nullopt;
 }
@@ -517,7 +518,7 @@ int Menu::list_page() const {
     return panel_ == Panel::Scenario ? kPageRows : kHistoryRows;
 }
 
-std::optional<MeasureOptions> Menu::click_constructor(Vec2 p) {
+std::optional<RunPlan> Menu::click_constructor(Vec2 p) {
     MeasureOptions& o = draft_;
     // Заготовки (D-92): открытый список — щелчок по заготовке ставит или
     // снимает отметку, мимо — закрывает его и больше ничего; строка
@@ -560,7 +561,7 @@ std::optional<MeasureOptions> Menu::click_constructor(Vec2 p) {
             const Scenario& s = profile_.scenarios.at(static_cast<std::size_t>(*editing_));
             if (scenario_key(s.stages) == scenario_key(draft_stages())) run_scenario_ = s.id;
         }
-        return draft_;
+        return draft_stages();
     }
     if (editor_button(EditorButton::Save).contains(p)) {
         save_draft(false);

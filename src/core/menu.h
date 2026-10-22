@@ -151,7 +151,7 @@ public:
     /// зажата ЛКМ, нажатая на них; left_held — состояние ЛКМ в кадре.
     void drag(Vec2 cursor, bool left_held);
 
-    std::optional<MeasureOptions> click(const ClickInput& click) override;
+    std::optional<RunPlan> click(const ClickInput& click) override;
     void key(const KeyInput& key) override;
     void wheel(const WheelInput& wheel) override;
     void text(const TextInput& text) override;
@@ -305,8 +305,8 @@ private:
     /// канал на notches.
     void wheel_theme_editor(int notches);
     void key_theme_editor(Key key);
-    /// Щелчок в редакторе сценария; «Начать» — опции редактора.
-    std::optional<MeasureOptions> click_constructor(Vec2 p);
+    /// Щелчок в редакторе сценария; «Начать» — этапы редактора.
+    std::optional<RunPlan> click_constructor(Vec2 p);
     void key_editor(Key key);
     /// Редактор сценария index; новый — index пусто, опции по умолчанию.
     void open_editor(std::optional<int> index);
@@ -318,7 +318,7 @@ private:
     /// Удалить сценарий редактора (Enter на плашке).
     void delete_edited();
     /// Щелчок по списку сценариев; щелчок мимо — пусто.
-    std::optional<std::optional<MeasureOptions>> click_list(const ClickInput& click);
+    std::optional<std::optional<RunPlan>> click_list(const ClickInput& click);
     /// Листать список меню на rows; строка index — на виду.
     void scroll_menu(int rows);
     void show_row(int index);
@@ -335,7 +335,7 @@ private:
     void scroll_help_to(double y);
     /// Начать выбранный сценарий: он же — сценарий профиля; «Новый
     /// сценарий» — редактор.
-    std::optional<MeasureOptions> start_selected();
+    std::optional<RunPlan> start_selected();
 
     Profile& profile_;
     int profile_number_;

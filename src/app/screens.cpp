@@ -366,6 +366,9 @@ void Screens::after_update(core::Flow& flow, core::Vec2 mouse, core::Nanoseconds
                     save();
                 },
                 [&](const core::RunFinished& run) { run_finished(run); },
+                // Итог составного сценария — строкой его итогов (D-97, следующий
+                // шаг); его этапы уже записаны замерами.
+                [&](const core::ScenarioFinished&) {},
             },
             e);
     }

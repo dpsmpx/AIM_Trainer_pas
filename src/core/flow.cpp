@@ -1,5 +1,6 @@
 #include "core/flow.h"
 
+#include <algorithm>
 #include <climits>
 #include <utility>
 
@@ -33,6 +34,48 @@ void Flow::start_countdown(Nanoseconds now) {
     // Поле — на весь замер: окно сменит размер — поле прежнее (D-52).
     run_field_ = field_;
     go(Screen::Countdown);
+}
+
+void Flow::start_plan(RunPlan plan) {
+    const auto sounds = [](const Stage& st) {
+        return std::ranges::any_of(
+            st.variants, [](const MeasureOptions& o) { return o.stimulus == Stimulus::Sound; });
+    };
+    // Без устройства вывода сценарий со звуком не начинается вовсе (D-85):
+    // не на середине.
+    if (!sound_ready_ && std::ranges::any_of(plan, sounds)) {
+        events_.emplace_back(SoundMissing{});
+        return;
+    }
+    health_.reset();
+    plan_.emplace(std::move(plan));
+    plan_->restart(seeds_);
+    start_stage();
+}
+
+void Flow::start_stage() {
+    options_ = plan_->options();
+    start_countdown(now_);
+}
+
+void Flow::next_stage() {
+    if (!plan_) return;
+    if (plan_->next() == ScenarioRun::Next::Done) {
+        events_.emplace_back(ScenarioFinished{.plan = plan_->plan(),
+                                              .runs = plan_->runs(),
+                                              .stages_passed = plan_->stages_passed(),
+                                              .passed = plan_->passed()});
+        go(Screen::Menu);
+        return;
+    }
+    plan_->advance(seeds_);
+    start_stage();
+}
+
+const ScenarioRun* Flow::scenario() const {
+    const bool shown =
+        screen_ == Screen::Countdown || screen_ == Screen::Game || screen_ == Screen::GameOver;
+    return shown && plan_ && plan_->composite() && !health_ ? &*plan_ : nullptr;
 }
 
 void Flow::pass_game_events() {
@@ -70,6 +113,7 @@ void Flow::start_health(HealthProtocol protocol, std::optional<HealthSurvey> sur
                         Nanoseconds now) {
     if (screen_ != Screen::Menu) return;
     health_ = protocol;
+    plan_.reset();
     health_survey_ = survey;
     options_ = health_options(protocol);
     start_countdown(now);
@@ -103,6 +147,8 @@ void Flow::finish_run() {
         events_.emplace_back(AchievementUnlocked{.id = id});
     std::shared_ptr<const Replay> replay = recorder_ ? recorder_->take(run) : nullptr;
     recorder_.reset();
+    // Замер этапа — в ход сценария: условие и что дальше (D-97).
+    if (plan_ && plan_->composite()) plan_->finish(run);
     last_run_ = RunFinished{
         .record = std::move(run), .new_best = result.new_best, .replay = std::move(replay)};
     events_.emplace_back(*last_run_);
@@ -133,15 +179,27 @@ bool Flow::click_result(const ClickInput& click) {
     std::shared_ptr<const Replay> offered;
     if (last_run_ && last_run_->new_best) offered = last_run_->replay;
     const bool with_replay = offered != nullptr;
-    if (result_button(ResultButton::Again, with_replay).contains(click.position)) {
-        start_countdown(now_);
+    // Итог этапа составного сценария (D-97): «Дальше» первой; «Ещё раз» —
+    // сценарий с первого этапа.
+    const bool staged = scenario() != nullptr;
+    if (staged && result_button(ResultButton::Next, with_replay, true).contains(click.position)) {
+        next_stage();
         return false;
     }
-    if (result_button(ResultButton::Menu, with_replay).contains(click.position)) {
+    if (result_button(ResultButton::Again, with_replay, staged).contains(click.position)) {
+        if (staged) {
+            plan_->restart(seeds_);
+            start_stage();
+        } else {
+            start_countdown(now_);
+        }
+        return false;
+    }
+    if (result_button(ResultButton::Menu, with_replay, staged).contains(click.position)) {
         go(Screen::Menu);
         return false;
     }
-    if (offered && result_button(ResultButton::Replay, true).contains(click.position)) {
+    if (offered && result_button(ResultButton::Replay, true, staged).contains(click.position)) {
         play(std::move(offered), now_, Screen::GameOver);
         return false;
     }
@@ -150,11 +208,9 @@ bool Flow::click_result(const ClickInput& click) {
 
 bool Flow::handle_menu(const Input& event) {
     return std::visit(Overload{[&](const ClickInput& c) {
-                                   const std::optional<MeasureOptions> options = menu_.click(c);
-                                   if (!options) return true;
-                                   health_.reset();
-                                   options_ = normalized(*options);
-                                   start_countdown(now_);
+                                   std::optional<RunPlan> plan = menu_.click(c);
+                                   if (!plan) return true;
+                                   start_plan(std::move(*plan));
                                    return false;
                                },
                                [&](const KeyInput& k) {
@@ -230,6 +286,18 @@ bool Flow::handle_result(const Input& event) {
     // замера, он итог не пропускает — до kResultButtonsDelay мимо, как щелчок.
     const bool jumps = game_ && game_->peek_stimulus() && game_->options().walking;
     if (k->key == Key::Space && jumps && k->time < result_shown_ + kResultButtonsDelay) return true;
+    // Итог этапа (D-97): Space и Enter — «Дальше», R — сценарий заново.
+    if (scenario() != nullptr) {
+        if (k->key == Key::Space || k->key == Key::Enter) {
+            next_stage();
+            return false;
+        }
+        if (k->key == Key::R) {
+            plan_->restart(seeds_);
+            start_stage();
+            return false;
+        }
+    }
     if (k->key == Key::Space || k->key == Key::M) {
         go(Screen::Menu);
         return false;
