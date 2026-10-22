@@ -371,6 +371,7 @@ private:
         int series = 0;
         std::size_t count = 0;
         int day = 0;
+        LocalTime last;  // последняя сессия профиля
         std::vector<HealthSession> sessions;
         HealthReport report;
     };

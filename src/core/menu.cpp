@@ -199,6 +199,8 @@ void Menu::theme_saved() {
 
 void Menu::set_profile_number(int number) {
     profile_number_ = number;
+    // Другой профиль — другие сессии здоровья: оценка — заново.
+    health_cache_.reset();
     selected_ = std::clamp(profile_.selected, 0, list_rows() - 1);
     show_row(selected_);
 }
@@ -653,14 +655,18 @@ void Menu::refresh_health() const {
     const int series = profile_.settings.health_series;
     const int day = day_number(today_);
     const std::size_t count = profile_.health.size();
+    // Последняя сессия — в ключе: другая папка с тем же числом сессий —
+    // другие данные.
+    const LocalTime last = profile_.health.empty() ? LocalTime{} : profile_.health.back().when;
     if (health_cache_ && health_cache_->protocol == protocol && health_cache_->series == series &&
-        health_cache_->count == count && health_cache_->day == day)
+        health_cache_->count == count && health_cache_->day == day && health_cache_->last == last)
         return;
     HealthCache cache;
     cache.protocol = protocol;
     cache.series = series;
     cache.count = count;
     cache.day = day;
+    cache.last = last;
     cache.sessions = series_sessions(profile_.health, series, protocol);
     // Бутстреп тренда — с началом по данным: та же история — та же оценка.
     EngineRandom rng(static_cast<std::uint64_t>(count) * 7919U + static_cast<std::uint64_t>(day));

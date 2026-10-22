@@ -1319,8 +1319,14 @@ TEST_F(MenuTest, HealthReportIsOfTheSeriesAndProtocolAndHintsNewHardware) {
     EXPECT_EQ(menu_.health_report().sessions.size(), 2U);
     menu_.click(click_at(center(health_tab(1))));
     EXPECT_EQ(menu_.health_sessions().size(), 1U);
-    // Новая сессия — оценка заново.
+    // Новая сессия — оценка заново; другие данные того же числа — тоже.
     profile_.health.push_back(b);
+    EXPECT_EQ(menu_.health_report().sessions.size(), 2U);
+    profile_.health.back() = a;
+    profile_.health.back().when.minute = 2;
+    EXPECT_EQ(menu_.health_report().sessions.size(), 1U);
+    profile_.health.back().protocol = HealthProtocol::Long;
+    profile_.health.back().when.minute = 1;
     EXPECT_EQ(menu_.health_report().sessions.size(), 2U);
     EXPECT_FALSE(menu_.health_key_changed()) << "ключа ещё нет";
     menu_.set_health_key("ПК 1");
