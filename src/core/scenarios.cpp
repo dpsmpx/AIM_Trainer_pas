@@ -1,6 +1,7 @@
 #include "core/scenarios.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <format>
 
 #include "core/lang.h"
@@ -28,7 +29,21 @@ std::vector<Scenario> builtin_scenarios(const PresetSettings& settings) {
     list.reserve(kPresetCount);
     for (int i = 0; i < kPresetCount; ++i)
         list.push_back(builtin_scenario(i, settings));
+    number_scenarios(list);
     return list;
+}
+
+void number_scenarios(std::vector<Scenario>& list) {
+    int next = 0;
+    for (const Scenario& s : list)
+        next = std::max(next, s.id);
+    for (std::size_t i = 0; i < list.size(); ++i) {
+        Scenario& s = list[i];
+        const bool repeated =
+            std::any_of(list.begin(), list.begin() + static_cast<std::ptrdiff_t>(i),
+                        [&](const Scenario& o) { return o.id == s.id; });
+        if (s.id <= 0 || repeated) s.id = ++next;
+    }
 }
 
 int restore_builtins(std::vector<Scenario>& list) {
@@ -40,6 +55,7 @@ int restore_builtins(std::vector<Scenario>& list) {
         list.push_back(builtin_scenario(i));
         ++added;
     }
+    number_scenarios(list);
     return added;
 }
 

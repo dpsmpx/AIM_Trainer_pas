@@ -13,6 +13,13 @@
 namespace aim::core {
 namespace {
 
+// Сценарий без постоянного номера (D-87): номер выдаёт список, а не
+// встроенный сценарий сам по себе.
+Scenario unnumbered(Scenario s) {
+    s.id = 0;
+    return s;
+}
+
 TEST(Scenarios, BuiltinsArePresetsInOrderWithSettings) {
     const std::vector<Scenario> list = builtin_scenarios({.lives = 7, .ending = Ending::Time});
     ASSERT_EQ(static_cast<int>(list.size()), kPresetCount);
@@ -35,8 +42,8 @@ TEST(Scenarios, RestoreAddsOnlyMissingToTheEnd) {
     EXPECT_EQ(missing_builtins(list), 0);
     ASSERT_EQ(list.size(), builtin_scenarios().size() + 1);
     EXPECT_EQ(list.front().options.target_size, 22) << "изменённый — как есть";
-    EXPECT_EQ(list[list.size() - 2], builtin_scenario(0));
-    EXPECT_EQ(list.back(), builtin_scenario(2));
+    EXPECT_EQ(unnumbered(list[list.size() - 2]), builtin_scenario(0));
+    EXPECT_EQ(unnumbered(list.back()), builtin_scenario(2));
     EXPECT_EQ(restore_builtins(list), 0);
 }
 

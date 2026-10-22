@@ -7,9 +7,9 @@
    `archive/…`, `.claude/…`, `.github/…` существует. Голые имена файлов не
    сверяются: документы нарочно цитируют несуществующие (`TODO.md`,
    раздел «README»). Не сверяются и аудиты (`docs/audits/` — снимок на
-   дату), сообщения автора (`docs/direction/messages/` — дословно, D-77),
-   CHANGELOG (история называет то, чего уже нет), README (D-06),
-   пути с чужим проектом (`DPmeta:docs/…`).
+   дату), CHANGELOG (история называет то, чего уже нет), README (D-06),
+   пути с чужим проектом (`DPmeta:docs/…`) и пути внутри того, чего быть
+   не должно (`MUST_BE_ABSENT` — о нём пишут прежние решения).
 4. Решение `### D-NN` в журнале: номера по порядку без пропусков и
    повторов, есть поля «Статус», «Решение», «Почему», «Проверка».
 5. Ссылка `D-NN` в документах ведёт на существующее решение, `AUD-NN` —
@@ -52,7 +52,8 @@ TODO = ROOT / "TODO.md"
 ROADMAP = ROOT / "ROADMAP/ROADMAP.md"
 DECISION_FIELDS = ("**Статус.**", "**Решение.**", "**Почему.**", "**Проверка.**")
 # По решению этого быть не должно; документы называют его, говоря, что его нет.
-MUST_BE_ABSENT = {".github/workflows": "D-07"}
+# Сообщения автора не хранятся: их суть — в документах (D-93).
+MUST_BE_ABSENT = {".github/workflows": "D-07", "docs/direction/messages": "D-93"}
 # Названо в документах как отклонённое, но не запрещено (D-01, «Отклонено»).
 NAMED_ABSENT = {"tools/dpv"}
 # Pascal-версия остаётся как есть (D-09), лежит в архиве (D-28): хэши blob
@@ -126,7 +127,6 @@ def main() -> int:
     for f in md_files():
         rel = f.relative_to(ROOT)
         snapshot = (rel.parts[:2] == ("docs", "audits")
-                    or rel.parts[:3] == ("docs", "direction", "messages")
                     or rel.as_posix() in {"docs/CHANGELOG.md", "README.md"})
         for no, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
             for m in LINK_RE.finditer(line):
@@ -141,7 +141,9 @@ def main() -> int:
                     if not PATH_RE.match(tok):
                         continue
                     path = tok.split(":", 1)[0]
-                    if path.rstrip("/") in MUST_BE_ABSENT.keys() | NAMED_ABSENT:
+                    path = path.rstrip("/")
+                    if any(path == a or path.startswith(a + "/")
+                           for a in MUST_BE_ABSENT.keys() | NAMED_ABSENT):
                         continue
                     if not (ROOT / path).exists():
                         bad.append(f"{rel}:{no}: путь не существует: {path}")

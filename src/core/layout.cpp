@@ -383,6 +383,38 @@ Rect page_track() {
     return {first.x2 + 3, first.y1, first.x2 + 9, last.y2};
 }
 
+Rect page_run_play(int i) {
+    const Rect r = page_run_row(i);
+    return {r.x2 - 50, r.y1, r.x2 - 26, r.y2};
+}
+
+Rect page_run_star(int i) {
+    const Rect r = page_run_row(i);
+    return {r.x2 - 24, r.y1, r.x2, r.y2};
+}
+
+Rect page_filter(int tab) {
+    // «Избранные» — шире: подпись длиннее.
+    const Rect first = page_run_row(0);
+    const int x2 = first.x2 - (tab == 0 ? 144 : 0);
+    return {x2 - (tab == 0 ? 72 : 140), first.y1 - 28, x2, first.y1 - 6};
+}
+
+Rect page_keep() {
+    const Rect last = page_run_row(kPageRows - 1);
+    return {last.x1, last.y2 + 8, last.x2, last.y2 + 32};
+}
+
+Rect page_keep_minus() {
+    const Rect k = page_keep();
+    return {k.x2 - 96, k.y1, k.x2 - 68, k.y2};
+}
+
+Rect page_keep_plus() {
+    const Rect k = page_keep();
+    return {k.x2 - 28, k.y1, k.x2, k.y2};
+}
+
 Rect history_row(int i) {
     const Rect p = history_panel();
     const int y = p.y1 + 68 + i * 40;

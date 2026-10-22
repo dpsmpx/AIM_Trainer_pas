@@ -1,7 +1,7 @@
 #pragma once
 
 // Файлы игрока программы: профиль, история замеров, экспорт, реплеи, темы,
-// последний профиль и папка сохранений (D-30, D-33, D-38, D-39, D-44) —
+// последний профиль и папка сохранений (D-30, D-33, D-38, D-39, D-44, D-87) —
 // текст из core/profile_file.h, core/runs.h, core/replay.h и core/theme.h,
 // файлы —
 // platform/storage.h. Ошибки записи не молчат (AUD-17): каждая — строка для
@@ -12,6 +12,7 @@
 // выбрал другую, это одна папка.
 
 #include <functional>
+#include <map>
 #include <optional>
 #include <set>
 #include <string>
@@ -22,6 +23,8 @@
 #include "core/profile_file.h"
 #include "core/replay.h"
 #include "core/runs.h"
+#include "core/scenario_replays.h"
+#include "core/scenarios.h"
 #include "platform/storage.h"
 
 namespace aim::app {
@@ -29,7 +32,7 @@ namespace aim::app {
 /// Местные дата и время сейчас — для строки истории и имени экспорта.
 core::LocalTime local_now();
 
-class PlayerFiles {
+class PlayerFiles final : public core::ReplayShelf {
 public:
     /// home — папка по умолчанию; нет папки — профиль только в памяти, о чём
     /// скажет первое сообщение load.
@@ -61,14 +64,49 @@ public:
     /// Имя файла истории профиля.
     [[nodiscard]] std::string history_file_name() const;
 
-    /// Реплей лучшего замера набора (D-39) — в replays/ папки сохранений;
-    /// прежний реплей набора заменяется.
+    /// Реплей лучшего замера набора без сценария (D-39, D-95) — в replays/
+    /// папки сохранений; прежний реплей набора заменяется.
     bool save_replay(const core::Replay& replay, std::string& error);
-    /// Реплей набора options у профиля; нет или не читается — пусто и error.
+    /// Реплей набора options в replays/; нет или не читается — пусто и error.
     [[nodiscard]] std::optional<core::Replay> load_replay(const core::MeasureOptions& options,
                                                           std::string& error) const;
-    /// У набора options профиля есть реплей.
+    /// У набора options профиля есть реплей в replays/.
     [[nodiscard]] bool has_replay(const core::MeasureOptions& options) const;
+
+    // ---- Реплеи сценариев: scenarios/profileN/<номер>/ (D-87, D-95) ----
+
+    /// Каталог сценария id текущего профиля; нет — пусто.
+    [[nodiscard]] core::ScenarioReplays replays_of(int id) const override;
+    /// Реплей законченного замера: сценарий scenario — тот, которым играли,
+    /// с теми же параметрами (иначе замер без сценария). Последний — в его
+    /// каталог, сверх «Хранить последних» — старые вон; рекорд (new_best) —
+    /// record.replay каталога, у прочих сценариев тех же параметров и в
+    /// replays/ прежний удаляется. Без сценария рекорд — в replays/, у
+    /// сценариев тех же параметров прежний удаляется.
+    bool save_run(const core::Replay& replay, const std::vector<core::Scenario>& scenarios,
+                  std::optional<int> scenario, bool new_best, std::string& error);
+    /// Реплей рекорда набора options: каталоги сценариев с теми же
+    /// параметрами по порядку списка, затем replays/.
+    [[nodiscard]] std::optional<core::Replay> load_record(
+        const std::vector<core::Scenario>& scenarios, const core::MeasureOptions& options,
+        std::string& error) const;
+    [[nodiscard]] bool has_record(const std::vector<core::Scenario>& scenarios,
+                                  const core::MeasureOptions& options) const;
+    /// Реплей замера when из каталога сценария id.
+    [[nodiscard]] std::optional<core::Replay> load_run(int id, const core::LocalTime& when,
+                                                       std::string& error) const;
+    /// Избранное (D-87): реплей замера when — в избранные или обратно в
+    /// последние; лишние последние сверх keep — вон.
+    bool toggle_favorite(int id, const core::LocalTime& when, int keep, std::string& error);
+    /// «Хранить последних: keep» (D-95): лишние старые последние — вон.
+    bool keep_last(int id, int keep, std::string& error);
+    /// Параметры сценария id сменились с old (D-95): его реплей рекорда —
+    /// к первому другому сценарию с параметрами old без своего, нет такого —
+    /// в replays/.
+    bool scenario_changed(const std::vector<core::Scenario>& scenarios, int id,
+                          const core::MeasureOptions& old, std::string& error);
+    /// Сценарий id удалён (D-87): его каталог — со всеми реплеями.
+    bool delete_scenario(int id, std::string& error);
 
     /// Темы игрока (D-44): ИМЯ из themes/ИМЯ.ini папки сохранений, по
     /// алфавиту.
@@ -128,6 +166,19 @@ private:
     bool write_state(const core::AppState& state, std::string& error);
     /// Перечитать, какие реплеи и темы есть в папке сохранений.
     void scan_replays();
+    /// Перечитать каталог сценария id.
+    void scan_scenario(int id);
+    /// Реплей рекорда из replays/ — сценарию списка с теми же параметрами
+    /// без своего (D-87, при открытии профиля).
+    void adopt_replays(const std::vector<core::Scenario>& scenarios,
+                       std::vector<std::string>& messages);
+    /// Каталог сценария id; создать — create.
+    [[nodiscard]] std::optional<platform::Storage> scenario_storage(int id, bool create,
+                                                                    std::string& error) const;
+    /// Перенести файл from_name из from в to под именем to_name.
+    static bool move_file(const platform::Storage& from, std::string_view from_name,
+                          const platform::Storage& to, std::string_view to_name,
+                          std::string& error);
     void scan_themes();
     /// Файлы игрока из from — в target (change_folder).
     static bool copy_saves(const platform::Storage& from, const platform::Storage& target,
@@ -147,6 +198,7 @@ private:
     bool profile_locked_ = false;  ///< файл профиля есть, но не прочитан: не писать
     bool history_locked_ = false;  ///< история есть, но не прочитана: ни замеров, ни реплеев
     std::set<std::string, std::less<>> replays_;  ///< файлы папки реплеев
+    std::map<int, core::ScenarioReplays> shelf_;  ///< каталоги сценариев профиля
     std::vector<std::string> themes_;
 };
 

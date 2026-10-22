@@ -244,6 +244,7 @@ public:
     core::Menu& menu() { return menu_; }
     [[nodiscard]] Nanoseconds now() const { return now_; }
     Screens& screens() { return screens_; }
+    PlayerFiles& files() { return files_; }
 
 private:
     static core::Profile load(PlayerFiles& files) {
@@ -496,6 +497,19 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         tour.click(center(core::menu_row_page(1 - tour.menu().list_scroll(), core::ms(10'000))));
         ASSERT_EQ(tour.menu().panel(), core::Panel::Scenario);
         tour.shot("page_after");
+        // Реплеи сценария (D-95): «☆» у свежего замера — «Избранные» с ним;
+        // снова «★» — избранных нет; «Все» — назад. Часы обхода стоят
+        // (kWhen): дата избранного — у всех замеров, они все в списке.
+        tour.click(center(core::page_run_star(0)));
+        tour.click(center(core::page_filter(1)));
+        ASSERT_TRUE(tour.menu().page_favorites());
+        ASSERT_FALSE(tour.menu().page_runs().empty());
+        tour.shot("page_favorites");
+        tour.click(center(core::page_run_star(0)));
+        ASSERT_TRUE(tour.menu().page_runs().empty());
+        tour.shot("page_favorites_empty");
+        tour.click(center(core::page_filter(0)));
+        ASSERT_FALSE(tour.menu().page_favorites());
         tour.click(center(core::page_replay()));
         ASSERT_EQ(tour.flow().screen(), core::Screen::Replay);
         tour.wait(core::ms(1'500));
@@ -805,6 +819,25 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         ASSERT_EQ(tour.menu().panel(), core::Panel::None);
         tour.wait(kMenuSettled);  // кнопки меню на месте
         tour.shot("menu_custom_yard");
+        // Удаление сценария с реплеями (D-87): первая видимая строка —
+        // встроенный, сыгранный выше из списка; плашка считает реплеи; Esc —
+        // оставить.
+        tour.click(center(core::menu_row_edit(0, core::ms(10'000))));
+        tour.click(center(core::editor_button(core::EditorButton::Delete)));
+        ASSERT_TRUE(tour.menu().delete_asked());
+        ASSERT_GT(
+            tour.files()
+                .replays_of(
+                    tour.profile()
+                        .scenarios.at(static_cast<std::size_t>(tour.menu().editing().value_or(0)))
+                        .id)
+                .total(),
+            0);
+        tour.shot("delete_plate_replays");
+        tour.key(core::Key::Escape);
+        tour.key(core::Key::Escape);
+        ASSERT_EQ(tour.menu().panel(), core::Panel::None);
+        tour.wait(kMenuSettled);
         // Список листается колёсиком (D-65).
         tour.wheel(-3.0F);
         ASSERT_GT(tour.menu().list_scroll(), 0);

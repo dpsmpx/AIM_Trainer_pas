@@ -18,6 +18,14 @@ namespace aim::core {
 inline constexpr int kMaxScenarios = 100;
 /// Имя сценария — не длиннее, знаков.
 inline constexpr int kMaxScenarioName = 40;
+/// Реплеев последних замеров у сценария хранится — по умолчанию и не
+/// больше (D-87, D-95: «Хранить последних» на странице сценария).
+inline constexpr int kDefaultReplayKeep = 20;
+inline constexpr int kMaxReplayKeep = 100;
+/// Шаг «−»/«+» у «Хранить последних».
+inline constexpr int kReplayKeepStep = 5;
+/// Номер сценария — не больше: каталог с таким именем короткий.
+inline constexpr int kMaxScenarioId = 999'999;
 /// Имя «Своего набора» прежних профилей в списке и замера, параметров
 /// которого в списке нет (D-65).
 inline constexpr std::string_view kCustomScenarioName = "Свой сценарий";
@@ -30,6 +38,11 @@ struct Scenario {
     /// Встроенный: номер в kPresets — по нему «Вернуть встроенные» знает,
     /// каких нет. Правка опций и имени его не снимает.
     std::optional<int> builtin;
+    /// Постоянный номер в профиле (D-87): каталог его реплеев; не меняется
+    /// при переименовании и перестановке. 0 — ещё не выдан (number_scenarios).
+    int id = 0;
+    /// Реплеев последних замеров хранить, 0…kMaxReplayKeep.
+    int keep = kDefaultReplayKeep;
 
     friend bool operator==(const Scenario&, const Scenario&) = default;
 };
@@ -37,11 +50,15 @@ struct Scenario {
 /// Встроенный сценарий index: опции набора с общими настройками settings —
 /// по умолчанию или прежнего профиля (D-65: они переходят во встроенные).
 Scenario builtin_scenario(int index, const PresetSettings& settings = {});
-/// Все встроенные по порядку kPresets.
+/// Все встроенные по порядку kPresets, с номерами 1, 2, 3…
 std::vector<Scenario> builtin_scenarios(const PresetSettings& settings = {});
+/// Номера сценариям без номера и с повтором (D-87): следующий после
+/// наибольшего; номер у остальных не меняется. Прежний профиль без номеров
+/// получает их по порядку.
+void number_scenarios(std::vector<Scenario>& list);
 /// «Вернуть встроенные»: встроенные, которых в списке нет, — в конец, с
-/// исходными параметрами; изменённые игроком остаются. Возвращает, сколько
-/// добавлено (список не длиннее kMaxScenarios).
+/// исходными параметрами и новыми номерами; изменённые игроком остаются.
+/// Возвращает, сколько добавлено (список не длиннее kMaxScenarios).
 int restore_builtins(std::vector<Scenario>& list);
 /// Встроенных, которых в списке нет.
 int missing_builtins(const std::vector<Scenario>& list);

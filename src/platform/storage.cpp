@@ -143,24 +143,53 @@ bool Storage::exists(std::string_view name) const {
     return SDL_GetPathInfo(path(name).c_str(), nullptr);
 }
 
-std::optional<std::vector<std::string>> Storage::files(std::string& error) const {
+namespace {
+
+// Имена в папке dir с типом type: файлы или вложенные папки.
+std::optional<std::vector<std::string>> listing(const std::string& dir, SDL_PathType type,
+                                                std::string& error) {
     struct Listing {
         const std::string* dir;
+        SDL_PathType type;
         std::vector<std::string> names;
-    } listing{&dir_, {}};
+    } l{&dir, type, {}};
     const auto callback = [](void* userdata, const char* /*dirname*/,
                              const char* fname) -> SDL_EnumerationResult {
-        auto* l = static_cast<Listing*>(userdata);
+        auto* in = static_cast<Listing*>(userdata);
         SDL_PathInfo info{};
-        if (SDL_GetPathInfo((*l->dir + fname).c_str(), &info) && info.type == SDL_PATHTYPE_FILE)
-            l->names.emplace_back(fname);
+        if (SDL_GetPathInfo((*in->dir + fname).c_str(), &info) && info.type == in->type)
+            in->names.emplace_back(fname);
         return SDL_ENUM_CONTINUE;
     };
-    if (!SDL_EnumerateDirectory(dir_.c_str(), callback, &listing)) {
+    if (!SDL_EnumerateDirectory(dir.c_str(), callback, &l)) {
         error = SDL_GetError();
         return std::nullopt;
     }
-    return listing.names;
+    return l.names;
+}
+
+}  // namespace
+
+std::optional<std::vector<std::string>> Storage::files(std::string& error) const {
+    return listing(dir_, SDL_PATHTYPE_FILE, error);
+}
+
+std::optional<std::vector<std::string>> Storage::folders(std::string& error) const {
+    return listing(dir_, SDL_PATHTYPE_DIRECTORY, error);
+}
+
+bool Storage::remove(std::string_view name, std::string& error) const {
+    const std::string target = path(name);
+    if (SDL_RemovePath(target.c_str())) return true;
+    fail(error, target, name);
+    return false;
+}
+
+bool Storage::rename(std::string_view from, std::string_view to, std::string& error) const {
+    const std::string source = path(from);
+    if (SDL_RenamePath(source.c_str(), path(to).c_str())) return true;
+    fail(error, source, from);
+    return false;
 }
 
 bool Storage::writable(std::string& error) const {

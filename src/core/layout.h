@@ -235,6 +235,15 @@ Rect page_best_row(int i);
 Rect page_run_row(int i);
 /// Полоса прокрутки замеров — справа от них.
 Rect page_track();
+/// Реплеи сценария (D-95): «▶» и «☆/★» у видимого замера i — в конце его
+/// строки; «Все» (0) и «Избранные» (1) — над замерами справа;
+/// «Хранить последних» с «−»/«+» — под замерами.
+Rect page_run_play(int i);
+Rect page_run_star(int i);
+Rect page_filter(int tab);
+Rect page_keep();
+Rect page_keep_minus();
+Rect page_keep_plus();
 
 // ---- История и профили ----
 inline constexpr int kHistoryW = 760;  ///< строка замера Mono с полем — до ~75 знаков (D-43, D-52)

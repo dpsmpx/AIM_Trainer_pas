@@ -33,10 +33,11 @@ void render_editor(Canvas& c, const core::Theme& th, const core::Menu& menu);
 /// Редактор темы (D-51): роли с образцами, цвет выбранной — ползунками;
 /// th — тема из редактора: правки видны сразу.
 void render_theme_editor(Canvas& c, const core::Theme& th, const core::ThemeEditor& e);
-/// Страница сценария index (D-90): рекорд, среднее за N, лучшие замеры и все
-/// его замеры; scroll — первый видимый замер от свежего.
+/// Страница сценария меню (D-90): рекорд, среднее за N, лучшие замеры и
+/// все его замеры или избранные реплеи, у замеров с реплеем — «▶» и «☆/★»,
+/// «Хранить последних» (D-95).
 void render_page(Canvas& c, const core::Theme& th, const core::Profile& profile,
-                 const PlayerFiles& files, int index, int scroll);
+                 const PlayerFiles& files, const core::Menu& menu);
 void render_achievements(Canvas& c, const core::Theme& th, const core::Profile& profile);
 /// Замеры с параметрами или, sets, — все наборы с рекордом и «▶» (D-90), и
 /// «Экспорт в CSV»; file_name — файл истории, scroll — первая видимая
@@ -51,7 +52,8 @@ void render_tutorial(Canvas& c, const core::Theme& th, int step);
 /// обратно в меню.
 void render_quit(Canvas& c, const core::Theme& th);
 /// Плашка «Удалить сценарий «…»?» (D-65): Enter — удалить, Esc — оставить.
-void render_delete(Canvas& c, const core::Theme& th, std::string_view name);
+void render_delete(Canvas& c, const core::Theme& th, std::string_view name,
+                   const core::ScenarioReplays& replays);
 
 /// Полоса прокрутки списка в track: first — первый видимый из total,
 /// visible — сколько видно. Всё видно — полосы нет.
