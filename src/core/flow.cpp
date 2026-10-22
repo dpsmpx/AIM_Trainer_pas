@@ -246,7 +246,9 @@ bool Flow::handle(const Input& event) {
         case Screen::Menu: return handle_menu(event);
         case Screen::Countdown:
             // Щелчки отсчёт не читает и гасит: в замер они не попадут (AUD-02).
-            if (const auto* k = std::get_if<KeyInput>(&event); k && k->key == Key::M) {
+            // M — в меню; у замера здоровья и Esc, как обещает его отсчёт.
+            if (const auto* k = std::get_if<KeyInput>(&event);
+                k && (k->key == Key::M || (health_ && k->key == Key::Escape))) {
                 health_.reset();
                 go(Screen::Menu);
                 return false;

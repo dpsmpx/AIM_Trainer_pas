@@ -566,12 +566,14 @@ TEST(Flow, HealthEscapeIsAnInterruptedSessionAndMInCountdownIsNone) {
     EXPECT_FALSE(s.complete);
     EXPECT_EQ(s.protocol, HealthProtocol::Long);
     EXPECT_FALSE(s.survey);
-    // M в отсчёте — назад без сессии.
-    f.flow.start_health(HealthProtocol::Short, std::nullopt, kT0 + ms(20'000));
-    f.flow.input(std::vector<Input>{key(Key::M, kT0 + ms(20'100))}, kT0 + ms(20'100));
-    EXPECT_EQ(f.flow.screen(), Screen::Menu);
-    EXPECT_FALSE(f.flow.health_running());
-    EXPECT_FALSE(f.flow.take_health());
+    // M и Esc в отсчёте — назад без сессии.
+    for (const Key k : {Key::M, Key::Escape}) {
+        f.flow.start_health(HealthProtocol::Short, std::nullopt, kT0 + ms(20'000));
+        f.flow.input(std::vector<Input>{key(k, kT0 + ms(20'100))}, kT0 + ms(20'100));
+        EXPECT_EQ(f.flow.screen(), Screen::Menu);
+        EXPECT_FALSE(f.flow.health_running());
+        EXPECT_FALSE(f.flow.take_health());
+    }
     // Обычный замер после здоровья — снова обычный.
     f.flow.input(std::vector<Input>{click_at(500, 50, kT0 + ms(30'000))}, kT0 + ms(30'000));
     f.flow.update(kT0 + ms(30'000) + kCountdown, {});
