@@ -375,7 +375,8 @@ private:
         std::vector<HealthSession> sessions;
         HealthReport report;
     };
-    mutable std::optional<HealthCache> health_cache_;
+    mutable HealthCache health_cache_;
+    mutable bool health_cached_ = false;
     int help_scroll_ = 0;
     int page_ = 0;  // страница сценария: номер в списке (D-90)
     int page_scroll_ = 0;

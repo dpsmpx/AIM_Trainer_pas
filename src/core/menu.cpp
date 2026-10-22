@@ -200,7 +200,7 @@ void Menu::theme_saved() {
 void Menu::set_profile_number(int number) {
     profile_number_ = number;
     // Другой профиль — другие сессии здоровья: оценка — заново.
-    health_cache_.reset();
+    health_cached_ = false;
     selected_ = std::clamp(profile_.selected, 0, list_rows() - 1);
     show_row(selected_);
 }
@@ -566,7 +566,7 @@ void Menu::open_health() {
 }
 
 void Menu::start_health(std::optional<HealthSurvey> survey) {
-    requests_.emplace_back(StartHealth{.protocol = health_protocol(), .survey = std::move(survey)});
+    requests_.emplace_back(StartHealth{.protocol = health_protocol(), .survey = survey});
     // После замера — снова «Здоровье», с оценкой его сессии.
     panel_ = Panel::Health;
 }
@@ -658,8 +658,9 @@ void Menu::refresh_health() const {
     // Последняя сессия — в ключе: другая папка с тем же числом сессий —
     // другие данные.
     const LocalTime last = profile_.health.empty() ? LocalTime{} : profile_.health.back().when;
-    if (health_cache_ && health_cache_->protocol == protocol && health_cache_->series == series &&
-        health_cache_->count == count && health_cache_->day == day && health_cache_->last == last)
+    const HealthCache& c = health_cache_;
+    if (health_cached_ && c.protocol == protocol && c.series == series && c.count == count &&
+        c.day == day && c.last == last)
         return;
     HealthCache cache;
     cache.protocol = protocol;
@@ -672,23 +673,25 @@ void Menu::refresh_health() const {
     EngineRandom rng(static_cast<std::uint64_t>(count) * 7919U + static_cast<std::uint64_t>(day));
     cache.report = assess_series(cache.sessions, today_, rng);
     health_cache_ = std::move(cache);
+    health_cached_ = true;
 }
 
 const std::vector<HealthSession>& Menu::health_sessions() const {
     refresh_health();
-    return health_cache_->sessions;
+    return health_cache_.sessions;
 }
 
 const HealthReport& Menu::health_report() const {
     refresh_health();
-    return health_cache_->report;
+    return health_cache_.report;
 }
 
 bool Menu::health_key_changed() const {
     if (health_key_.empty()) return false;
-    for (auto it = profile_.health.rbegin(); it != profile_.health.rend(); ++it)
-        if (it->series == profile_.settings.health_series) return it->hardware != health_key_;
-    return false;
+    const HealthSession* last = nullptr;
+    for (const HealthSession& s : profile_.health)
+        if (s.series == profile_.settings.health_series) last = &s;
+    return last != nullptr && last->hardware != health_key_;
 }
 
 void Menu::open_page(int index) {
