@@ -58,6 +58,14 @@ std::optional<int> parse_int(std::string_view text) {
     return value;
 }
 
+std::optional<std::int64_t> parse_i64(std::string_view text) {
+    std::int64_t value = 0;
+    const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
+    if (text.empty() || error != std::errc{} || end != text.data() + text.size())
+        return std::nullopt;
+    return value;
+}
+
 std::optional<double> parse_real(std::string_view text) {
     text = trim(text);
     if (text.starts_with('+')) text.remove_prefix(1);

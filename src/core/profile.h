@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "core/game.h"
+#include "core/health.h"
 #include "core/measure.h"
 #include "core/records.h"
 #include "core/runs.h"
@@ -85,6 +86,8 @@ struct Profile {
     bool tutorial_seen = false;
     std::array<bool, kAchievementCount> achievements{};
     std::vector<RunRecord> runs;  ///< история замеров, по порядку
+    /// Сессии замера здоровья (D-88, D-96), по порядку файла здоровья.
+    std::vector<HealthSession> health;
 };
 
 /// Опции сценария index; нет такого (список пуст) — встроенная «Классика».

@@ -23,4 +23,16 @@ constexpr double to_ms(Nanoseconds value) {
     return static_cast<double>(value) / static_cast<double>(kNsPerMs);
 }
 
+/// Местные дата и время записи.
+struct LocalTime {
+    int year = 2026;
+    int month = 1;
+    int day = 1;
+    int hour = 0;
+    int minute = 0;
+    int second = 0;
+
+    friend bool operator==(const LocalTime&, const LocalTime&) = default;
+};
+
 }  // namespace aim::core

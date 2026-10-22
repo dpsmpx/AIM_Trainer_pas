@@ -15,26 +15,6 @@ namespace aim::core {
 
 namespace {
 
-constexpr std::array<std::string_view, 5> kButtonWords{"left", "middle", "right", "x1", "x2"};
-
-std::string_view button_word(MouseButton b) {
-    return kButtonWords.at(static_cast<std::size_t>(b));
-}
-
-std::optional<MouseButton> parse_button(std::string_view word) {
-    for (std::size_t i = 0; i < kButtonWords.size(); ++i)
-        if (kButtonWords.at(i) == word) return static_cast<MouseButton>(i);
-    return std::nullopt;
-}
-
-std::optional<std::int64_t> parse_i64(std::string_view text) {
-    std::int64_t value = 0;
-    const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
-    if (text.empty() || error != std::errc{} || end != text.data() + text.size())
-        return std::nullopt;
-    return value;
-}
-
 // Строка вывода кадра (D-75): d,кадр,показ,вывод,обновление,период,строк,
 // видимых,сдвиг строк,масштаб строк; не она — пусто.
 std::optional<ReplayDisplay> parse_display(const std::vector<std::string_view>& f) {

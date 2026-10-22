@@ -17,8 +17,8 @@
 #include <string>
 #include <vector>
 
+#include "core/mouse.h"
 #include "core/random.h"
-#include "core/runs.h"
 #include "core/time.h"
 
 namespace aim::core {
@@ -64,7 +64,7 @@ struct HealthProbe {
     double display_ms = 0.0;     ///< вычет вывода кадра
     double input_ms = 0.0;       ///< вычет опроса мыши
     double correction_ms = 0.0;  ///< поправка набора оборудования
-    int button = 0;              ///< кнопка мыши (MouseButton)
+    MouseButton button = MouseButton::Left;
     bool raw = false;  ///< время щелчка — из потока сырого ввода (D-24)
 
     friend bool operator==(const HealthProbe&, const HealthProbe&) = default;

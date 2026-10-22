@@ -173,8 +173,8 @@ Pascal-версия — архив в `archive/pascal/`: код не прави�
   закрытое коммерческое распространение (zlib, MIT, BSD, FTL…), и со
   строкой в `docs/PROVENANCE.md`; GPL-код в программу не входит.
 - Секретов в репозитории нет — даже «тестовых».
-- Файлы игрока (`profile*.ini`, `profile*_runs.csv`, `replays/`,
-  `export_profile*.csv`; у Pascal-версии — `profile*_stats.ini`,
+- Файлы игрока (`profile*.ini`, `profile*_runs.csv`, `profile*_health.csv`,
+  `replays/`, `scenarios/`, `export_profile*.csv`; у Pascal-версии — `profile*_stats.ini`,
   `profile*_sessions.csv`) и сборка (`*.exe`, `*.pdb`, `*.pcu`) в
   репозиторий не попадают (D-04); исключение — отладочные сборки для
   автора в отдельной ветке `win_debug_builds` (D-23).

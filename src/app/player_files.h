@@ -19,6 +19,7 @@
 #include <string_view>
 #include <vector>
 
+#include "core/health_file.h"
 #include "core/profile.h"
 #include "core/profile_file.h"
 #include "core/replay.h"
@@ -52,7 +53,9 @@ public:
     /// файл не этого формата — копия profileN_corrupt_backup.txt и то же
     /// (копия не записалась — файл не перезаписывается);
     /// поля вне смысла — сброшены и записаны (AUD-07); испорченные строки
-    /// истории — пропущены. messages — что сказать игроку.
+    /// истории — пропущены. Файл здоровья (D-88) — в profile.health:
+    /// испорченные сессии пропущены, не читается или чужой — сессии
+    /// здоровья не пишутся. messages — что сказать игроку.
     core::Profile open(int number, std::vector<std::string>& messages);
 
     /// Записать профиль без истории (и номер последнего). false — error для
@@ -63,6 +66,9 @@ public:
     bool log_run(const core::RunRecord& run, std::string& error);
     /// Имя файла истории профиля.
     [[nodiscard]] std::string history_file_name() const;
+    /// Дописать сессию замера здоровья в profileN_health.csv (D-88; строка
+    /// версии и заголовки — если файла ещё нет).
+    bool log_health(const core::HealthSession& session, std::string& error);
 
     /// Реплей лучшего замера набора без сценария (D-39, D-95) — в replays/
     /// папки сохранений; прежний реплей набора заменяется.
@@ -164,6 +170,8 @@ private:
     /// Записать state в aim_trainer.ini, если он отличается от записанного
     /// или файла нет.
     bool write_state(const core::AppState& state, std::string& error);
+    /// Сессии здоровья профиля — в profile.health (open).
+    void read_health(core::Profile& profile, std::vector<std::string>& messages);
     /// Перечитать, какие реплеи и темы есть в папке сохранений.
     void scan_replays();
     /// Перечитать каталог сценария id.
@@ -197,6 +205,7 @@ private:
     std::string data_dir_;  ///< выбранная папка; пусто — по умолчанию
     bool profile_locked_ = false;  ///< файл профиля есть, но не прочитан: не писать
     bool history_locked_ = false;  ///< история есть, но не прочитана: ни замеров, ни реплеев
+    bool health_locked_ = false;  ///< файл здоровья есть, но не прочитан или чужой: не дописывать
     std::set<std::string, std::less<>> replays_;  ///< файлы папки реплеев
     std::map<int, core::ScenarioReplays> shelf_;  ///< каталоги сценариев профиля
     std::vector<std::string> themes_;

@@ -4,6 +4,7 @@
 // (archive/pascal/ARCHITECTURE.md, §11): пробелы по краям и знак допускаются, точка —
 // разделитель дробной части, всё прочее — не число.
 
+#include <cstdint>
 #include <optional>
 #include <string_view>
 #include <vector>
@@ -25,5 +26,9 @@ std::optional<int> parse_int(std::string_view text);
 
 /// Вещественное с точкой: пробелы по краям, знак, порядок; иначе — пусто.
 std::optional<double> parse_real(std::string_view text);
+
+/// Целое 64 бит строго: только знак минус и цифры, без пробелов — время в
+/// нс в реплее и файле здоровья; иначе — пусто.
+std::optional<std::int64_t> parse_i64(std::string_view text);
 
 }  // namespace aim::core
