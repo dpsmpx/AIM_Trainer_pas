@@ -6,11 +6,13 @@
 #include <format>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "core/palette.h"
+#include "core/scenario_file.h"
 #include "core/text.h"
 
 namespace aim::core {
@@ -41,80 +43,6 @@ std::optional<int> parse_old_item(std::string_view value) {
     const std::optional<int> old = parse_int(value);
     if (!old || *old < 0 || *old > kOldCustomNumber) return std::nullopt;
     return *old == kOldCustomNumber ? kPresetCount : *old;
-}
-
-// Опции замера — строки «ПРЕФИКС.ключ=слово», как в истории.
-void write_options(std::string& out, std::string_view prefix, const MeasureOptions& o,
-                   std::string_view newline) {
-    const auto line = [&](std::string_view key, const auto& value) {
-        out += std::format("{}.{}={}{}", prefix, key, value, newline);
-    };
-    line("stimulus", stimulus_word(o.stimulus));
-    line("action", action_word(o.action));
-    line("buttons", buttons_word(o.buttons));
-    line("moving", o.moving ? 1 : 0);
-    line("appear", o.grows ? "grow" : "full");
-    line("bombs", o.bombs ? 1 : 0);
-    line("size", o.target_size);
-    line("lifetime_ms", o.lifetime_ms);
-    line("ending", ending_word(o.ending));
-    line("lives", o.lives);
-    line("duration_s", o.duration_s);
-    line("targets", o.targets);
-    line("speedup", o.speedup ? 1 : 0);
-    line("arena", arena_word(o.arena));
-    line("range", range_word(o.range));
-    line("dash", dash_word(o.dash));
-    line("walking", o.walking ? 1 : 0);
-    line("catch", o.catch_trials ? 1 : 0);
-    line("cue", o.cue ? 1 : 0);
-    line("prefire", o.prefire ? 1 : 0);
-    line("choice", buttons_word(o.choice));
-}
-
-// Значение опции key; не опция — пусто, значение вне смысла — false.
-std::optional<bool> apply_option(std::string_view key, std::string_view value, MeasureOptions& o) {
-    const auto as_int = [&](int& out) {
-        const std::optional<int> v = parse_int(value);
-        if (v) out = *v;
-        return v.has_value();
-    };
-    const auto as_bool = [&](bool& out) {
-        if (value != "0" && value != "1") return false;
-        out = value == "1";
-        return true;
-    };
-    const auto as = [&](auto& out, auto parse) {
-        const auto v = parse(value);
-        if (v) out = *v;
-        return v.has_value();
-    };
-    if (key == "stimulus") return as(o.stimulus, parse_stimulus);
-    if (key == "action") return as(o.action, parse_action);
-    if (key == "buttons") return as(o.buttons, parse_buttons);
-    if (key == "moving") return as_bool(o.moving);
-    if (key == "appear") {
-        if (value != "grow" && value != "full") return false;
-        o.grows = value == "grow";
-        return true;
-    }
-    if (key == "bombs") return as_bool(o.bombs);
-    if (key == "size") return as_int(o.target_size);
-    if (key == "lifetime_ms") return as_int(o.lifetime_ms);
-    if (key == "ending") return as(o.ending, parse_ending);
-    if (key == "lives") return as_int(o.lives);
-    if (key == "duration_s") return as_int(o.duration_s);
-    if (key == "targets") return as_int(o.targets);
-    if (key == "speedup") return as_bool(o.speedup);
-    if (key == "arena") return as(o.arena, parse_arena);
-    if (key == "range") return as(o.range, parse_range);
-    if (key == "dash") return as(o.dash, parse_dash);
-    if (key == "walking") return as_bool(o.walking);
-    if (key == "catch") return as_bool(o.catch_trials);
-    if (key == "cue") return as_bool(o.cue);
-    if (key == "prefire") return as_bool(o.prefire);
-    if (key == "choice") return as(o.choice, parse_buttons);
-    return std::nullopt;
 }
 
 }  // namespace
@@ -160,17 +88,17 @@ std::string write_profile(const Profile& p, std::string_view newline) {
     const auto count = static_cast<int>(p.scenarios.size());
     line(std::format("scenarios={}", count));
     line(std::format("selected={}", count > 0 ? std::clamp(p.selected, 0, count - 1) + 1 : 0));
+    // Только список (D-97): имя и этапы — в файле сценария его каталога
+    // (core/scenario_file.h).
     for (int i = 0; i < count; ++i) {
         const Scenario& sc = p.scenarios.at(static_cast<std::size_t>(i));
         const std::string prefix = std::format("scenario.{}", i + 1);
-        line(std::format("{}.name={}", prefix, sc.name));
         if (sc.builtin)
             line(std::format("{}.builtin={}", prefix,
                              kBuiltinWords.at(static_cast<std::size_t>(*sc.builtin))));
-        // Номер — каталог реплеев сценария, последних — сколько хранить (D-87).
+        // Номер — каталог сценария, последних — сколько хранить (D-87).
         if (sc.id > 0) line(std::format("{}.id={}", prefix, sc.id));
         line(std::format("{}.keep={}", prefix, sc.keep));
-        write_options(out, prefix, sc.options, newline);
     }
     for (std::size_t i = 0; i < kAchievements.size(); ++i)
         line(std::format("achievement.{}={}", kAchievements.at(i).key,
@@ -187,9 +115,10 @@ struct Reading {
     std::optional<int> selected;
     std::optional<std::string_view> builtins;
     std::map<int, Scenario> entries;  // scenario.N.*
-    std::optional<int> old_item;      // preset= прежних профилей
-    PresetSettings old_settings;      // target_size=, lifetime_ms=, lives=, ending=
-    MeasureOptions old_custom;        // custom.*
+    std::set<int> inline_entries;  // с именем или опциями: профиль прежней версии
+    std::optional<int> old_item;  // preset= прежних профилей
+    PresetSettings old_settings;  // target_size=, lifetime_ms=, lives=, ending=
+    MeasureOptions old_custom;    // custom.*
 };
 
 // Сценарий N из ключа «scenario.N.поле»: N — 1…kMaxScenarios, иначе пусто.
@@ -274,6 +203,7 @@ bool apply(std::string_view key, std::string_view value, Profile& p, Reading& r)
         Scenario& sc = r.entries[*n];
         if (field == "name") {
             sc.name = clean_name(value);
+            r.inline_entries.insert(*n);
             return true;
         }
         if (field == "builtin") {
@@ -294,7 +224,10 @@ bool apply(std::string_view key, std::string_view value, Profile& p, Reading& r)
             sc.keep = *keep;
             return true;
         }
-        return apply_option(field, value, sc.options).value_or(true);
+        const std::optional<bool> applied =
+            apply_option(field, value, sc.stages.front().variants.front());
+        if (applied) r.inline_entries.insert(*n);
+        return applied.value_or(true);
     }
     // Ключи прежних профилей: общие настройки наборов и «Свой набор» —
     // переходят в список (D-65).
@@ -322,8 +255,11 @@ bool apply(std::string_view key, std::string_view value, Profile& p, Reading& r)
 }
 
 // Список профиля этой версии: сценарии 1…count по порядку; встроенные,
-// которых программа, писавшая файл, ещё не знала, — в конец.
-void build_list(Reading& r, int count, Profile& p, std::vector<std::string>& reset) {
+// которых программа, писавшая файл, ещё не знала, — в конец. Имя и опции
+// в профиле — прежняя версия (до D-97): у сценария без них имя пусто, а
+// этапы — по умолчанию, пока их не прочтут из файла сценария.
+void build_list(Reading& r, int count, Profile& p, std::vector<std::string>& reset,
+                std::vector<bool>& from_profile) {
     p.scenarios.clear();
     for (int n = 1; n <= count; ++n) {
         const auto it = r.entries.find(n);
@@ -332,21 +268,27 @@ void build_list(Reading& r, int count, Profile& p, std::vector<std::string>& res
             continue;
         }
         Scenario sc = std::move(it->second);
-        if (reset_out_of_range(sc.options) > 0) reset.push_back(std::format("scenario.{}", n));
-        if (sc.name.empty()) {
+        const bool inline_entry = r.inline_entries.contains(n);
+        if (inline_entry && reset_out_of_range(sc.stages.front()) > 0)
+            reset.push_back(std::format("scenario.{}", n));
+        if (inline_entry && sc.name.empty()) {
             sc.name = sc.builtin
                           ? std::string(kPresets.at(static_cast<std::size_t>(*sc.builtin)).name)
                           : unique_name(p.scenarios, kCustomScenarioName);
             reset.push_back(std::format("scenario.{}.name", n));
         }
         p.scenarios.push_back(std::move(sc));
+        from_profile.push_back(inline_entry);
     }
     const std::vector<std::string_view> known =
         r.builtins ? split(*r.builtins, ',')
                    : std::vector<std::string_view>(kBuiltinWords.begin(), kBuiltinWords.end());
     for (int i = 0; i < kPresetCount && static_cast<int>(p.scenarios.size()) < kMaxScenarios; ++i) {
-        if (std::ranges::find(known, kBuiltinWords.at(static_cast<std::size_t>(i))) == known.end())
+        if (std::ranges::find(known, kBuiltinWords.at(static_cast<std::size_t>(i))) ==
+            known.end()) {
             p.scenarios.push_back(builtin_scenario(i));
+            from_profile.push_back(false);
+        }
     }
     const auto size = static_cast<int>(p.scenarios.size());
     const int selected = r.selected.value_or(1);
@@ -369,11 +311,12 @@ void migrate_list(Reading& r, Profile& p, std::vector<std::string>& reset) {
     p.scenarios = builtin_scenarios(r.old_settings);
     const std::string custom_key = options_key(r.old_custom);
     const auto same = std::ranges::find_if(
-        p.scenarios, [&](const Scenario& s) { return options_key(s.options) == custom_key; });
+        p.scenarios, [&](const Scenario& s) { return options_key(main_options(s)) == custom_key; });
     const auto custom_at = static_cast<int>(same - p.scenarios.begin());
     if (same == p.scenarios.end())
-        p.scenarios.push_back(
-            {.name = std::string(kCustomScenarioName), .options = r.old_custom, .builtin = {}});
+        p.scenarios.push_back({.name = std::string(kCustomScenarioName),
+                               .stages = {stage_of(r.old_custom)},
+                               .builtin = {}});
     const int item = r.old_item.value_or(Profile{}.selected);
     p.selected = item == kPresetCount ? custom_at : item;
 }
@@ -397,10 +340,12 @@ LoadedProfile read_profile(std::string_view text) {
         const std::string_view key = raw.substr(0, eq);
         if (!apply(key, raw.substr(eq + 1), p, reading)) loaded.reset_fields.emplace_back(key);
     }
-    if (reading.count)
-        build_list(reading, *reading.count, p, loaded.reset_fields);
-    else
+    if (reading.count) {
+        build_list(reading, *reading.count, p, loaded.reset_fields, loaded.from_profile);
+    } else {
         migrate_list(reading, p, loaded.reset_fields);
+        loaded.from_profile.assign(p.scenarios.size(), true);
+    }
     // Профиль без номеров сценариев — номера по порядку (D-87).
     number_scenarios(p.scenarios);
     if (reset_out_of_range(p.settings) > 0) loaded.reset_fields.emplace_back("settings");
@@ -561,8 +506,10 @@ bool numbered(std::string_view name, std::string_view prefix, std::string_view s
 }  // namespace
 
 bool is_player_file(std::string_view name) {
+    if (is_scenario_export(name)) return true;
     if (numbered(name, "profile", ".ini") || numbered(name, "profile", "_runs.csv") ||
         numbered(name, "profile", "_health.csv") ||
+        numbered(name, "profile", "_scenario_runs.csv") ||
         numbered(name, "profile", "_corrupt_backup.txt"))
         return true;
     // export_profileN_ГГГГММДД.csv

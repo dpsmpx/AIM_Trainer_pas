@@ -485,6 +485,48 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         tour.click(center(core::menu_row_edit(1, core::ms(10'000))));
         ASSERT_EQ(tour.menu().editing(), 1);
         tour.shot("editor_classic");
+        // Этапы (D-97): «+» — второй этап, «Переход» — медиана ≤ 300 мс;
+        // «Начать» — оба этапа без записи: отсчёт с этапом, итог этапа,
+        // повтор, итог сценария; редактор после — открыт, Esc — без записи.
+        tour.click(center(core::editor_stage_tab(1)));
+        ASSERT_EQ(tour.menu().editor_stages().size(), 2U);
+        tour.shot("editor_stages");
+        tour.click(center(core::editor_view_tab(1)));
+        tour.click(center(core::constructor_plus(1)));
+        tour.click(center(core::constructor_minus(2)));
+        ASSERT_EQ(tour.menu().editor_stages()[1].attempts, 2);
+        tour.shot("editor_transition");
+        tour.click(center(core::editor_button(core::EditorButton::Start)));
+        tour.wait(core::ms(500));
+        ASSERT_NE(tour.flow().scenario(), nullptr);
+        tour.shot("stage_1_countdown");
+        // Без очков: рекорд «Классики» — у её замера из списка ниже.
+        tour.wait(core::kCountdown);
+        tour.key(core::Key::Escape);
+        tour.wait(core::kResultButtonsDelay);
+        tour.shot("stage_1_over");
+        tour.key(core::Key::Space);
+        tour.wait(core::kCountdown);
+        tour.key(core::Key::Escape);  // реакций нет — условие не выполнено
+        tour.wait(core::kResultButtonsDelay);
+        tour.shot("stage_2_over_retry");
+        tour.key(core::Key::Enter);
+        tour.wait(core::ms(500));
+        tour.shot("stage_2_retry_countdown");
+        tour.wait(core::kCountdown);
+        tour.key(core::Key::Escape);
+        tour.wait(core::kResultButtonsDelay);
+        tour.key(core::Key::Space);
+        ASSERT_EQ(tour.flow().screen(), core::Screen::ScenarioOver);
+        tour.wait(core::kResultButtonsDelay);
+        tour.shot("scenario_over");
+        tour.key(core::Key::M);
+        ASSERT_EQ(tour.menu().panel(), core::Panel::Constructor);
+        tour.key(core::Key::Escape);
+        ASSERT_EQ(tour.profile().scenarios[1].stages.size(), 1U) << "«Начать» — без записи";
+        tour.wait(kMenuSettled);
+        tour.click(center(core::menu_row_edit(1, core::ms(10'000))));
+        ASSERT_EQ(tour.menu().editing(), 1);
         tour.click(center(core::editor_button(core::EditorButton::Delete)));
         ASSERT_TRUE(tour.menu().delete_asked());
         tour.shot("delete_plate");

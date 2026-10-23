@@ -32,12 +32,12 @@ public:
                         bool speedup = false, bool cue = false)
         : preset_(preset), settings_(settings), targets_(targets), speedup_(speedup), cue_(cue) {}
 
-    std::optional<MeasureOptions> click(const ClickInput& /*click*/) override {
+    std::optional<RunPlan> click(const ClickInput& /*click*/) override {
         MeasureOptions o = preset_options(preset_, settings_);
         o.targets = targets_;
         o.speedup = speedup_;
         o.cue = cue_;
-        return o;
+        return RunPlan{stage_of(o)};
     }
     void key(const KeyInput& /*key*/) override {}
     void wheel(const WheelInput& /*wheel*/) override {}

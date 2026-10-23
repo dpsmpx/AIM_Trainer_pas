@@ -24,6 +24,7 @@
 #include "core/profile_file.h"
 #include "core/replay.h"
 #include "core/runs.h"
+#include "core/scenario_file.h"
 #include "core/scenario_replays.h"
 #include "core/scenarios.h"
 #include "platform/storage.h"
@@ -69,6 +70,9 @@ public:
     /// Дописать сессию замера здоровья в profileN_health.csv (D-88; строка
     /// версии и заголовки — если файла ещё нет).
     bool log_health(const core::HealthSession& session, std::string& error);
+    /// Дописать итог составного сценария в profileN_scenario_runs.csv (D-97;
+    /// строка версии и заголовок — если файла ещё нет).
+    bool log_scenario_run(const core::ScenarioTotal& total, std::string& error);
 
     /// Реплей лучшего замера набора без сценария (D-39, D-95) — в replays/
     /// папки сохранений; прежний реплей набора заменяется.
@@ -124,6 +128,15 @@ public:
     /// пропадают. false — error для уведомления.
     bool save_theme(std::string_view name, std::string_view text, std::string& error);
 
+    /// «Экспорт» сценария (D-97): его файл — export_scenario_<номер>_ГГГГММДД.ini
+    /// в папке сохранений; file_name — имя записанного.
+    bool export_scenario(const core::Scenario& scenario, const core::LocalTime& when,
+                         std::string& file_name, std::string& error);
+    /// Файл сценария path для импорта (D-97): прочитан и этого формата — его
+    /// данные; не читается или чужой — пусто и error.
+    [[nodiscard]] static std::optional<core::ScenarioFile> read_import(const std::string& path,
+                                                                       std::string& error);
+
     /// «Экспорт в CSV»: копия истории — export_profileN_ГГГГММДД.csv в папке
     /// сохранений (D-33). Истории нет — false и error «нет данных».
     bool export_history(const core::LocalTime& when, std::string& file_name, std::string& error);
@@ -172,6 +185,17 @@ private:
     bool write_state(const core::AppState& state, std::string& error);
     /// Сессии здоровья профиля — в profile.health (open).
     void read_health(core::Profile& profile, std::vector<std::string>& messages);
+    /// Итоги составных сценариев — в profile.scenario_runs (open).
+    void read_scenario_runs(core::Profile& profile, std::vector<std::string>& messages);
+    /// Имя и этапы сценариев профиля — из их файлов (D-97, open):
+    /// from_profile — по сценариям, имя и опции из профиля прежней версии
+    /// (нет — все из памяти: профиль по умолчанию). Свой без файла — вон из
+    /// списка, испорченный — копия и по умолчанию. true — профиль и файлы
+    /// записать.
+    bool settle_scenarios(core::Profile& profile, std::vector<bool> from_profile,
+                          std::vector<std::string>& messages);
+    /// Файлы сценариев профиля, которые отличаются от записанных (save).
+    bool write_scenarios(const core::Profile& profile, std::string& error);
     /// Перечитать, какие реплеи и темы есть в папке сохранений.
     void scan_replays();
     /// Перечитать каталог сценария id.
@@ -206,8 +230,11 @@ private:
     bool profile_locked_ = false;  ///< файл профиля есть, но не прочитан: не писать
     bool history_locked_ = false;  ///< история есть, но не прочитана: ни замеров, ни реплеев
     bool health_locked_ = false;  ///< файл здоровья есть, но не прочитан или чужой: не дописывать
+    bool totals_locked_ = false;  ///< файл итогов сценариев есть, но не прочитан: не дописывать
     std::set<std::string, std::less<>> replays_;  ///< файлы папки реплеев
     std::map<int, core::ScenarioReplays> shelf_;  ///< каталоги сценариев профиля
+    std::map<int, std::string> scenario_texts_;  ///< файлы сценариев, как на диске (D-97)
+    std::set<int> scenario_locked_;  ///< файл сценария есть, но не прочитан: не писать
     std::vector<std::string> themes_;
 };
 

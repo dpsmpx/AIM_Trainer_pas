@@ -260,4 +260,12 @@ std::optional<Arena> parse_arena(std::string_view word);
 std::optional<Range> parse_range(std::string_view word);
 std::optional<Dash> parse_dash(std::string_view word);
 
+/// Опции строками «ПРЕФИКС.ключ=слово» — в профиле и файле сценария
+/// (D-97); prefix пусто — «ключ=слово».
+void write_option_lines(std::string& out, std::string_view prefix, const MeasureOptions& o,
+                        std::string_view newline);
+/// Значение опции key в o; не опция — пусто, значение вне смысла — false
+/// (поле не меняется).
+std::optional<bool> apply_option(std::string_view key, std::string_view value, MeasureOptions& o);
+
 }  // namespace aim::core

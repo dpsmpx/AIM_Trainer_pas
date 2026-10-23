@@ -5,7 +5,9 @@
 // core/profile_file.h); рекорды и реплеи — по параметрам (D-38, D-39), имя
 // — только подпись.
 
+#include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -30,11 +32,80 @@ inline constexpr int kMaxScenarioId = 999'999;
 /// которого в списке нет (D-65).
 inline constexpr std::string_view kCustomScenarioName = "Свой сценарий";
 
+// ---- Этапы сценария (D-97) ----
+
+/// Этапов в сценарии и вариантов в этапе — не больше.
+inline constexpr int kMaxStages = 10;
+inline constexpr int kMaxVariants = 4;
+/// Попыток этапа с условием: границы и по умолчанию.
+inline constexpr int kMinAttempts = 1;
+inline constexpr int kMaxAttempts = 10;
+inline constexpr int kDefaultAttempts = 3;
+/// Условие точности: 0 — без условия, иначе до 100 % шагом.
+inline constexpr int kMaxPassAccuracy = 100;
+inline constexpr int kPassAccuracyStep = 5;
+/// Условие медианы чистой реакции: 0 — без условия, иначе в границах
+/// шагом, мс.
+inline constexpr int kMinPassReactionMs = 100;
+inline constexpr int kMaxPassReactionMs = 1000;
+inline constexpr int kPassReactionStepMs = 10;
+/// Медиана, с которой условие включается «+» в редакторе.
+inline constexpr int kDefaultPassReactionMs = 300;
+
+/// Этап: варианты опций замера — один из них случайно при каждом начале,
+/// и условие перехода: не выполнено — повтор, пока есть попытки.
+struct Stage {
+    std::vector<MeasureOptions> variants{MeasureOptions{}};
+    int pass_accuracy = 0;  ///< точность не ниже, %; 0 — без условия
+    int pass_reaction_ms = 0;  ///< медиана чистой реакции не выше, мс; 0 — без условия
+    int attempts = kDefaultAttempts;
+
+    friend bool operator==(const Stage&, const Stage&) = default;
+};
+
+/// Условие точности относится к варианту: у наведения его нет (D-97).
+bool accuracy_applies(const MeasureOptions& options);
+/// У этапа есть условие перехода, которое хоть к одному варианту относится.
+bool has_condition(const Stage& stage);
+/// Этап к сути: варианты — normalized; условие точности, которое ни к
+/// одному варианту не относится, — 0; попытки без условия — по умолчанию.
+/// Одинаковые по сути этапы дают один ключ сценария.
+Stage normalized_stage(const Stage& stage);
+/// Этап в границах: вариантов 1…kMaxVariants (лишние — вон, нет — один по
+/// умолчанию), опции вариантов, условие и попытки — в границах, вне —
+/// по умолчанию. Возвращает, сколько сброшено.
+int reset_out_of_range(Stage& stage);
+/// Этап с одним вариантом options, без условия.
+Stage stage_of(const MeasureOptions& options);
+
+/// Строки вида «Переход» в редакторе этапов (D-97): условие и попытки —
+/// «−»/«+», сдвиг этапа — «◀»/«▶», удаление этапа и варианта — щелчок.
+enum class StageRow : std::uint8_t {
+    Accuracy,
+    Reaction,
+    Attempts,
+    Move,
+    DeleteStage,
+    DeleteVariant
+};
+inline constexpr int kStageRows = 6;
+/// Шаг строки row этапа stage на delta ступеней: точность 0 (без условия)…
+/// 100 % шагом kPassAccuracyStep; медиана — 0, затем kMinPassReactionMs…
+/// kMaxPassReactionMs шагом kPassReactionStepMs, «+» с 0 —
+/// kDefaultPassReactionMs, «−» с меньшей — 0; попытки
+/// kMinAttempts…kMaxAttempts. Прочие строки не шагают.
+void step_stage(Stage& stage, StageRow row, int delta);
+/// Составной сценарий: больше одного этапа или варианта либо условие —
+/// ход этапов и итог сценария; иначе — простой: замер, как прежде (D-97).
+bool composite(std::span<const Stage> stages);
+
 struct Scenario {
     /// Имя, как ввёл игрок; у встроенного, пока его не переименовали, —
     /// имя набора kPresets (показывается на языке интерфейса).
     std::string name;
-    MeasureOptions options;
+    /// Этапы по порядку (D-97), хотя бы один; нынешний сценарий — один этап
+    /// с одним вариантом без условия.
+    std::vector<Stage> stages{Stage{}};
     /// Встроенный: номер в kPresets — по нему «Вернуть встроенные» знает,
     /// каких нет. Правка опций и имени его не снимает.
     std::optional<int> builtin;
@@ -46,6 +117,23 @@ struct Scenario {
 
     friend bool operator==(const Scenario&, const Scenario&) = default;
 };
+
+/// Главный набор сценария — первый вариант первого этапа: превью, цвет
+/// строки, описание и страница простого сценария.
+const MeasureOptions& main_options(const Scenario& s);
+MeasureOptions& main_options(Scenario& s);
+/// Наборы параметров сценария — варианты всех этапов по порядку, без
+/// повторов по ключу набора (страница, реплеи рекорда, D-95, D-97).
+std::vector<MeasureOptions> scenario_sets(const Scenario& s);
+/// Сценарий играет набор options: он — вариант одного из этапов.
+bool plays_set(const Scenario& s, const MeasureOptions& options);
+/// Где набор options в сценарии впервые: этап и вариант (с 0); не играет —
+/// пусто.
+struct SetPlace {
+    int stage = 0;
+    int variant = 0;
+};
+std::optional<SetPlace> set_place(const Scenario& s, const MeasureOptions& options);
 
 /// Встроенный сценарий index: опции набора с общими настройками settings —
 /// по умолчанию или прежнего профиля (D-65: они переходят во встроенные).
@@ -67,10 +155,11 @@ int missing_builtins(const std::vector<Scenario>& list);
 /// языке интерфейса (в файле — по-русски), иначе — как ввёл игрок.
 std::string scenario_title(const Scenario& s);
 /// Описание сценария под плашкой: у встроенного того же вида, что его
-/// набор, — описание набора, иначе — опции.
+/// набор, — описание набора; у составного — этапы по видам; иначе —
+/// опции.
 std::string scenario_description(const Scenario& s);
 /// Имя замера с опциями options в рекордах, истории и итоге: сценарий
-/// списка с теми же параметрами (options_key); нет такого —
+/// списка, который играет этот набор (plays_set); нет такого —
 /// kCustomScenarioName.
 std::string run_title(const std::vector<Scenario>& list, const MeasureOptions& options);
 

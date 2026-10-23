@@ -130,6 +130,32 @@ void Screens::take_folder_choice() {
         message(std::move(m));
 }
 
+void Screens::take_import_choice() {
+    const std::optional<platform::FolderChoice> choice = import_picker_.take();
+    if (!choice) return;
+    if (!choice->error.empty()) {
+        message(core::trf("Выбор файла недоступен: {}", choice->error));
+        return;
+    }
+    if (choice->path.empty()) return;  // отмена
+    std::string error;
+    const std::optional<core::ScenarioFile> file = PlayerFiles::read_import(choice->path, error);
+    if (!file) {
+        message(core::trf("Сценарий не импортирован: {}", error));
+        return;
+    }
+    core::Scenario scenario = core::imported_scenario(*file, profile_.scenarios);
+    const std::string name = scenario.name;
+    if (!menu_.import_scenario(std::move(scenario))) {
+        message(core::trf("Сценарий не импортирован: в списке уже {}", core::kMaxScenarios));
+        return;
+    }
+    message(file->reset.empty()
+                ? core::trf("Сценарий «{}» импортирован", name)
+                : core::trf("Сценарий «{}» импортирован, неверных значений сброшено — {}", name,
+                            file->reset.size()));
+}
+
 void Screens::before_input(const core::Flow& flow, core::Vec2 mouse, bool left_held,
                            core::Nanoseconds now) {
     if (flow.screen() != core::Screen::Menu) return;
@@ -226,6 +252,21 @@ void Screens::run_finished(const core::RunFinished& run) {
     save();
 }
 
+void Screens::scenario_finished(const core::ScenarioFinished& done) {
+    // Этапы уже записаны замерами; здесь — итог прохождения (D-97).
+    core::ScenarioTotal total =
+        core::scenario_total(done.plan, done.runs, done.stages_passed, done.passed);
+    total.when = local_now();
+    total.scenario = menu_.run_scenario().value_or(0);
+    profile_.scenario_runs.push_back(total);
+    const std::optional<std::size_t> best =
+        core::scenario_record(profile_.scenario_runs, total.key);
+    scenario_record_ = best && *best + 1 == profile_.scenario_runs.size();
+    std::string error;
+    if (!files_.log_scenario_run(total, error))
+        message(core::trf("Итог сценария не записан: {}", error));
+}
+
 void Screens::menu_request(const core::MenuRequest& r, core::Flow& flow, core::Nanoseconds now) {
     std::visit(
         core::Overload{
@@ -251,6 +292,21 @@ void Screens::menu_request(const core::MenuRequest& r, core::Flow& flow, core::N
                     message(core::trf("Папка не открылась: {}", error));
             },
             [&](const core::ChooseDataFolder&) { folder_picker_.show(window_, files_.folder()); },
+            [&](const core::ImportScenario&) {
+                import_picker_.show_file(window_, files_.folder());
+            },
+            [&](const core::ExportScenario& e) {
+                if (e.scenario < 0 || e.scenario >= static_cast<int>(profile_.scenarios.size()))
+                    return;
+                std::string name;
+                std::string error;
+                if (files_.export_scenario(
+                        profile_.scenarios.at(static_cast<std::size_t>(e.scenario)), local_now(),
+                        name, error))
+                    message(core::trf("Сценарий экспортирован: {}", name));
+                else
+                    message(core::trf("Ошибка экспорта: {}", error));
+            },
             [&](const core::NextTheme&) {
                 profile_.settings.theme =
                     core::next_theme(profile_.settings.theme, files_.themes());
@@ -321,9 +377,12 @@ void Screens::menu_request(const core::MenuRequest& r, core::Flow& flow, core::N
                     message(core::trf("Лишние реплеи не удалены: {}", error));
             },
             [&](const core::ScenarioChanged& c) {
-                std::string error;
-                if (!files_.scenario_changed(profile_.scenarios, c.scenario, c.old, error))
-                    message(core::trf("Реплей рекорда прежних параметров не перенесён: {}", error));
+                for (const core::MeasureOptions& old : c.gone) {
+                    std::string error;
+                    if (!files_.scenario_changed(profile_.scenarios, c.scenario, old, error))
+                        message(
+                            core::trf("Реплей рекорда прежних параметров не перенесён: {}", error));
+                }
             },
             [&](const core::ScenarioDeleted& d) {
                 std::string error;
@@ -363,6 +422,7 @@ void Screens::after_update(core::Flow& flow, core::Vec2 mouse, core::Nanoseconds
                     save();
                 },
                 [&](const core::RunFinished& run) { run_finished(run); },
+                [&](const core::ScenarioFinished& done) { scenario_finished(done); },
             },
             e);
     }
@@ -371,7 +431,10 @@ void Screens::after_update(core::Flow& flow, core::Vec2 mouse, core::Nanoseconds
     // Ответ диалога папки посреди замера ждёт его конца: копирование и
     // запись файлов — не в кадре замера (AUD-40, D-41). На Linux диалог не
     // модальный — замер можно начать, пока он открыт.
-    if (!in_run_) take_folder_choice();
+    if (!in_run_) {
+        take_folder_choice();
+        take_import_choice();
+    }
     // Ввод текста системы — только пока открыт редактор сценария (D-65): с
     // ним SDL шлёт набранный текст, а на Windows включает IME (§10).
     const bool text_wanted = flow.screen() == core::Screen::Menu && menu_.wants_text();
@@ -394,6 +457,7 @@ void Screens::after_update(core::Flow& flow, core::Vec2 mouse, core::Nanoseconds
             break;
         case core::Screen::Countdown:
         case core::Screen::GameOver:
+        case core::Screen::ScenarioOver:
         case core::Screen::Shoot:
         case core::Screen::Sensor: break;
     }
@@ -425,6 +489,14 @@ void Screens::render(const core::Flow& flow, core::Vec2 mouse, int fps, core::Na
         case core::Screen::GameOver:
             if (const core::Game* g = flow.game()) {
                 render_game_over(canvas_, th, *g, flow, profile_, mouse, now);
+                toasts_.render(canvas_, th, now);
+            }
+            break;
+        case core::Screen::ScenarioOver:
+            if (const core::ScenarioRun* run = flow.scenario();
+                run != nullptr && !profile_.scenario_runs.empty()) {
+                render_scenario_over(canvas_, th, *run, profile_.scenario_runs.back(),
+                                     scenario_record_, profile_, flow, mouse, now);
                 toasts_.render(canvas_, th, now);
             }
             break;

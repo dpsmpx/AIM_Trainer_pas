@@ -16,6 +16,7 @@
 #include "core/measure.h"
 #include "core/records.h"
 #include "core/runs.h"
+#include "core/scenario_totals.h"
 #include "core/scenarios.h"
 
 namespace aim::core {
@@ -99,6 +100,8 @@ struct Profile {
     std::vector<RunRecord> runs;  ///< история замеров, по порядку
     /// Сессии замера здоровья (D-88, D-96), по порядку файла здоровья.
     std::vector<HealthSession> health;
+    /// Итоги составных сценариев (D-97), по порядку файла итогов.
+    std::vector<ScenarioTotal> scenario_runs;
 };
 
 /// Опции сценария index; нет такого (список пуст) — встроенная «Классика».

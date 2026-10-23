@@ -1,5 +1,6 @@
 #include "platform/folders.h"
 
+#include <array>
 #include <utility>
 
 namespace aim::platform {
@@ -19,17 +20,31 @@ bool FolderPicker::open() const {
     return state_->open;
 }
 
+bool FolderPicker::begin() {
+    const std::lock_guard lock(state_->mutex);
+    if (state_->open) return false;
+    state_->open = true;
+    return true;
+}
+
 void FolderPicker::show(SDL_Window* window, const std::string& start) {
-    {
-        const std::lock_guard lock(state_->mutex);
-        if (state_->open) return;
-        state_->open = true;
-    }
+    if (!begin()) return;
     // У ответа своя ссылка на состояние: окно программы могут закрыть раньше,
     // чем придёт ответ диалога.
     auto* holder = new std::shared_ptr<State>(state_);
     SDL_ShowOpenFolderDialog(on_answer, holder, window, start.empty() ? nullptr : start.c_str(),
                              false);
+}
+
+void FolderPicker::show_file(SDL_Window* window, const std::string& start) {
+    if (!begin()) return;
+    // Фильтр должен жить до ответа (SDL_dialog.h): он статический. Шаблон —
+    // расширения без «*.» через «;» (SDL_dialog_utils.c, validate_list).
+    static constexpr std::array<SDL_DialogFileFilter, 1> kFilters{{{"ini", "ini"}}};
+    auto* holder = new std::shared_ptr<State>(state_);
+    SDL_ShowOpenFileDialog(on_answer, holder, window, kFilters.data(),
+                           static_cast<int>(kFilters.size()),
+                           start.empty() ? nullptr : start.c_str(), false);
 }
 
 void SDLCALL FolderPicker::on_answer(void* userdata, const char* const* files, int /*filter*/) {

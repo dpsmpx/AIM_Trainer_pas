@@ -11,6 +11,7 @@
 #include "core/lang.h"
 #include "core/profile_file.h"
 #include "core/records.h"
+#include "core/scenario_file.h"
 
 namespace aim::core {
 
@@ -211,7 +212,7 @@ void Menu::close_tutorial() {
     requests_.emplace_back(SaveProfile{});
 }
 
-std::optional<MeasureOptions> Menu::start_selected() {
+std::optional<RunPlan> Menu::start_selected() {
     const int i = selected();
     if (i >= static_cast<int>(profile_.scenarios.size())) {
         open_editor(std::nullopt);
@@ -221,8 +222,9 @@ std::optional<MeasureOptions> Menu::start_selected() {
         profile_.selected = i;
         requests_.emplace_back(SaveProfile{});
     }
-    run_scenario_ = profile_.scenarios.at(static_cast<std::size_t>(i)).id;
-    return scenario_options(profile_, i);
+    const Scenario& s = profile_.scenarios.at(static_cast<std::size_t>(i));
+    run_scenario_ = s.id;
+    return s.stages;
 }
 
 void Menu::open_editor(std::optional<int> index) {
@@ -230,17 +232,107 @@ void Menu::open_editor(std::optional<int> index) {
     delete_asked_ = false;
     if (index) {
         const Scenario& s = profile_.scenarios.at(static_cast<std::size_t>(*index));
-        draft_ = s.options;
+        draft_stages_ = s.stages;
         name_ = scenario_title(s);
     } else {
-        draft_ = MeasureOptions{};
+        draft_stages_ = {Stage{}};
         name_ = unique_name(profile_.scenarios, tr("Новый сценарий"));
     }
-    // Заготовка, равная сценарию, отмечена сразу (D-92).
+    draft_stage_ = 0;
+    draft_variant_ = 0;
+    editor_transition_ = false;
+    load_draft();
+    panel_ = Panel::Constructor;
+}
+
+void Menu::commit_draft() {
+    draft_stages_.at(static_cast<std::size_t>(draft_stage_))
+        .variants.at(static_cast<std::size_t>(draft_variant_)) = draft_;
+}
+
+void Menu::load_draft() {
+    draft_ = draft_stages_.at(static_cast<std::size_t>(draft_stage_))
+                 .variants.at(static_cast<std::size_t>(draft_variant_));
+    // Заготовка, равная варианту, отмечена сразу (D-92).
     presets_open_ = false;
     preset_marks_.clear();
     if (const std::optional<int> same = preset_index(draft_)) preset_marks_.push_back(*same);
-    panel_ = Panel::Constructor;
+}
+
+void Menu::select_stage(int index) {
+    commit_draft();
+    draft_stage_ = std::clamp(index, 0, static_cast<int>(draft_stages_.size()) - 1);
+    draft_variant_ = 0;
+    load_draft();
+}
+
+void Menu::select_variant(int index) {
+    commit_draft();
+    const auto& variants = draft_stages_.at(static_cast<std::size_t>(draft_stage_)).variants;
+    draft_variant_ = std::clamp(index, 0, static_cast<int>(variants.size()) - 1);
+    load_draft();
+}
+
+void Menu::add_stage() {
+    if (static_cast<int>(draft_stages_.size()) >= kMaxStages) return;
+    commit_draft();
+    // Новый этап — правимый вариант без условия: от него и править.
+    draft_stages_.insert(draft_stages_.begin() + draft_stage_ + 1, stage_of(draft_));
+    draft_stage_ += 1;
+    draft_variant_ = 0;
+    load_draft();
+}
+
+void Menu::add_variant() {
+    commit_draft();
+    std::vector<MeasureOptions>& variants =
+        draft_stages_.at(static_cast<std::size_t>(draft_stage_)).variants;
+    if (static_cast<int>(variants.size()) >= kMaxVariants) return;
+    variants.push_back(draft_);
+    draft_variant_ = static_cast<int>(variants.size()) - 1;
+    load_draft();
+}
+
+void Menu::click_transition(Vec2 p) {
+    commit_draft();
+    Stage& stage = draft_stages_.at(static_cast<std::size_t>(draft_stage_));
+    for (int r = 0; r < kStageRows; ++r) {
+        if (!constructor_row(r).contains(p)) continue;
+        const auto row = static_cast<StageRow>(r);
+        const int step = constructor_minus(r).contains(p)  ? -1
+                         : constructor_plus(r).contains(p) ? 1
+                                                           : 0;
+        switch (row) {
+            case StageRow::Accuracy:
+            case StageRow::Reaction:
+            case StageRow::Attempts:
+                if (step != 0) step_stage(stage, row, step);
+                return;
+            case StageRow::Move: {
+                // «◀»/«▶» — этап на место раньше или позже.
+                const int to = draft_stage_ + step;
+                if (step == 0 || to < 0 || to >= static_cast<int>(draft_stages_.size())) return;
+                std::swap(draft_stages_.at(static_cast<std::size_t>(draft_stage_)),
+                          draft_stages_.at(static_cast<std::size_t>(to)));
+                draft_stage_ = to;
+                return;
+            }
+            case StageRow::DeleteStage:
+                if (draft_stages_.size() < 2) return;
+                draft_stages_.erase(draft_stages_.begin() + draft_stage_);
+                draft_stage_ = std::min(draft_stage_, static_cast<int>(draft_stages_.size()) - 1);
+                draft_variant_ = 0;
+                load_draft();
+                return;
+            case StageRow::DeleteVariant:
+                if (stage.variants.size() < 2) return;
+                stage.variants.erase(stage.variants.begin() + draft_variant_);
+                draft_variant_ =
+                    std::min(draft_variant_, static_cast<int>(stage.variants.size()) - 1);
+                load_draft();
+                return;
+        }
+    }
 }
 
 void Menu::toggle_preset(int i) {
@@ -253,6 +345,13 @@ void Menu::toggle_preset(int i) {
     }
     // Снята последняя — опции как были.
     if (const std::optional<MeasureOptions> sum = preset_sum(preset_marks_)) draft_ = *sum;
+}
+
+std::vector<Stage> Menu::draft_stages() const {
+    std::vector<Stage> stages = draft_stages_;
+    stages.at(static_cast<std::size_t>(draft_stage_))
+        .variants.at(static_cast<std::size_t>(draft_variant_)) = draft_;
+    return stages;
 }
 
 bool Menu::can_save(bool as_new) const {
@@ -270,14 +369,18 @@ void Menu::save_draft(bool as_new) {
         // Имя не правилось — прежнее: имя встроенного остаётся на языке
         // интерфейса.
         if (name != scenario_title(s)) s.name = unique_name(list, name, *editing_);
-        const MeasureOptions old = s.options;
-        s.options = draft_;
-        // Параметры сменились — реплей рекорда прежних не его (D-95).
-        if (options_key(old) != options_key(draft_))
-            requests_.emplace_back(ScenarioChanged{.scenario = s.id, .old = old});
+        const std::vector<MeasureOptions> old = scenario_sets(s);
+        s.stages = draft_stages();
+        // Наборов, которых сценарий больше не играет, реплей рекорда — не
+        // его (D-95, D-97).
+        std::vector<MeasureOptions> gone;
+        for (const MeasureOptions& o : old)
+            if (!plays_set(s, o)) gone.push_back(o);
+        if (!gone.empty())
+            requests_.emplace_back(ScenarioChanged{.scenario = s.id, .gone = std::move(gone)});
         selected_ = *editing_;
     } else {
-        list.push_back({.name = unique_name(list, name), .options = draft_, .builtin = {}});
+        list.push_back({.name = unique_name(list, name), .stages = draft_stages(), .builtin = {}});
         number_scenarios(list);
         selected_ = static_cast<int>(list.size()) - 1;
     }
@@ -351,7 +454,9 @@ void Menu::click_settings(Vec2 p) {
         requests_.emplace_back(OpenDataFolder{});
     } else if (settings_toggle(kSettingsChooseFolderRow).contains(p)) {
         requests_.emplace_back(ChooseDataFolder{});
-    } else if (settings_toggle(kSettingsBuiltinsRow).contains(p)) {
+    } else if (settings_import().contains(p)) {
+        requests_.emplace_back(ImportScenario{});
+    } else if (settings_builtins().contains(p)) {
         // Встроенные, которых в списке нет, — в конец (D-65).
         if (restore_builtins(profile_.scenarios) > 0) requests_.emplace_back(SaveProfile{});
     } else if (settings_hardware_calibrate().contains(p)) {
@@ -371,7 +476,7 @@ void Menu::click_settings(Vec2 p) {
     }
 }
 
-std::optional<MeasureOptions> Menu::click(const ClickInput& click) {
+std::optional<RunPlan> Menu::click(const ClickInput& click) {
     // Плашки «Выйти?» (D-62) и «Удалить сценарий?» (D-65): щелчок любой
     // кнопкой — обратно, дальше не идёт.
     if (quit_asked_ || delete_asked_ || series_asked_) {
@@ -448,7 +553,7 @@ std::optional<MeasureOptions> Menu::click(const ClickInput& click) {
     return std::nullopt;
 }
 
-std::optional<std::optional<MeasureOptions>> Menu::click_list(const ClickInput& click) {
+std::optional<std::optional<RunPlan>> Menu::click_list(const ClickInput& click) {
     const Vec2 p = click.position;
     const Nanoseconds since = since_entered(click.time);
     const auto scenarios = static_cast<int>(profile_.scenarios.size());
@@ -461,16 +566,16 @@ std::optional<std::optional<MeasureOptions>> Menu::click_list(const ClickInput& 
         // сценария» — его редактор (D-70).
         if (at < scenarios && menu_row_page(i, since).contains(p)) {
             open_page(at);
-            return std::optional<MeasureOptions>{};
+            return std::optional<RunPlan>{};
         }
         if (at < scenarios && menu_row_edit(i, since).contains(p)) {
             select(at);
             open_editor(at);
-            return std::optional<MeasureOptions>{};
+            return std::optional<RunPlan>{};
         }
         if (at != selected()) {
             select(at);
-            return std::optional<MeasureOptions>{};
+            return std::optional<RunPlan>{};
         }
         return start_selected();
     }
@@ -479,7 +584,7 @@ std::optional<std::optional<MeasureOptions>> Menu::click_list(const ClickInput& 
         const double share = (p.y - track.y1) / (track.y2 - track.y1);
         const int top = static_cast<int>(std::lround(share * (list_rows() - kMenuRows)));
         scroll_menu(top - list_scroll_);
-        return std::optional<MeasureOptions>{};
+        return std::optional<RunPlan>{};
     }
     return std::nullopt;
 }
@@ -504,7 +609,7 @@ int Menu::list_page() const {
     return panel_ == Panel::Scenario ? kPageRows : kHistoryRows;
 }
 
-std::optional<MeasureOptions> Menu::click_constructor(Vec2 p) {
+std::optional<RunPlan> Menu::click_constructor(Vec2 p) {
     MeasureOptions& o = draft_;
     // Заготовки (D-92): открытый список — щелчок по заготовке ставит или
     // снимает отметку, мимо — закрывает его и больше ничего; строка
@@ -520,11 +625,45 @@ std::optional<MeasureOptions> Menu::click_constructor(Vec2 p) {
         return std::nullopt;
     }
     if (constructor_presets().contains(p)) {
+        // Заготовки — к опциям варианта: и вид — опции.
         presets_open_ = true;
+        editor_transition_ = false;
+        return std::nullopt;
+    }
+    // Этапы (D-97): вид, вкладки этапов и вариантов, «+».
+    for (int tab = 0; tab < 2; ++tab) {
+        if (editor_view_tab(tab).contains(p)) {
+            editor_transition_ = tab == 1;
+            return std::nullopt;
+        }
+    }
+    const auto stages = static_cast<int>(draft_stages_.size());
+    for (int i = 0; i <= std::min(stages, kMaxStages - 1); ++i) {
+        if (!editor_stage_tab(i).contains(p)) continue;
+        if (i == stages)
+            add_stage();
+        else
+            select_stage(i);
+        return std::nullopt;
+    }
+    const auto variants =
+        static_cast<int>(draft_stages_.at(static_cast<std::size_t>(draft_stage_)).variants.size());
+    for (int i = 0; i <= std::min(variants, kMaxVariants - 1); ++i) {
+        if (!editor_variant_tab(i).contains(p)) continue;
+        if (i == variants)
+            add_variant();
+        else
+            select_variant(i);
+        return std::nullopt;
+    }
+    if (editor_transition_ && constructor_row(0).y1 <= p.y &&
+        p.y < constructor_row(kStageRows).y1) {
+        click_transition(p);
         return std::nullopt;
     }
     // Строки — только те, что относятся к замеру (shown_rows).
-    const std::vector<OptionRow> rows = shown_rows(o);
+    const std::vector<OptionRow> rows =
+        editor_transition_ ? std::vector<OptionRow>{} : shown_rows(o);
     for (int r = 0; r < static_cast<int>(rows.size()); ++r) {
         const OptionRow row = rows.at(static_cast<std::size_t>(r));
         if (!constructor_row(r).contains(p)) continue;
@@ -545,9 +684,9 @@ std::optional<MeasureOptions> Menu::click_constructor(Vec2 p) {
         run_scenario_.reset();
         if (editing_) {
             const Scenario& s = profile_.scenarios.at(static_cast<std::size_t>(*editing_));
-            if (options_key(s.options) == options_key(draft_)) run_scenario_ = s.id;
+            if (scenario_key(s.stages) == scenario_key(draft_stages())) run_scenario_ = s.id;
         }
-        return draft_;
+        return draft_stages();
     }
     if (editor_button(EditorButton::Save).contains(p)) {
         save_draft(false);
@@ -694,12 +833,36 @@ bool Menu::health_key_changed() const {
     return last != nullptr && last->hardware != health_key_;
 }
 
+bool Menu::import_scenario(Scenario scenario) {
+    std::vector<Scenario>& list = profile_.scenarios;
+    if (static_cast<int>(list.size()) >= kMaxScenarios) return false;
+    scenario.id = 0;
+    scenario.builtin.reset();
+    list.push_back(std::move(scenario));
+    number_scenarios(list);
+    selected_ = static_cast<int>(list.size()) - 1;
+    profile_.selected = selected_;
+    show_row(selected_);
+    requests_.emplace_back(SaveProfile{});
+    return true;
+}
+
 void Menu::open_page(int index) {
     select(index);
     page_ = index;
     page_scroll_ = 0;
+    page_set_ = 0;
     page_favorites_ = false;
     panel_ = Panel::Scenario;
+}
+
+MeasureOptions Menu::page_options() const {
+    if (page_ < 0 || page_ >= static_cast<int>(profile_.scenarios.size())) return {};
+    const std::vector<MeasureOptions> sets =
+        scenario_sets(profile_.scenarios.at(static_cast<std::size_t>(page_)));
+    if (sets.empty()) return {};
+    return sets.at(
+        static_cast<std::size_t>(std::clamp(page_set_, 0, static_cast<int>(sets.size()) - 1)));
 }
 
 ScenarioReplays Menu::page_replays() const {
@@ -712,14 +875,26 @@ std::vector<std::size_t> Menu::page_runs() const {
     if (page_ < 0 || page_ >= static_cast<int>(profile_.scenarios.size())) return {};
     // «Избранные» — и прежних параметров сценария (D-95).
     if (page_favorites_) return favorite_runs(profile_.runs, page_replays());
-    return combo_runs(profile_.runs,
-                      profile_.scenarios.at(static_cast<std::size_t>(page_)).options);
+    return combo_runs(profile_.runs, page_options());
 }
 
 void Menu::click_page(Vec2 p) {
     Scenario& sc = profile_.scenarios.at(static_cast<std::size_t>(page_));
     // «▶» — реплей рекорда сценария: есть ли он, знает программа (D-39).
-    const MeasureOptions& options = sc.options;
+    const MeasureOptions options = page_options();
+    if (page_export().contains(p)) {
+        requests_.emplace_back(ExportScenario{.scenario = page_});
+        return;
+    }
+    // Наборы составного сценария (D-97): «◀»/«▶» — по кругу.
+    if (const auto sets = static_cast<int>(scenario_sets(sc).size()); sets > 1) {
+        for (const int step : {-1, 1}) {
+            if (!(step < 0 ? page_set_prev() : page_set_next()).contains(p)) continue;
+            page_set_ = (page_set_ + step + sets) % sets;
+            page_scroll_ = 0;
+            return;
+        }
+    }
     if (page_replay().contains(p)) {
         if (combo_stats(profile_.runs, options, profile_.settings.average_runs).best)
             requests_.emplace_back(PlayReplay{options});

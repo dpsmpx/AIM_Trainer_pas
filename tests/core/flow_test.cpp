@@ -23,10 +23,12 @@ constexpr Nanoseconds kT0 = ms(1'000);
 // настройками settings.
 class FakeMenu final : public MenuInput {
 public:
-    std::optional<MeasureOptions> click(const ClickInput& c) override {
+    std::optional<RunPlan> click(const ClickInput& c) override {
         clicks.push_back(c);
-        if (c.position.x > 400 && c.button == MouseButton::Left)
-            return preset_options(preset, settings);
+        if (c.position.x > 400 && c.button == MouseButton::Left) {
+            if (plan) return plan;
+            return RunPlan{stage_of(preset_options(preset, settings))};
+        }
         return std::nullopt;
     }
     void key(const KeyInput& k) override { keys.push_back(k); }
@@ -35,6 +37,7 @@ public:
 
     PresetSettings settings;
     int preset = 1;
+    std::optional<RunPlan> plan;  ///< составной сценарий вместо «Классики» (D-97)
     std::vector<ClickInput> clicks;
     std::vector<KeyInput> keys;
     std::vector<WheelInput> wheels;
@@ -336,6 +339,140 @@ TEST(Flow, ResultButtonsWorkAfterDelay) {
     EXPECT_EQ(f.flow.screen(), Screen::Countdown) << "«Ещё раз» — тот же набор";
     EXPECT_EQ(f.flow.options(), preset_options(1, f.menu.settings));
     EXPECT_EQ(f.profile.runs.size(), 1U);
+}
+
+// Составной сценарий (D-97): «Классика» без условия, затем этап с
+// точностью от 80 % и двумя попытками.
+RunPlan two_stages() {
+    Stage aim = stage_of(preset_options(1, {}));
+    aim.variants.push_back(preset_options(4, {}));
+    aim.pass_accuracy = 80;
+    aim.attempts = 2;
+    return {stage_of(preset_options(1, {})), aim};
+}
+
+// Замер этапа с момента t: отсчёт, Esc — итог; возвращает время итога.
+Nanoseconds play_stage(Fixture& f, Nanoseconds t) {
+    f.flow.update(t + kCountdown, {});
+    const Nanoseconds end = t + kCountdown + ms(100);
+    f.send({key(Key::Escape, end)}, end);
+    return end;
+}
+
+TEST(Flow, StagesGoOnRepeatAndFinish) {
+    Fixture f;
+    f.menu.plan = two_stages();
+    f.send({click_at(500, 50, kT0)}, kT0);
+    ASSERT_EQ(f.flow.screen(), Screen::Countdown);
+    ASSERT_NE(f.flow.scenario(), nullptr);
+    EXPECT_EQ(f.flow.scenario()->stage(), 0);
+    Nanoseconds t = play_stage(f, kT0);
+    ASSERT_EQ(f.flow.screen(), Screen::GameOver);
+    EXPECT_TRUE(f.flow.scenario()->last().value_or(StageResult{}).passed()) << "без условия";
+    // «Дальше» — кнопкой после задержки итога.
+    const Vec2 next = [&] {
+        const Rect r = result_button(ResultButton::Next, f.flow.replay_offered(), true);
+        return Vec2{(r.x1 + r.x2) / 2.0, (r.y1 + r.y2) / 2.0};
+    }();
+    t += kResultButtonsDelay;
+    f.send({click_at(next.x, next.y, t)}, t);
+    ASSERT_EQ(f.flow.screen(), Screen::Countdown);
+    EXPECT_EQ(f.flow.scenario()->stage(), 1);
+    EXPECT_EQ(f.flow.options(), normalized(preset_options(1, {}))) << "вариант 0 по генератору";
+    t = play_stage(f, t);
+    EXPECT_FALSE(f.flow.scenario()->last().value_or(StageResult{}).passed()) << "точность 0";
+    EXPECT_EQ(f.flow.scenario()->next(), ScenarioRun::Next::Repeat);
+    f.flow.take_events();
+    f.send({key(Key::Enter, t)}, t);
+    ASSERT_EQ(f.flow.screen(), Screen::Countdown);
+    EXPECT_EQ(f.flow.scenario()->attempt(), 2);
+    t = play_stage(f, t);
+    EXPECT_EQ(f.flow.scenario()->next(), ScenarioRun::Next::Done);
+    f.flow.take_events();
+    f.send({key(Key::Space, t)}, t);
+    EXPECT_EQ(f.flow.screen(), Screen::ScenarioOver) << "итог сценария";
+    ASSERT_NE(f.flow.scenario(), nullptr);
+    const std::vector<FlowEvent> events = f.flow.take_events();
+    ASSERT_EQ(count_of<ScenarioFinished>(events), 1);
+    for (const FlowEvent& e : events)
+        if (const auto* done = std::get_if<ScenarioFinished>(&e)) {
+            EXPECT_FALSE(done->passed);
+            EXPECT_EQ(done->stages_passed, 1);
+            ASSERT_EQ(done->runs.size(), 3U);
+            EXPECT_EQ(done->runs[2].stage, 1);
+            EXPECT_EQ(done->runs[2].attempt, 2);
+            EXPECT_EQ(done->plan, two_stages());
+        }
+    EXPECT_EQ(f.profile.runs.size(), 3U) << "этапы — обычные замеры";
+    // Итог сценария: кнопки — через задержку; «Ещё раз» — с первого этапа,
+    // Space — в меню.
+    const Rect again = result_button(ResultButton::Again, false);
+    const Vec2 at{(again.x1 + again.x2) / 2.0, (again.y1 + again.y2) / 2.0};
+    f.send({click_at(at.x, at.y, t + kResultButtonsDelay - 1)}, t + kResultButtonsDelay - 1);
+    EXPECT_EQ(f.flow.screen(), Screen::ScenarioOver);
+    f.send({click_at(at.x, at.y, t + kResultButtonsDelay)}, t + kResultButtonsDelay);
+    ASSERT_EQ(f.flow.screen(), Screen::Countdown);
+    EXPECT_EQ(f.flow.scenario()->stage(), 0);
+    t = play_stage(f, t + kResultButtonsDelay);
+    f.send({key(Key::Space, t)}, t);
+    t = play_stage(f, t);
+    f.send({key(Key::Space, t)}, t);
+    t = play_stage(f, t);
+    f.send({key(Key::Space, t)}, t);
+    ASSERT_EQ(f.flow.screen(), Screen::ScenarioOver);
+    f.send({key(Key::Space, t)}, t);
+    EXPECT_EQ(f.flow.screen(), Screen::Menu);
+    EXPECT_EQ(f.flow.scenario(), nullptr);
+}
+
+TEST(Flow, StageResultRestartsOrLeavesScenario) {
+    Fixture f;
+    f.menu.plan = two_stages();
+    f.send({click_at(500, 50, kT0)}, kT0);
+    Nanoseconds t = play_stage(f, kT0);
+    // R на итоге этапа — сценарий с первого этапа.
+    f.send({key(Key::Space, t)}, t);
+    t = play_stage(f, t);
+    ASSERT_EQ(f.flow.scenario()->stage(), 1);
+    f.send({key(Key::R, t)}, t);
+    ASSERT_EQ(f.flow.screen(), Screen::Countdown);
+    EXPECT_EQ(f.flow.scenario()->stage(), 0);
+    EXPECT_TRUE(f.flow.scenario()->runs().empty());
+    // R в замере — этап заново, без записи.
+    f.flow.update(t + kCountdown, {});
+    f.send({key(Key::R, t + kCountdown + ms(10))}, t + kCountdown + ms(10));
+    EXPECT_EQ(f.flow.screen(), Screen::Countdown);
+    EXPECT_EQ(f.flow.scenario()->stage(), 0);
+    // M на итоге — сценарий брошен: без ScenarioFinished.
+    t = play_stage(f, t + kCountdown + ms(10));
+    f.flow.take_events();
+    f.send({key(Key::M, t)}, t);
+    EXPECT_EQ(f.flow.screen(), Screen::Menu);
+    EXPECT_EQ(count_of<ScenarioFinished>(f.flow.take_events()), 0);
+}
+
+TEST(Flow, ScenarioWithSoundStageNeedsOutputDevice) {
+    Fixture f;
+    RunPlan plan = two_stages();
+    plan.back().variants.push_back(preset_options(7, {}));
+    f.menu.plan = plan;
+    f.flow.set_sound_ready(false);
+    f.send({click_at(500, 50, kT0)}, kT0);
+    EXPECT_EQ(f.flow.screen(), Screen::Menu) << "звук — хоть в одном варианте";
+    EXPECT_EQ(count_of<SoundMissing>(f.flow.take_events()), 1);
+}
+
+TEST(Flow, SimpleRunHasNoStages) {
+    Fixture f;
+    const Nanoseconds start = f.start_game(kT0);
+    EXPECT_EQ(f.flow.scenario(), nullptr);
+    f.send({key(Key::Escape, start + ms(100))}, start + ms(100));
+    EXPECT_EQ(f.flow.scenario(), nullptr);
+    const Rect none = result_button(ResultButton::Next, false);
+    EXPECT_EQ(none.x2 - none.x1, 0) << "«Дальше» нет";
+    f.send({key(Key::Space, start + ms(200))}, start + ms(200));
+    EXPECT_EQ(f.flow.screen(), Screen::Menu) << "Space — в меню, как прежде";
+    EXPECT_EQ(count_of<ScenarioFinished>(f.flow.take_events()), 0);
 }
 
 TEST(Flow, ResultMenuButtonGoesToMenu) {

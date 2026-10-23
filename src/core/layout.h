@@ -68,19 +68,23 @@ inline constexpr std::array<MiniButton, 6> kMiniButtons{
 Rect mini_button(MiniButton b);
 
 // ---- Итог замера (D-46) ----
-/// Кнопки итога: «Ещё раз», «В меню» и «Реплей» у нового рекорда набора.
-enum class ResultButton : unsigned char { Again, Menu, Replay };
+/// Кнопки итога: «Дальше» у этапа составного сценария (D-97), «Ещё раз»,
+/// «В меню» и «Реплей» у нового рекорда набора.
+enum class ResultButton : unsigned char { Next, Again, Menu, Replay };
 /// Столбцы итога: параметры замера слева, меры справа.
 inline constexpr int kResultParamsX1 = 40;
 inline constexpr int kResultParamsX2 = 380;
 inline constexpr int kResultMeasuresX1 = 420;
 inline constexpr int kResultMeasuresX2 = 760;
 inline constexpr int kResultButtonW = 106;
+/// Четыре кнопки (этап сценария с реплеем, D-97) — уже: в столбце мер.
+inline constexpr int kResultButtonNarrowW = 76;
 inline constexpr int kResultButtonH = 32;
 inline constexpr int kResultButtonGap = 10;
 inline constexpr int kResultButtonsY = 516;
-/// Кнопки — по центру столбца мер; with_replay — есть ли третья.
-Rect result_button(ResultButton b, bool with_replay);
+/// Кнопки — по центру столбца мер, четыре — уже; with_replay — есть ли
+/// «Реплей», with_next — «Дальше» (без неё её места нет: пусто).
+Rect result_button(ResultButton b, bool with_replay, bool with_next = false);
 /// Щелчок, начатый в замере, кнопки итога не нажимает (AUD-02): они
 /// срабатывают через это время после появления итога.
 inline constexpr Nanoseconds kResultButtonsDelay = ms(500);
@@ -120,6 +124,10 @@ Rect settings_theme_edit();
 /// «Калибровка» (мастер калибровки).
 Rect settings_hardware_cycle();
 Rect settings_hardware_calibrate();
+/// Строка сценариев: слева — «Вернуть встроенные» (D-65), справа —
+/// «Импорт» сценария из файла (D-97).
+Rect settings_builtins();
+Rect settings_import();
 
 // ---- Калибровка (D-89): ввод чисел, съёмка телефоном, вторая мышь ----
 inline constexpr int kCalibrationW = 680;
@@ -176,13 +184,22 @@ Rect help_track();
 
 // ---- Редактор сценария (D-65): имя и конструктор опций (D-37) ----
 inline constexpr int kConstructorW = 680;
-inline constexpr int kConstructorH = 560;
+inline constexpr int kConstructorH = 592;  ///< с вкладками этапов (D-97) — почти во всё окно
 inline constexpr int kConstructorRowH = 30;  ///< шаг строк опций
 Rect constructor_panel();
 /// Поле имени сценария вверху панели.
 Rect editor_name();
 /// Строка «Заготовки: …» под именем (D-92): щелчок открывает список.
 Rect constructor_presets();
+/// Этапы (D-97): справа от заготовок — вид «Опции» (0) или «Переход» (1);
+/// строкой ниже — вкладки этапов 0…kMaxStages и вариантов
+/// 0…kMaxVariants: вкладка с номером, равным их числу, — «+».
+Rect editor_view_tab(int tab);
+Rect editor_stage_tab(int i);
+Rect editor_variant_tab(int i);
+/// Подписи «Этап:» и «Вариант:» — левее вкладок.
+Rect editor_stage_label();
+Rect editor_variant_label();
 /// Открытый список заготовок — поверх строк опций; в нём заготовка i —
 /// встроенный сценарий i с отметкой.
 Rect constructor_presets_list();
@@ -244,6 +261,14 @@ Rect page_filter(int tab);
 Rect page_keep();
 Rect page_keep_minus();
 Rect page_keep_plus();
+/// Составной сценарий (D-97): «◀»/«▶» — набор этапа, чью статистику
+/// показывает страница, — по краям строки параметров; итог сценария —
+/// под лучшими замерами.
+Rect page_set_prev();
+Rect page_set_next();
+Rect page_totals();
+/// «Экспорт» сценария в файл (D-97) — в правом верхнем углу страницы.
+Rect page_export();
 
 // ---- «Здоровье» (D-88, D-96) ----
 inline constexpr int kHealthW = 760;

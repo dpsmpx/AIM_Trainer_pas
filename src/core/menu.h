@@ -107,16 +107,24 @@ struct KeepReplays {
     int scenario = 0;
     int keep = kDefaultReplayKeep;
 };
-/// Параметры сценария id сменились с old («Сохранить», D-95): реплей
-/// рекорда прежних параметров — другому сценарию или в replays/.
+/// Сценарий id больше не играет наборы gone («Сохранить», D-95, D-97):
+/// их реплеи рекорда — другому сценарию или в replays/.
 struct ScenarioChanged {
     int scenario = 0;
-    MeasureOptions old;
+    std::vector<MeasureOptions> gone;
 };
 /// Сценарий id удалён — с каталогом реплеев (D-87).
 struct ScenarioDeleted {
     int scenario = 0;
 };
+/// «Экспорт» на странице сценария index (D-97): его файл — в папку
+/// сохранений.
+struct ExportScenario {
+    int scenario = 0;
+};
+/// «Импорт» в настройках (D-97): системный диалог выбора файла сценария;
+/// прочитанный — import_scenario.
+struct ImportScenario {};
 /// «Изменить» у темы в настройках: открыть редактор темой из настроек —
 /// какая она и куда запишется, знает программа (D-51).
 struct EditTheme {};
@@ -130,8 +138,9 @@ struct SaveTheme {
 using MenuRequest =
     std::variant<SaveProfile, SwitchProfile, ExportHistory, OpenDataFolder, ChooseDataFolder,
                  PlayReplay, PlayRunReplay, ToggleFavorite, KeepReplays, ScenarioChanged,
-                 ScenarioDeleted, NextTheme, EditTheme, SaveTheme, NextLanguage, Quit, NextHardware,
-                 SaveHardware, StartShoot, StartSensor, StartHealth>;
+                 ScenarioDeleted, ExportScenario, ImportScenario, NextTheme, EditTheme, SaveTheme,
+                 NextLanguage, Quit, NextHardware, SaveHardware, StartShoot, StartSensor,
+                 StartHealth>;
 
 /// Шагов туториала первого запуска.
 inline constexpr int kTutorialSteps = 4;
@@ -151,10 +160,14 @@ public:
     /// зажата ЛКМ, нажатая на них; left_held — состояние ЛКМ в кадре.
     void drag(Vec2 cursor, bool left_held);
 
-    std::optional<MeasureOptions> click(const ClickInput& click) override;
+    std::optional<RunPlan> click(const ClickInput& click) override;
     void key(const KeyInput& key) override;
     void wheel(const WheelInput& wheel) override;
     void text(const TextInput& text) override;
+
+    /// Сценарий из файла импорта (D-97) — в конец списка с новым номером,
+    /// он и выбран; список полон — false.
+    bool import_scenario(Scenario scenario);
 
     /// Профиль сменился (программа открыла другой файл): номер и выбранный
     /// сценарий — его.
@@ -215,8 +228,18 @@ public:
     [[nodiscard]] int list_scroll() const { return list_scroll_; }
     /// Редактор сценария: какой правится — номер в списке; новый — пусто.
     [[nodiscard]] std::optional<int> editing() const { return editing_; }
-    /// Опции и имя в редакторе — до записи.
+    /// Опции и имя в редакторе — до записи: опции — правимого варианта
+    /// этапа (D-97).
     [[nodiscard]] const MeasureOptions& draft() const { return draft_; }
+    /// Этапы редактора с правками правимого варианта.
+    [[nodiscard]] std::vector<Stage> draft_stages() const;
+    /// Редактор этапов (D-97): этапы как есть (правимый вариант — в
+    /// draft()), правимый этап и вариант (с 0), вид — «Переход» (условие,
+    /// попытки, сдвиг, удаление) или «Опции» варианта.
+    [[nodiscard]] const std::vector<Stage>& editor_stages() const { return draft_stages_; }
+    [[nodiscard]] int draft_stage() const { return draft_stage_; }
+    [[nodiscard]] int draft_variant() const { return draft_variant_; }
+    [[nodiscard]] bool editor_transition() const { return editor_transition_; }
     [[nodiscard]] const std::string& draft_name() const { return name_; }
     /// Заготовки редактора (D-92): список открыт; отмеченные — по порядку
     /// отметки, опции редактора — их сумма (preset_sum).
@@ -265,6 +288,11 @@ public:
     /// Страница сценария (D-90): какой сценарий — номер в списке; первый
     /// видимый его замер, свежие сверху.
     [[nodiscard]] int page_scenario() const { return page_; }
+    /// Набор параметров, чью статистику показывает страница: у составного
+    /// сценария — по «◀»/«▶» (scenario_sets, D-97), у простого — его набор.
+    [[nodiscard]] MeasureOptions page_options() const;
+    /// Номер набора страницы среди наборов сценария (с 0).
+    [[nodiscard]] int page_set() const { return page_set_; }
     [[nodiscard]] int page_scroll() const { return page_scroll_; }
     /// «История»: вкладка «Все наборы» (D-90) — наборы параметров с рекордом
     /// и средним вместо замеров.
@@ -302,8 +330,8 @@ private:
     /// канал на notches.
     void wheel_theme_editor(int notches);
     void key_theme_editor(Key key);
-    /// Щелчок в редакторе сценария; «Начать» — опции редактора.
-    std::optional<MeasureOptions> click_constructor(Vec2 p);
+    /// Щелчок в редакторе сценария; «Начать» — этапы редактора.
+    std::optional<RunPlan> click_constructor(Vec2 p);
     void key_editor(Key key);
     /// Редактор сценария index; новый — index пусто, опции по умолчанию.
     void open_editor(std::optional<int> index);
@@ -314,8 +342,17 @@ private:
     void toggle_preset(int i);
     /// Удалить сценарий редактора (Enter на плашке).
     void delete_edited();
+    /// Редактор этапов (D-97): правимый вариант — в этапы и обратно; выбрать,
+    /// добавить этап или вариант; щелчок в виде «Переход».
+    void commit_draft();
+    void load_draft();
+    void select_stage(int index);
+    void select_variant(int index);
+    void add_stage();
+    void add_variant();
+    void click_transition(Vec2 p);
     /// Щелчок по списку сценариев; щелчок мимо — пусто.
-    std::optional<std::optional<MeasureOptions>> click_list(const ClickInput& click);
+    std::optional<std::optional<RunPlan>> click_list(const ClickInput& click);
     /// Листать список меню на rows; строка index — на виду.
     void scroll_menu(int rows);
     void show_row(int index);
@@ -332,7 +369,7 @@ private:
     void scroll_help_to(double y);
     /// Начать выбранный сценарий: он же — сценарий профиля; «Новый
     /// сценарий» — редактор.
-    std::optional<MeasureOptions> start_selected();
+    std::optional<RunPlan> start_selected();
 
     Profile& profile_;
     int profile_number_;
@@ -344,7 +381,11 @@ private:
     std::optional<int> hovered_;
     int list_scroll_ = 0;
     std::optional<int> editing_;
-    MeasureOptions draft_;
+    std::vector<Stage> draft_stages_{Stage{}};  // этапы редактора (D-97)
+    int draft_stage_ = 0;                       // правимый этап
+    int draft_variant_ = 0;                     // и его вариант
+    MeasureOptions draft_;                      // опции правимого варианта
+    bool editor_transition_ = false;            // вид «Переход» вместо опций
     std::string name_;
     const ReplayShelf* shelf_ = nullptr;  // реплеи сценариев (D-95)
     std::optional<int> run_scenario_;     // сценарий начатого замера
@@ -380,6 +421,7 @@ private:
     int help_scroll_ = 0;
     int page_ = 0;  // страница сценария: номер в списке (D-90)
     int page_scroll_ = 0;
+    int page_set_ = 0;  // набор страницы среди наборов сценария (D-97)
     bool history_sets_ = false;  // «История»: вкладка «Все наборы»
     int history_scroll_ = 0;
     bool dragging_help_ = false;  // ЛКМ нажата на полосе и ещё не отпущена

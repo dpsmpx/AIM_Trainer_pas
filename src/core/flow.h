@@ -7,6 +7,11 @@
 //    │                   └──────────┘──────────────────────────────────┘
 //    └──── M (с записью) из замера; Space, M, «В меню» из итога
 //
+//   составной сценарий (D-97): итог этапа ──«Дальше», Space, Enter──►
+//   отсчёт следующего этапа или повтора; после последнего — экран с
+//   итогом сценария (ScenarioFinished): Space, M, «В меню» — меню, R и
+//   «Ещё раз» — сценарий с первого этапа; так же R и «Ещё раз» у этапа
+//
 //   меню ──реплей набора──► реплей ──Esc, Space, M──► меню
 //   итог ──«Реплей» нового рекорда──► реплей ──Esc, Space, M──► итог (D-46)
 //
@@ -42,6 +47,8 @@
 #include "core/profile.h"
 #include "core/random.h"
 #include "core/replay.h"
+#include "core/scenario_run.h"
+#include "core/scenarios.h"
 #include "core/sensor.h"
 #include "core/shoot.h"
 #include "core/target.h"
@@ -51,7 +58,17 @@ namespace aim::core {
 
 /// Shoot — экран съёмки калибровки (D-89, core/shoot.h); Sensor — экран
 /// замера второй мышью (D-89, core/sensor.h).
-enum class Screen : std::uint8_t { Menu, Countdown, Game, GameOver, Replay, Shoot, Sensor };
+/// ScenarioOver — итог составного сценария (D-97).
+enum class Screen : std::uint8_t {
+    Menu,
+    Countdown,
+    Game,
+    GameOver,
+    Replay,
+    Shoot,
+    Sensor,
+    ScenarioOver
+};
 
 /// Клавиши, которые читают экраны; остальные программа не передаёт.
 enum class Key : std::uint8_t {
@@ -94,8 +111,12 @@ struct TextInput {
 
 using Input = std::variant<ClickInput, KeyInput, WheelInput, TextInput>;
 
+/// План замера (D-97): этапы сценария; простой — один этап с одним
+/// вариантом без условия: замер, как прежде.
+using RunPlan = std::vector<Stage>;
+
 /// Меню: что делает щелчок или клавиша. Переходам нужно знать только,
-/// начат ли замер и с какими опциями.
+/// начат ли замер и с каким планом.
 class MenuInput {
 public:
     MenuInput() = default;
@@ -105,8 +126,8 @@ public:
     MenuInput& operator=(MenuInput&&) = delete;
     virtual ~MenuInput() = default;
 
-    /// Щелчок в меню; опции замера — если щелчок его запускает.
-    virtual std::optional<MeasureOptions> click(const ClickInput& click) = 0;
+    /// Щелчок в меню; план замера — если щелчок его запускает.
+    virtual std::optional<RunPlan> click(const ClickInput& click) = 0;
     /// Клавиша в меню (Esc закрывает панели, стрелки листают справку).
     virtual void key(const KeyInput& key) = 0;
     /// Колёсико в меню (листает справку и списки).
@@ -146,8 +167,16 @@ struct SensorFinished {
     int seen = 0;
     int flips = 0;
 };
+/// Составной сценарий окончен (D-97): последний этап или последняя
+/// попытка — и «Дальше». Брошенный (M, «В меню») — без него.
+struct ScenarioFinished {
+    RunPlan plan;
+    std::vector<StageRun> runs;  ///< все замеры хода по порядку
+    int stages_passed = 0;
+    bool passed = false;
+};
 using FlowEvent = std::variant<ScreenChanged, GameEvent, AchievementUnlocked, RunFinished,
-                               SoundMissing, ShootFinished, SensorFinished>;
+                               SoundMissing, ShootFinished, SensorFinished, ScenarioFinished>;
 
 class Flow {
 public:
@@ -227,6 +256,9 @@ public:
 
     [[nodiscard]] Screen screen() const { return screen_; }
     [[nodiscard]] const MeasureOptions& options() const { return options_; }
+    /// Ход составного сценария (D-97) — на отсчёте, в замере, на итоге его
+    /// этапа и на итоге сценария; простой сценарий и прочее — пусто.
+    [[nodiscard]] const ScenarioRun* scenario() const;
     /// Замер — в игре, на итоге (итоги и тепловая карта) и в реплее; иначе
     /// нет.
     [[nodiscard]] const Game* game() const;
@@ -243,6 +275,15 @@ public:
 private:
     void go(Screen to);
     void start_countdown(Nanoseconds now);
+    /// Замер по плану из меню (D-97): без звука замер со звуком не
+    /// начинается (D-85).
+    void start_plan(RunPlan plan);
+    /// Этап хода сейчас — отсчёт его варианта.
+    void start_stage();
+    /// Сценарий с первого этапа: R и «Ещё раз» у этапа и итога сценария.
+    void restart_plan();
+    /// «Дальше» на итоге этапа: следующий этап, повтор или конец сценария.
+    void next_stage();
     void finish_run();
     /// Замер здоровья окончен: сессия — в take_health, экран — меню.
     void finish_health();
@@ -258,6 +299,8 @@ private:
     bool handle_menu(const Input& event);
     bool handle_game(const Input& event);
     bool handle_result(const Input& event);
+    /// Итог сценария (D-97): кнопки «Ещё раз», «В меню»; Space, M, R.
+    bool handle_scenario_over(const Input& event);
 
     Profile& profile_;
     Random& seeds_;
@@ -282,6 +325,7 @@ private:
     std::unique_ptr<Random> run_random_;  // раньше game_: замер держит ссылку
     std::optional<Game> game_;
     std::optional<ReplayRecorder> recorder_;  // вход замера game_
+    std::optional<ScenarioRun> plan_;         // ход сценария (D-97)
     std::optional<ReplayPlayer> player_;
     std::optional<RunFinished> last_run_;
     // Замер здоровья (D-88): протокол, опрос, начало, оборудование, помехи

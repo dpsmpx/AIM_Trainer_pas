@@ -10,14 +10,19 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <vector>
 
 #include "app/draw_util.h"
+#include "app/panels_view.h"
 #include "app/peek_view.h"
 #include "core/lang.h"
 #include "core/layout.h"
 #include "core/records.h"
 #include "core/rules.h"
+#include "core/scenario_run.h"
+#include "core/scenario_totals.h"
+#include "core/scenarios.h"
 #include "core/screen.h"
 
 namespace aim::app {
@@ -211,6 +216,38 @@ void render_health_countdown(Canvas& c, const core::Flow& flow, core::Nanosecond
                     kText, kHealthText);
 }
 
+namespace {
+
+// Этап составного сценария (D-97): «Этап 2 из 4 · попытка 2 из 3».
+std::string stage_line(const core::ScenarioRun& run) {
+    std::string line = core::trf("Этап {} из {}", run.stage() + 1, run.stages());
+    if (run.attempts() > 1) line += core::trf(" · попытка {} из {}", run.attempt(), run.attempts());
+    return line;
+}
+
+// Что не выполнено в условии этапа: «точность < 80 %, медиана > 300 мс».
+std::string stage_failure(const core::Stage& stage, const core::StageResult& r) {
+    std::string out;
+    if (r.accuracy_failed) out = core::trf("точность < {} %", stage.pass_accuracy);
+    if (r.reaction_failed) {
+        if (!out.empty()) out += ", ";
+        out += core::trf("медиана > {} мс", stage.pass_reaction_ms);
+    }
+    return out;
+}
+
+// Итог этапа под заголовком итога: пройден ли; что дальше — на кнопке.
+std::string stage_status(const core::ScenarioRun& run) {
+    const core::StageResult r = run.last().value_or(core::StageResult{});
+    if (!r.passed())
+        return core::trf("{} — не пройден: {}", stage_line(run), stage_failure(run.current(), r));
+    return run.next() == core::ScenarioRun::Next::Done
+               ? core::trf("{} — пройден, сценарий пройден", stage_line(run))
+               : core::trf("{} — пройден", stage_line(run));
+}
+
+}  // namespace
+
 void render_countdown(Canvas& c, const core::Theme& theme, const core::Flow& flow,
                       std::string_view title, core::Nanoseconds now) {
     if (flow.health_running()) {
@@ -224,6 +261,15 @@ void render_countdown(Canvas& c, const core::Theme& theme, const core::Flow& flo
     const int w = f.w;
     const int cy = f.h / 2;
     c.text_centered(0, cy - 154, w, cy - 120, title, kTitle, theme.text);
+    // Этап составного сценария и почему повтор — над именем (D-97).
+    if (const core::ScenarioRun* run = flow.scenario()) {
+        c.text_centered(0, cy - 190, w, cy - 156, stage_line(*run), kTitle, theme.accent);
+        if (const std::optional<core::StageResult>& retry = run->retry())
+            c.text_centered(
+                40, cy - 216, w - 40, cy - 192,
+                fit_text(c, core::trf("Повтор: {}", stage_failure(run->current(), *retry)), w - 80),
+                kText, theme.text_dim);
+    }
     // Опции — до двух строк: у своего сценария их бывает много.
     c.text_centered(40, cy - 118, w - 40, cy - 74, core::describe_short(o), kText, theme.text);
     c.text_centered(0, cy - 100, w, cy + 100, std::to_string(flow.countdown_value(now)), kCountdown,
@@ -559,26 +605,39 @@ void render_result_buttons(Canvas& c, const core::Theme& theme, const core::Flow
                            core::Vec2 mouse, core::Nanoseconds now) {
     const bool active = now >= flow.result_shown_at() + core::kResultButtonsDelay;
     const bool with_replay = flow.replay_offered();
+    // Итог этапа составного сценария (D-97): «Дальше» — главная.
+    const bool staged = flow.scenario() != nullptr;
     struct Button {
         core::ResultButton id;
         std::string_view text;
         core::Rgba fill;
     };
-    const std::array<Button, 3> buttons{
-        {{core::ResultButton::Again, core::tr("Ещё раз"), theme.good},
+    const std::array<Button, 4> buttons{
+        {{core::ResultButton::Next,
+          core::tr(staged && flow.scenario()->next() == core::ScenarioRun::Next::Repeat ? "Повтор"
+                                                                                        : "Дальше"),
+          theme.good},
+         {core::ResultButton::Again, core::tr("Ещё раз"), staged ? theme.control : theme.good},
          {core::ResultButton::Menu, core::tr("В меню"), theme.control},
-         {core::ResultButton::Replay, core::tr("▶ Реплей"), theme.control}}};
+         // Четыре кнопки — уже: у реплея — только знак.
+         {core::ResultButton::Replay, staged && with_replay ? "▶" : core::tr("▶ Реплей"),
+          theme.control}}};
     for (const Button& b : buttons) {
         if (b.id == core::ResultButton::Replay && !with_replay) continue;
-        const core::Rect r = core::result_button(b.id, with_replay);
+        if (b.id == core::ResultButton::Next && !staged) continue;
+        const core::Rect r = core::result_button(b.id, with_replay, staged);
         c.fill_round_rect(r, 8, 8, active ? b.fill : faded(b.fill, 0.4));
         if (active && r.contains(mouse))
             c.stroke_round_rect(r, 8, 8, {.color = theme.text, .width = 2});
         c.text_centered(r, b.text, kTextBold, active ? theme.text : faded(theme.text, 0.5));
     }
     const int y = core::kResultButtonsY + core::kResultButtonH + 6;
-    c.text_centered(core::kResultMeasuresX1, y, core::kResultMeasuresX2, y + 22,
-                    core::tr("Space или M — в меню, R — заново"), kText, theme.text_dim);
+    // У этапа подсказка длиннее — во всю ширину: карта промахов выше.
+    c.text_centered(staged ? core::kResultParamsX1 : core::kResultMeasuresX1, y,
+                    core::kResultMeasuresX2, y + 22,
+                    core::tr(staged ? "Space — дальше, R — сначала, M — в меню"
+                                    : "Space или M — в меню, R — заново"),
+                    kText, theme.text_dim);
 }
 
 void render_game_over(Canvas& c, const core::Theme& theme, const core::Game& game,
@@ -598,11 +657,110 @@ void render_game_over(Canvas& c, const core::Theme& theme, const core::Game& gam
     // Верх окна (20–60) — место уведомлений: заголовок ниже.
     c.text_centered(0, 60, kW, 114, core::tr(title), kHeadline, theme.text);
     c.text_centered(0, 112, kW, 132, core::run_title(profile.scenarios, o), kText, theme.text_dim);
+    if (const core::ScenarioRun* run = flow.scenario()) {
+        const bool passed = run->last().value_or(core::StageResult{}).passed();
+        c.text_centered(20, 130, kW - 20, 150, fit_text(c, stage_status(*run), kW - 40), kText,
+                        passed ? theme.good : theme.warn);
+    }
 
     render_params(c, theme, o, game.field());
     render_measures(c, theme, game, flow.last_run(), profile);
     if (!game.signal_stimulus() && !game.peek_stimulus()) render_heatmap(c, theme, game);
     render_result_buttons(c, theme, flow, mouse, now);
+}
+
+void render_scenario_over(Canvas& c, const core::Theme& theme, const core::ScenarioRun& run,
+                          const core::ScenarioTotal& total, bool new_record,
+                          const core::Profile& profile, const core::Flow& flow, core::Vec2 mouse,
+                          core::Nanoseconds now) {
+    c.clear(theme.background);
+    c.text_centered(0, 60, kW, 114,
+                    core::tr(total.passed ? "СЦЕНАРИЙ ПРОЙДЕН" : "СЦЕНАРИЙ НЕ ПРОЙДЕН"), kHeadline,
+                    total.passed ? theme.good : theme.warn);
+    const auto played = std::ranges::find_if(
+        profile.scenarios, [&](const core::Scenario& s) { return s.id == total.scenario; });
+    const std::string name = played != profile.scenarios.end()
+                                 ? core::scenario_title(*played)
+                                 : std::string(core::tr(core::kCustomScenarioName));
+    c.text_centered(0, 112, kW, 132, name, kText, theme.text_dim);
+    // Этапы слева: последняя попытка каждого — её мера и точность; до
+    // какого не дошли — бледно.
+    constexpr int kP1 = core::kResultParamsX1;
+    constexpr int kP2 = core::kResultParamsX2;
+    c.text_centered(kP1, 150, kP2, 170, core::tr("Этапы"), kText, theme.accent);
+    const std::vector<core::StageRun>& runs = run.runs();
+    for (int st = 0; st < run.stages(); ++st) {
+        const int y = 176 + st * 24;
+        const core::StageRun* last = nullptr;
+        int attempts = 0;
+        for (const core::StageRun& r : runs) {
+            if (r.stage != st) continue;
+            last = &r;
+            ++attempts;
+        }
+        const core::Stage& stage = run.plan().at(static_cast<std::size_t>(st));
+        const core::MeasureOptions& kind_of =
+            last != nullptr ? last->run.summary.options : stage.variants.front();
+        const std::string_view kind =
+            core::tr(core::kPresets.at(static_cast<std::size_t>(core::preset_like(kind_of))).name);
+        std::string line;
+        core::Rgba color = theme.text_dim;
+        if (last == nullptr) {
+            line = core::trf("{}. {}: не дошли", st + 1, kind);
+        } else {
+            const core::GameSummary& s = last->run.summary;
+            const std::string median =
+                s.hits > 0 ? core::trf("{:.0f} мс", s.median_net_ms) : std::string("—");
+            line = core::trf("{}. {}: {}, {:.0f} %", st + 1, kind, median, s.accuracy);
+            if (attempts > 1) line += core::trf(" · попыток: {}", attempts);
+            color = last->result.passed() ? theme.good : theme.warn;
+        }
+        c.text_centered(kP1, y, kP2, y + 20, fit_text(c, line, kP2 - kP1), kText, color);
+    }
+    // Итог справа: главная мера, точность, этапы, замеры, время, рекорд.
+    constexpr int kM1 = core::kResultMeasuresX1;
+    constexpr int kM2 = core::kResultMeasuresX2;
+    c.text_centered(kM1, 150, kM2, 170, core::tr("Итог"), kText, theme.accent);
+    const std::vector<std::string> lines{
+        core::trf("Медиана реакции: {}", total.median_net_ms
+                                             ? core::trf("{:.0f} мс", *total.median_net_ms)
+                                             : std::string("—")),
+        core::trf("Точность: {:.1f}%", total.accuracy),
+        core::trf("Этапов пройдено: {} из {}", total.stages_passed, total.stages),
+        core::trf("Замеров: {}", total.runs),
+        core::trf("Время замеров: {:.1f} с", total.play_ms / 1000.0)};
+    int y = 176;
+    for (const std::string& line : lines) {
+        c.text_centered(kM1, y, kM2, y + 20, line, kText, theme.text);
+        y += 22;
+    }
+    y += 12;
+    const std::optional<std::size_t> best = core::scenario_record(profile.scenario_runs, total.key);
+    std::string record(core::tr("Рекорда сценария пока нет"));
+    if (new_record)
+        record = std::string(core::tr("Новый рекорд сценария!"));
+    else if (best)
+        record = core::trf("Рекорд сценария: {:.0f} мс",
+                           profile.scenario_runs.at(*best).median_net_ms.value_or(0.0));
+    c.text_centered(kM1, y, kM2, y + 20, record, kTextBold, theme.gold);
+    const core::ScenarioCounts counts = core::scenario_counts(profile.scenario_runs, total.key);
+    c.text_centered(kM1, y + 24, kM2, y + 44,
+                    core::trf("Пройден: {} из {}", counts.passed, counts.runs), kText,
+                    theme.text_dim);
+    // Кнопки — как у итога замера, без «Дальше» и реплея.
+    const bool active = now >= flow.result_shown_at() + core::kResultButtonsDelay;
+    for (const auto& [id, text, fill] :
+         {std::tuple{core::ResultButton::Again, core::tr("Ещё раз"), theme.good},
+          std::tuple{core::ResultButton::Menu, core::tr("В меню"), theme.control}}) {
+        const core::Rect r = core::result_button(id, false);
+        c.fill_round_rect(r, 8, 8, active ? fill : faded(fill, 0.4));
+        if (active && r.contains(mouse))
+            c.stroke_round_rect(r, 8, 8, {.color = theme.text, .width = 2});
+        c.text_centered(r, text, kTextBold, active ? theme.text : faded(theme.text, 0.5));
+    }
+    const int hint = core::kResultButtonsY + core::kResultButtonH + 6;
+    c.text_centered(kM1, hint, kM2, hint + 22, core::tr("Space или M — в меню, R — заново"), kText,
+                    theme.text_dim);
 }
 
 void render_replay(Canvas& c, const core::Theme& theme, const core::ReplayPlayer& replay,

@@ -6,6 +6,7 @@
 
 #include "core/lang.h"
 #include "core/rules.h"
+#include "core/text.h"
 
 namespace aim::core {
 
@@ -745,6 +746,81 @@ std::optional<Buttons> parse_buttons(std::string_view word) {
     if (word == "left") return Buttons::Left;
     if (word == "color") return Buttons::Two;
     if (word == "color4") return Buttons::Four;
+    return std::nullopt;
+}
+
+void write_option_lines(std::string& out, std::string_view prefix, const MeasureOptions& o,
+                        std::string_view newline) {
+    const auto line = [&](std::string_view key, const auto& value) {
+        if (prefix.empty())
+            out += std::format("{}={}{}", key, value, newline);
+        else
+            out += std::format("{}.{}={}{}", prefix, key, value, newline);
+    };
+    line("stimulus", stimulus_word(o.stimulus));
+    line("action", action_word(o.action));
+    line("buttons", buttons_word(o.buttons));
+    line("moving", o.moving ? 1 : 0);
+    line("appear", o.grows ? "grow" : "full");
+    line("bombs", o.bombs ? 1 : 0);
+    line("size", o.target_size);
+    line("lifetime_ms", o.lifetime_ms);
+    line("ending", ending_word(o.ending));
+    line("lives", o.lives);
+    line("duration_s", o.duration_s);
+    line("targets", o.targets);
+    line("speedup", o.speedup ? 1 : 0);
+    line("arena", arena_word(o.arena));
+    line("range", range_word(o.range));
+    line("dash", dash_word(o.dash));
+    line("walking", o.walking ? 1 : 0);
+    line("catch", o.catch_trials ? 1 : 0);
+    line("cue", o.cue ? 1 : 0);
+    line("prefire", o.prefire ? 1 : 0);
+    line("choice", buttons_word(o.choice));
+}
+
+std::optional<bool> apply_option(std::string_view key, std::string_view value, MeasureOptions& o) {
+    const auto as_int = [&](int& out) {
+        const std::optional<int> v = parse_int(value);
+        if (v) out = *v;
+        return v.has_value();
+    };
+    const auto as_bool = [&](bool& out) {
+        if (value != "0" && value != "1") return false;
+        out = value == "1";
+        return true;
+    };
+    const auto as = [&](auto& out, auto parse) {
+        const auto v = parse(value);
+        if (v) out = *v;
+        return v.has_value();
+    };
+    if (key == "stimulus") return as(o.stimulus, parse_stimulus);
+    if (key == "action") return as(o.action, parse_action);
+    if (key == "buttons") return as(o.buttons, parse_buttons);
+    if (key == "moving") return as_bool(o.moving);
+    if (key == "appear") {
+        if (value != "grow" && value != "full") return false;
+        o.grows = value == "grow";
+        return true;
+    }
+    if (key == "bombs") return as_bool(o.bombs);
+    if (key == "size") return as_int(o.target_size);
+    if (key == "lifetime_ms") return as_int(o.lifetime_ms);
+    if (key == "ending") return as(o.ending, parse_ending);
+    if (key == "lives") return as_int(o.lives);
+    if (key == "duration_s") return as_int(o.duration_s);
+    if (key == "targets") return as_int(o.targets);
+    if (key == "speedup") return as_bool(o.speedup);
+    if (key == "arena") return as(o.arena, parse_arena);
+    if (key == "range") return as(o.range, parse_range);
+    if (key == "dash") return as(o.dash, parse_dash);
+    if (key == "walking") return as_bool(o.walking);
+    if (key == "catch") return as_bool(o.catch_trials);
+    if (key == "cue") return as_bool(o.cue);
+    if (key == "prefire") return as_bool(o.prefire);
+    if (key == "choice") return as(o.choice, parse_buttons);
     return std::nullopt;
 }
 

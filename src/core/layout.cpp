@@ -5,6 +5,7 @@
 #include "core/help.h"
 #include "core/measure.h"
 #include "core/rounding.h"
+#include "core/scenarios.h"
 
 namespace aim::core {
 
@@ -43,13 +44,17 @@ Rect mini_button(MiniButton b) {
     return {x, kH - 35, x + 90, kH - 10};
 }
 
-Rect result_button(ResultButton b, bool with_replay) {
+Rect result_button(ResultButton b, bool with_replay, bool with_next) {
+    if (b == ResultButton::Next && !with_next) return {};
     constexpr int kColumnCenter = (kResultMeasuresX1 + kResultMeasuresX2) / 2;
-    const int count = with_replay ? 3 : 2;
-    const int total = count * kResultButtonW + (count - 1) * kResultButtonGap;
-    const int x =
-        kColumnCenter - total / 2 + static_cast<int>(b) * (kResultButtonW + kResultButtonGap);
-    return {x, kResultButtonsY, x + kResultButtonW, kResultButtonsY + kResultButtonH};
+    const int count = (with_next ? 1 : 0) + 2 + (with_replay ? 1 : 0);
+    // Четыре обычной ширины шире столбца мер, а слева под ним — карта
+    // промахов: кнопки уже.
+    const int w = count > 3 ? kResultButtonNarrowW : kResultButtonW;
+    const int total = count * w + (count - 1) * kResultButtonGap;
+    const int index = static_cast<int>(b) - (with_next ? 0 : 1);
+    const int x = kColumnCenter - total / 2 + index * (w + kResultButtonGap);
+    return {x, kResultButtonsY, x + w, kResultButtonsY + kResultButtonH};
 }
 
 Rect settings_panel() {
@@ -99,6 +104,16 @@ Rect settings_theme_cycle() {
 Rect settings_hardware_calibrate() {
     const Rect t = settings_toggle(kSettingsHardwareRow);
     return {t.x2 - 120, t.y1, t.x2, t.y2};
+}
+
+Rect settings_import() {
+    const Rect t = settings_toggle(kSettingsBuiltinsRow);
+    return {t.x2 - 120, t.y1, t.x2, t.y2};
+}
+
+Rect settings_builtins() {
+    const Rect t = settings_toggle(kSettingsBuiltinsRow);
+    return {t.x1, t.y1, settings_import().x1 - 8, t.y2};
 }
 
 Rect settings_hardware_cycle() {
@@ -239,10 +254,18 @@ Rect editor_name() {
 
 namespace {
 
-// Строки опций — под строкой заготовок (D-92).
+// Строки опций — под строкой заготовок (D-92) и вкладками этапов (D-97).
 constexpr int kPresetsTop = 48;
 constexpr int kPresetsH = 28;
-constexpr int kOptionsTop = kPresetsTop + kPresetsH + 10;
+constexpr int kPresetsW = 330;
+constexpr int kTabsTop = kPresetsTop + kPresetsH + 4;
+constexpr int kTabW = 24;
+constexpr int kTabStep = 28;
+constexpr int kStageLabelW = 52;
+constexpr int kVariantLabelW = 76;
+constexpr int kVariantsGap = 20;
+constexpr int kViewTabW = 140;
+constexpr int kOptionsTop = kTabsTop + kPresetsH + 10;
 // Список заготовок: пункт — шаг kPresetItemH, ширина kPresetsListW.
 constexpr int kPresetItemH = 26;
 constexpr int kPresetsListW = 300;
@@ -251,7 +274,36 @@ constexpr int kPresetsListW = 300;
 
 Rect constructor_presets() {
     const Rect p = constructor_panel();
-    return {p.x1 + 16, p.y1 + kPresetsTop, p.x2 - 16, p.y1 + kPresetsTop + kPresetsH};
+    return {p.x1 + 16, p.y1 + kPresetsTop, p.x1 + 16 + kPresetsW, p.y1 + kPresetsTop + kPresetsH};
+}
+
+Rect editor_view_tab(int tab) {
+    const Rect p = constructor_panel();
+    const int x2 = p.x2 - 16 - (tab == 0 ? kViewTabW + 6 : 0);
+    return {x2 - kViewTabW, p.y1 + kPresetsTop, x2, p.y1 + kPresetsTop + kPresetsH};
+}
+
+Rect editor_stage_label() {
+    const Rect p = constructor_panel();
+    return {p.x1 + 16, p.y1 + kTabsTop, p.x1 + 16 + kStageLabelW, p.y1 + kTabsTop + kPresetsH};
+}
+
+Rect editor_stage_tab(int i) {
+    const Rect label = editor_stage_label();
+    const int x = label.x2 + i * kTabStep;
+    return {x, label.y1, x + kTabW, label.y2};
+}
+
+Rect editor_variant_label() {
+    const int x = editor_stage_tab(kMaxStages).x2 + kVariantsGap;
+    const Rect stage = editor_stage_label();
+    return {x, stage.y1, x + kVariantLabelW, stage.y2};
+}
+
+Rect editor_variant_tab(int i) {
+    const Rect label = editor_variant_label();
+    const int x = label.x2 + i * kTabStep;
+    return {x, label.y1, x + kTabW, label.y2};
 }
 
 Rect constructor_presets_list() {
@@ -413,6 +465,26 @@ Rect page_keep_minus() {
 Rect page_keep_plus() {
     const Rect k = page_keep();
     return {k.x2 - 28, k.y1, k.x2, k.y2};
+}
+
+Rect page_set_prev() {
+    const Rect p = page_panel();
+    return {p.x1 + 20, p.y1 + 50, p.x1 + 52, p.y1 + 82};
+}
+
+Rect page_set_next() {
+    const Rect p = page_panel();
+    return {p.x2 - 52, p.y1 + 50, p.x2 - 20, p.y1 + 82};
+}
+
+Rect page_export() {
+    const Rect p = page_panel();
+    return {p.x2 - 126, p.y1 + 12, p.x2 - 16, p.y1 + 40};
+}
+
+Rect page_totals() {
+    const Rect last = page_best_row(kPageBest - 1);
+    return {last.x1, last.y2 + 10, last.x2, last.y2 + 56};
 }
 
 Rect health_panel() {

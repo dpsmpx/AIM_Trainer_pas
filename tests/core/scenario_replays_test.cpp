@@ -30,6 +30,7 @@ TEST(ScenarioReplays, FolderIndexFreshFirstForeignNamesSkipped) {
         "fav_20261019-235959.replay",
         "record.replay",
         "last_20261020-090507_2.replay",
+        "scenario.ini",  // файл сценария — не реплей
         "last_20261021-000000.replay",
         "notes.txt",
         "last_20261320-090507.replay",  // нет 13-го месяца
@@ -37,7 +38,8 @@ TEST(ScenarioReplays, FolderIndexFreshFirstForeignNamesSkipped) {
         "fav_20261020-090507_x.replay",
         "last_20261020-090507.replay.tmp",
     });
-    EXPECT_TRUE(r.record);
+    EXPECT_TRUE(r.old_record);
+    EXPECT_TRUE(r.records.empty());
     ASSERT_EQ(r.runs.size(), 4U);
     EXPECT_EQ(r.runs[0].file, "last_20261021-000000.replay");
     EXPECT_EQ(r.runs[1].file, "last_20261020-090507.replay");
@@ -49,7 +51,29 @@ TEST(ScenarioReplays, FolderIndexFreshFirstForeignNamesSkipped) {
     ASSERT_NE(r.find(at(19, 23, 59, 59)), nullptr);
     EXPECT_TRUE(r.find(at(19, 23, 59, 59))->favorite);
     EXPECT_EQ(r.find(at(18, 0, 0, 0)), nullptr);
-    EXPECT_FALSE(scenario_replays({}).record);
+    EXPECT_FALSE(scenario_replays({}).old_record);
+}
+
+TEST(ScenarioReplays, RecordPerSet) {
+    // Наборов у сценария несколько (D-97): рекорд каждого — своим файлом.
+    const MeasureOptions classic = preset_options(1, {});
+    const MeasureOptions color = preset_options(0, {});
+    const std::string name = record_replay_name(classic);
+    EXPECT_TRUE(name.starts_with("record_"));
+    EXPECT_TRUE(name.ends_with(".replay"));
+    EXPECT_EQ(name.find(';'), std::string::npos);
+    EXPECT_NE(record_replay_name(color), name);
+    const ScenarioReplays r = scenario_replays({name, "last_20261020-090507.replay"});
+    EXPECT_TRUE(r.has_record(classic));
+    EXPECT_FALSE(r.has_record(color));
+    EXPECT_FALSE(r.old_record);
+    EXPECT_EQ(r.total(), 2);
+    for (const std::string& file :
+         {name, std::string(kOldRecordReplayName), std::string("scenario.ini"),
+          std::string("scenario_corrupt_backup.txt"), std::string("last_20261020-090507.replay")})
+        EXPECT_TRUE(is_scenario_file(file)) << file;
+    EXPECT_FALSE(is_scenario_file("notes.txt"));
+    EXPECT_FALSE(is_scenario_file("record_.txt"));
 }
 
 TEST(ScenarioReplays, EvictionKeepsNewestLastFavoritesAndRecordUntouched) {

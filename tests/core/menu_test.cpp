@@ -18,6 +18,12 @@
 namespace aim::core {
 namespace {
 
+// Главный набор плана замера (D-97): первый вариант первого этапа.
+MeasureOptions main_of(const std::optional<RunPlan>& plan) {
+    if (!plan || plan->empty() || plan->front().variants.empty()) return {};
+    return plan->front().variants.front();
+}
+
 // Сценарий без постоянного номера (D-87): номер выдаёт список, а не
 // встроенный сценарий сам по себе.
 Scenario unnumbered(Scenario s) {
@@ -135,9 +141,9 @@ TEST_F(MenuTest, FirstClickSelectsSecondStartsAndRemembers) {
     EXPECT_EQ(menu_.selected(), 3);
     EXPECT_EQ(profile_.selected, 3);
     EXPECT_EQ(count<SaveProfile>(menu_.take_requests()), 1) << "выбранный сценарий — в профиль";
-    const auto options = menu_.click(click_at(center(row)));
-    ASSERT_TRUE(options.has_value());
-    EXPECT_EQ(options.value_or(MeasureOptions{}).action, Action::Hover) << "«Слежение»";
+    const auto plan = menu_.click(click_at(center(row)));
+    ASSERT_TRUE(plan.has_value());
+    EXPECT_EQ(main_of(plan).action, Action::Hover) << "«Слежение»";
     EXPECT_TRUE(menu_.take_requests().empty()) << "тот же сценарий — писать нечего";
 }
 
@@ -153,10 +159,9 @@ TEST_F(MenuTest, HoverHighlightsButDoesNotSelect) {
 TEST_F(MenuTest, PlateStartsSelectedFirstIsScreen) {
     menu_.click(click_at(center(menu_row(0, kLater - kEntered))));
     EXPECT_EQ(menu_.selected(), 0);
-    const auto options = menu_.click(click_at(center(kPlate)));
-    ASSERT_TRUE(options.has_value());
-    EXPECT_EQ(options.value_or(MeasureOptions{}).stimulus, Stimulus::Screen)
-        << "первым — замер на цвет (D-37)";
+    const auto plan = menu_.click(click_at(center(kPlate)));
+    ASSERT_TRUE(plan.has_value());
+    EXPECT_EQ(main_of(plan).stimulus, Stimulus::Screen) << "первым — замер на цвет (D-37)";
 }
 
 TEST_F(MenuTest, ButtonIsHitWhereItIsDrawnDuringEntry) {
@@ -206,7 +211,8 @@ TEST_F(MenuTest, TickedPresetsAddUpUnfitAreSkipped) {
     menu_.click(click_at(center(constructor_presets())));
     menu_.click(click_at(center(constructor_preset_item(1))));
     EXPECT_TRUE(menu_.preset_marks().empty());
-    EXPECT_EQ(menu_.draft(), builtin_scenario(1).options) << "снята последняя — опции как были";
+    EXPECT_EQ(menu_.draft(), main_options(builtin_scenario(1)))
+        << "снята последняя — опции как были";
     menu_.click(click_at(center(constructor_preset_item(8))));
     menu_.click(click_at(center(constructor_preset_item(9))));
     EXPECT_EQ(menu_.draft().arena, Arena::Doors);
@@ -218,7 +224,7 @@ TEST_F(MenuTest, TickedPresetsAddUpUnfitAreSkipped) {
         EXPECT_EQ(menu_.draft(), doors_prefire) << unfit;
     }
     menu_.click(click_at(center(constructor_preset_item(8))));
-    EXPECT_EQ(menu_.draft(), builtin_scenario(9).options) << "остался «Префайр»";
+    EXPECT_EQ(menu_.draft(), main_options(builtin_scenario(9))) << "остался «Префайр»";
     menu_.key({.key = Key::Escape, .time = kLater});
     EXPECT_FALSE(menu_.presets_open());
     EXPECT_EQ(menu_.panel(), Panel::Constructor);
@@ -240,7 +246,7 @@ TEST_F(MenuTest, PencilOpensEditorRowsChangeOnlyDraft) {
     ASSERT_EQ(menu_.panel(), Panel::Constructor);
     EXPECT_EQ(menu_.editing(), 1);
     EXPECT_EQ(menu_.draft_name(), "Классика");
-    EXPECT_EQ(menu_.draft(), profile_.scenarios[1].options);
+    EXPECT_EQ(menu_.draft(), main_options(profile_.scenarios[1]));
     EXPECT_TRUE(menu_.wants_text()) << "имя набирается сразу";
     // Заготовки (D-92): «Классика» отмечена сразу; строка «Заготовки»
     // открывает список, отметка «Флика» — сумма с «Классикой», то есть
@@ -250,12 +256,12 @@ TEST_F(MenuTest, PencilOpensEditorRowsChangeOnlyDraft) {
     menu_.click(click_at(center(constructor_presets())));
     ASSERT_TRUE(menu_.presets_open());
     menu_.click(click_at(center(constructor_preset_item(4))));
-    EXPECT_EQ(menu_.draft(), builtin_scenario(4).options);
+    EXPECT_EQ(menu_.draft(), main_options(builtin_scenario(4)));
     EXPECT_EQ(menu_.preset_marks(), (std::vector<int>{1, 4}));
     menu_.click(click_at({5, 5}));
     EXPECT_FALSE(menu_.presets_open());
     EXPECT_EQ(menu_.panel(), Panel::Constructor);
-    EXPECT_EQ(menu_.draft(), builtin_scenario(4).options);
+    EXPECT_EQ(menu_.draft(), main_options(builtin_scenario(4)));
     // Переключатель и шаги.
     menu_.click(click_at(center(constructor_row(row(OptionRow::Ending)))));
     EXPECT_EQ(menu_.draft().ending, Ending::Time);
@@ -301,11 +307,11 @@ TEST_F(MenuTest, StartRunsDraftWithoutSavingAndKeepsEditor) {
     menu_.click(click_at(center(menu_row_edit(1, kLater))));
     const int size = shown_row(menu_.draft(), OptionRow::Size).value_or(-1);
     menu_.click(click_at(center(constructor_minus(size))));
-    const std::optional<MeasureOptions> started =
+    const std::optional<RunPlan> started =
         menu_.click(click_at(center(editor_button(EditorButton::Start))));
     ASSERT_TRUE(started.has_value());
-    EXPECT_EQ(started.value_or(MeasureOptions{}).target_size, 38);
-    EXPECT_EQ(profile_.scenarios[1].options.target_size, 40) << "«Начать» — без записи";
+    EXPECT_EQ(main_of(started).target_size, 38);
+    EXPECT_EQ(main_options(profile_.scenarios[1]).target_size, 40) << "«Начать» — без записи";
     EXPECT_EQ(menu_.panel(), Panel::Constructor) << "после замера правки на месте";
     EXPECT_TRUE(menu_.take_requests().empty());
 }
@@ -318,7 +324,7 @@ TEST_F(MenuTest, SaveWritesSameScenarioEnterToo) {
     menu_.click(click_at(center(constructor_plus(size))));
     menu_.click(click_at(center(editor_button(EditorButton::Save))));
     EXPECT_EQ(menu_.panel(), Panel::None);
-    EXPECT_EQ(profile_.scenarios[2].options.target_size, 42);
+    EXPECT_EQ(main_options(profile_.scenarios[2]).target_size, 42);
     EXPECT_EQ(profile_.scenarios[2].name, "Две кнопки") << "имя не правилось — прежнее";
     EXPECT_EQ(profile_.scenarios[2].builtin, 2) << "правка не снимает «встроенный»";
     EXPECT_EQ(profile_.scenarios.size(), builtin_scenarios().size());
@@ -343,7 +349,7 @@ TEST_F(MenuTest, SaveNewAppendsUniqueNameAndSelectsIt) {
     const Scenario& copy = profile_.scenarios.back();
     EXPECT_EQ(copy.name, "Классика 2") << "имя занято — с номером";
     EXPECT_EQ(copy.builtin, std::nullopt);
-    EXPECT_EQ(copy.options, profile_.scenarios[1].options);
+    EXPECT_EQ(main_options(copy), main_options(profile_.scenarios[1]));
     EXPECT_EQ(menu_.selected(), new_row(profile_) - 1);
     EXPECT_EQ(count<SaveProfile>(menu_.take_requests()), 1);
 }
@@ -534,7 +540,7 @@ TEST_F(MenuTest, ScenarioPageFromStarAndPlateRecord) {
     EXPECT_FALSE(menu_.quit_asked());
 
     RunRecord classic;
-    classic.summary.options = profile_.scenarios[1].options;
+    classic.summary.options = main_options(profile_.scenarios[1]);
     classic.summary.score = 100;
     profile_.runs = {classic};
     // Рекорд на плашке — страница выбранного; мимо него плашка — замер.
@@ -546,7 +552,7 @@ TEST_F(MenuTest, ScenarioPageFromStarAndPlateRecord) {
     ASSERT_EQ(requests.size(), 1U);
     const auto* play = std::get_if<PlayReplay>(&requests.front());
     ASSERT_NE(play, nullptr);
-    EXPECT_EQ(play->options, profile_.scenarios[1].options);
+    EXPECT_EQ(play->options, main_options(profile_.scenarios[1]));
     // Щелчок по панели — ничего; вне неё — в меню, сценарий под ней не
     // запускается.
     EXPECT_EQ(menu_.click(click_at(center(menu_row(1, kLater)))), std::nullopt);
@@ -554,7 +560,7 @@ TEST_F(MenuTest, ScenarioPageFromStarAndPlateRecord) {
     EXPECT_EQ(menu_.click(click_at({5, 5})), std::nullopt);
     EXPECT_EQ(menu_.panel(), Panel::None);
     EXPECT_EQ(menu_.click(click_at({kPlate.x1 + 20.0, kPlate.y1 + 20.0})),
-              profile_.scenarios[1].options);
+              profile_.scenarios[1].stages);
 }
 
 // Полка реплеев для меню (D-95): каталог сценария id — заданный тестом.
@@ -571,6 +577,151 @@ LocalTime hour_of(int hour) {
     return {.year = 2026, .month = 10, .day = 20, .hour = hour, .minute = 0, .second = 0};
 }
 
+TEST_F(MenuTest, EditorStagesAndVariants) {
+    // Редактор этапов (D-97): «+» этапа — копия правимого варианта после
+    // правимого этапа; «+» варианта — копия; правки варианта не теряются при
+    // переходе между вкладками; «Сохранить» — этапы в сценарий.
+    menu_.click(click_at(center(menu_row_edit(1, kLater))));
+    ASSERT_EQ(menu_.panel(), Panel::Constructor);
+    EXPECT_EQ(menu_.editor_stages().size(), 1U);
+    menu_.click(click_at(center(editor_stage_tab(1))));  // «+»
+    ASSERT_EQ(menu_.editor_stages().size(), 2U);
+    EXPECT_EQ(menu_.draft_stage(), 1);
+    EXPECT_EQ(menu_.draft(), main_options(profile_.scenarios[1]));
+    // Второй этап — «Реакция на цвет» заготовкой.
+    menu_.click(click_at(center(constructor_presets())));
+    menu_.click(click_at(center(constructor_preset_item(1))));  // снять «Классику»
+    menu_.click(click_at(center(constructor_preset_item(0))));
+    menu_.click(click_at({5, 5}));
+    EXPECT_EQ(menu_.draft().stimulus, Stimulus::Screen);
+    menu_.click(click_at(center(editor_variant_tab(1))));  // «+» варианта
+    EXPECT_EQ(menu_.draft_variant(), 1);
+    // «Реакция на цвет» — по времени: «−» — секунды.
+    const int seconds = menu_.draft().duration_s;
+    const int amount = shown_row(menu_.draft(), OptionRow::Amount).value_or(-1);
+    menu_.click(click_at(center(constructor_minus(amount))));
+    // Туда и обратно — правка на месте.
+    menu_.click(click_at(center(editor_stage_tab(0))));
+    EXPECT_EQ(menu_.draft().stimulus, Stimulus::Target);
+    menu_.click(click_at(center(editor_stage_tab(1))));
+    menu_.click(click_at(center(editor_variant_tab(1))));
+    EXPECT_EQ(menu_.draft().duration_s, seconds - kDurationStepS);
+    // «Переход»: точность и медиана — «+», попытки — «−».
+    menu_.click(click_at(center(editor_view_tab(1))));
+    ASSERT_TRUE(menu_.editor_transition());
+    menu_.click(click_at(center(constructor_plus(0))));
+    menu_.click(click_at(center(constructor_plus(1))));
+    menu_.click(click_at(center(constructor_minus(2))));
+    const Stage& second = menu_.editor_stages()[1];
+    EXPECT_EQ(second.pass_accuracy, kPassAccuracyStep);
+    EXPECT_EQ(second.pass_reaction_ms, kDefaultPassReactionMs);
+    EXPECT_EQ(second.attempts, kDefaultAttempts - 1);
+    // Сдвинуть второй этап на первое место — и обратно.
+    menu_.click(click_at(center(constructor_minus(3))));
+    EXPECT_EQ(menu_.draft_stage(), 0);
+    EXPECT_EQ(menu_.editor_stages()[0].pass_reaction_ms, kDefaultPassReactionMs);
+    menu_.click(click_at(center(constructor_plus(3))));
+    EXPECT_EQ(menu_.draft_stage(), 1);
+    menu_.take_requests();
+    menu_.key({.key = Key::Enter, .time = kLater});
+    const std::vector<Stage>& saved = profile_.scenarios[1].stages;
+    ASSERT_EQ(saved.size(), 2U);
+    ASSERT_EQ(saved[1].variants.size(), 2U);
+    EXPECT_EQ(saved[1].variants[0].stimulus, Stimulus::Screen);
+    EXPECT_EQ(saved[1].variants[1].duration_s, seconds - kDurationStepS);
+    EXPECT_EQ(saved[1].pass_reaction_ms, kDefaultPassReactionMs);
+    EXPECT_EQ(count<SaveProfile>(menu_.take_requests()), 1);
+    EXPECT_EQ(count<ScenarioChanged>(menu_.take_requests()), 0) << "прежний набор — на месте";
+}
+
+TEST_F(MenuTest, EditorDeletesStageAndVariantButKeepsOne) {
+    menu_.click(click_at(center(menu_row_edit(1, kLater))));
+    menu_.click(click_at(center(editor_view_tab(1))));
+    menu_.click(click_at(center(constructor_row(4))));  // удалить этап
+    menu_.click(click_at(center(constructor_row(5))));  // удалить вариант
+    EXPECT_EQ(menu_.editor_stages().size(), 1U) << "последний этап не удаляется";
+    EXPECT_EQ(menu_.editor_stages()[0].variants.size(), 1U);
+    menu_.click(click_at(center(editor_variant_tab(1))));
+    menu_.click(click_at(center(editor_stage_tab(1))));
+    ASSERT_EQ(menu_.editor_stages().size(), 2U);
+    menu_.click(click_at(center(editor_stage_tab(0))));
+    menu_.click(click_at(center(editor_variant_tab(1))));
+    menu_.click(click_at(center(constructor_row(5))));
+    EXPECT_EQ(menu_.editor_stages()[0].variants.size(), 1U);
+    EXPECT_EQ(menu_.draft_variant(), 0);
+    menu_.click(click_at(center(constructor_row(4))));
+    EXPECT_EQ(menu_.editor_stages().size(), 1U);
+    EXPECT_EQ(menu_.draft_stage(), 0);
+    // Этапов не больше kMaxStages: «+» на месте последнего — нет.
+    for (int i = 1; i < kMaxStages + 2; ++i)
+        menu_.click(click_at(center(editor_stage_tab(std::min(i, kMaxStages - 1)))));
+    EXPECT_LE(static_cast<int>(menu_.editor_stages().size()), kMaxStages);
+}
+
+TEST_F(MenuTest, ExportFromPageImportFromSettings) {
+    // «Экспорт» на странице — запрос с номером в списке; «Импорт…» в
+    // настройках — запрос диалога; импортированный — в конец, выбран (D-97).
+    menu_.click(click_at(center(menu_row_page(2, kLater))));
+    menu_.take_requests();
+    menu_.click(click_at(center(page_export())));
+    std::vector<MenuRequest> requests = menu_.take_requests();
+    ASSERT_EQ(requests.size(), 1U);
+    EXPECT_EQ(std::get<ExportScenario>(requests.front()).scenario, 2);
+    menu_.key({.key = Key::Escape, .time = kLater});
+    menu_.click(click_at(center(mini_button(MiniButton::Settings))));
+    menu_.click(click_at(center(settings_import())));
+    EXPECT_EQ(count<ImportScenario>(menu_.take_requests()), 1);
+    const std::size_t size = profile_.scenarios.size();
+    Scenario s{.name = "Чужой", .stages = {stage_of(preset_options(4, {}))}, .builtin = 4};
+    s.id = 3;
+    ASSERT_TRUE(menu_.import_scenario(s));
+    ASSERT_EQ(profile_.scenarios.size(), size + 1);
+    EXPECT_FALSE(profile_.scenarios.back().builtin.has_value()) << "импорт — не встроенный";
+    EXPECT_GT(profile_.scenarios.back().id, static_cast<int>(size)) << "номер — новый";
+    EXPECT_EQ(menu_.selected(), static_cast<int>(size));
+    EXPECT_EQ(profile_.selected, static_cast<int>(size));
+    EXPECT_EQ(count<SaveProfile>(menu_.take_requests()), 1);
+    profile_.scenarios.resize(kMaxScenarios, profile_.scenarios.back());
+    EXPECT_FALSE(menu_.import_scenario(s)) << "список полон";
+}
+
+TEST_F(MenuTest, PageOfCompositeScenarioSwitchesSets) {
+    // Составной сценарий (D-97): статистика страницы — набора, выбранного
+    // «◀»/«▶» по кругу; у простого «◀»/«▶» нет — набор один.
+    Scenario& s = profile_.scenarios[1];
+    Stage second = stage_of(preset_options(0, {}));
+    second.variants.push_back(preset_options(4, {}));
+    s.stages.push_back(second);
+    menu_.click(click_at(center(menu_row_page(1, kLater))));
+    ASSERT_EQ(menu_.panel(), Panel::Scenario);
+    EXPECT_EQ(menu_.page_options(), main_options(s));
+    menu_.click(click_at(center(page_set_next())));
+    EXPECT_EQ(menu_.page_set(), 1);
+    EXPECT_EQ(menu_.page_options(), preset_options(0, {}));
+    menu_.click(click_at(center(page_set_prev())));
+    menu_.click(click_at(center(page_set_prev())));
+    EXPECT_EQ(menu_.page_set(), 2) << "по кругу";
+    EXPECT_EQ(menu_.page_options(), preset_options(4, {}));
+    EXPECT_EQ(menu_.panel(), Panel::Scenario);
+    // Замеры страницы — набора страницы.
+    RunRecord flick;
+    flick.summary.options = preset_options(4, {});
+    RunRecord classic;
+    classic.summary.options = main_options(s);
+    profile_.runs = {flick, classic, flick};
+    EXPECT_EQ(menu_.page_runs(), (std::vector<std::size_t>{2, 0}));
+    // Открыта заново — с главного набора.
+    menu_.key({.key = Key::Escape, .time = kLater});
+    menu_.click(click_at(center(menu_row_page(1, kLater))));
+    EXPECT_EQ(menu_.page_set(), 0);
+    // Простой: «▶» набора — мимо, страница открыта.
+    menu_.key({.key = Key::Escape, .time = kLater});
+    menu_.click(click_at(center(menu_row_page(2, kLater))));
+    menu_.click(click_at(center(page_set_next())));
+    EXPECT_EQ(menu_.page_set(), 0);
+    EXPECT_EQ(menu_.panel(), Panel::Scenario);
+}
+
 TEST_F(MenuTest, PageRunReplaysFavoritesAndKeep) {
     // Реплеи сценария на его странице (D-95): у замера с реплеем «▶» и
     // «☆/★»; «Избранные» — замеры избранных реплеев; «Хранить последних» —
@@ -579,7 +730,7 @@ TEST_F(MenuTest, PageRunReplaysFavoritesAndKeep) {
     for (const int hour : {9, 10, 11}) {
         RunRecord r;
         r.when = hour_of(hour);
-        r.summary.options = classic.options;
+        r.summary.options = main_options(classic);
         profile_.runs.push_back(r);
     }
     FakeShelf shelf;
@@ -657,10 +808,10 @@ TEST_F(MenuTest, RunScenarioIsThePlayedOne) {
 }
 
 TEST_F(MenuTest, ChangedParamsAndDeletionReachTheReplays) {
-    // «Сохранить» с другими параметрами — ScenarioChanged с прежними;
+    // «Сохранить» с другими параметрами — ScenarioChanged с ушедшими;
     // новый — с номером; удаление — ScenarioDeleted (D-87, D-95).
     const int classic = profile_.scenarios[1].id;
-    const MeasureOptions old = profile_.scenarios[1].options;
+    const MeasureOptions old = main_options(profile_.scenarios[1]);
     menu_.click(click_at(center(menu_row_edit(1, kLater))));
     const auto row = [&](OptionRow r) { return shown_row(menu_.draft(), r).value_or(-1); };
     menu_.click(click_at(center(constructor_row(row(OptionRow::Ending)))));
@@ -671,7 +822,7 @@ TEST_F(MenuTest, ChangedParamsAndDeletionReachTheReplays) {
     for (const MenuRequest& r : requests)
         if (const auto* c = std::get_if<ScenarioChanged>(&r)) {
             EXPECT_EQ(c->scenario, classic);
-            EXPECT_EQ(c->old, old);
+            EXPECT_EQ(c->gone, std::vector<MeasureOptions>{old});
         }
     // Имя поменялось, параметры те же — не смена.
     menu_.click(click_at(center(menu_row_edit(1, kLater))));
@@ -730,7 +881,7 @@ TEST_F(MenuTest, PageSetsAndHistoryScrollLikeHelp) {
     profile_.runs.clear();
     for (int i = 0; i < 14; ++i) {
         RunRecord r;
-        r.summary.options = profile_.scenarios[1].options;
+        r.summary.options = main_options(profile_.scenarios[1]);
         profile_.runs.push_back(r);
     }
     menu_.click(click_at(center(menu_row_page(1, kLater))));
@@ -990,13 +1141,13 @@ TEST_F(MenuTest, SettingsStepToggleResetAndClose) {
 TEST_F(MenuTest, RestoreBuiltinsAddsMissingKeepsEdited) {
     // Игрок удалил «Флик» и изменил «Классику» (D-65).
     profile_.scenarios.erase(profile_.scenarios.begin() + 4);
-    profile_.scenarios[1].options.target_size = 30;
+    main_options(profile_.scenarios[1]).target_size = 30;
     menu_.click(click_at(center(mini_button(MiniButton::Settings))));
     menu_.take_requests();
     menu_.click(click_at(center(settings_toggle(kSettingsBuiltinsRow))));
     ASSERT_EQ(profile_.scenarios.size(), builtin_scenarios().size());
     EXPECT_EQ(unnumbered(profile_.scenarios.back()), builtin_scenario(4)) << "в конец, исходным";
-    EXPECT_EQ(profile_.scenarios[1].options.target_size, 30) << "изменённый — как есть";
+    EXPECT_EQ(main_options(profile_.scenarios[1]).target_size, 30) << "изменённый — как есть";
     EXPECT_EQ(count<SaveProfile>(menu_.take_requests()), 1);
     // Все на месте — писать нечего.
     menu_.click(click_at(center(settings_toggle(kSettingsBuiltinsRow))));

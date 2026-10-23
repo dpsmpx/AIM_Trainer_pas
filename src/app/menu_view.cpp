@@ -222,9 +222,9 @@ void render_list(Canvas& c, const core::Theme& theme, const core::Menu& menu,
         const Rect b = core::menu_row(i, since);
         const bool chosen = selected == at;
         const int base = (chosen ? 255 : menu.hovered() == at ? 170 : 120) * entry / 255;
-        const core::Rgba button =
-            add ? theme.custom
-                : theme.presets.at(static_cast<std::size_t>(core::preset_like(s->options)));
+        const core::Rgba button = add ? theme.custom
+                                      : theme.presets.at(static_cast<std::size_t>(
+                                            core::preset_like(core::main_options(*s))));
         c.fill_round_rect(b, 8, 8, with_alpha(button, base));
         // Выбранная — заливка дважды, вдвое плотнее, и рамка по краю
         // строки: место строк прежнее.

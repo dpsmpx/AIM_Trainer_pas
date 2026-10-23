@@ -115,8 +115,8 @@ int reset_out_of_range(PresetSettings& settings) {
 
 MeasureOptions scenario_options(const Profile& profile, int index) {
     if (index < 0 || index >= static_cast<int>(profile.scenarios.size()))
-        return normalized(builtin_scenario(1).options);
-    return normalized(profile.scenarios.at(static_cast<std::size_t>(index)).options);
+        return normalized(main_options(builtin_scenario(1)));
+    return normalized(main_options(profile.scenarios.at(static_cast<std::size_t>(index))));
 }
 
 MeasureOptions selected_options(const Profile& profile) {

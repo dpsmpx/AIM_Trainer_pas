@@ -1,7 +1,8 @@
 #pragma once
 
 // Файлы игрока — свой формат с версией (D-38): профиль profileN.ini
-// (настройки, выбранный набор, достижения), история profileN_runs.csv
+// (настройки, список сценариев — номера и порядок, D-97, — выбранный,
+// достижения), история profileN_runs.csv
 // (core/runs.h), aim_trainer.ini папки по умолчанию (последний профиль и
 // папка сохранений, D-30, D-33). Только текст: чтение и запись файлов —
 // платформа и программа.
@@ -42,6 +43,10 @@ struct LoadedProfile {
     bool corrupt = false;
     /// Поля, сброшенные из-за значений вне смысла или границ.
     std::vector<std::string> reset_fields;
+    /// По сценариям списка: имя и опции прочитаны из профиля прежней версии
+    /// (до D-97) — их файла сценария, может, ещё нет. Иначе имя пусто, этап
+    /// по умолчанию: они — в файле сценария (settle_scenario).
+    std::vector<bool> from_profile;
 };
 
 /// Разобрать файл профиля. Перевод строки — любой, метка BOM пропускается.
@@ -74,8 +79,9 @@ std::string write_app_state(const AppState& state, std::string_view newline);
 AppState read_app_state(std::string_view text);
 
 /// Файл игрока — то, что копируется в новую папку сохранений (D-33, D-35):
-/// profileN.ini, profileN_runs.csv, profileN_corrupt_backup.txt,
-/// export_profileN_ГГГГММДД.csv.
+/// profileN.ini, profileN_runs.csv, profileN_health.csv,
+/// profileN_scenario_runs.csv (D-97), profileN_corrupt_backup.txt,
+/// export_profileN_ГГГГММДД.csv, export_scenario_<номер>_ГГГГММДД.ini (D-97).
 bool is_player_file(std::string_view name);
 
 /// Папка для файлов новой папки сохранений, заменённых копией из прежней
