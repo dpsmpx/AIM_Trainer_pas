@@ -20,6 +20,7 @@ namespace {
 // последних».
 std::vector<std::tuple<int, std::optional<int>, int>> list_of(const std::vector<Scenario>& list) {
     std::vector<std::tuple<int, std::optional<int>, int>> out;
+    out.reserve(list.size());
     for (const Scenario& s : list)
         out.emplace_back(s.id, s.builtin, s.keep);
     return out;

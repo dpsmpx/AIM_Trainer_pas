@@ -280,6 +280,8 @@ private:
     void start_plan(RunPlan plan);
     /// Этап хода сейчас — отсчёт его варианта.
     void start_stage();
+    /// Сценарий с первого этапа: R и «Ещё раз» у этапа и итога сценария.
+    void restart_plan();
     /// «Дальше» на итоге этапа: следующий этап, повтор или конец сценария.
     void next_stage();
     void finish_run();

@@ -58,12 +58,12 @@ TEST(ScenarioRun, SimpleScenarioIsOneRunWithoutTouchingRandom) {
 }
 
 TEST(ScenarioRun, StagesRepeatUntilPassOrAttemptsRunOut) {
-    Stage warmup = stage_of(preset_options(0, {}));
+    const Stage warmup = stage_of(preset_options(0, {}));
     Stage aim = stage_of(preset_options(1, {}));
     aim.variants.push_back(preset_options(4, {}));
     aim.pass_accuracy = 80;
     aim.attempts = 2;
-    Stage last = stage_of(preset_options(5, {}));
+    const Stage last = stage_of(preset_options(5, {}));
     ScenarioRun r({warmup, aim, last});
     EXPECT_TRUE(r.composite());
     ScriptedRandom rng;
@@ -111,7 +111,7 @@ TEST(ScenarioRun, StagesRepeatUntilPassOrAttemptsRunOut) {
 }
 
 TEST(ScenarioRun, EmptyPlanIsDefaultStage) {
-    ScenarioRun r({});
+    const ScenarioRun r({});
     EXPECT_EQ(r.stages(), 1);
     EXPECT_FALSE(r.composite());
     EXPECT_EQ(r.options(), normalized(MeasureOptions{}));

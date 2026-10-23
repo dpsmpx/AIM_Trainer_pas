@@ -530,6 +530,8 @@ bool PlayerFiles::settle_scenarios(core::Profile& profile, std::vector<bool> fro
                                    std::vector<std::string>& messages) {
     scenario_texts_.clear();
     scenario_locked_.clear();
+    if (!storage_) return false;
+    const platform::Storage& storage = *storage_;
     from_profile.resize(profile.scenarios.size(), true);
     bool changed = false;
     int selected = profile.selected;
@@ -538,9 +540,9 @@ bool PlayerFiles::settle_scenarios(core::Profile& profile, std::vector<bool> fro
         core::Scenario s = std::move(profile.scenarios[i]);
         const std::string file =
             std::format("{}/{}", core::scenario_folder(number_, s.id), core::kScenarioFileName);
-        const std::optional<std::string> text = storage_->read(file);
+        const std::optional<std::string> text = storage.read(file);
         std::vector<std::string> reset;
-        if (!text && storage_->exists(file)) {
+        if (!text && storage.exists(file)) {
             // Есть, но не читается: сценарий по умолчанию, файл не трогать.
             (void)core::settle_scenario(s, "", from_profile[i], reset);
             scenario_locked_.insert(s.id);
@@ -554,7 +556,7 @@ bool PlayerFiles::settle_scenarios(core::Profile& profile, std::vector<bool> fro
         switch (core::settle_scenario(s, view, from_profile[i], reset)) {
             case core::ScenarioSource::File:
                 if (reset.empty()) {
-                    scenario_texts_[s.id] = *text;
+                    scenario_texts_[s.id] = text.value_or(std::string{});
                 } else {
                     messages.push_back(core::trf("Сценарий «{}»: неверных значений сброшено — {}",
                                                  core::scenario_title(s), reset.size()));
@@ -567,7 +569,8 @@ bool PlayerFiles::settle_scenarios(core::Profile& profile, std::vector<bool> fro
                 // Без копии испорченный файл не сбрасывается, как профиль.
                 std::string error;
                 const std::optional<platform::Storage> folder = scenario_storage(s.id, true, error);
-                if (folder && folder->write(core::kScenarioBackupName, *text, error)) {
+                if (folder &&
+                    folder->write(core::kScenarioBackupName, text.value_or(std::string{}), error)) {
                     messages.push_back(
                         core::trf("Сценарий №{} не читается: сброшен, копия сохранена", s.id));
                     changed = true;

@@ -145,12 +145,13 @@ TEST_F(PlayerFilesTest, ScenarioFilesHoldNamesAndStages) {
 TEST_F(PlayerFilesTest, OldProfileGivesItsScenariosToFiles) {
     // Профиль прежней версии (до D-97): имя и опции — из него, файлы
     // сценариев — записаны, профиль — без них.
-    std::string text = std::string(core::kProfileVersionLine) + "\n" +
-                       "builtins=color,classic,dual,tracking,flick,peek,range,sound,doors,"
-                       "prefire,dash\nscenarios=2\nselected=2\n"
-                       "scenario.1.name=Разминка\nscenario.1.builtin=classic\nscenario.1.id=2\n"
-                       "scenario.1.lives=7\n"
-                       "scenario.2.name=Моя\nscenario.2.id=12\nscenario.2.stimulus=screen\n";
+    const std::string text =
+        std::string(core::kProfileVersionLine) + "\n" +
+        "builtins=color,classic,dual,tracking,flick,peek,range,sound,doors,"
+        "prefire,dash\nscenarios=2\nselected=2\n"
+        "scenario.1.name=Разминка\nscenario.1.builtin=classic\nscenario.1.id=2\n"
+        "scenario.1.lives=7\n"
+        "scenario.2.name=Моя\nscenario.2.id=12\nscenario.2.stimulus=screen\n";
     ASSERT_TRUE(disk_.write("profile1.ini", text, error_)) << error_;
     PlayerFiles f = files();
     const core::Profile p = f.load(messages_);
@@ -899,8 +900,8 @@ TEST_F(PlayerFilesTest, ScenarioExportAndImportFile) {
     EXPECT_TRUE(core::is_player_file(name)) << "смена папки копирует";
     const std::optional<core::ScenarioFile> read = PlayerFiles::read_import(dir_ + name, error_);
     ASSERT_TRUE(read.has_value()) << error_;
-    EXPECT_EQ(read->name, "Классика");
-    EXPECT_EQ(read->stages, classic.stages);
+    EXPECT_EQ(read.value_or(core::ScenarioFile{}).name, "Классика");
+    EXPECT_EQ(read.value_or(core::ScenarioFile{}).stages, classic.stages);
     ASSERT_TRUE(disk_.write("чужой.ini", "[Stats]\n", error_));
     EXPECT_FALSE(PlayerFiles::read_import(dir_ + "чужой.ini", error_).has_value());
     EXPECT_NE(error_.find("чужой.ini"), std::string::npos) << error_;

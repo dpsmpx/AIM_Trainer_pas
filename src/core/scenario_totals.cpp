@@ -89,7 +89,7 @@ std::optional<ScenarioTotal> parse_scenario_run_line(std::string_view line) {
     if (!f[11].empty()) {
         const std::optional<double> median = parse_real(f[11]);
         if (!median || *median < 0.0 || *median > kMaxMedianMs) return std::nullopt;
-        t.median_net_ms = *median;
+        t.median_net_ms = median;
     }
     return t;
 }
@@ -118,7 +118,9 @@ std::optional<std::size_t> scenario_record(const std::vector<ScenarioTotal>& tot
     for (std::size_t i = 0; i < totals.size(); ++i) {
         const ScenarioTotal& t = totals[i];
         if (t.key != key || !counts_for_scenario_record(t)) continue;
-        if (!best || *t.median_net_ms < *totals[*best].median_net_ms) best = i;
+        // Годный — с мерой (counts_for_scenario_record): value_or не сработает.
+        const double value = t.median_net_ms.value_or(0.0);
+        if (!best || value < totals[*best].median_net_ms.value_or(0.0)) best = i;
     }
     return best;
 }

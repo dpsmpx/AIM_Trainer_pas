@@ -26,7 +26,7 @@ public:
     std::optional<RunPlan> click(const ClickInput& c) override {
         clicks.push_back(c);
         if (c.position.x > 400 && c.button == MouseButton::Left) {
-            if (plan) return *plan;
+            if (plan) return plan;
             return RunPlan{stage_of(preset_options(preset, settings))};
         }
         return std::nullopt;

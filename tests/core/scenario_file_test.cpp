@@ -168,7 +168,7 @@ TEST(ScenarioFile, SettleFromFileProfileOrPreset) {
 
     // Файла нет: профиль прежней версии — как прочитан; встроенный — по
     // набору; свой — убрать.
-    Scenario old{.name = "Моя", .stages = {stage_of(preset_options(0, {}))}, .builtin = {}};
+    const Scenario old{.name = "Моя", .stages = {stage_of(preset_options(0, {}))}, .builtin = {}};
     Scenario kept = old;
     EXPECT_EQ(settle_scenario(kept, std::nullopt, true, reset), ScenarioSource::Profile);
     EXPECT_EQ(kept, old);
@@ -203,7 +203,7 @@ TEST(ScenarioFile, ExportNameAndImport) {
     EXPECT_FALSE(is_scenario_export("export_scenario_x_20261022.ini"));
     EXPECT_FALSE(is_scenario_export("export_scenario_12_20261022.txt"));
     // Импорт: этапы — из файла, имя — без повтора, не встроенный, без номера.
-    std::vector<Scenario> list = builtin_scenarios();
+    const std::vector<Scenario> list = builtin_scenarios();
     ScenarioFile f = read_scenario_file(write_scenario_file("Классика", sample()));
     const Scenario s = imported_scenario(f, list);
     EXPECT_EQ(s.name, "Классика 2");

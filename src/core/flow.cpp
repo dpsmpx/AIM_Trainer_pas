@@ -49,13 +49,19 @@ void Flow::start_plan(RunPlan plan) {
     }
     health_.reset();
     plan_.emplace(std::move(plan));
-    plan_->restart(seeds_);
-    start_stage();
+    restart_plan();
 }
 
 void Flow::start_stage() {
+    if (!plan_) return;
     options_ = plan_->options();
     start_countdown(now_);
+}
+
+void Flow::restart_plan() {
+    if (!plan_) return;
+    plan_->restart(seeds_);
+    start_stage();
 }
 
 void Flow::next_stage() {
@@ -190,8 +196,7 @@ bool Flow::click_result(const ClickInput& click) {
     }
     if (result_button(ResultButton::Again, with_replay, staged).contains(click.position)) {
         if (staged) {
-            plan_->restart(seeds_);
-            start_stage();
+            restart_plan();
         } else {
             start_countdown(now_);
         }
@@ -295,8 +300,7 @@ bool Flow::handle_result(const Input& event) {
             return false;
         }
         if (k->key == Key::R) {
-            plan_->restart(seeds_);
-            start_stage();
+            restart_plan();
             return false;
         }
     }
@@ -316,8 +320,7 @@ bool Flow::handle_scenario_over(const Input& event) {
         if (c->button != MouseButton::Left || c->time < result_shown_ + kResultButtonsDelay)
             return true;
         if (result_button(ResultButton::Again, false).contains(c->position)) {
-            plan_->restart(seeds_);
-            start_stage();
+            restart_plan();
             return false;
         }
         if (result_button(ResultButton::Menu, false).contains(c->position)) {
@@ -333,8 +336,7 @@ bool Flow::handle_scenario_over(const Input& event) {
         return false;
     }
     if (k->key == Key::R) {
-        plan_->restart(seeds_);
-        start_stage();
+        restart_plan();
         return false;
     }
     return true;
