@@ -51,6 +51,7 @@ src/platform/               aim_platform: SDL3 и ОС
   sound.h, .cpp             звук: тон в поток вывода SDL3, без ожидания
   http.h, .cpp              HTTPS к поставщику нейросети в своём потоке: WinHTTP, на Linux — libcurl через dlopen (D-98)
   key_store.h, .cpp         ключи API игрока: диспетчер учётных данных, на Linux — libsecret через dlopen (D-98)
+  video_frames.h, .cpp      кадры записи игры: ffmpeg игрока процессом SDL, вывод в файл, временная папка (D-99)
 src/core/                   aim_core: логика без окна, без SDL и ОС (D-20)
   time.h, mouse.h           наносекунды часов программы; кнопки мыши
   random.h, .cpp            случайные числа: одни и те же по началу на всех системах
@@ -81,6 +82,7 @@ src/core/                   aim_core: логика без окна, без SDL �
   scenario_ops.h, .cpp      операции нейросети над сценарием: схемы для модели, проверка, план, версии (D-97, D-98)
   ai_provider.h, .cpp       поставщики нейросети: запрос без ключа и разбор ответа Anthropic, OpenAI, Gemini, своего адреса (D-98)
   ai_agent.h, .cpp          агент: круг «модель → операции → модель», предел обращений, расход за день (D-98)
+  video.h, .cpp             сценарий по видео: отрезок записи, команды ffmpeg, длительность из его вывода (D-99)
   ai_panel.h, .cpp          вид «Нейросеть» редактора: запрос, план, «Применить», версии, настройки (D-98)
   wrap.h, .cpp              перенос строк и обрезка пути по ширине — мера строки от программы
   overload.h                перегрузка лямбд для std::visit
@@ -507,6 +509,24 @@ src/core/                   aim_core: логика без окна, без SDL �
 редактор прерывает разговор. Ключ и расход панель узнаёт, когда открыт её
 вид: системное хранилище не спрашивается при запуске. Обход экранов
 подменяет сеть ответами по образцу Anthropic (`AiSession::set_fake`).
+
+Сценарий по видео (D-99) начинается с кадров записи игры. `core/video.h` —
+отрезок (`Clip`: 1–10 с в границах записи, по два кадра в секунду, не
+больше 20) и команды ffmpeg игрока без процессов: длительность — из того,
+что ffmpeg пишет о файле («Duration: ЧЧ:ММ:СС.сс»; отдельный ffprobe не
+нужен), кадр шкалы — BMP шириной 320 (его читает сам SDL), кадры отрезка —
+JPEG поровну по нему, длинная сторона — до 1280, меньшие не растягиваются.
+Вход — только локальный файл: путь — как `file:…` (имя «-y» не станет
+ключом, адрес сети — адресом), протоколы — `-protocol_whitelist file`;
+сверено на ffmpeg 6.1.1. `platform/video_frames.h` запускает ffmpeg
+процессом SDL (`FfmpegRun`): вывод — в файл временной папки, окно
+спрашивает каждый кадр, кончился ли процесс, зависший дольше 60 с —
+убивается (почему так, а не каналом, — §10). `VideoTask` — проверка
+ffmpeg (`-version`), длительность, кадр шкалы, кадры отрезка; итог —
+по выводу и файлам: у фонового процесса Windows кода выхода нет.
+`TempFolder` — папка кадров: при создании пустеет (остатки упавшей
+программы), деструктором удаляется. Не запустился ffmpeg — подсказка:
+поставить его или указать путь в настройках нейросети.
 
 ## 3. Ввод: поток сырого ввода и время клика
 
@@ -1358,3 +1378,4 @@ D-97) пишет его файл сценария (имя — на языке и
 | libsecret 0.21.4 (`secret-schema.h`, `secret-password.h`, `secret-types.h`) и GLib 2.80 (`gerror.h`) | `SecretSchema` — имя, флаги, 32 атрибута «имя, тип» (16 байт), `gint` и 7 указателей запаса: раскладка повторена в `key_store_secret.cpp`; атрибуты `secret_password_*_sync` — пары «имя, значение» с `NULL` в конце; коллекция `NULL` — по умолчанию (`SECRET_COLLECTION_DEFAULT` «default»); пароль освобождает `secret_password_free`, ошибку — `g_error_free` (находится `dlsym` по описателю libsecret — в её зависимостях). Служба есть, если поиск без совпадений проходит без ошибки |
 | диспетчер учётных данных (`wincred.h` llvm-mingw 20261006) | общие учётные данные `CRED_TYPE_GENERIC` 1, `CRED_PERSIST_LOCAL_MACHINE` 2; ключ — байтами, не больше `CRED_MAX_CREDENTIAL_BLOB_SIZE` 512 (`core::kMaxApiKeyBytes`); `CredReadW` — освобождать `CredFree`; `CredDeleteW` несуществующего — `ERROR_NOT_FOUND` (для программы — уже удалён). `wincred.h` — только после `windows.h` |
 | буфер обмена (`SDL_GetClipboardText`, `SDL_clipboard.c`) | возвращает копию текста (`SDL_GetClipboardData` по типам текста или `SDL_strdup("")`), её освобождает вызвавший — `SDL_free`; пустой буфер — пустая строка, а не `NULL`. `Ctrl+V` знаком текста не приходит: `SDL_SendKeyboardText` молчит на управляющем первом байте (строка «ввод текста» выше) — программа сама отдаёт буфер вводом текста, пока ввод включён (D-98) |
+| процессы (`SDL_process.c`, `windows/SDL_windowsprocess.c`, `posix/SDL_posixprocess.c`; ffmpeg записи, D-99) | Вывод `SDL_PROCESS_STDIO_REDIRECT` — описатель потока SDL из `SDL_IOFromFile` (Windows — `SDL_PROP_IOSTREAM_WINDOWS_HANDLE_POINTER`, POSIX — `SDL_PROP_IOSTREAM_FILE_DESCRIPTOR_NUMBER`) копируется процессу (`DuplicateHandle`, `posix_spawn_file_actions_adddup2`): свой закрывается сразу; `SDL_PROP_PROCESS_CREATE_STDERR_TO_STDOUT_BOOLEAN` — stderr туда же. Канал `SDL_PROCESS_STDIO_APP` на Windows — `CreatePipe` с буфером по умолчанию, а `SDL_ReadProcess` читает до конца и ждёт процесс: непрочитанный вывод остановил бы ffmpeg — поэтому вывод в файл, без потоков. `SDL_WaitProcess(p, false, …)` не ждёт (`WaitForSingleObject(…, 0)`, `waitpid(…, WNOHANG)`); `SDL_KillProcess(p, true)` — `TerminateProcess`, `SIGKILL`; `SDL_DestroyProcess` процесс не убивает — только закрывает описатели: не кончившийся живёт дальше, поэтому `FfmpegRun` убивает его сам. Windows: `CreateProcessW(NULL, строка)` — имя без пути ищется в папке программы, текущей, системных и `PATH`, без расширения — `.exe`; строку склеивает `join_arguments` (с пробелом — в кавычках, `"` — как `\"`), UTF-8 → UTF-16. Окно консоли: `CREATE_NO_WINDOW` ставится только фоновому (`SDL_PROP_PROCESS_CREATE_BACKGROUND_BOOLEAN`), а у фонового `SDL_WaitProcess` отдаёт код выхода 0 всегда — итог судится по выводу и файлам. POSIX: `posix_spawnp` ищет по `PATH`, не найденный — ошибка сразу; лишние описатели в процессе закрываются (`AddFileDescriptorCloseActions`); фоновый — `vfork` и `setsid`, ожидание — опрос `kill(pid, 0)`: фоновый процесс программа берёт только на Windows |

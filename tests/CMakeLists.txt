@@ -56,6 +56,7 @@ add_executable(aim_core_tests
     core/theme_editor_test.cpp
     core/theme_test.cpp
     core/tone_test.cpp
+    core/video_test.cpp
     core/window_state_test.cpp
     core/wrap_test.cpp)
 target_link_libraries(aim_core_tests PRIVATE aim_core GTest::gtest_main)
@@ -71,7 +72,8 @@ add_executable(aim_platform_tests
     platform/sdl_version_test.cpp
     platform/single_instance_test.cpp
     platform/sound_test.cpp
-    platform/storage_test.cpp)
+    platform/storage_test.cpp
+    platform/video_frames_test.cpp)
 target_link_libraries(aim_platform_tests PRIVATE aim_platform GTest::gtest_main)
 aim_own_code(aim_platform_tests)
 gtest_discover_tests(aim_platform_tests DISCOVERY_MODE PRE_TEST

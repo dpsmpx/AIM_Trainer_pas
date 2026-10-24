@@ -191,6 +191,19 @@ constexpr auto kEnglish = std::to_array<Translation>({
      "Credential Manager did not accept the key: error {}"},
     {"Диспетчер учётных данных не удалил ключ: ошибка {}",
      "Credential Manager did not delete the key: error {}"},
+    // Кадры записи игры (D-99).
+    {"Не записать вывод ffmpeg: {}", "Could not write the ffmpeg output: {}"},
+    {"ffmpeg не запустился: {}. Установите ffmpeg (ffmpeg.org) или укажите путь к нему в "
+     "настройках нейросети",
+     "ffmpeg did not start: {}. Install ffmpeg (ffmpeg.org) or set the path to it in the AI "
+     "settings"},
+    {"ffmpeg не ответил вовремя — остановлен", "ffmpeg did not answer in time — stopped"},
+    {"Нет папки временных файлов", "No folder for temporary files"},
+    {"ffmpeg ничего не сообщил", "ffmpeg reported nothing"},
+    {"Это не ffmpeg: {}", "This is not ffmpeg: {}"},
+    {"ffmpeg не прочёл запись: {}", "ffmpeg could not read the recording: {}"},
+    {"Кадр не получен: {}", "The frame was not made: {}"},
+    {"Кадры не получены: {}", "The frames were not made: {}"},
     {"Условие не выполнено — этап ещё раз, пока есть попытки",
      "Condition failed — the stage again while attempts last"},
     {"Без условия — следующий этап после любого итога",
