@@ -1197,6 +1197,27 @@ bool render_sets(Canvas& c, const core::Theme& th, const core::Profile& profile,
 
 }  // namespace
 
+namespace {
+
+// Ступень «Усложнять» на странице (D-100) вместо рекорда сценария — у
+// этапа набора страницы, иначе у первого этапа с правилом: «Ступень 3/5 ·
+// лучшая 4»; значение опции — в строке параметров выше.
+std::string page_steps(const core::Scenario& sc, const core::MeasureOptions& o) {
+    const std::optional<core::SetPlace> at = core::set_place(sc, o);
+    std::size_t stage = at ? static_cast<std::size_t>(at->stage) : 0;
+    if (!sc.stages.at(stage).adapt.active()) {
+        const auto first =
+            std::ranges::find_if(sc.stages, [](const core::Stage& s) { return s.adapt.active(); });
+        if (first == sc.stages.end()) return {};
+        stage = static_cast<std::size_t>(first - sc.stages.begin());
+    }
+    const core::AdaptState a = core::adapt_state(sc, static_cast<int>(stage));
+    return core::trf("Ступень {}/{} · лучшая {}", a.step, sc.stages.at(stage).adapt.steps,
+                     a.best > 0 ? std::to_string(a.best) : std::string("—"));
+}
+
+}  // namespace
+
 // Страница сценария (D-90): параметры, рекорд с датой и «▶», среднее за N,
 // лучшие замеры слева, все его замеры справа — листаются; у замеров с
 // реплеем — «▶» и «☆/★», «Все / Избранные», «Хранить последних» (D-95).
@@ -1244,9 +1265,10 @@ void render_page(Canvas& c, const core::Theme& th, const core::Profile& profile,
         c.text(
             t.x1, t.y1,
             fit_text(c,
-                     best ? core::trf("Рекорд сценария: {:.0f} мс",
-                                      profile.scenario_runs.at(*best).median_net_ms.value_or(0.0))
-                          : std::string(core::tr("Рекорда сценария пока нет")),
+                     core::has_adaptation(sc.stages) ? page_steps(sc, o)
+                     : best ? core::trf("Рекорд сценария: {:.0f} мс",
+                                        profile.scenario_runs.at(*best).median_net_ms.value_or(0.0))
+                            : std::string(core::tr("Рекорда сценария пока нет")),
                      t.x2 - t.x1),
             kText, th.gold);
         c.text(t.x1, t.y1 + 22, core::trf("Пройден: {} из {}", counts.passed, counts.runs), kText,

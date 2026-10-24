@@ -159,35 +159,63 @@ MeasureOptions& main_options(Scenario& s) {
     return s.stages.front().variants.front();
 }
 
+namespace {
+
+// Наборы варианта v этапа: сам вариант и, у правила «Усложнять», он на
+// каждой ступени (D-100).
+std::vector<MeasureOptions> variant_sets(const Stage& stage, const MeasureOptions& v) {
+    std::vector<MeasureOptions> out{v};
+    if (stage.adapt.active())
+        for (int step = 1; step <= stage.adapt.steps; ++step)
+            out.push_back(at_step(v, stage.adapt, step));
+    return out;
+}
+
+// Набор в список без повторов по ключу.
+void add_set(std::vector<MeasureOptions>& sets, std::vector<std::string>& keys,
+             const MeasureOptions& set) {
+    std::string key = options_key(set);
+    if (std::ranges::find(keys, key) != keys.end()) return;
+    keys.push_back(std::move(key));
+    sets.push_back(set);
+}
+
+}  // namespace
+
 std::vector<MeasureOptions> scenario_sets(const Scenario& s) {
     std::vector<MeasureOptions> sets;
     std::vector<std::string> keys;
-    for (const Stage& stage : s.stages) {
-        for (const MeasureOptions& v : stage.variants) {
-            std::string key = options_key(v);
-            if (std::ranges::find(keys, key) != keys.end()) continue;
-            keys.push_back(std::move(key));
-            sets.push_back(v);
-        }
+    for (std::size_t i = 0; i < s.stages.size(); ++i) {
+        const Stage& stage = s.stages[i];
+        const int step = adapt_state(s, static_cast<int>(i)).step;
+        for (const MeasureOptions& v : stage.variants)
+            add_set(sets, keys, at_step(v, stage.adapt, step));
     }
     return sets;
 }
 
+std::vector<MeasureOptions> played_sets(const Scenario& s) {
+    std::vector<MeasureOptions> sets;
+    std::vector<std::string> keys;
+    for (const Stage& stage : s.stages)
+        for (const MeasureOptions& v : stage.variants)
+            for (const MeasureOptions& set : variant_sets(stage, v))
+                add_set(sets, keys, set);
+    return sets;
+}
+
 bool plays_set(const Scenario& s, const MeasureOptions& options) {
-    const std::string key = options_key(options);
-    return std::ranges::any_of(s.stages, [&](const Stage& stage) {
-        return std::ranges::any_of(stage.variants,
-                                   [&](const MeasureOptions& v) { return options_key(v) == key; });
-    });
+    return set_place(s, options).has_value();
 }
 
 std::optional<SetPlace> set_place(const Scenario& s, const MeasureOptions& options) {
     const std::string key = options_key(options);
     for (std::size_t i = 0; i < s.stages.size(); ++i) {
-        const std::vector<MeasureOptions>& variants = s.stages[i].variants;
-        for (std::size_t j = 0; j < variants.size(); ++j)
-            if (options_key(variants[j]) == key)
-                return SetPlace{.stage = static_cast<int>(i), .variant = static_cast<int>(j)};
+        const Stage& stage = s.stages[i];
+        for (std::size_t j = 0; j < stage.variants.size(); ++j)
+            for (const MeasureOptions& set : variant_sets(stage, stage.variants[j]))
+                if (options_key(set) == key)
+                    return SetPlace{.stage = static_cast<int>(i), .variant = static_cast<int>(j)};
     }
     return std::nullopt;
 }

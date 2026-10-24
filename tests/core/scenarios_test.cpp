@@ -205,6 +205,23 @@ TEST(Stages, CompositeSetsAndTitles) {
     EXPECT_EQ(run_title(list, preset_options(0, {})), "Разминка");
     EXPECT_EQ(run_title(list, preset_options(3, {})), "Свой сценарий");
 
+    // «Усложнять» (D-100): набор страницы — на ступени игрока; играет и
+    // узнаётся набор любой ступени.
+    Scenario adaptive = builtin_scenario(1);
+    adaptive.stages.front().adapt =
+        default_adaptation(AdaptOption::Lifetime, main_options(adaptive));
+    const Adaptation& rule = adaptive.stages.front().adapt;
+    set_adapt_state(adaptive, 0, {.step = 3, .streak = 0, .best = 3, .rule = adapt_rule_key(rule)});
+    const MeasureOptions third = at_step(main_options(adaptive), rule, 3);
+    EXPECT_EQ(scenario_sets(adaptive), std::vector<MeasureOptions>{third});
+    EXPECT_EQ(played_sets(adaptive).size(), static_cast<std::size_t>(rule.steps));
+    for (int step = 1; step <= rule.steps; ++step)
+        EXPECT_TRUE(plays_set(adaptive, at_step(main_options(adaptive), rule, step))) << step;
+    EXPECT_EQ(set_place(adaptive, third).value_or(SetPlace{.stage = 9, .variant = 9}).stage, 0);
+    adaptive.name = "Лесенка";
+    adaptive.builtin.reset();
+    EXPECT_EQ(run_title({adaptive}, at_step(main_options(adaptive), rule, rule.steps)), "Лесенка");
+
     // Главный набор — и для правки, пустой сценарий получает этап.
     Scenario empty{.name = "x", .stages = {}, .builtin = {}, .adapt = {}};
     main_options(empty).lives = 4;

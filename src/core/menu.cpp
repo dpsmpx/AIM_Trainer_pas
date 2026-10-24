@@ -388,7 +388,8 @@ void Menu::save_draft(bool as_new) {
         // Имя не правилось — прежнее: имя встроенного остаётся на языке
         // интерфейса.
         if (name != scenario_title(s)) s.name = unique_name(list, name, *editing_);
-        const std::vector<MeasureOptions> old = scenario_sets(s);
+        // Все наборы — и на ступенях «Усложнять» (D-100).
+        const std::vector<MeasureOptions> old = played_sets(s);
         s.stages = draft_stages();
         // Наборов, которых сценарий больше не играет, реплей рекорда — не
         // его (D-95, D-97).

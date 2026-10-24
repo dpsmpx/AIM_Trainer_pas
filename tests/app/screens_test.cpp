@@ -772,6 +772,32 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         tour.shot("page_favorites_empty");
         tour.click(center(core::page_filter(0)));
         ASSERT_FALSE(tour.menu().page_favorites());
+        // «Усложнять» (D-100): вместо рекорда сценария — ступень и лучшая;
+        // набор страницы — на ступени игрока. Правило и ступень — прямо в
+        // профиль, страница — заново.
+        {
+            core::Scenario& classic =
+                tour.profile().scenarios.at(static_cast<std::size_t>(tour.menu().page_scenario()));
+            const std::vector<core::Stage> stages = classic.stages;
+            classic.stages.front().adapt =
+                core::default_adaptation(core::AdaptOption::Lifetime, core::main_options(classic));
+            classic.stages.front().pass_accuracy = core::kAdaptAccuracy;
+            core::set_adapt_state(classic, 0,
+                                  {.step = 3,
+                                   .streak = 1,
+                                   .best = 3,
+                                   .rule = core::adapt_rule_key(classic.stages.front().adapt)});
+            tour.key(core::Key::Escape);
+            tour.click(
+                center(core::menu_row_page(1 - tour.menu().list_scroll(), core::ms(10'000))));
+            ASSERT_EQ(tour.menu().panel(), core::Panel::Scenario);
+            tour.shot("page_adaptive");
+            classic.stages = stages;
+            classic.adapt.clear();
+            tour.key(core::Key::Escape);
+            tour.click(
+                center(core::menu_row_page(1 - tour.menu().list_scroll(), core::ms(10'000))));
+        }
         tour.click(center(core::page_replay()));
         ASSERT_EQ(tour.flow().screen(), core::Screen::Replay);
         tour.wait(core::ms(1'500));

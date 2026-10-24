@@ -146,9 +146,14 @@ void set_adapt_state(Scenario& s, int stage, AdaptState state);
 const MeasureOptions& main_options(const Scenario& s);
 MeasureOptions& main_options(Scenario& s);
 /// Наборы параметров сценария — варианты всех этапов по порядку, без
-/// повторов по ключу набора (страница, реплеи рекорда, D-95, D-97).
+/// повторов по ключу набора (страница, реплеи рекорда, D-95, D-97); у
+/// этапа с «Усложнять» — на ступени игрока (D-100).
 std::vector<MeasureOptions> scenario_sets(const Scenario& s);
-/// Сценарий играет набор options: он — вариант одного из этапов.
+/// Все наборы, которые сценарий может сыграть: у этапа с «Усложнять» — и
+/// на каждой его ступени (D-100).
+std::vector<MeasureOptions> played_sets(const Scenario& s);
+/// Сценарий играет набор options: он — вариант одного из этапов, у этапа
+/// с «Усложнять» — на любой ступени.
 bool plays_set(const Scenario& s, const MeasureOptions& options);
 /// Где набор options в сценарии впервые: этап и вариант (с 0); не играет —
 /// пусто.
