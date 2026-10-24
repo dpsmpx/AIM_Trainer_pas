@@ -53,6 +53,43 @@ Vec2 center(const core::Rect& r) {
     return {(r.x1 + r.x2) / 2.0, (r.y1 + r.y2) / 2.0};
 }
 
+// Кадр записи для шкалы «По видео…» (D-99) вместо ffmpeg: BMP 320×180,
+// 24 бита — небо, стена с проёмом и противник в нём.
+std::string scene_bmp() {
+    constexpr int kW = 320;
+    constexpr int kH = 180;
+    constexpr int kRow = kW * 3;  // кратно 4: без выравнивания строк
+    constexpr int kData = kRow * kH;
+    std::string out(54, '\0');
+    const auto put = [&out](std::size_t at, std::uint32_t v, int bytes) {
+        for (int i = 0; i < bytes; ++i)
+            out[at + static_cast<std::size_t>(i)] = static_cast<char>(v >> (8 * i) & 0xFFU);
+    };
+    out[0] = 'B';
+    out[1] = 'M';
+    put(2, 54 + kData, 4);
+    put(10, 54, 4);
+    put(14, 40, 4);
+    put(18, kW, 4);
+    put(22, kH, 4);
+    put(26, 1, 2);
+    put(28, 24, 2);
+    put(34, kData, 4);
+    out.reserve(out.size() + kData);
+    // Строки — снизу вверх, цвет — B, G, R.
+    for (int y = kH - 1; y >= 0; --y) {
+        for (int x = 0; x < kW; ++x) {
+            std::uint32_t rgb = y < 60 ? 0x87A9C8U : 0x8C8578U;              // небо, стена
+            if (x >= 130 && x < 190 && y >= 50) rgb = 0x2A2622U;             // проём
+            if (x >= 150 && x < 172 && y >= 80 && y < 170) rgb = 0xC8642DU;  // противник
+            out += static_cast<char>(rgb & 0xFFU);
+            out += static_cast<char>(rgb >> 8U & 0xFFU);
+            out += static_cast<char>(rgb >> 16U & 0xFFU);
+        }
+    }
+    return out;
+}
+
 // Окно без экрана и программный рендер — как app_offscreen_frames
 // (tests/CMakeLists.txt); звук — драйвер dummy. Окно шириной width — 800×600
 // в масштабе width / 800 (D-50).
@@ -553,10 +590,91 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         tour.shot("editor_ai_settings_custom");
         tour.click(center(core::ai_setting_row(core::AiSettingRow::Provider)));
         tour.click(center(core::ai_settings_close()));
+        // «По видео…» (D-99): ffmpeg подменён — проверка, длительность, кадр
+        // шкалы и кадры отрезка сразу; ответ диалога файла — панели.
+        tour.screens().video_session().set_fake([](platform::VideoTask::Kind kind) {
+            platform::VideoResult r;
+            r.ok = true;
+            switch (kind) {
+                case platform::VideoTask::Kind::Check: r.version = "7.1"; break;
+                case platform::VideoTask::Kind::Probe: r.duration_s = 83.4; break;
+                case platform::VideoTask::Kind::Thumb: r.thumb_bmp = scene_bmp(); break;
+                case platform::VideoTask::Kind::Frames: r.frames = {"JPG1", "JPG2", "JPG3"}; break;
+            }
+            return r;
+        });
+        tour.click(center(core::ai_video_open()));
+        ASSERT_TRUE(tour.menu().ai().video_open());
+        tour.frame();
+        EXPECT_TRUE(tour.menu().ai().ffmpeg_ok());
+        tour.shot("editor_ai_video_empty");
+        tour.menu().ai().video_chosen(en ? "/home/player/Videos/peek.mkv"
+                                         : "/home/player/Видео/выглядывание.mkv");
+        tour.frame();
+        tour.frame();
+        ASSERT_EQ(tour.menu().ai().video().duration_s, 83.4);
+        ASSERT_FALSE(tour.menu().ai().video().thumb.empty());
+        tour.click(center(core::ai_video_game()));
+        tour.type("CS2");
+        for (int i = 0; i < 4; ++i)
+            tour.click(center(core::ai_video_start_plus()));
+        tour.frame();
+        tour.shot("editor_ai_video");
+        tour.click(center(core::ai_apply()));
+        ASSERT_TRUE(tour.menu().ai().video().attached);
+        tour.shot("editor_ai_video_attached");
+        // Разговор с кадрами: в первом сообщении — три изображения; модель
+        // ставит этап выглядывания и пометки уверенности.
+        const int stage = static_cast<int>(tour.menu().editor_stages().size()) + 1;
+        int video_calls = 0;
+        std::size_t images = 0;
+        tour.screens().ai_session().set_fake([&](const core::HttpRequest& r) {
+            ++video_calls;
+            for (std::size_t at = r.body.find(R"("type":"image")"); at != std::string::npos;
+                 at = r.body.find(R"("type":"image")", at + 1))
+                ++images;
+            if (video_calls == 1)
+                return platform::HttpResponse{
+                    .status = 200,
+                    .body = std::format(
+                        R"({{"content":[{{"type":"tool_use","id":"v1","name":"add_stage",)"
+                        R"("input":{{"options":{{"stimulus":"peek","arena":"doorway",)"
+                        R"("lifetime_ms":400}}}}}},{{"type":"tool_use","id":"v2",)"
+                        R"("name":"mark_confidence","input":{{"stage":{},"option":"arena",)"
+                        R"("confidence":"confirmed"}}}},{{"type":"tool_use","id":"v3",)"
+                        R"("name":"mark_confidence","input":{{"stage":{},)"
+                        R"("option":"lifetime_ms","confidence":"estimated","note":"{}"}}}}],)"
+                        R"("stop_reason":"tool_use","usage":{{"input_tokens":5000,)"
+                        R"("output_tokens":120}}}})",
+                        stage, stage, en ? "visible in 4 frames" : "виден 4 кадра"),
+                    .error = {}};
+            return platform::HttpResponse{
+                .status = 200,
+                .body = std::string(R"({"content":[{"type":"text","text":")") +
+                        (en ? "Added a doorway peek. Missing: the frame where the enemy appears."
+                            : "Добавил выглядывание из проёма. Не хватает кадра, где враг "
+                              "появляется.") +
+                        R"("}],"stop_reason":"end_turn","usage":{"input_tokens":300,)"
+                        R"("output_tokens":40,"cache_read_input_tokens":5000}})",
+                .error = {}};
+        });
+        // Ключ — снова «задан»: смена поставщика спросила настоящее хранилище.
+        tour.menu().ai().set_key_state(
+            {.has_key = true, .tail = "abcd", .persistent = true, .why = {}});
+        tour.key(core::Key::Enter);
+        tour.frame();
+        ASSERT_EQ(tour.menu().ai().state(), core::AiState::Done)
+            << tour.menu().ai().notice() << tour.menu().ai().outcome().error;
+        EXPECT_EQ(video_calls, 2);
+        EXPECT_EQ(images, 6U) << "три кадра — в каждом из двух обращений";
+        tour.shot("editor_ai_video_plan");
+        tour.click(center(core::ai_discard()));
+        tour.screens().video_session().set_fake({});
         tour.screens().ai_session().set_fake({});
-        // Расход — по ответам: два обращения и их токены.
-        EXPECT_EQ(tour.files().ai().usage.requests, 2);
-        EXPECT_EQ(tour.files().ai().usage.tokens_total, 1500 + 90 + 1800 + 20);
+        // Расход — по ответам: четыре обращения и их токены.
+        EXPECT_EQ(tour.files().ai().usage.requests, 4);
+        EXPECT_EQ(tour.files().ai().usage.tokens_total,
+                  1500 + 90 + 1800 + 20 + 5000 + 120 + 300 + 40 + 5000);
         tour.click(center(core::editor_view_tab(1)));
         tour.click(center(core::editor_button(core::EditorButton::Start)));
         tour.wait(core::ms(500));

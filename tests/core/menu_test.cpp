@@ -1759,7 +1759,7 @@ TEST_F(MenuAiTest, VideoViewChecksFfmpegAndPicksFile) {
     menu_.click(click_at(center(ai_video_open())));
     ASSERT_TRUE(menu_.ai().video_open());
     // Без ffmpeg — подсказка сразу: проверка — при первом открытии.
-    std::vector<MenuRequest> requests = menu_.take_requests();
+    const std::vector<MenuRequest> requests = menu_.take_requests();
     EXPECT_EQ(only<FfmpegCheck>(requests).ffmpeg, "ffmpeg");
     EXPECT_TRUE(menu_.ai().ffmpeg_checking());
     menu_.ai().ffmpeg_checked(false, "Нет ffmpeg");
@@ -1865,7 +1865,7 @@ TEST_F(MenuAiTest, FfmpegPathInSettings) {
     type("  /opt/ffmpeg 7/bin/ffmpeg\t ");
     // Поле отпущено — путь без пробелов по краям записан.
     menu_.click(click_at(center(ai_ffmpeg_check())));
-    std::vector<MenuRequest> requests = menu_.take_requests();
+    const std::vector<MenuRequest> requests = menu_.take_requests();
     EXPECT_EQ(only<SaveAi>(requests).settings.ffmpeg, "/opt/ffmpeg 7/bin/ffmpeg");
     EXPECT_EQ(only<FfmpegCheck>(requests).ffmpeg, "/opt/ffmpeg 7/bin/ffmpeg");
     // Пока проверка идёт — вторая не уходит.

@@ -23,9 +23,7 @@ platform::VideoResult failed(std::string error) {
 
 // Итог из слота — один раз.
 platform::VideoResult take(std::optional<platform::VideoResult>& ready) {
-    platform::VideoResult r = std::move(*ready);
-    ready.reset();
-    return r;
+    return std::exchange(ready, std::nullopt).value_or(platform::VideoResult{});
 }
 
 }  // namespace

@@ -83,6 +83,11 @@ std::string format_clip_time(double s) {
     return std::format("{}:{:02}.{}", minutes, seconds, tenths % 10);
 }
 
+std::string file_name(std::string_view path) {
+    const std::size_t slash = path.find_last_of("/\\");
+    return std::string(slash == std::string_view::npos ? path : path.substr(slash + 1));
+}
+
 std::vector<std::string> probe_args(std::string_view ffmpeg, std::string_view file) {
     return head(ffmpeg, file, false, std::nullopt, std::nullopt);
 }

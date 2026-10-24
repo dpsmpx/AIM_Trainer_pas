@@ -26,6 +26,7 @@ src/app/main.cpp            AimTrainer: ключи запуска; осталь�
   app.h, .cpp               окно, главный цикл: события, кадр, время щелчка, темп кадров
   screens.h, .cpp           экраны: события переходов и меню → эффекты, файлы, отрисовка
   ai_session.h, .cpp        разговор с нейросетью по кадрам: агент, HttpCall, ключ из хранилища, расход (D-98)
+  video_session.h, .cpp     запись игры по кадрам: задачи ffmpeg — проверка, длительность, кадр шкалы, кадры отрезка (D-99)
   menu_view.h, .cpp         меню: наборы, плашка-превью с рекордом, график, рекорд набора, кнопки внизу
   panels_view.h, .cpp       панели поверх меню (справка, настройки, конструктор, редактор
                             темы, страница сценария, достижения, история, профили) и туториал
@@ -47,7 +48,7 @@ src/platform/               aim_platform: SDL3 и ОС
   raw_mouse_none.cpp        — другие системы: потока нет
   storage.h, .cpp           папка игрока: чтение, запись целиком, дописывание, список
   single_instance.h, .cpp   одна копия программы на папку по умолчанию (D-49)
-  folders.h, .cpp           папка сохранений: открыть в системе, системный выбор (D-33)
+  folders.h, .cpp           папка сохранений: открыть в системе, системный выбор (D-33); файл сценария и записи игры
   sound.h, .cpp             звук: тон в поток вывода SDL3, без ожидания
   http.h, .cpp              HTTPS к поставщику нейросети в своём потоке: WinHTTP, на Linux — libcurl через dlopen (D-98)
   key_store.h, .cpp         ключи API игрока: диспетчер учётных данных, на Linux — libsecret через dlopen (D-98)
@@ -558,6 +559,24 @@ ffmpeg (`-version`), длительность, кадр шкалы, кадры �
 `TempFolder` — папка кадров: при создании пустеет (остатки упавшей
 программы), деструктором удаляется. Не запустился ffmpeg — подсказка:
 поставить его или указать путь в настройках нейросети.
+
+Игрок видит это кнопкой «По видео…» в виде «Нейросеть» (`AiPanel`,
+`video_open`): запись — системным диалогом с папки «Видео» системы
+(`VideoPick`, `FolderPicker::show_video`), длительность (`VideoProbe`),
+кадр начала отрезка для шкалы (`VideoThumb`: BMP держит панель, холст —
+одну текстуру по номеру кадра, `Canvas::picture`), начало «−»/«+» шагом
+`kClipStepS` и щелчком по шкале, длина 1–10 с, игра. При первом открытии
+вида ffmpeg проверяется (`FfmpegCheck`) — без него подсказка сразу.
+«Приложить» — запись уйдёт с «Отправить» (`AiSend::video`), можно и без
+слов; в виде запроса — строка «Запись: имя · начало–конец · кадров: N».
+Программа (`app/video_session.h`) ведёт задачи ffmpeg по кадрам окна:
+кадр шкалы, пока готовится прежний, ждёт (лишние забываются), итог по
+записи, которую игрок уже сменил, панели не отдаётся. `AiSession` с
+записью сперва ждёт кадры отрезка, затем начинает разговор с
+`VideoBrief`; ошибка кадров — итог панели, обращение к модели не
+тратится. Путь к ffmpeg — строкой настроек нейросети с «Проверить»;
+пусто — ffmpeg из `PATH`. Обход экранов подменяет ffmpeg итогами
+(`VideoSession::set_fake`).
 
 ## 3. Ввод: поток сырого ввода и время клика
 
@@ -1328,8 +1347,9 @@ SDL3 (48 кГц, стерео: тоны — в оба канала, как мо�
 `HardwareSelected`, D-89: не больше восьми, новый сверх — вместо самого
 старого; без имени — не набор, поправки — в границах на шаге; нейросеть
 — `AiProvider`, `AiModel.<поставщик>`, `AiUrl`, `AiRequestsPerDay`,
-`AiDay`, `AiRequests`, `AiTokensDay`, `AiTokensTotal`, D-98: пишутся,
-когда её трогали; ключа здесь нет — он в системном хранилище), и папка
+`AiDay`, `AiRequests`, `AiTokensDay`, `AiTokensTotal`, D-98, и путь к
+ffmpeg `AiFfmpeg`, D-99: пишутся, когда её трогали; ключа здесь нет — он
+в системном хранилище), и папка
 сохранений — там
 файлы игрока; пока игрок не выбрал другую, это одна папка. «Экспорт в
 CSV» панели «История» копирует историю профиля в
@@ -1410,3 +1430,4 @@ D-97) пишет его файл сценария (имя — на языке и
 | диспетчер учётных данных (`wincred.h` llvm-mingw 20261006) | общие учётные данные `CRED_TYPE_GENERIC` 1, `CRED_PERSIST_LOCAL_MACHINE` 2; ключ — байтами, не больше `CRED_MAX_CREDENTIAL_BLOB_SIZE` 512 (`core::kMaxApiKeyBytes`); `CredReadW` — освобождать `CredFree`; `CredDeleteW` несуществующего — `ERROR_NOT_FOUND` (для программы — уже удалён). `wincred.h` — только после `windows.h` |
 | буфер обмена (`SDL_GetClipboardText`, `SDL_clipboard.c`) | возвращает копию текста (`SDL_GetClipboardData` по типам текста или `SDL_strdup("")`), её освобождает вызвавший — `SDL_free`; пустой буфер — пустая строка, а не `NULL`. `Ctrl+V` знаком текста не приходит: `SDL_SendKeyboardText` молчит на управляющем первом байте (строка «ввод текста» выше) — программа сама отдаёт буфер вводом текста, пока ввод включён (D-98) |
 | процессы (`SDL_process.c`, `windows/SDL_windowsprocess.c`, `posix/SDL_posixprocess.c`; ffmpeg записи, D-99) | Вывод `SDL_PROCESS_STDIO_REDIRECT` — описатель потока SDL из `SDL_IOFromFile` (Windows — `SDL_PROP_IOSTREAM_WINDOWS_HANDLE_POINTER`, POSIX — `SDL_PROP_IOSTREAM_FILE_DESCRIPTOR_NUMBER`) копируется процессу (`DuplicateHandle`, `posix_spawn_file_actions_adddup2`): свой закрывается сразу; `SDL_PROP_PROCESS_CREATE_STDERR_TO_STDOUT_BOOLEAN` — stderr туда же. Канал `SDL_PROCESS_STDIO_APP` на Windows — `CreatePipe` с буфером по умолчанию, а `SDL_ReadProcess` читает до конца и ждёт процесс: непрочитанный вывод остановил бы ffmpeg — поэтому вывод в файл, без потоков. `SDL_WaitProcess(p, false, …)` не ждёт (`WaitForSingleObject(…, 0)`, `waitpid(…, WNOHANG)`); `SDL_KillProcess(p, true)` — `TerminateProcess`, `SIGKILL`; `SDL_DestroyProcess` процесс не убивает — только закрывает описатели: не кончившийся живёт дальше, поэтому `FfmpegRun` убивает его сам. Windows: `CreateProcessW(NULL, строка)` — имя без пути ищется в папке программы, текущей, системных и `PATH`, без расширения — `.exe`; строку склеивает `join_arguments` (с пробелом — в кавычках, `"` — как `\"`), UTF-8 → UTF-16. Окно консоли: `CREATE_NO_WINDOW` ставится только фоновому (`SDL_PROP_PROCESS_CREATE_BACKGROUND_BOOLEAN`), а у фонового `SDL_WaitProcess` отдаёт код выхода 0 всегда — итог судится по выводу и файлам. POSIX: `posix_spawnp` ищет по `PATH`, не найденный — ошибка сразу; лишние описатели в процессе закрываются (`AddFileDescriptorCloseActions`); фоновый — `vfork` и `setsid`, ожидание — опрос `kill(pid, 0)`: фоновый процесс программа берёт только на Windows |
+| папка видео и картинка из памяти (`SDL_GetUserFolder`: `filesystem/SDL_filesystem.c`, `windows/` и `unix/SDL_sysfilesystem.c`; `SDL_LoadBMP_IO`: `video/SDL_bmp.c`; D-99) | `SDL_GetUserFolder(SDL_FOLDER_VIDEOS)` — путь с разделителем на конце; строка SDL (кэш на всю работу, не освобождать). Windows — `SHGetKnownFolderPath(FOLDERID_Videos)` (до Vista — `CSIDL_MYVIDEO`); Linux — `XDG_VIDEOS_DIR` из `user-dirs.dirs`, без неё — `NULL` (запасной путь у SDL — только для рабочего стола): диалог тогда открывается с папки по умолчанию. `SDL_LoadBMP_IO(поток, true)` закрывает поток и при ошибке (`done:`); BMP 24 бита (`bgr24` ffmpeg) читается им без преобразований, текстура — `SDL_CreateTextureFromSurface`; после сброса устройства (строка выше о Direct3D 11) текстура картинки создаётся заново — `Canvas::forget_picture` |

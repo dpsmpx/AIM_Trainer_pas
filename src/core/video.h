@@ -39,6 +39,8 @@ int clip_frames(const Clip& clip);
 
 /// Время записи для игрока: «1:23.4».
 std::string format_clip_time(double s);
+/// Имя файла записи для игрока: после последнего «/» или «\\».
+std::string file_name(std::string_view path);
 
 /// ffmpeg о файле: «ffmpeg -hide_banner -i файл» — длительность в его
 /// выводе (ошибка «нет выходного файла» — так и должно быть).

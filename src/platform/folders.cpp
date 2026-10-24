@@ -57,7 +57,7 @@ void FolderPicker::show_video(SDL_Window* window, const std::string& start) {
     constexpr const char* kVideo =
         "mp4;MP4;mkv;MKV;mov;MOV;avi;AVI;webm;WEBM;m4v;M4V;wmv;WMV;flv;FLV;ts;TS";
     static constexpr std::array<SDL_DialogFileFilter, 2> kRu{
-        {{"Видео", kVideo}, {"Все файлы", "*"}}};  // не переводится: kEn — английские
+        {{"Видео", kVideo}, {"Все файлы", "*"}}};
     static constexpr std::array<SDL_DialogFileFilter, 2> kEn{
         {{"Video", kVideo}, {"All files", "*"}}};
     const auto& filters = core::lang() == core::Lang::En ? kEn : kRu;

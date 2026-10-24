@@ -283,6 +283,40 @@ Pt gdi(int x, int y) {
 
 Canvas::Canvas(SDL_Renderer* renderer, Text& text) : renderer_(renderer), text_(text) {}
 
+Canvas::~Canvas() {
+    forget_picture();
+}
+
+void Canvas::forget_picture() {
+    if (picture_ != nullptr) SDL_DestroyTexture(picture_);
+    picture_ = nullptr;
+    picture_id_ = 0;
+}
+
+bool Canvas::picture(const core::Rect& r, std::string_view bmp, std::uint64_t id) {
+    if (bmp.empty()) return false;
+    if (picture_ == nullptr || picture_id_ != id) {
+        forget_picture();
+        SDL_Surface* surface = SDL_LoadBMP_IO(SDL_IOFromConstMem(bmp.data(), bmp.size()), true);
+        if (surface == nullptr) return false;
+        picture_ = SDL_CreateTextureFromSurface(renderer_, surface);
+        SDL_DestroySurface(surface);
+        if (picture_ == nullptr) return false;
+        picture_id_ = id;
+    }
+    float w = 0;
+    float h = 0;
+    if (!SDL_GetTextureSize(picture_, &w, &h) || w <= 0 || h <= 0) return false;
+    const auto box_w = static_cast<float>(r.x2 - r.x1);
+    const auto box_h = static_cast<float>(r.y2 - r.y1);
+    const float scale = std::min(box_w / w, box_h / h);
+    const SDL_FRect dst{static_cast<float>(r.x1) + (box_w - w * scale) / 2,
+                        static_cast<float>(r.y1) + (box_h - h * scale) / 2, w * scale, h * scale};
+    // Фигуры, накопленные до картинки, — под ней.
+    Mesh::flush(renderer_);
+    return SDL_RenderTexture(renderer_, picture_, nullptr, &dst);
+}
+
 void Canvas::clear(core::Rgba c) {
     SDL_SetRenderDrawColor(renderer_, c.r, c.g, c.b, c.a);
     SDL_RenderClear(renderer_);

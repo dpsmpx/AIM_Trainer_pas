@@ -215,26 +215,26 @@ private:
 
     AiSettings settings_;
     AiKeyState key_;
-    bool settings_open_ = false;
-    AiField field_ = AiField::None;
     std::string request_;
     std::string key_input_;
-    AiState state_ = AiState::Idle;
-    int calls_ = 0;
     AiOutcome outcome_;
     std::string notice_;
     ScenarioVersions versions_;
-    bool checking_ = false;
     std::string check_text_;
-    bool check_ok_ = false;
-    bool video_open_ = false;
     AiVideo video_;
-    bool sent_video_ = false;
-    bool ffmpeg_checking_ = false;
     std::string ffmpeg_text_;
-    bool ffmpeg_ok_ = false;
     std::optional<std::string> ffmpeg_checked_for_;  ///< путь последней проверки
     std::vector<Request> requests_;
+    int calls_ = 0;
+    AiField field_ = AiField::None;
+    AiState state_ = AiState::Idle;
+    bool settings_open_ = false;
+    bool checking_ = false;
+    bool check_ok_ = false;
+    bool video_open_ = false;
+    bool sent_video_ = false;
+    bool ffmpeg_checking_ = false;
+    bool ffmpeg_ok_ = false;
 };
 
 }  // namespace aim::core

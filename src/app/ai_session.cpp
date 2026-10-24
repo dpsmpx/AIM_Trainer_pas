@@ -53,8 +53,7 @@ void AiSession::send(const core::AiSend& s, const core::LocalTime& now) {
 void AiSession::frames_ready(core::AiPanel& panel, const core::LocalTime& now) {
     std::optional<platform::VideoResult> frames = video_.take_frames();
     if (!frames) return;
-    const core::AiSend s = std::move(*pending_);
-    pending_.reset();
+    const core::AiSend s = std::exchange(pending_, std::nullopt).value_or(core::AiSend{});
     if (!s.video) return;
     if (!frames->ok) {
         panel.finished({.ok = false,

@@ -58,6 +58,9 @@ TEST(Clip, TimeForPlayer) {
     EXPECT_EQ(format_clip_time(59.96), "1:00.0");
     EXPECT_EQ(format_clip_time(3723.5), "1:02:03.5");
     EXPECT_EQ(format_clip_time(-2.0), "0:00.0");
+    EXPECT_EQ(file_name("C:\\Видео\\peek 1.mp4"), "peek 1.mp4");
+    EXPECT_EQ(file_name("/home/p/a.mkv"), "a.mkv");
+    EXPECT_EQ(file_name("a.mkv"), "a.mkv");
 }
 
 TEST(VideoCommands, InputIsOnlyLocalFile) {
