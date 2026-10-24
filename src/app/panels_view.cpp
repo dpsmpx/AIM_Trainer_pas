@@ -561,11 +561,12 @@ namespace {
 /// Вкладки редактора этапов (D-97): вид «Опции | Переход», этапы и
 /// варианты с «+»; правимые — ярче, этап с условием — с меткой «✓».
 void render_stage_tabs(Canvas& c, const core::Theme& th, const core::Menu& menu) {
-    for (int tab = 0; tab < 2; ++tab) {
+    constexpr std::array<std::string_view, 3> kViews{"Опции", "Переход", "Нейросеть"};
+    for (int tab = 0; tab < 3; ++tab) {
         const Rect r = core::editor_view_tab(tab);
-        const bool on = menu.editor_transition() == (tab == 1);
+        const bool on = static_cast<int>(menu.editor_view()) == tab;
         c.fill_round_rect(r, 8, 8, on ? th.control : th.row);
-        c.text_centered(r, core::tr(tab == 0 ? "Опции" : "Переход"), kText,
+        c.text_centered(r, core::tr(kViews.at(static_cast<std::size_t>(tab))), kText,
                         on ? th.text : th.text_dim);
     }
     const std::vector<core::Stage>& stages = menu.editor_stages();
@@ -667,6 +668,207 @@ void render_transition(Canvas& c, const core::Theme& th, const core::Menu& menu)
 
 }  // namespace
 
+/// Строки lines в прямоугольнике r шагом kAiLineH, с переносом: не
+/// помещаются — последняя видимая кончается «…».
+void ai_lines(Canvas& c, const Rect& r,
+              const std::vector<std::pair<std::string, core::Rgba>>& lines) {
+    const auto rows = static_cast<std::size_t>((r.y2 - r.y1) / core::kAiLineH);
+    const int width = r.x2 - r.x1;
+    std::vector<std::pair<std::string, core::Rgba>> wrapped;
+    for (const auto& [text, color] : lines)
+        for (std::string& line : c.wrap(text, kText, width))
+            wrapped.emplace_back(std::move(line), color);
+    if (wrapped.size() > rows && rows > 0) {
+        wrapped.resize(rows);
+        std::string& last = wrapped.back().first;
+        last = core::fit_right(last + " …", width,
+                               [&](std::string_view t) { return c.text_width(t, kText); });
+    }
+    int y = r.y1;
+    for (const auto& [line, color] : wrapped) {
+        c.text(r.x1, y, line, kText, color);
+        y += core::kAiLineH;
+    }
+}
+
+/// Поле ввода с подписью: текст или подсказка, курсор — когда в фокусе.
+void ai_field(Canvas& c, const core::Theme& th, const Rect& r, std::string_view label,
+              std::string_view value, std::string_view hint, bool focused) {
+    c.fill_round_rect(r, 8, 8, th.row);
+    if (focused) c.stroke_round_rect(r, 8, 8, {.color = th.accent});
+    const int ty = r.y1 + (r.y2 - r.y1 - c.line_height(kText)) / 2;
+    c.text(r.x1 + 12, ty, core::tr(label), kText, th.label);
+    const int x = r.x1 + 12 + c.text_width(core::tr(label), kText) + 8;
+    const int room = r.x2 - 12 - x;
+    if (value.empty() && !focused) {
+        c.text(
+            x, ty,
+            core::fit_right(hint, room, [&](std::string_view t) { return c.text_width(t, kText); }),
+            kText, th.text_dim);
+        return;
+    }
+    // Длинное значение — его конец: виден набираемый знак.
+    const std::string shown = core::fit_left(
+        {}, value, room - 4, [&](std::string_view t) { return c.text_width(t, kText); });
+    c.text(x, ty, shown, kText, th.text);
+    if (focused) {
+        const int caret = x + c.text_width(shown, kText) + 1;
+        c.fill_rect(caret, r.y1 + 6, caret + 2, r.y2 - 6, th.accent);
+    }
+}
+
+void ai_button(Canvas& c, const core::Theme& th, const Rect& r, std::string_view text,
+               core::Rgba color, bool active = true) {
+    c.fill_round_rect(r, 8, 8, active ? color : faded(color, 0.4));
+    c.text_centered(r, core::tr(text), kTextBold, active ? th.text : th.text_dim);
+}
+
+/// Вид «Нейросеть» (D-98): запрос, ответ и план — или настройки.
+void render_ai_request(Canvas& c, const core::Theme& th, const core::AiPanel& ai) {
+    const Rect box = core::ai_request_box();
+    const bool focused = ai.field() == core::AiField::Request;
+    c.fill_round_rect(box, 8, 8, th.row);
+    if (focused) c.stroke_round_rect(box, 8, 8, {.color = th.accent});
+    const Rect inner{box.x1 + 10, box.y1 + 4, box.x2 - 10, box.y2 - 2};
+    if (ai.request().empty() && !focused) {
+        ai_lines(c, inner,
+                 {{std::string(core::tr("Что сделать со сценарием? Например: «добавь этап на цвет "
+                                        "и сделай цели меньше»")),
+                   th.text_dim}});
+    } else {
+        // Видно конец запроса: набираемое — на месте.
+        std::vector<std::string> lines = c.wrap(ai.request(), kText, inner.x2 - inner.x1 - 4);
+        const auto rows = static_cast<std::size_t>((inner.y2 - inner.y1) / core::kAiLineH);
+        if (lines.size() > rows) lines.erase(lines.begin(), lines.end() - static_cast<long>(rows));
+        int y = inner.y1;
+        for (const std::string& line : lines) {
+            c.text(inner.x1, y, line, kText, th.text);
+            y += core::kAiLineH;
+        }
+        if (focused) {
+            const std::string last = lines.empty() ? std::string{} : lines.back();
+            const int cy = lines.empty() ? inner.y1 : y - core::kAiLineH;
+            const int caret = inner.x1 + c.text_width(last, kText) + 1;
+            c.fill_rect(caret, cy + 2, caret + 2, cy + core::kAiLineH - 2, th.accent);
+        }
+    }
+    const bool waiting = ai.state() == core::AiState::Waiting;
+    ai_button(c, th, core::ai_send(), waiting ? "Прервать" : "Отправить",
+              waiting ? th.warn : th.good);
+    ai_button(c, th, core::ai_settings_open(), "Настройки нейросети", th.control);
+    const Rect send = core::ai_send();
+    const Rect open = core::ai_settings_open();
+    const core::AiSettings& s = ai.settings();
+    const std::string status =
+        waiting ? core::trf("Нейросеть думает… обращений: {}", ai.calls())
+                : core::trf("Запросов: {} из {}", s.usage.requests, s.requests_per_day);
+    c.text_centered(send.x2 + 8, send.y1, open.x1 - 8, send.y2, status, kText, th.text_dim);
+
+    std::vector<std::pair<std::string, core::Rgba>> lines;
+    if (!ai.notice().empty()) lines.emplace_back(ai.notice(), th.accent);
+    const core::AiOutcome& out = ai.outcome();
+    if (ai.state() == core::AiState::Failed) lines.emplace_back(out.error, th.warn);
+    if (ai.state() == core::AiState::Done) {
+        if (!out.reply.empty()) lines.emplace_back(out.reply, th.text);
+        if (!out.plan.empty()) {
+            lines.emplace_back(std::string(core::tr("План правок:")), th.label);
+            for (const std::string& p : out.plan)
+                lines.emplace_back("• " + p, th.text);
+        }
+        if (!out.changed)
+            lines.emplace_back(std::string(core::tr("Сценарий не изменился")), th.text_dim);
+        for (const std::string& n : out.notes)
+            lines.emplace_back(n, th.text_dim);
+    }
+    if (ai.state() == core::AiState::Idle && ai.notice().empty()) {
+        const std::string model = core::model_of(core::provider_settings(s));
+        lines.emplace_back(
+            core::trf("{} · {}", core::provider_title(s.provider),
+                      model.empty() ? std::string(core::tr("модель не задана")) : model),
+            th.text_dim);
+        lines.emplace_back(
+            std::string(core::tr("Уходит поставщику: ваш запрос и этот сценарий — больше ничего")),
+            th.text_dim);
+        lines.emplace_back(std::string(core::tr("Правки — планом: «Применить» меняет сценарий "
+                                                "редактора, «Сохранить» — записывает")),
+                           th.text_dim);
+    }
+    ai_lines(c, core::ai_reply_area(), lines);
+    if (ai.state() == core::AiState::Done || ai.state() == core::AiState::Failed) {
+        ai_button(c, th, core::ai_apply(), "Применить", th.good, ai.can_apply());
+        ai_button(c, th, core::ai_discard(), "Отбросить", th.control);
+    }
+    if (ai.versions() > 0) ai_button(c, th, core::ai_revert(), "Вернуть прежний", th.control);
+}
+
+void render_ai_settings(Canvas& c, const core::Theme& th, const core::AiPanel& ai) {
+    const core::AiSettings& s = ai.settings();
+    const core::AiKeyState& key = ai.key_state();
+    const auto row_y = [&](const Rect& r) {
+        return r.y1 + (r.y2 - r.y1 - c.line_height(kText)) / 2;
+    };
+    const Rect provider = core::ai_setting_row(core::AiSettingRow::Provider);
+    c.fill_round_rect(provider, 8, 8, th.row);
+    c.text(provider.x1 + 12, row_y(provider), core::tr("Поставщик"), kText, th.text);
+    const std::string title = core::provider_title(s.provider);
+    c.text(provider.x2 - 12 - c.text_width(title, kText), row_y(provider), title, kText, th.accent);
+    const std::string& model = s.models.at(static_cast<std::size_t>(s.provider));
+    const std::string_view def = core::default_model(s.provider);
+    ai_field(
+        c, th, core::ai_setting_row(core::AiSettingRow::Model), "Модель:", model,
+        def.empty() ? std::string(core::tr("впишите модель")) : core::trf("по умолчанию — {}", def),
+        ai.field() == core::AiField::Model);
+    const Rect url = core::ai_setting_row(core::AiSettingRow::Url);
+    if (s.provider == core::Provider::Custom) {
+        ai_field(c, th, url, "Адрес:", s.url, "http://localhost:11434/v1",
+                 ai.field() == core::AiField::Url);
+    } else {
+        c.text(url.x1 + 12, row_y(url), core::tr("Адрес — у своего поставщика"), kText,
+               th.text_dim);
+    }
+    const Rect key_row = core::ai_setting_row(core::AiSettingRow::Key);
+    const bool typing = ai.field() == core::AiField::Key;
+    const Rect key_field{key_row.x1, key_row.y1, core::ai_key_clear().x1 - 8, key_row.y2};
+    const std::string dots(ai.key_input().size(), '*');
+    ai_field(c, th, key_field, "Ключ API:", typing ? dots : std::string{},
+             key.has_key ? core::trf("задан · …{}", key.tail)
+                         : std::string(core::tr("не задан — вставьте Ctrl+V и Enter")),
+             typing);
+    ai_button(c, th, core::ai_key_clear(), "Удалить", th.control, key.has_key);
+    const Rect store = core::ai_setting_row(core::AiSettingRow::Store);
+    c.text_left(store.x1 + 12, store.y1, store.x2, store.y2,
+                key.persistent ? core::tr("Ключ — в системном хранилище, не в файлах программы")
+                               : std::string_view(key.why),
+                kText, key.persistent ? th.text_dim : th.warn);
+    const Rect limit = core::ai_setting_row(core::AiSettingRow::Limit);
+    c.fill_round_rect(limit, 8, 8, th.row);
+    c.text(limit.x1 + 12, row_y(limit), core::tr("Запросов в день"), kText, th.text);
+    steppers(c, th, core::ai_limit_minus(), core::ai_limit_plus());
+    c.text_centered(core::ai_limit_minus().x2, limit.y1, core::ai_limit_plus().x1, limit.y2,
+                    std::to_string(s.requests_per_day), kText, th.text);
+    const Rect usage = core::ai_setting_row(core::AiSettingRow::Usage);
+    c.text(usage.x1 + 12, row_y(usage),
+           core::trf("Сегодня: обращений {}, токенов {} · всего токенов {}", s.usage.requests,
+                     s.usage.tokens_day, s.usage.tokens_total),
+           kText, th.text_dim);
+    const Rect check = core::ai_check();
+    ai_button(c, th, check, ai.checking() ? "Проверяем…" : "Проверить подключение", th.control,
+              !ai.checking());
+    const Rect check_row = core::ai_setting_row(core::AiSettingRow::Check);
+    const std::string check_text =
+        core::fit_right(ai.check_text(), check_row.x2 - check.x2 - 20,
+                        [&](std::string_view t) { return c.text_width(t, kText); });
+    c.text(check.x2 + 12, row_y(check_row), check_text, kText, ai.check_ok() ? th.good : th.warn);
+    ai_button(c, th, core::ai_settings_close(), "К запросу", th.control);
+}
+
+void render_ai(Canvas& c, const core::Theme& th, const core::Menu& menu) {
+    if (menu.ai().settings_open())
+        render_ai_settings(c, th, menu.ai());
+    else
+        render_ai_request(c, th, menu.ai());
+}
+
 void render_editor(Canvas& c, const core::Theme& th, const core::Menu& menu) {
     const Rect p = core::constructor_panel();
     panel_back(c, th, p);
@@ -686,9 +888,11 @@ void render_editor(Canvas& c, const core::Theme& th, const core::Menu& menu) {
     const core::MeasureOptions& o = menu.draft();
     render_presets_line(c, th, menu);
     render_stage_tabs(c, th, menu);
-    if (menu.editor_transition()) render_transition(c, th, menu);
-    const std::vector<core::OptionRow> rows =
-        menu.editor_transition() ? std::vector<core::OptionRow>{} : core::shown_rows(o);
+    if (menu.editor_view() == core::EditorView::Transition) render_transition(c, th, menu);
+    if (menu.editor_view() == core::EditorView::Ai) render_ai(c, th, menu);
+    const std::vector<core::OptionRow> rows = menu.editor_view() == core::EditorView::Options
+                                                  ? core::shown_rows(o)
+                                                  : std::vector<core::OptionRow>{};
     for (int r = 0; r < static_cast<int>(rows.size()); ++r) {
         const core::OptionRow row = rows.at(static_cast<std::size_t>(r));
         const Rect box = core::constructor_row(r);
@@ -719,7 +923,10 @@ void render_editor(Canvas& c, const core::Theme& th, const core::Menu& menu) {
         button(core::EditorButton::SaveNew, "Сохранить новым", th.control, menu.can_save(true));
         button(core::EditorButton::Delete, "Удалить", th.warn, true);
     }
-    panel_footer(c, th, p, "«Начать» — без записи · Enter — сохранить · Esc — закрыть");
+    panel_footer(c, th, p,
+                 menu.editor_view() == core::EditorView::Ai
+                     ? "Enter — отправить · Ctrl+V — вставить · Esc — закрыть"
+                     : "«Начать» — без записи · Enter — сохранить · Esc — закрыть");
     // Открытый список — поверх строк и кнопок.
     if (menu.presets_open()) render_presets_list(c, th, menu);
 }

@@ -56,7 +56,14 @@ struct Curl {
     void (*slist_free_all)(CurlSlist*) = nullptr;
     const char* (*easy_strerror)(int) = nullptr;
     int (*global_init)(long) = nullptr;
-    std::string problem;  ///< не загружена — почему
+    std::string_view problem;  ///< не загружена — почему (по-русски, D-54)
+
+    /// Все функции на месте.
+    [[nodiscard]] bool ok() const {
+        return easy_init != nullptr && easy_setopt != nullptr && easy_perform != nullptr &&
+               easy_getinfo != nullptr && easy_cleanup != nullptr && slist_append != nullptr &&
+               slist_free_all != nullptr && easy_strerror != nullptr && global_init != nullptr;
+    }
 };
 
 template <class F>
@@ -74,7 +81,8 @@ Curl load_curl() {
         if (lib != nullptr) break;
     }
     if (lib == nullptr) {
-        c.problem = core::tr("Нет системной libcurl — запросы к нейросети недоступны");
+        // Текст — на языке, каким его покажут: переводится при выдаче.
+        c.problem = "Нет системной libcurl — запросы к нейросети недоступны";
         return c;
     }
     const bool ok = symbol(lib, "curl_easy_init", c.easy_init) &&
@@ -88,7 +96,7 @@ Curl load_curl() {
                     symbol(lib, "curl_global_init", c.global_init);
     if (!ok || c.global_init(kGlobalDefault) != kOk) {
         c = Curl{};
-        c.problem = core::tr("Системная libcurl не подошла — запросы к нейросети недоступны");
+        c.problem = "Системная libcurl не подошла — запросы к нейросети недоступны";
     }
     // Библиотека остаётся загруженной до выхода: её функции зовут потоки.
     return c;
@@ -128,7 +136,7 @@ int on_progress(void* user, std::int64_t /*dltotal*/, std::int64_t /*dlnow*/,
 }  // namespace
 
 bool http_available(std::string& why) {
-    why = curl().problem;
+    why = core::tr(curl().problem);
     return why.empty();
 }
 
@@ -142,8 +150,8 @@ HttpResponse perform(const core::HttpRequest& request, const std::string& key,
                      const std::atomic<bool>& cancel) {
     HttpResponse out;
     const Curl& c = curl();
-    if (!c.problem.empty()) {
-        out.error = c.problem;
+    if (!c.ok()) {
+        out.error = core::tr(c.problem);
         return out;
     }
     void* h = c.easy_init();

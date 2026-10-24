@@ -387,7 +387,8 @@ TEST(ProfileFile, NamesAndAppState) {
                                               .window = {},
                                               .language = {},
                                               .hardware = {},
-                                              .hardware_selected = 0},
+                                              .hardware_selected = 0,
+                                              .ai = {}},
                                              "\r\n"))
                   .last_profile,
               3);
@@ -402,7 +403,8 @@ TEST(ProfileFile, AppStateKeepsChosenFolder) {
                          .window = {},
                          .language = {},
                          .hardware = {},
-                         .hardware_selected = 0};
+                         .hardware_selected = 0,
+                         .ai = {}};
     const AppState read = read_app_state(write_app_state(state, "\r\n"));
     EXPECT_EQ(read.last_profile, 2);
     EXPECT_EQ(read.data_dir, state.data_dir);
@@ -411,7 +413,8 @@ TEST(ProfileFile, AppStateKeepsChosenFolder) {
                                .window = {},
                                .language = {},
                                .hardware = {},
-                               .hardware_selected = 0},
+                               .hardware_selected = 0,
+                               .ai = {}},
                               "\n"),
               "[App]\nLastProfile=1\n")
         << "без выбранной папки — без строки DataDir";
@@ -426,7 +429,8 @@ TEST(ProfileFile, AppStateKeepsWindow) {
                                                .fullscreen = true},
                          .language = {},
                          .hardware = {},
-                         .hardware_selected = 0};
+                         .hardware_selected = 0,
+                         .ai = {}};
     EXPECT_EQ(read_app_state(write_app_state(state, "\r\n")), state);
     // Без одного из чисел, с нулевым или огромным размером — окна нет.
     EXPECT_FALSE(read_app_state("WindowX=1\nWindowY=2\nWindowWidth=800\n").window);
@@ -443,6 +447,37 @@ TEST(ProfileFile, AppStateKeepsWindow) {
     EXPECT_FALSE(w.maximized);
     EXPECT_FALSE(w.fullscreen);
     EXPECT_EQ(plain.last_profile, 3);
+}
+
+TEST(ProfileFile, AppStateKeepsAi) {
+    // Нейросеть (D-98) — у компьютера, в aim_trainer.ini; не трогали — строк
+    // нет; ключа в файле нет никогда — он в системном хранилище.
+    EXPECT_EQ(write_app_state(AppState{}, "\n").find("Ai"), std::string::npos);
+    AppState state;
+    state.ai.provider = Provider::Custom;
+    state.ai.models.at(static_cast<std::size_t>(Provider::Custom)) = "qwen3:8b";
+    state.ai.models.at(static_cast<std::size_t>(Provider::OpenAI)) = "gpt-6-luna";
+    state.ai.url = "http://localhost:11434/v1";
+    state.ai.requests_per_day = 45;
+    state.ai.usage = {.day = {.year = 2026, .month = 10, .day = 24},
+                      .requests = 7,
+                      .tokens_day = 12'345,
+                      .tokens_total = 9'876'543'210LL};
+    const std::string text = write_app_state(state, "\r\n");
+    EXPECT_NE(text.find("AiProvider=custom\r\n"), std::string::npos) << text;
+    EXPECT_NE(text.find("AiModel.custom=qwen3:8b\r\n"), std::string::npos);
+    EXPECT_NE(text.find("AiModel.openai=gpt-6-luna\r\n"), std::string::npos);
+    EXPECT_EQ(text.find("AiModel.anthropic"), std::string::npos);
+    EXPECT_NE(text.find("AiDay=2026-10-24\r\n"), std::string::npos);
+    EXPECT_NE(text.find("AiTokensTotal=9876543210\r\n"), std::string::npos);
+    EXPECT_EQ(text.find("Key"), std::string::npos);
+    EXPECT_EQ(read_app_state(text), state);
+    // Вне смысла — по умолчанию.
+    const AppState odd = read_app_state(
+        "AiProvider=claude\nAiModel.openai=two words\nAiModel.nobody=x\nAiUrl=a b\n"
+        "AiRequestsPerDay=0\nAiDay=2026-13-40\nAiRequests=-3\nAiTokensDay=x\n"
+        "AiTokensTotal=-1\n");
+    EXPECT_EQ(odd.ai, AiSettings{});
 }
 
 TEST(ProfileFile, AppStateKeepsHardwareSets) {

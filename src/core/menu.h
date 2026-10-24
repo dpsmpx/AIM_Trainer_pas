@@ -19,6 +19,7 @@
 #include <variant>
 #include <vector>
 
+#include "core/ai_panel.h"
 #include "core/flow.h"
 #include "core/hardware.h"
 #include "core/layout.h"
@@ -135,12 +136,18 @@ struct SaveTheme {
     Theme theme;
     std::string base;
 };
+/// Нейросеть в редакторе (D-98): AiSend, AiCancel, AiCheck, AiSaveKey и
+/// SaveAi — core/ai_panel.h.
 using MenuRequest =
     std::variant<SaveProfile, SwitchProfile, ExportHistory, OpenDataFolder, ChooseDataFolder,
                  PlayReplay, PlayRunReplay, ToggleFavorite, KeepReplays, ScenarioChanged,
                  ScenarioDeleted, ExportScenario, ImportScenario, NextTheme, EditTheme, SaveTheme,
                  NextLanguage, Quit, NextHardware, SaveHardware, StartShoot, StartSensor,
-                 StartHealth>;
+                 StartHealth, AiSend, AiCancel, AiCheck, AiSaveKey, SaveAi>;
+
+/// Вид редактора сценария (D-97, D-98): опции варианта, переход этапа или
+/// нейросеть.
+enum class EditorView : std::uint8_t { Options, Transition, Ai };
 
 /// Шагов туториала первого запуска.
 inline constexpr int kTutorialSteps = 4;
@@ -239,7 +246,14 @@ public:
     [[nodiscard]] const std::vector<Stage>& editor_stages() const { return draft_stages_; }
     [[nodiscard]] int draft_stage() const { return draft_stage_; }
     [[nodiscard]] int draft_variant() const { return draft_variant_; }
-    [[nodiscard]] bool editor_transition() const { return editor_transition_; }
+    [[nodiscard]] EditorView editor_view() const { return editor_view_; }
+    [[nodiscard]] bool editor_transition() const { return editor_view_ == EditorView::Transition; }
+    /// Нейросеть редактора (D-98): программа даёт ей настройки, ключ и итог
+    /// разговора.
+    [[nodiscard]] AiPanel& ai() { return ai_; }
+    [[nodiscard]] const AiPanel& ai() const { return ai_; }
+    /// Сценарий редактора — имя и этапы с правками.
+    [[nodiscard]] ScenarioDraft editor_draft() const;
     [[nodiscard]] const std::string& draft_name() const { return name_; }
     /// Заготовки редактора (D-92): список открыт; отмеченные — по порядку
     /// отметки, опции редактора — их сумма (preset_sum).
@@ -351,6 +365,8 @@ private:
     void add_stage();
     void add_variant();
     void click_transition(Vec2 p);
+    /// Сценарий редактора — из d (нейросеть: «Применить», «Вернуть прежний»).
+    void set_editor_draft(const ScenarioDraft& d);
     /// Щелчок по списку сценариев; щелчок мимо — пусто.
     std::optional<std::optional<RunPlan>> click_list(const ClickInput& click);
     /// Листать список меню на rows; строка index — на виду.
@@ -385,7 +401,8 @@ private:
     int draft_stage_ = 0;                       // правимый этап
     int draft_variant_ = 0;                     // и его вариант
     MeasureOptions draft_;                      // опции правимого варианта
-    bool editor_transition_ = false;            // вид «Переход» вместо опций
+    EditorView editor_view_ = EditorView::Options;  // опции, переход или нейросеть
+    AiPanel ai_;
     std::string name_;
     const ReplayShelf* shelf_ = nullptr;  // реплеи сценариев (D-95)
     std::optional<int> run_scenario_;     // сценарий начатого замера

@@ -172,6 +172,11 @@ public:
     /// первый, самый старый, уходит); записать.
     bool add_hardware(const core::HardwareSet& set, std::string& error);
 
+    /// Настройки нейросети компьютера (D-98): ключа в них нет.
+    [[nodiscard]] const core::AiSettings& ai() const { return remembered_.ai; }
+    /// Записать их в aim_trainer.ini; не изменились — не писать.
+    bool save_ai(const core::AiSettings& ai, std::string& error);
+
     [[nodiscard]] int profile_number() const { return number_; }
     [[nodiscard]] bool available() const { return storage_.has_value(); }
     /// Папка сохранений, с разделителем на конце; нет — пусто.

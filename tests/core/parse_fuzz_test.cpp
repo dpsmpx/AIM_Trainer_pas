@@ -129,7 +129,8 @@ TEST(ParseFuzz, AppState) {
                                        .fullscreen = false},
                  .language = {},
                  .hardware = {},
-                 .hardware_selected = 0},
+                 .hardware_selected = 0,
+                 .ai = {}},
         "\n");
     Mutator mutate(2);
     for (int i = 0; i < kRounds; ++i) {

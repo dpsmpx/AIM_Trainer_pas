@@ -50,7 +50,13 @@ struct Secret {
     int (*clear)(const Schema*, void*, GErrorView**, ...) = nullptr;
     void (*free_password)(char*) = nullptr;
     void (*free_error)(GErrorView*) = nullptr;
-    std::string problem;
+    std::string_view problem;  ///< не загружена — почему (по-русски, D-54)
+
+    /// Все функции на месте.
+    [[nodiscard]] bool ok() const {
+        return store != nullptr && lookup != nullptr && clear != nullptr &&
+               free_password != nullptr && free_error != nullptr;
+    }
 };
 
 template <class F>
@@ -63,7 +69,8 @@ Secret load_secret() {
     Secret s;
     void* lib = dlopen("libsecret-1.so.0", RTLD_NOW | RTLD_LOCAL);
     if (lib == nullptr) {
-        s.problem = core::tr("Нет системной libsecret — ключ хранится до закрытия программы");
+        // Текст — на языке, каким его покажут: переводится при выдаче.
+        s.problem = "Нет системной libsecret — ключ хранится до закрытия программы";
         return s;
     }
     // g_error_free — из GLib, от которой зависит libsecret: dlsym по её
@@ -90,7 +97,7 @@ const Secret& secret() {
 std::string take_error(GErrorView* e) {
     if (e == nullptr) return {};
     std::string text = e->message != nullptr ? e->message : "";
-    secret().free_error(e);
+    if (secret().free_error != nullptr) secret().free_error(e);
     return text;
 }
 
@@ -100,8 +107,8 @@ namespace detail {
 
 bool store_available(std::string& why) {
     const Secret& s = secret();
-    if (!s.problem.empty()) {
-        why = s.problem;
+    if (!s.ok()) {
+        why = core::tr(s.problem);
         return false;
     }
     // Служба есть, только если отвечает: поиск несуществующего ключа без
@@ -118,7 +125,7 @@ bool store_available(std::string& why) {
 
 std::optional<std::string> store_load(std::string_view provider) {
     const Secret& s = secret();
-    if (!s.problem.empty()) return std::nullopt;
+    if (!s.ok()) return std::nullopt;
     const std::string name(provider);
     GErrorView* error = nullptr;
     char* found = s.lookup(&kSchema, nullptr, &error, kAttribute, name.c_str(), nullptr);
@@ -131,8 +138,8 @@ std::optional<std::string> store_load(std::string_view provider) {
 
 bool store_save(std::string_view provider, std::string_view key, std::string& error) {
     const Secret& s = secret();
-    if (!s.problem.empty()) {
-        error = s.problem;
+    if (!s.ok()) {
+        error = core::tr(s.problem);
         return false;
     }
     const std::string name(provider);
@@ -150,7 +157,7 @@ bool store_save(std::string_view provider, std::string_view key, std::string& er
 
 bool store_clear(std::string_view provider, std::string& error) {
     const Secret& s = secret();
-    if (!s.problem.empty()) return true;
+    if (!s.ok()) return true;
     const std::string name(provider);
     GErrorView* e = nullptr;
     s.clear(&kSchema, nullptr, &e, kAttribute, name.c_str(), nullptr);

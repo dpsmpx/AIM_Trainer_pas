@@ -6,6 +6,7 @@
 // Без сети и часов: запрос к поставщику отдаёт request(), ответ принимает
 // answer(); HTTP и ключ — платформа, счёт за день — программа (AiUsage).
 
+#include <array>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -40,6 +41,7 @@ public:
           int calls_left);
 
     [[nodiscard]] State state() const { return state_; }
+    [[nodiscard]] const ProviderSettings& settings() const { return settings_; }
     /// Запрос к модели, пока state() — Waiting.
     [[nodiscard]] const HttpRequest& request() const { return request_; }
     /// Ответ поставщика на request(): HTTP-статус и тело.
@@ -78,10 +80,14 @@ private:
     long long tokens_out_ = 0;
 };
 
-/// «Запросов в день» (D-98): по умолчанию и границы настройки.
+/// «Запросов в день» (D-98): по умолчанию, границы и шаг «−»/«+».
 inline constexpr int kDefaultAiRequestsPerDay = 30;
-inline constexpr int kMinAiRequestsPerDay = 1;
+inline constexpr int kMinAiRequestsPerDay = 5;
 inline constexpr int kMaxAiRequestsPerDay = 1000;
+inline constexpr int kAiRequestsStep = 5;
+/// Модель — не длиннее, знаков; адрес своего — не длиннее.
+inline constexpr int kMaxModelChars = 100;
+inline constexpr int kMaxUrlChars = 300;
 
 /// Расход за день и всего: обращения к модели и токены по ответам
 /// поставщика (цен программа не знает).
@@ -93,6 +99,27 @@ struct AiUsage {
 
     friend bool operator==(const AiUsage&, const AiUsage&) = default;
 };
+/// Настройки нейросети у компьютера (aim_trainer.ini, D-98): поставщик,
+/// модель каждого, адрес своего, «Запросов в день» и расход. Ключа здесь
+/// нет — он в системном хранилище (platform/key_store.h).
+struct AiSettings {
+    Provider provider = Provider::Anthropic;
+    std::array<std::string, kProviderCount> models;  ///< пусто — default_model
+    std::string url;                                 ///< адрес своего (Provider::Custom)
+    int requests_per_day = kDefaultAiRequestsPerDay;
+    AiUsage usage;
+
+    friend bool operator==(const AiSettings&, const AiSettings&) = default;
+};
+/// Поставщик и модель запроса из настроек.
+ProviderSettings provider_settings(const AiSettings& s);
+/// «Запросов в день» на delta шагов в границах.
+void step_ai_limit(AiSettings& s, int delta);
+/// Модель и адрес — видимые знаки ASCII без пробелов, не длиннее
+/// kMaxModelChars и kMaxUrlChars: так их можно вписать в запрос.
+bool model_valid(std::string_view model);
+bool url_text_valid(std::string_view url);
+
 /// Новый день now — счёт за день с нуля; всего — как было.
 void roll_day(AiUsage& usage, const LocalTime& now);
 /// Обращений ещё можно сегодня при пределе limit.

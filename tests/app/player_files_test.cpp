@@ -21,6 +21,7 @@
 #include "core/runs.h"
 #include "core/scenario_file.h"
 #include "core/text.h"
+#include "platform/key_store.h"
 
 namespace aim::app {
 namespace {
@@ -205,6 +206,34 @@ TEST_F(PlayerFilesTest, LastProfileIsRemembered) {
     EXPECT_TRUE(messages_.empty());
     EXPECT_EQ(again.profile_number(), 3);
     EXPECT_TRUE(disk_.exists("profile3.ini"));
+}
+
+TEST_F(PlayerFilesTest, AiSettingsWithoutKey) {
+    // Нейросеть (D-98): настройки — в aim_trainer.ini, ключ — в хранилище
+    // (здесь — память): ни в одном файле папки его нет.
+    PlayerFiles f = files();
+    const core::Profile p = f.load(messages_);
+    platform::KeyStore keys(false);
+    const std::string key = "not-a-real-key-for-files-check";
+    keys.save(core::provider_word(core::Provider::OpenAI), key, error_);
+    core::AiSettings ai;
+    ai.provider = core::Provider::OpenAI;
+    ai.models.at(static_cast<std::size_t>(core::Provider::OpenAI)) = "gpt-6-luna";
+    ai.usage.requests = 3;
+    ASSERT_TRUE(f.save_ai(ai, error_)) << error_;
+    ASSERT_TRUE(f.save(p, error_)) << error_;
+    PlayerFiles again = files();
+    again.load(messages_);
+    EXPECT_EQ(again.ai(), ai);
+    EXPECT_EQ(keys.load(core::provider_word(core::Provider::OpenAI)), key);
+    for (const auto& entry : std::filesystem::recursive_directory_iterator(dir_)) {
+        if (!entry.is_regular_file()) continue;
+        const std::optional<std::string> text =
+            platform::Storage(entry.path().parent_path().string() + "/")
+                .read(entry.path().filename().string());
+        ASSERT_TRUE(text.has_value()) << entry.path();
+        EXPECT_EQ(text.value_or(key).find(key), std::string::npos) << entry.path();
+    }
 }
 
 TEST_F(PlayerFilesTest, EffectsFlagDoesNotCarryToNewProfile) {
@@ -732,7 +761,8 @@ TEST_F(PlayerFilesTest, UnavailableChosenFolderFallsBackToDefault) {
                                                    .window = {},
                                                    .language = {},
                                                    .hardware = {},
-                                                   .hardware_selected = 0},
+                                                   .hardware_selected = 0,
+                                                   .ai = {}},
                                                   platform::kNewline),
                             error_));
     ASSERT_TRUE(disk_.write("file_not_dir", "x", error_));
@@ -753,7 +783,8 @@ TEST_F(PlayerFilesTest, MissingChosenFolderIsNotRecreatedAndChoiceStays) {
                                                    .window = {},
                                                    .language = {},
                                                    .hardware = {},
-                                                   .hardware_selected = 0},
+                                                   .hardware_selected = 0,
+                                                   .ai = {}},
                                                   platform::kNewline),
                             error_));
     {

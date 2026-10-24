@@ -257,14 +257,15 @@ namespace {
 // Строки опций — под строкой заготовок (D-92) и вкладками этапов (D-97).
 constexpr int kPresetsTop = 48;
 constexpr int kPresetsH = 28;
-constexpr int kPresetsW = 330;
+constexpr int kPresetsW = 312;
 constexpr int kTabsTop = kPresetsTop + kPresetsH + 4;
 constexpr int kTabW = 24;
 constexpr int kTabStep = 28;
 constexpr int kStageLabelW = 52;
 constexpr int kVariantLabelW = 76;
 constexpr int kVariantsGap = 20;
-constexpr int kViewTabW = 140;
+constexpr int kViewTabW = 104;  // три вида: «Опции», «Переход», «Нейросеть»
+constexpr int kViewTabGap = 8;
 constexpr int kOptionsTop = kTabsTop + kPresetsH + 10;
 // Список заготовок: пункт — шаг kPresetItemH, ширина kPresetsListW.
 constexpr int kPresetItemH = 26;
@@ -279,7 +280,7 @@ Rect constructor_presets() {
 
 Rect editor_view_tab(int tab) {
     const Rect p = constructor_panel();
-    const int x2 = p.x2 - 16 - (tab == 0 ? kViewTabW + 6 : 0);
+    const int x2 = p.x2 - 16 - (2 - tab) * (kViewTabW + kViewTabGap);
     return {x2 - kViewTabW, p.y1 + kPresetsTop, x2, p.y1 + kPresetsTop + kPresetsH};
 }
 
@@ -341,6 +342,69 @@ Rect editor_button(EditorButton b) {
     const int x = p.x1 + 16 + static_cast<int>(b) * (kButton + kGap);
     const int y = p.y1 + kOptionsTop + kShownRowsMax * kConstructorRowH + 6;
     return {x, y, x + kButton, y + 34};
+}
+
+Rect ai_request_box() {
+    const Rect top = constructor_row(0);
+    return {top.x1, top.y1, top.x2, top.y1 + 4 * kAiLineH + 6};
+}
+
+Rect ai_send() {
+    const Rect box = ai_request_box();
+    return {box.x1, box.y2 + 8, box.x1 + 150, box.y2 + 36};
+}
+
+Rect ai_settings_open() {
+    const Rect box = ai_request_box();
+    return {box.x2 - 240, box.y2 + 8, box.x2, box.y2 + 36};
+}
+
+Rect ai_settings_close() {
+    return ai_revert();
+}
+
+Rect ai_reply_area() {
+    const Rect send = ai_send();
+    const Rect apply = ai_apply();
+    return {send.x1, send.y2 + 8, ai_request_box().x2, apply.y1 - 6};
+}
+
+Rect ai_apply() {
+    const Rect start = editor_button(EditorButton::Start);
+    return {start.x1, start.y1 - 36, start.x1 + 150, start.y1 - 8};
+}
+
+Rect ai_discard() {
+    const Rect apply = ai_apply();
+    return {apply.x2 + 12, apply.y1, apply.x2 + 12 + 150, apply.y2};
+}
+
+Rect ai_revert() {
+    const Rect apply = ai_apply();
+    const int x2 = ai_request_box().x2;
+    return {x2 - 230, apply.y1, x2, apply.y2};
+}
+
+Rect ai_setting_row(AiSettingRow row) {
+    return constructor_row(static_cast<int>(row));
+}
+
+Rect ai_key_clear() {
+    const Rect r = ai_setting_row(AiSettingRow::Key);
+    return {r.x2 - 120, r.y1, r.x2, r.y2};
+}
+
+Rect ai_limit_minus() {
+    return constructor_minus(static_cast<int>(AiSettingRow::Limit));
+}
+
+Rect ai_limit_plus() {
+    return constructor_plus(static_cast<int>(AiSettingRow::Limit));
+}
+
+Rect ai_check() {
+    const Rect r = ai_setting_row(AiSettingRow::Check);
+    return {r.x1, r.y1, r.x1 + 260, r.y2};
 }
 
 Rect theme_editor_panel() {

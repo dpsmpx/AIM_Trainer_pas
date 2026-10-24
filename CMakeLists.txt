@@ -102,6 +102,7 @@ endfunction()
 # Логика без окна: только стандартная библиотека, без SDL и ОС (D-20, D-25).
 add_library(aim_core STATIC
     src/core/ai_agent.cpp
+    src/core/ai_panel.cpp
     src/core/ai_provider.cpp
     src/core/click_time.cpp
     src/core/flow.cpp
@@ -172,6 +173,7 @@ aim_own_code(aim_platform)
 # Экраны, холст, текст и файлы игрока — библиотека: её берут программа и
 # тесты экранов (tests/app/screens_test.cpp).
 add_library(aim_app STATIC
+    src/app/ai_session.cpp
     src/app/app.cpp
     src/app/canvas.cpp
     src/app/effects.cpp

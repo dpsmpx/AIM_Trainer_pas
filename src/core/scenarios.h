@@ -169,6 +169,9 @@ std::string clean_name(std::string_view name);
 /// Имя, которого в списке нет: base, затем «base 2», «base 3»… Сценарий
 /// skip не в счёт: его же имя — не повтор.
 std::string unique_name(const std::vector<Scenario>& list, std::string_view base, int skip = -1);
+/// Поле field после ввода text: без управляющих знаков, не длиннее
+/// max_chars знаков UTF-8.
+std::string append_text(std::string_view field, std::string_view text, int max_chars);
 /// Поле имени после ввода text: без управляющих знаков, не длиннее
 /// kMaxScenarioName знаков; пробелы — как набраны (края обрежет clean_name).
 std::string append_name(std::string_view name, std::string_view text);

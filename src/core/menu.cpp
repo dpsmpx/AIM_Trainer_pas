@@ -240,9 +240,22 @@ void Menu::open_editor(std::optional<int> index) {
     }
     draft_stage_ = 0;
     draft_variant_ = 0;
-    editor_transition_ = false;
+    editor_view_ = EditorView::Options;
+    ai_.reset();
     load_draft();
     panel_ = Panel::Constructor;
+}
+
+ScenarioDraft Menu::editor_draft() const {
+    return {.name = name_, .stages = draft_stages()};
+}
+
+void Menu::set_editor_draft(const ScenarioDraft& d) {
+    name_ = d.name;
+    draft_stages_ = d.stages.empty() ? std::vector<Stage>{Stage{}} : d.stages;
+    draft_stage_ = 0;
+    draft_variant_ = 0;
+    load_draft();
 }
 
 void Menu::commit_draft() {
@@ -386,6 +399,7 @@ void Menu::save_draft(bool as_new) {
     }
     profile_.selected = selected_;
     requests_.emplace_back(SaveProfile{});
+    ai_.close();
     panel_ = Panel::None;
     editing_.reset();
     show_row(selected_);
@@ -406,6 +420,7 @@ void Menu::delete_edited() {
     selected_ = keep(selected_);
     profile_.selected = keep(profile_.selected);
     requests_.emplace_back(SaveProfile{});
+    ai_.close();
     panel_ = Panel::None;
     editing_.reset();
     show_row(selected_);
@@ -627,15 +642,25 @@ std::optional<RunPlan> Menu::click_constructor(Vec2 p) {
     if (constructor_presets().contains(p)) {
         // Заготовки — к опциям варианта: и вид — опции.
         presets_open_ = true;
-        editor_transition_ = false;
+        editor_view_ = EditorView::Options;
+        ai_.release_focus();
         return std::nullopt;
     }
-    // Этапы (D-97): вид, вкладки этапов и вариантов, «+».
-    for (int tab = 0; tab < 2; ++tab) {
+    // Этапы (D-97): вид, вкладки этапов и вариантов, «+»; нейросеть (D-98)
+    // — набор в её поле запроса, иначе — в имя.
+    for (int tab = 0; tab < 3; ++tab) {
         if (editor_view_tab(tab).contains(p)) {
-            editor_transition_ = tab == 1;
+            editor_view_ = static_cast<EditorView>(tab);
+            if (editor_view_ == EditorView::Ai)
+                ai_.focus_request();
+            else
+                ai_.release_focus();
             return std::nullopt;
         }
+    }
+    if (editor_name().contains(p)) {
+        ai_.release_focus();
+        return std::nullopt;
     }
     const auto stages = static_cast<int>(draft_stages_.size());
     for (int i = 0; i <= std::min(stages, kMaxStages - 1); ++i) {
@@ -656,14 +681,18 @@ std::optional<RunPlan> Menu::click_constructor(Vec2 p) {
             select_variant(i);
         return std::nullopt;
     }
-    if (editor_transition_ && constructor_row(0).y1 <= p.y &&
+    if (editor_view_ == EditorView::Ai && constructor_row(0).y1 <= p.y && p.y <= ai_apply().y2) {
+        if (std::optional<ScenarioDraft> d = ai_.click(p, editor_draft())) set_editor_draft(*d);
+        return std::nullopt;
+    }
+    if (editor_view_ == EditorView::Transition && constructor_row(0).y1 <= p.y &&
         p.y < constructor_row(kStageRows).y1) {
         click_transition(p);
         return std::nullopt;
     }
     // Строки — только те, что относятся к замеру (shown_rows).
     const std::vector<OptionRow> rows =
-        editor_transition_ ? std::vector<OptionRow>{} : shown_rows(o);
+        editor_view_ == EditorView::Options ? shown_rows(o) : std::vector<OptionRow>{};
     for (int r = 0; r < static_cast<int>(rows.size()); ++r) {
         const OptionRow row = rows.at(static_cast<std::size_t>(r));
         if (!constructor_row(r).contains(p)) continue;
@@ -1108,9 +1137,13 @@ void Menu::key_editor(Key key) {
         presets_open_ = false;
         return;
     }
+    // Поле нейросети (D-98): Enter — «Отправить» или записать поле,
+    // Backspace — знак назад в нём.
+    if (editor_view_ == EditorView::Ai && ai_.key(key, editor_draft())) return;
     switch (key) {
-        // Esc — к меню без записи.
+        // Esc — к меню без записи; разговор с моделью прерывается.
         case Key::Escape:
+            ai_.close();
             panel_ = Panel::None;
             editing_.reset();
             return;
@@ -1131,6 +1164,11 @@ void Menu::text(const TextInput& text) {
     if (!wants_text()) return;
     if (panel_ == Panel::Calibration) {
         calibration_.name = append_name(calibration_.name, text.text);
+        return;
+    }
+    if (panel_ == Panel::Constructor && editor_view_ == EditorView::Ai &&
+        ai_.field() != AiField::None) {
+        ai_.text(text.text);
         return;
     }
     name_ = append_name(name_, text.text);
@@ -1234,6 +1272,8 @@ void Menu::key(const KeyInput& key) {
 }
 
 std::vector<MenuRequest> Menu::take_requests() {
+    for (AiPanel::Request& r : ai_.take_requests())
+        std::visit([&](auto& request) { requests_.emplace_back(std::move(request)); }, r);
     return std::exchange(requests_, {});
 }
 

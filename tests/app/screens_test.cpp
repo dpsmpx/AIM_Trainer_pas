@@ -496,6 +496,68 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         tour.click(center(core::constructor_minus(2)));
         ASSERT_EQ(tour.menu().editor_stages()[1].attempts, 2);
         tour.shot("editor_transition");
+        // Нейросеть (D-98): вид запроса, без ключа — подсказка, запрос и
+        // ответ модели — ответами по образцу Anthropic вместо сети: план,
+        // «Применить», «Вернуть прежний», настройки.
+        tour.click(center(core::editor_view_tab(2)));
+        ASSERT_EQ(tour.menu().editor_view(), core::EditorView::Ai);
+        tour.shot("editor_ai");
+        const bool en = language == core::Lang::En;
+        tour.type(en ? "Add a color stage and make the condition stricter"
+                     : "Добавь этап на цвет и сделай условие строже");
+        tour.menu().ai().set_key_state({});
+        tour.key(core::Key::Enter);
+        ASSERT_EQ(tour.menu().ai().state(), core::AiState::Idle);
+        tour.shot("editor_ai_no_key");
+        tour.menu().ai().set_key_state(
+            {.has_key = true, .tail = "abcd", .persistent = true, .why = {}});
+        int calls = 0;
+        tour.screens().ai_session().set_fake([&](const core::HttpRequest&) {
+            ++calls;
+            if (calls == 1)
+                return platform::HttpResponse{
+                    .status = 200,
+                    .body =
+                        R"({"content":[{"type":"tool_use","id":"t1","name":"add_stage",)"
+                        R"("input":{"options":{"stimulus":"screen"}}},{"type":"tool_use",)"
+                        R"("id":"t2","name":"set_condition","input":{"stage":2,"accuracy":80}}],)"
+                        R"("stop_reason":"tool_use","usage":{"input_tokens":1500,"output_tokens":90}})",
+                    .error = {}};
+            return platform::HttpResponse{
+                .status = 200,
+                .body =
+                    std::string(R"({"content":[{"type":"text","text":")") +
+                    (en ? "Added a color stage and an accuracy condition."
+                        : "Добавил этап на цвет и условие точности.") +
+                    R"("}],"stop_reason":"end_turn","usage":{"input_tokens":1800,"output_tokens":20}})",
+                .error = {}};
+        });
+        const std::size_t stages_before = tour.menu().editor_stages().size();
+        tour.key(core::Key::Enter);
+        ASSERT_EQ(tour.menu().ai().state(), core::AiState::Done);
+        ASSERT_TRUE(tour.menu().ai().can_apply());
+        EXPECT_EQ(calls, 2);
+        tour.shot("editor_ai_plan");
+        tour.click(center(core::ai_apply()));
+        ASSERT_EQ(tour.menu().editor_stages().size(), stages_before + 1);
+        tour.shot("editor_ai_applied");
+        tour.click(center(core::ai_revert()));
+        ASSERT_EQ(tour.menu().editor_stages().size(), stages_before);
+        tour.click(center(core::ai_settings_open()));
+        ASSERT_TRUE(tour.menu().ai().settings_open());
+        tour.shot("editor_ai_settings");
+        tour.click(center(core::ai_setting_row(core::AiSettingRow::Provider)));
+        tour.click(center(core::ai_setting_row(core::AiSettingRow::Provider)));
+        tour.click(center(core::ai_setting_row(core::AiSettingRow::Provider)));
+        ASSERT_EQ(tour.menu().ai().settings().provider, core::Provider::Custom);
+        tour.shot("editor_ai_settings_custom");
+        tour.click(center(core::ai_setting_row(core::AiSettingRow::Provider)));
+        tour.click(center(core::ai_settings_close()));
+        tour.screens().ai_session().set_fake({});
+        // Расход — по ответам: два обращения и их токены.
+        EXPECT_EQ(tour.files().ai().usage.requests, 2);
+        EXPECT_EQ(tour.files().ai().usage.tokens_total, 1500 + 90 + 1800 + 20);
+        tour.click(center(core::editor_view_tab(1)));
         tour.click(center(core::editor_button(core::EditorButton::Start)));
         tour.wait(core::ms(500));
         ASSERT_NE(tour.flow().scenario(), nullptr);

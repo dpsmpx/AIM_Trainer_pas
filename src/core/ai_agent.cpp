@@ -96,4 +96,32 @@ int requests_left(const AiUsage& usage, int limit) {
     return std::max(0, limit - usage.requests);
 }
 
+ProviderSettings provider_settings(const AiSettings& s) {
+    return {.provider = s.provider,
+            .model = s.models.at(static_cast<std::size_t>(s.provider)),
+            .url = s.url};
+}
+
+void step_ai_limit(AiSettings& s, int delta) {
+    s.requests_per_day = std::clamp(s.requests_per_day + delta * kAiRequestsStep,
+                                    kMinAiRequestsPerDay, kMaxAiRequestsPerDay);
+}
+
+namespace {
+
+bool visible_ascii(std::string_view text, int max) {
+    return std::cmp_less_equal(text.size(), max) &&
+           std::ranges::all_of(text, [](char c) { return c > ' ' && c < '\x7f'; });
+}
+
+}  // namespace
+
+bool model_valid(std::string_view model) {
+    return visible_ascii(model, kMaxModelChars);
+}
+
+bool url_text_valid(std::string_view url) {
+    return visible_ascii(url, kMaxUrlChars);
+}
+
 }  // namespace aim::core
