@@ -84,6 +84,14 @@ struct ToolResult {
     bool error = false;
 };
 
+/// Изображение для модели (D-99): подпись перед ним и JPEG.
+struct ImagePart {
+    std::string label;
+    std::string jpeg;
+};
+/// Base64 (RFC 4648, с «=» в конце): так изображения идут в запросе.
+std::string base64(std::string_view bytes);
+
 /// Разобранный ответ поставщика.
 struct ProviderReply {
     bool ok = false;  ///< ответ модели; нет — error
@@ -105,8 +113,11 @@ HttpRequest build_request(const ProviderSettings& s, std::string_view instructio
                           const std::vector<Json>& history);
 /// Ответ поставщика: HTTP-статус и тело.
 ProviderReply parse_reply(Provider p, int status, std::string_view body);
-/// Слова игрока — в историю.
-void push_user_text(Provider p, std::vector<Json>& history, std::string_view text);
+/// Слова игрока — в историю. images — изображения одним сообщением с
+/// ними, каждое после своей подписи: перед словами (так советует справка
+/// Anthropic), у своего адреса — после них (так советует OpenRouter).
+void push_user_text(Provider p, std::vector<Json>& history, std::string_view text,
+                    const std::vector<ImagePart>& images = {});
 /// Итоги операций — в историю, все одним сообщением.
 void push_results(Provider p, std::vector<Json>& history, const std::vector<ToolResult>& results);
 

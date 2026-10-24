@@ -460,7 +460,16 @@ src/core/                   aim_core: логика без окна, без SDL �
   `claude-opus-5`, `claude-sonnet-5-5` — `fallbacks: "default"` с
   бетой `server-side-fallback-2026-07-01`: отказ по правилам безопасности
   повторяет рекомендованная поставщиком модель. Модель по умолчанию —
-  `claude-opus-5-5`.
+  `claude-opus-5-5`. Кэш запроса — `cache_control: {"type": "ephemeral"}`
+  в корне тела (автоматический: метка — на последнем блоке, 5 минут):
+  следующее обращение круга читает правила, операции, кадры и разговор из
+  кэша (у Opus 5.5 и Sonnet 5.5 — 0,05 цены ввода, запись — 1,25); в
+  токены ввода входят и `cache_creation_input_tokens`,
+  `cache_read_input_tokens`. Изображение — блок `image` с
+  `source: {type: base64, media_type: image/jpeg, data}`; справка
+  советует изображения перед словами, каждое — с подписью; сторона
+  изображения — до 8000 точек, а в запросе больше чем с 20 — до 2000
+  (кадров у программы — не больше 20, сторона — до 1280).
 - **OpenAI** — Responses API `POST https://api.openai.com/v1/responses`
   (у новых моделей вызов функций — только через него; Chat Completions
   `gpt-6.1-sol` принимает лишь без функций), `Authorization: Bearer`;
@@ -470,17 +479,36 @@ src/core/                   aim_core: логика без окна, без SDL �
   поставщика, размышления возвращаются зашифрованными; вызовы —
   элементы `function_call` (параметры — строка JSON), итоги —
   `function_call_output`. Модель по умолчанию — `gpt-6.1-sol`.
+  Изображение — часть `input_image` с `image_url:
+  "data:image/jpeg;base64,…"` рядом с `input_text`; `detail` не задаётся
+  (`auto`).
 - **Gemini** — Interactions API
   `POST https://generativelanguage.googleapis.com/v1beta/interactions`,
   `x-goog-api-key`; `system_instruction`, `input` из шагов, `store: false`
   (история — в каждом запросе, шаги модели с подписями размышлений — как
   пришли); вызовы — шаги `function_call` (параметры — объект), итоги —
   `function_result`; `status: incomplete` — обрезано. Модель по
-  умолчанию — `gemini-3.8-flash`.
+  умолчанию — `gemini-3.8-flash`. Изображение — часть
+  `{type: image, data, mime_type: image/jpeg}` в шаге `user_input`;
+  весь запрос с изображениями — до 20 МБ.
 - **Свой адрес** — Chat Completions (`<адрес>/chat/completions`): так
   говорят OpenRouter, Ollama и LM Studio; `Authorization: Bearer`, пустой
   ключ — без заголовка; `http://` — только на этот компьютер
-  (`url_allowed`).
+  (`url_allowed`). Изображение — часть `image_url: {url:
+  "data:image/jpeg;base64,…"}`; OpenRouter советует слова перед
+  изображениями — у своего адреса они первыми. Ollama принимает
+  `image_url` и объектом, и строкой (`openai/openai.go`).
+
+Кадры записи (D-99) идут в первом сообщении (`push_user_text` с
+`ImagePart`): у каждого кадра подпись «Frame 2 of 10, t = 0.50 s» —
+время от начала отрезка, шаг — длина отрезка на число кадров. Агент
+получает запись как `VideoBrief` — игра, длина отрезка, кадры JPEG; имени
+и пути файла, начала отрезка в записи и звука в нём нет. С записью к
+правилам добавляется `video_instructions()`: первая категория —
+выглядывание из-за укрытия, какие опции следуют из кадров, время — с
+точностью до шага кадров, чего кадры не показывают — не выдумывать, в
+конце ответа — чего не хватает. Изображения разговора уходят в каждом
+обращении круга — поэтому кэш у Anthropic.
 
 Агент (`core/ai_agent.h`) кладёт в первое сообщение запрос игрока и
 сценарий в JSON (`first_message`), выполняет вызовы модели над

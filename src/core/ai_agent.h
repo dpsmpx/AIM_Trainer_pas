@@ -23,8 +23,20 @@ namespace aim::core {
 /// правит по одной опции, не съест «Запросов в день».
 inline constexpr int kMaxModelCalls = 8;
 
-/// Первое сообщение модели: запрос игрока и сценарий в JSON.
-std::string first_message(std::string_view request, const ScenarioDraft& scenario);
+/// Запись игры для модели (D-99): игра, отрезок и его кадры. Имени и пути
+/// файла, начала отрезка в записи и звука здесь нет — они не уходят.
+struct VideoBrief {
+    std::string game;
+    double length_s = 0.0;            ///< длина отрезка, с
+    std::vector<std::string> frames;  ///< JPEG поровну по отрезку
+};
+/// Кадры с подписями «Frame 2 of 10, t = 0.50 s» — время от начала отрезка.
+std::vector<ImagePart> video_images(const VideoBrief& video);
+
+/// Первое сообщение модели: запрос игрока, игра и отрезок записи, если
+/// есть, и сценарий в JSON.
+std::string first_message(std::string_view request, const ScenarioDraft& scenario,
+                          const VideoBrief* video = nullptr);
 
 class Agent {
 public:
@@ -37,8 +49,10 @@ public:
     /// Разговор о сценарии scenario по запросу игрока request; calls_left —
     /// сколько обращений ещё можно сегодня («Запросов в день»). Нельзя ни
     /// одного — сразу Failed.
+    /// Кадры записи video — в первом сообщении, правила — с добавкой для
+    /// записи.
     Agent(ProviderSettings settings, ScenarioDraft scenario, std::string_view request,
-          int calls_left);
+          int calls_left, const VideoBrief* video = nullptr);
 
     [[nodiscard]] State state() const { return state_; }
     [[nodiscard]] const ProviderSettings& settings() const { return settings_; }

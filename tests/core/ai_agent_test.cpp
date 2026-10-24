@@ -64,6 +64,39 @@ TEST(AiAgent, FirstMessage) {
     EXPECT_NE(text.find(write_json(scenario_json(draft()))), std::string::npos);
 }
 
+TEST(AiAgent, VideoBriefWithoutFileDetails) {
+    const VideoBrief video{.game = "CS2", .length_s = 5.0, .frames = {"a", "b", "c", "d"}};
+    const std::vector<ImagePart> images = video_images(video);
+    ASSERT_EQ(images.size(), 4U);
+    EXPECT_EQ(images.front().label, "Frame 1 of 4, t = 0.00 s");
+    EXPECT_EQ(images.back().label, "Frame 4 of 4, t = 3.75 s");
+    EXPECT_EQ(images.back().jpeg, "d");
+    const std::string text = first_message("Как на кадрах", draft(), &video);
+    EXPECT_TRUE(
+        text.starts_with("Как на кадрах\n\nGame: CS2\n\nClip: 5.0 s, 4 frames, one every "
+                         "1.25 s.\n\nCurrent scenario (JSON):\n"))
+        << text;
+    // Без запроса и игры — без пустых строк в начале.
+    const VideoBrief bare{.game = {}, .length_s = 2.0, .frames = {"a", "b"}};
+    EXPECT_TRUE(first_message("", draft(), &bare).starts_with("Clip: 2.0 s, 2 frames"));
+}
+
+TEST(AiAgent, VideoGoesWithRulesAndFrames) {
+    const VideoBrief video{.game = "CS2", .length_s = 1.0, .frames = {"JPG", "PNG"}};
+    const Agent agent(anthropic(), draft(), "Как на кадрах", 30, &video);
+    ASSERT_EQ(agent.state(), Agent::State::Waiting);
+    const Json body = body_of(agent.request());
+    EXPECT_EQ(body.string_at("system"), scenario_instructions() + video_instructions());
+    const Json& content = *body.find("messages")->items().front().find("content");
+    // Подпись и кадр дважды, затем слова.
+    ASSERT_EQ(content.items().size(), 5U);
+    EXPECT_EQ(content.items()[1].string_at("type"), "image");
+    EXPECT_EQ(content.items()[4].string_at("type"), "text");
+    // Без записи — правила без добавки.
+    const Agent plain(anthropic(), draft(), "Сделай сложнее", 30);
+    EXPECT_EQ(body_of(plain.request()).string_at("system"), scenario_instructions());
+}
+
 TEST(AiAgent, LoopUntilAnswer) {
     Agent agent(anthropic(), draft(), "Добавь этап на цвет и условие 80 %", 30);
     ASSERT_EQ(agent.state(), Agent::State::Waiting);

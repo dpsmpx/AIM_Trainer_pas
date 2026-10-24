@@ -741,6 +741,24 @@ std::string scenario_instructions() {
     return out;
 }
 
+std::string video_instructions() {
+    return "\n\nThe player attached frames of a short clip of a real game, evenly spaced over "
+           "the clip; each frame is labeled with its time from the clip start. Build or adjust "
+           "the scenario so that it trains the reaction the clip shows. The first supported "
+           "category is an enemy peeking from cover: use stimulus peek; arena by the cover "
+           "(doorway - one opening, doors - two, yard - boxes in the open); range by the "
+           "enemy's apparent distance; dash by how the enemy comes out (none - steps out, walk, "
+           "run or knife - crosses the opening); moving if the enemy keeps moving while "
+           "visible; lifetime_ms by how long the enemy stays visible; targets by enemies "
+           "visible at once; prefire if the exit point is predictable; cue if steps or a "
+           "shadow give the peek away. Times come from the frame labels and are accurate only "
+           "to the step between frames - say so. Use only what the frames show: an option the "
+           "frames do not support stays as it is, and you say that it is a guess or unknown. "
+           "If the clip is not a peek from cover, say what it shows and change nothing. End "
+           "the reply with what is missing in the frames to set the options more precisely "
+           "(for example the moment the enemy appears, or a frame closer to it).";
+}
+
 OperationResult apply_operation(ScenarioDraft& draft, std::string_view name, const Json& args) {
     OperationResult result;
     if (args.kind() != Json::Kind::Object && !args.is_null()) {

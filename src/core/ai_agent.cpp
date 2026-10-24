@@ -1,19 +1,52 @@
 #include "core/ai_agent.h"
 
 #include <algorithm>
+#include <format>
 #include <utility>
 
 #include "core/lang.h"
 
 namespace aim::core {
 
-std::string first_message(std::string_view request, const ScenarioDraft& scenario) {
-    return std::string(request) + "\n\nCurrent scenario (JSON):\n" +
-           write_json(scenario_json(scenario));
+namespace {
+
+// Шаг между кадрами отрезка, с.
+double frame_step(const VideoBrief& video) {
+    return video.frames.empty() ? 0.0 : video.length_s / static_cast<double>(video.frames.size());
+}
+
+}  // namespace
+
+std::vector<ImagePart> video_images(const VideoBrief& video) {
+    std::vector<ImagePart> out;
+    out.reserve(video.frames.size());
+    const double step = frame_step(video);
+    for (std::size_t i = 0; i < video.frames.size(); ++i)
+        out.push_back({.label = std::format("Frame {} of {}, t = {:.2f} s", i + 1,
+                                            video.frames.size(), static_cast<double>(i) * step),
+                       .jpeg = video.frames[i]});
+    return out;
+}
+
+std::string first_message(std::string_view request, const ScenarioDraft& scenario,
+                          const VideoBrief* video) {
+    std::string out(request);
+    // Абзацы через пустую строку; запроса нет — без пустых строк в начале.
+    const auto paragraph = [&out](std::string_view text) {
+        if (!out.empty()) out += "\n\n";
+        out += text;
+    };
+    if (video != nullptr) {
+        if (!video->game.empty()) paragraph("Game: " + video->game);
+        paragraph(std::format("Clip: {:.1f} s, {} frames, one every {:.2f} s.", video->length_s,
+                              video->frames.size(), frame_step(*video)));
+    }
+    paragraph("Current scenario (JSON):\n" + write_json(scenario_json(scenario)));
+    return out;
 }
 
 Agent::Agent(ProviderSettings settings, ScenarioDraft scenario, std::string_view request,
-             int calls_left)
+             int calls_left, const VideoBrief* video)
     : settings_(std::move(settings)),
       edit_(std::move(scenario)),
       operations_(scenario_operations()),
@@ -24,7 +57,9 @@ Agent::Agent(ProviderSettings settings, ScenarioDraft scenario, std::string_view
         error_ = tr("Запросы к нейросети на сегодня кончились");
         return;
     }
-    push_user_text(settings_.provider, history_, first_message(request, edit_.base()));
+    if (video != nullptr) instructions_ += video_instructions();
+    push_user_text(settings_.provider, history_, first_message(request, edit_.base(), video),
+                   video != nullptr ? video_images(*video) : std::vector<ImagePart>{});
     ask();
 }
 

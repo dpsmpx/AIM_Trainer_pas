@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <cstdint>
 
 #include "core/lang.h"
 
@@ -110,6 +111,10 @@ HttpRequest anthropic_request(const std::string& model, std::string_view instruc
         r.headers.emplace_back("anthropic-beta", std::string(kAnthropicFallbackBeta));
         body.set("fallbacks", str("default"));
     }
+    // Кэш запроса: метка ставится на последний блок, следующее обращение
+    // круга читает правила, операции, кадры и разговор до неё из кэша — по
+    // цене в десятки раз ниже.
+    body.set("cache_control", Json::object()).set("type", str("ephemeral"));
     r.body = write_json(body);
     return r;
 }
@@ -475,29 +480,95 @@ ProviderReply parse_reply(Provider p, int status, std::string_view body) {
     return failure(std::string(tr("Ответ поставщика не разобран")));
 }
 
-void push_user_text(Provider p, std::vector<Json>& history, std::string_view text) {
-    Json item = Json::object();
+std::string base64(std::string_view bytes) {
+    constexpr std::string_view kAlphabet =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::string out;
+    out.reserve((bytes.size() + 2) / 3 * 4);
+    std::size_t i = 0;
+    for (; i + 2 < bytes.size(); i += 3) {
+        const std::uint32_t n =
+            static_cast<std::uint32_t>(static_cast<unsigned char>(bytes[i])) << 16U |
+            static_cast<std::uint32_t>(static_cast<unsigned char>(bytes[i + 1])) << 8U |
+            static_cast<unsigned char>(bytes[i + 2]);
+        out += kAlphabet[n >> 18U & 63U];
+        out += kAlphabet[n >> 12U & 63U];
+        out += kAlphabet[n >> 6U & 63U];
+        out += kAlphabet[n & 63U];
+    }
+    if (const std::size_t rest = bytes.size() - i; rest > 0) {
+        std::uint32_t n = static_cast<std::uint32_t>(static_cast<unsigned char>(bytes[i])) << 16U;
+        if (rest == 2)
+            n |= static_cast<std::uint32_t>(static_cast<unsigned char>(bytes[i + 1])) << 8U;
+        out += kAlphabet[n >> 18U & 63U];
+        out += kAlphabet[n >> 12U & 63U];
+        out += rest == 2 ? kAlphabet[n >> 6U & 63U] : '=';
+        out += '=';
+    }
+    return out;
+}
+
+namespace {
+
+// Часть сообщения в формате поставщика: текст или изображение JPEG.
+Json text_part(Provider p, std::string_view text) {
+    Json part = Json::object();
+    part.set("type", str(p == Provider::OpenAI ? "input_text" : "text"));
+    part.set("text", str(text));
+    return part;
+}
+
+Json image_part(Provider p, std::string_view jpeg) {
+    Json part = Json::object();
+    const std::string data = base64(jpeg);
     switch (p) {
         case Provider::Anthropic: {
-            item.set("role", str("user"));
-            Json& block = item.set("content", Json::array()).push(Json::object());
-            block.set("type", str("text"));
-            block.set("text", str(text));
+            part.set("type", str("image"));
+            Json& source = part.set("source", Json::object());
+            source.set("type", str("base64"));
+            source.set("media_type", str("image/jpeg"));
+            source.set("data", str(data));
             break;
         }
         case Provider::OpenAI:
+            part.set("type", str("input_image"));
+            part.set("image_url", str("data:image/jpeg;base64," + data));
+            break;
+        case Provider::Gemini:
+            part.set("type", str("image"));
+            part.set("data", str(data));
+            part.set("mime_type", str("image/jpeg"));
+            break;
         case Provider::Custom:
-            item.set("role", str("user"));
-            item.set("content", str(text));
+            part.set("type", str("image_url"));
+            part.set("image_url", Json::object()).set("url", str("data:image/jpeg;base64," + data));
             break;
-        case Provider::Gemini: {
-            item.set("type", str("user_input"));
-            Json& part = item.set("content", Json::array()).push(Json::object());
-            part.set("type", str("text"));
-            part.set("text", str(text));
-            break;
-        }
     }
+    return part;
+}
+
+}  // namespace
+
+void push_user_text(Provider p, std::vector<Json>& history, std::string_view text,
+                    const std::vector<ImagePart>& images) {
+    Json item = Json::object();
+    if (p == Provider::Gemini)
+        item.set("type", str("user_input"));
+    else
+        item.set("role", str("user"));
+    // У OpenAI и своего адреса слова без изображений — строкой.
+    if (images.empty() && (p == Provider::OpenAI || p == Provider::Custom)) {
+        item.set("content", str(text));
+        history.push_back(std::move(item));
+        return;
+    }
+    Json& content = item.set("content", Json::array());
+    if (p == Provider::Custom) content.push(text_part(p, text));
+    for (const ImagePart& image : images) {
+        content.push(text_part(p, image.label));
+        content.push(image_part(p, image.jpeg));
+    }
+    if (p != Provider::Custom) content.push(text_part(p, text));
     history.push_back(std::move(item));
 }
 
