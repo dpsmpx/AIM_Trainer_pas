@@ -703,9 +703,8 @@ void render_transition(Canvas& c, const core::Theme& th, const core::Menu& menu)
                     kText, th.text_dim);
     if (adapt.active())
         c.text_centered(last.x1, last.y2 + 30, last.x2, last.y2 + 52,
-                        core::tr("Ступень — по замерам: два успеха подряд — трудней, неудача — "
-                                 "легче"),
-                        kText, th.text_dim);
+                        core::tr("Ступень: два успеха подряд — трудней, неудача — легче"), kText,
+                        th.text_dim);
 }
 
 }  // namespace

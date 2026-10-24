@@ -100,7 +100,7 @@ constexpr auto kEnglish = std::to_array<Translation>({
     {"Лёгкая ступень", "Easy step"},
     {"Трудная ступень", "Hard step"},
     {"Ступеней", "Steps"},
-    {"Ступень — по замерам: два успеха подряд — трудней, неудача — легче",
+    {"Ступень: два успеха подряд — трудней, неудача — легче",
      "Step: two successes in a row — harder, a failure — easier"},
     // Пометки уверенности опций из кадров записи (D-99).
     {"подтверждено", "confirmed"},
