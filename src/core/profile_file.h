@@ -16,6 +16,7 @@
 #include <string_view>
 #include <vector>
 
+#include "core/ai_agent.h"
 #include "core/hardware.h"
 #include "core/lang.h"
 #include "core/profile.h"
@@ -58,7 +59,7 @@ std::string runs_file_header(std::string_view newline);
 /// Состояние программы — aim_trainer.ini в папке по умолчанию: последний
 /// открытый профиль (AUD-21), выбранная папка сохранений (D-33), окно
 /// при закрытии (D-53) и наборы оборудования (D-89) — они у компьютера, а не
-/// у профиля.
+/// у профиля; настройки нейросети (D-98) — тоже, без ключа.
 struct AppState {
     int last_profile = 1;
     std::string data_dir;               ///< пусто — папка по умолчанию
@@ -66,6 +67,7 @@ struct AppState {
     std::optional<Lang> language;       ///< нет — язык системы (D-54)
     std::vector<HardwareSet> hardware;  ///< наборы оборудования (D-89)
     int hardware_selected = 0;  ///< номер выбранного с 1; 0 — без поправки
+    AiSettings ai;  ///< нейросеть: поставщик, модели, предел, расход (D-98)
 
     friend bool operator==(const AppState&, const AppState&) = default;
 };

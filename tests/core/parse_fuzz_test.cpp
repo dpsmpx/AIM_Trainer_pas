@@ -1,9 +1,9 @@
 // Разбор файлов игрока на испорченном тексте (AUD-49): мутации верных
 // файлов — профиля, последнего профиля, истории, реплея, темы, сценария
-// (D-97) — замена, вставка и удаление байтов, обрезка, повтор и
-// перестановка строк — не роняют разбор и не дают неопределённого
-// поведения (пресет linux-asan: ASan и UBSan). Что прочитано из испорченного файла, то пишется и
-// читается снова тем же: в память не попадает ничего, что не переживёт записи.
+// (D-97), ответа нейросети в JSON и ответов поставщиков (D-98) — замена, вставка и удаление байтов,
+// обрезка, повтор и перестановка строк — не роняют разбор и не дают неопределённого поведения
+// (пресет linux-asan: ASan и UBSan). Что прочитано из испорченного файла, то пишется и читается
+// снова тем же: в память не попадает ничего, что не переживёт записи.
 
 #include <gtest/gtest.h>
 
@@ -15,7 +15,9 @@
 #include <string_view>
 #include <vector>
 
+#include "core/ai_provider.h"
 #include "core/game.h"
+#include "core/json.h"
 #include "core/profile_file.h"
 #include "core/replay.h"
 #include "core/runs.h"
@@ -127,7 +129,8 @@ TEST(ParseFuzz, AppState) {
                                        .fullscreen = false},
                  .language = {},
                  .hardware = {},
-                 .hardware_selected = 0},
+                 .hardware_selected = 0,
+                 .ai = {}},
         "\n");
     Mutator mutate(2);
     for (int i = 0; i < kRounds; ++i) {
@@ -247,6 +250,68 @@ TEST(ParseFuzz, Scenario) {
         const std::vector<std::string> expected =
             read.name.empty() ? std::vector<std::string>{"name"} : std::vector<std::string>{};
         EXPECT_EQ(again.reset, expected) << i;
+    }
+}
+
+TEST(ParseFuzz, Json) {
+    // Ответ поставщика — недоверенный текст (D-98).
+    const std::string text =
+        "{\"content\":[{\"type\":\"tool_use\",\"name\":\"set_option\",\"input\":"
+        "{\"stage\":1,\"variant\":2,\"key\":\"size\",\"value\":-40.5e1}}],"
+        "\"text\":\"Этап \\u0031\\n\\ud83c\\udfaf\",\"ok\":[true,false,null],"
+        "\"usage\":{\"input_tokens\":1200,\"output_tokens\":0}}";
+    ASSERT_TRUE(parse_json(text).has_value());
+    Mutator mutate(7);
+    for (int i = 0; i < kRounds; ++i) {
+        const std::optional<Json> read = parse_json(mutate(text));
+        if (!read) continue;
+        const std::string written = write_json(*read);
+        const std::optional<Json> again = parse_json(written);
+        if (!again) {
+            ADD_FAILURE() << i << ": " << written;
+            continue;
+        }
+        EXPECT_EQ(*again, *read) << i;
+        EXPECT_EQ(write_json(*again), written) << i;
+    }
+}
+
+TEST(ParseFuzz, ProviderReply) {
+    // Ответ поставщика — недоверенный текст: разбор не падает, вызовы
+    // операций — с именем и параметрами-объектом или с bad_args.
+    const std::pair<Provider, std::string_view> replies[] = {
+        {Provider::Anthropic,
+         R"({"content":[{"type":"thinking","thinking":"","signature":"s"},{"type":"text","text":"Т"},)"
+         R"({"type":"tool_use","id":"t1","name":"add_stage","input":{"options":{"size":30}}}],)"
+         R"("stop_reason":"tool_use","usage":{"input_tokens":10,"output_tokens":5}})"},
+        {Provider::OpenAI,
+         R"({"status":"completed","output":[{"type":"reasoning","id":"rs","encrypted_content":"x"},)"
+         R"({"type":"function_call","call_id":"c1","name":"set_name","arguments":"{\"name\":\"Я\"}"},)"
+         R"({"type":"message","content":[{"type":"output_text","text":"Да"}]}],)"
+         R"("usage":{"input_tokens":1,"output_tokens":2}})"},
+        {Provider::Gemini,
+         R"({"status":"requires_action","steps":[{"type":"thought","signature":"s"},)"
+         R"({"type":"function_call","id":"g1","name":"move_stage","arguments":{"stage":2,"to":1}}],)"
+         R"("usage":{"total_input_tokens":3,"total_output_tokens":4}})"},
+        {Provider::Custom,
+         R"({"choices":[{"finish_reason":"tool_calls","message":{"role":"assistant","content":null,)"
+         R"("tool_calls":[{"id":"c","type":"function","function":{"name":"remove_stage",)"
+         R"("arguments":"{\"stage\":1}"}}]}}],"usage":{"prompt_tokens":5,"completion_tokens":6}})"},
+    };
+    Mutator mutate(8);
+    for (const auto& [provider, text] : replies) {
+        ASSERT_TRUE(parse_reply(provider, 200, text).ok) << provider_word(provider);
+        for (int i = 0; i < kRounds; ++i) {
+            const ProviderReply r = parse_reply(provider, 200, mutate(std::string(text)));
+            if (!r.ok) {
+                EXPECT_FALSE(r.error.empty()) << i;
+                continue;
+            }
+            for (const ToolCall& call : r.calls)
+                EXPECT_TRUE(call.args.kind() == Json::Kind::Object || !call.bad_args.empty()) << i;
+            EXPECT_GE(r.tokens_in, 0) << i;
+            EXPECT_GE(r.tokens_out, 0) << i;
+        }
     }
 }
 

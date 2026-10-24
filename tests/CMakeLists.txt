@@ -19,6 +19,8 @@ else()
 endif()
 
 add_executable(aim_core_tests
+    core/ai_agent_test.cpp
+    core/ai_provider_test.cpp
     core/click_time_test.cpp
     core/flow_test.cpp
     core/frame_budget_test.cpp
@@ -26,6 +28,7 @@ add_executable(aim_core_tests
     core/hardware_test.cpp
     core/health_test.cpp
     core/health_file_test.cpp
+    core/json_test.cpp
     core/shoot_test.cpp
     core/sensor_test.cpp
     core/lang_test.cpp
@@ -44,6 +47,7 @@ add_executable(aim_core_tests
     core/replay_test.cpp
     core/runs_test.cpp
     core/scenario_file_test.cpp
+    core/scenario_ops_test.cpp
     core/scenario_replays_test.cpp
     core/scenario_run_test.cpp
     core/scenario_totals_test.cpp
@@ -61,6 +65,8 @@ gtest_discover_tests(aim_core_tests DISCOVERY_MODE PRE_TEST
 
 add_executable(aim_platform_tests
     platform/display_timing_test.cpp
+    platform/http_test.cpp
+    platform/key_store_test.cpp
     platform/raw_mouse_test.cpp
     platform/sdl_version_test.cpp
     platform/single_instance_test.cpp

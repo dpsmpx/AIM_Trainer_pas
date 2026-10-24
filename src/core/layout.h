@@ -191,7 +191,8 @@ Rect constructor_panel();
 Rect editor_name();
 /// Строка «Заготовки: …» под именем (D-92): щелчок открывает список.
 Rect constructor_presets();
-/// Этапы (D-97): справа от заготовок — вид «Опции» (0) или «Переход» (1);
+/// Этапы (D-97): справа от заготовок — вид «Опции» (0), «Переход» (1) или
+/// «Нейросеть» (2, D-98);
 /// строкой ниже — вкладки этапов 0…kMaxStages и вариантов
 /// 0…kMaxVariants: вкладка с номером, равным их числу, — «+».
 Rect editor_view_tab(int tab);
@@ -213,6 +214,30 @@ Rect constructor_plus(int row);
 /// «Сохранить новым», «Удалить» — после плашки.
 enum class EditorButton : unsigned char { Start, Save, SaveNew, Delete };
 Rect editor_button(EditorButton b);
+
+// ---- Нейросеть в редакторе сценария (D-98): на месте строк опций ----
+/// Вид запроса: поле запроса, «Отправить» (или «Прервать»), переход к
+/// настройкам нейросети и обратно — справа; ответ модели и план — ниже;
+/// «Применить», «Отбросить» и «Вернуть прежний» — внизу.
+Rect ai_request_box();
+Rect ai_send();
+Rect ai_settings_open();
+/// «К запросу» в виде настроек — внизу справа, не на рядах настроек.
+Rect ai_settings_close();
+Rect ai_reply_area();
+inline constexpr int kAiLineH = 20;  ///< строка ответа и поля запроса
+Rect ai_apply();
+Rect ai_discard();
+Rect ai_revert();
+/// Вид настроек: ряды по порядку; у ключа справа — «Удалить», у предела —
+/// «−»/«+», у проверки — кнопка слева и итог правее.
+enum class AiSettingRow : unsigned char { Provider, Model, Url, Key, Store, Limit, Usage, Check };
+inline constexpr int kAiSettingRows = 8;
+Rect ai_setting_row(AiSettingRow row);
+Rect ai_key_clear();
+Rect ai_limit_minus();
+Rect ai_limit_plus();
+Rect ai_check();
 
 // ---- Редактор темы (D-51): список ролей слева, цвет роли справа ----
 inline constexpr int kEditorW = 760;

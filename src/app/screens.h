@@ -9,8 +9,10 @@
 #include <SDL3/SDL.h>
 
 #include <cstddef>
+#include <optional>
 #include <string>
 
+#include "app/ai_session.h"
 #include "app/canvas.h"
 #include "app/effects.h"
 #include "app/menu_view.h"
@@ -23,6 +25,7 @@
 #include "core/random.h"
 #include "core/tone.h"
 #include "platform/folders.h"
+#include "platform/key_store.h"
 #include "platform/sound.h"
 
 namespace aim::app {
@@ -57,6 +60,8 @@ public:
     void check_text(bool on) { canvas_.check_text(on); }
     [[nodiscard]] std::size_t clipped_texts() const { return canvas_.clipped_texts(); }
     [[nodiscard]] std::size_t untranslated_texts() const { return canvas_.untranslated_texts(); }
+    /// Разговор с нейросетью (D-98): проверки подменяют им сеть.
+    AiSession& ai_session() { return ai_session_; }
 
 private:
     /// Записать профиль; посреди замера — по его концу (AUD-40): запись в
@@ -103,9 +108,13 @@ private:
     Toasts toasts_;
     platform::FolderPicker folder_picker_;
     platform::FolderPicker import_picker_;  ///< файл сценария для импорта (D-97)
-    bool quit_requested_ = false;           ///< подтверждён выход (D-62)
-    bool in_run_ = false;        ///< идёт замер: профиль не пишется
-    bool save_pending_ = false;  ///< профиль ждёт конца замера
+    platform::KeyStore keys_;               ///< ключи нейросети (D-98)
+    AiSession ai_session_{files_, keys_};
+    /// Ключ какого поставщика показан в панели нейросети; не спрашивался — пусто.
+    std::optional<core::Provider> ai_key_for_;
+    bool quit_requested_ = false;  ///< подтверждён выход (D-62)
+    bool in_run_ = false;          ///< идёт замер: профиль не пишется
+    bool save_pending_ = false;    ///< профиль ждёт конца замера
     bool scenario_record_ = false;  ///< итог сценария — его новый рекорд (D-97)
     core::Theme theme_ = core::kThemes.front().theme;
     std::string theme_for_;  ///< папка и имя темы, по которым прочитана theme_

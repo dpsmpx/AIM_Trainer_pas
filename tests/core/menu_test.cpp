@@ -1359,6 +1359,36 @@ TEST_F(MenuTest, ProfilesSwitchOnlyToAnother) {
     EXPECT_EQ(menu_.panel(), Panel::None);
 }
 
+TEST(Layout, AiViewFitsEditor) {
+    // Нейросеть (D-98): вид — на месте строк опций, над кнопками редактора;
+    // кнопки вида и ряды настроек не налезают друг на друга.
+    const auto overlap = [](const Rect& a, const Rect& b) {
+        return a.x1 <= b.x2 && b.x1 <= a.x2 && a.y1 <= b.y2 && b.y1 <= a.y2;
+    };
+    const Rect panel = constructor_panel();
+    const int bottom = editor_button(EditorButton::Start).y1;
+    for (const Rect& r : {ai_request_box(), ai_send(), ai_settings_open(), ai_reply_area(),
+                          ai_apply(), ai_discard(), ai_revert(), ai_settings_close()}) {
+        EXPECT_GE(r.x1, panel.x1);
+        EXPECT_LE(r.x2, panel.x2);
+        EXPECT_GE(r.y1, constructor_row(0).y1);
+        EXPECT_LT(r.y2, bottom);
+    }
+    EXPECT_FALSE(overlap(ai_send(), ai_settings_open()));
+    EXPECT_FALSE(overlap(ai_apply(), ai_discard()));
+    EXPECT_FALSE(overlap(ai_discard(), ai_revert()));
+    EXPECT_FALSE(overlap(ai_request_box(), ai_send()));
+    EXPECT_FALSE(overlap(ai_reply_area(), ai_apply()));
+    for (int i = 0; i < kAiSettingRows; ++i) {
+        const Rect row = ai_setting_row(static_cast<AiSettingRow>(i));
+        EXPECT_FALSE(overlap(row, ai_settings_close())) << i;
+        EXPECT_LT(row.y2, ai_apply().y1) << i;
+    }
+    for (int tab = 0; tab < 2; ++tab)
+        EXPECT_FALSE(overlap(editor_view_tab(tab), editor_view_tab(tab + 1))) << tab;
+    EXPECT_FALSE(overlap(editor_view_tab(0), constructor_presets()));
+}
+
 TEST(Layout, MiniButtonsAreTheDrawnRectangles) {
     // (10, H−35)–(100, H−10), шаг 100.
     const Rect help = mini_button(MiniButton::Help);
@@ -1484,6 +1514,228 @@ TEST_F(MenuTest, HealthReportIsOfTheSeriesAndProtocolAndHintsNewHardware) {
     EXPECT_FALSE(menu_.health_key_changed());
     menu_.set_health_key("ПК 2");
     EXPECT_TRUE(menu_.health_key_changed());
+}
+
+// ---- Нейросеть в редакторе (D-98) ----
+
+class MenuAiTest : public MenuTest {
+protected:
+    MenuAiTest() {
+        menu_.click(click_at(center(menu_row_edit(1, kLater))));
+        menu_.ai().set_key_state({.has_key = true, .tail = "1234", .persistent = true, .why = {}});
+        menu_.click(click_at(center(editor_view_tab(2))));
+        menu_.take_requests();
+    }
+
+    void type(std::string_view text) { menu_.text({.text = std::string(text), .time = kLater}); }
+    void press(Key key) { menu_.key({.key = key, .time = kLater}); }
+
+    template <class T>
+    std::optional<T> first(const std::vector<MenuRequest>& requests) {
+        for (const MenuRequest& r : requests)
+            if (const T* t = std::get_if<T>(&r)) return *t;
+        return std::nullopt;
+    }
+    /// Запрос T — есть; нет — провал и пустой.
+    template <class T>
+    T only(const std::vector<MenuRequest>& requests) {
+        const std::optional<T> t = first<T>(requests);
+        if (!t) ADD_FAILURE() << "нет запроса";
+        return t.value_or(T{});
+    }
+};
+
+TEST_F(MenuAiTest, TypingGoesToRequestThenName) {
+    ASSERT_EQ(menu_.editor_view(), EditorView::Ai);
+    const std::string name = menu_.draft_name();
+    type("Сделай сложнее");
+    EXPECT_EQ(menu_.ai().request(), "Сделай сложнее");
+    EXPECT_EQ(menu_.draft_name(), name);
+    press(Key::Backspace);
+    EXPECT_EQ(menu_.ai().request(), "Сделай сложне");
+    // Щелчок по имени — набор снова в имя.
+    menu_.click(click_at(center(editor_name())));
+    type("!");
+    EXPECT_EQ(menu_.draft_name(), name + "!");
+    EXPECT_EQ(menu_.ai().request(), "Сделай сложне");
+}
+
+TEST_F(MenuAiTest, SendCarriesDraftAndRequest) {
+    type("Добавь этап на цвет");
+    press(Key::Enter);
+    const std::vector<MenuRequest> requests = menu_.take_requests();
+    const auto send = only<AiSend>(requests);
+    EXPECT_EQ(send.request, "Добавь этап на цвет");
+    EXPECT_EQ(send.draft, menu_.editor_draft());
+    EXPECT_EQ(send.settings.provider, Provider::Anthropic);
+    EXPECT_EQ(send.requests_per_day, kDefaultAiRequestsPerDay);
+    EXPECT_EQ(count<SaveProfile>(requests), 0) << "Enter в поле запроса — не «Сохранить»";
+    EXPECT_EQ(menu_.ai().state(), AiState::Waiting);
+    // Пока ждём — второй раз не уходит; «Прервать» — тот же кнопкой.
+    press(Key::Enter);
+    EXPECT_FALSE(first<AiSend>(menu_.take_requests()).has_value());
+    menu_.click(click_at(center(ai_send())));
+    EXPECT_TRUE(first<AiCancel>(menu_.take_requests()).has_value());
+    EXPECT_EQ(menu_.ai().state(), AiState::Idle);
+    EXPECT_EQ(menu_.ai().notice(), "Запрос прерван");
+}
+
+TEST_F(MenuAiTest, BlockedWithoutKeyOrText) {
+    press(Key::Enter);
+    EXPECT_FALSE(first<AiSend>(menu_.take_requests()).has_value());
+    EXPECT_EQ(menu_.ai().notice(), "Напишите, что сделать со сценарием");
+    menu_.ai().set_key_state({});
+    type("Сделай");
+    press(Key::Enter);
+    EXPECT_FALSE(first<AiSend>(menu_.take_requests()).has_value());
+    EXPECT_EQ(menu_.ai().notice(), "Нужен ключ API — «Настройки нейросети»");
+    // Запросы на сегодня кончились.
+    menu_.ai().set_key_state({.has_key = true, .tail = {}, .persistent = true, .why = {}});
+    AiSettings s;
+    s.usage.requests = s.requests_per_day;
+    menu_.ai().set_settings(s);
+    press(Key::Enter);
+    EXPECT_EQ(menu_.ai().notice(), "Запросы к нейросети на сегодня кончились");
+}
+
+TEST_F(MenuAiTest, ApplyDiscardAndRevert) {
+    const ScenarioDraft before = menu_.editor_draft();
+    type("Добавь этап");
+    press(Key::Enter);
+    menu_.take_requests();
+    ScenarioDraft after = before;
+    after.name = "Разминка";
+    after.stages.push_back(stage_of(preset_options(0, PresetSettings{})));
+    menu_.ai().finished({.ok = true,
+                         .reply = "Добавил этап",
+                         .plan = {"Имя: Разминка", "Новый этап 2: цвет окна"},
+                         .notes = {},
+                         .error = {},
+                         .result = after,
+                         .changed = true});
+    ASSERT_TRUE(menu_.ai().can_apply());
+    menu_.click(click_at(center(ai_apply())));
+    EXPECT_EQ(menu_.editor_draft(), after);
+    EXPECT_EQ(menu_.draft_name(), "Разминка");
+    EXPECT_EQ(menu_.editor_stages().size(), 2U);
+    EXPECT_EQ(menu_.ai().versions(), 1U);
+    EXPECT_EQ(menu_.ai().state(), AiState::Idle);
+    // «Вернуть прежний» — сценарий до правки нейросети.
+    menu_.click(click_at(center(ai_revert())));
+    EXPECT_EQ(menu_.editor_draft(), before);
+    EXPECT_EQ(menu_.ai().versions(), 0U);
+    // Ответ с ошибкой — «Отбросить» убирает его, сценарий как был.
+    press(Key::Enter);
+    menu_.ai().finished({.ok = false,
+                         .reply = {},
+                         .plan = {},
+                         .notes = {},
+                         .error = "Ошибка поставщика (HTTP 401): invalid x-api-key",
+                         .result = {},
+                         .changed = false});
+    EXPECT_EQ(menu_.ai().state(), AiState::Failed);
+    EXPECT_FALSE(menu_.ai().can_apply());
+    menu_.click(click_at(center(ai_discard())));
+    EXPECT_EQ(menu_.ai().state(), AiState::Idle);
+    EXPECT_EQ(menu_.editor_draft(), before);
+}
+
+TEST_F(MenuAiTest, ClosingEditorCancelsWaiting) {
+    type("Сделай");
+    press(Key::Enter);
+    menu_.take_requests();
+    press(Key::Escape);
+    EXPECT_EQ(menu_.panel(), Panel::None);
+    EXPECT_TRUE(first<AiCancel>(menu_.take_requests()).has_value());
+}
+
+TEST_F(MenuAiTest, Settings) {
+    menu_.click(click_at(center(ai_settings_open())));
+    ASSERT_TRUE(menu_.ai().settings_open());
+    // Поставщик по кругу — настройки записываются.
+    menu_.click(click_at(center(ai_setting_row(AiSettingRow::Provider))));
+    EXPECT_EQ(menu_.ai().settings().provider, Provider::OpenAI);
+    EXPECT_EQ(only<SaveAi>(menu_.take_requests()).settings.provider, Provider::OpenAI);
+    // Модель: набор — только видимые знаки ASCII; записывается, когда поле
+    // отпущено.
+    menu_.click(click_at(center(ai_setting_row(AiSettingRow::Model))));
+    type("gpt-6 luna\n");
+    EXPECT_EQ(menu_.ai().settings().models.at(static_cast<std::size_t>(Provider::OpenAI)),
+              "gpt-6luna");
+    EXPECT_FALSE(first<SaveAi>(menu_.take_requests()).has_value());
+    press(Key::Enter);
+    EXPECT_EQ(only<SaveAi>(menu_.take_requests())
+                  .settings.models.at(static_cast<std::size_t>(Provider::OpenAI)),
+              "gpt-6luna");
+    // Ключ: набор — в хранилище по Enter, на экране — не виден.
+    menu_.click(click_at(center(ai_setting_row(AiSettingRow::Key))));
+    type(" not-a-real-key\r\n");
+    EXPECT_EQ(menu_.ai().key_input(), "not-a-real-key");
+    press(Key::Enter);
+    auto key = only<AiSaveKey>(menu_.take_requests());
+    EXPECT_EQ(key.provider, Provider::OpenAI);
+    EXPECT_EQ(key.key, "not-a-real-key");
+    EXPECT_TRUE(menu_.ai().key_input().empty());
+    // «Удалить» — пустой ключ.
+    menu_.click(click_at(center(ai_key_clear())));
+    key = only<AiSaveKey>(menu_.take_requests());
+    EXPECT_TRUE(key.key.empty());
+    // «Запросов в день»: «−»/«+» шагом, в границах.
+    menu_.click(click_at(center(ai_limit_plus())));
+    EXPECT_EQ(menu_.ai().settings().requests_per_day, kDefaultAiRequestsPerDay + kAiRequestsStep);
+    for (int i = 0; i < 20; ++i)
+        menu_.click(click_at(center(ai_limit_minus())));
+    EXPECT_EQ(menu_.ai().settings().requests_per_day, kMinAiRequestsPerDay);
+    // Проверка подключения — одно обращение.
+    menu_.click(click_at(center(ai_check())));
+    EXPECT_EQ(only<AiCheck>(menu_.take_requests()).settings.model, "gpt-6luna");
+    EXPECT_TRUE(menu_.ai().checking());
+    menu_.ai().checked(true, "Подключение есть");
+    EXPECT_FALSE(menu_.ai().checking());
+    EXPECT_EQ(menu_.ai().check_text(), "Подключение есть");
+    // Обратно к запросу: набор — снова в него.
+    menu_.click(click_at(center(ai_settings_close())));
+    EXPECT_FALSE(menu_.ai().settings_open());
+    type("x");
+    EXPECT_EQ(menu_.ai().request(), "x");
+}
+
+TEST_F(MenuAiTest, CustomNeedsUrlAndModel) {
+    AiSettings s;
+    s.provider = Provider::Custom;
+    menu_.ai().set_settings(s);
+    menu_.ai().set_key_state({});
+    type("Сделай");
+    press(Key::Enter);
+    EXPECT_EQ(menu_.ai().notice(),
+              "Впишите адрес своего поставщика: https://… или http://localhost…");
+    s.url = "http://localhost:11434/v1";
+    menu_.ai().set_settings(s);
+    press(Key::Enter);
+    EXPECT_EQ(menu_.ai().notice(), "Впишите модель своего поставщика");
+    s.models.at(static_cast<std::size_t>(Provider::Custom)) = "qwen3";
+    menu_.ai().set_settings(s);
+    press(Key::Enter);
+    // Без ключа — можно: свой адрес часто без него.
+    EXPECT_TRUE(first<AiSend>(menu_.take_requests()).has_value());
+}
+
+TEST_F(MenuAiTest, ReopenedEditorForgetsConversation) {
+    type("Сделай");
+    press(Key::Enter);
+    menu_.ai().finished({.ok = true,
+                         .reply = "Готово",
+                         .plan = {"Имя: X"},
+                         .notes = {},
+                         .error = {},
+                         .result = {.name = "X", .stages = {Stage{}}},
+                         .changed = true});
+    press(Key::Escape);
+    menu_.click(click_at(center(menu_row_edit(1, kLater))));
+    EXPECT_EQ(menu_.editor_view(), EditorView::Options);
+    EXPECT_EQ(menu_.ai().state(), AiState::Idle);
+    EXPECT_FALSE(menu_.ai().can_apply());
+    EXPECT_EQ(menu_.ai().request(), "Сделай") << "набранный запрос — как был";
 }
 
 }  // namespace

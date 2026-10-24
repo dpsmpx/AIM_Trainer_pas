@@ -25,6 +25,7 @@ D-25.
 src/app/main.cpp            AimTrainer: ключи запуска; остальное src/app — библиотека aim_app
   app.h, .cpp               окно, главный цикл: события, кадр, время щелчка, темп кадров
   screens.h, .cpp           экраны: события переходов и меню → эффекты, файлы, отрисовка
+  ai_session.h, .cpp        разговор с нейросетью по кадрам: агент, HttpCall, ключ из хранилища, расход (D-98)
   menu_view.h, .cpp         меню: наборы, плашка-превью с рекордом, график, рекорд набора, кнопки внизу
   panels_view.h, .cpp       панели поверх меню (справка, настройки, конструктор, редактор
                             темы, страница сценария, достижения, история, профили) и туториал
@@ -48,6 +49,8 @@ src/platform/               aim_platform: SDL3 и ОС
   single_instance.h, .cpp   одна копия программы на папку по умолчанию (D-49)
   folders.h, .cpp           папка сохранений: открыть в системе, системный выбор (D-33)
   sound.h, .cpp             звук: тон в поток вывода SDL3, без ожидания
+  http.h, .cpp              HTTPS к поставщику нейросети в своём потоке: WinHTTP, на Linux — libcurl через dlopen (D-98)
+  key_store.h, .cpp         ключи API игрока: диспетчер учётных данных, на Linux — libsecret через dlopen (D-98)
 src/core/                   aim_core: логика без окна, без SDL и ОС (D-20)
   time.h, mouse.h           наносекунды часов программы; кнопки мыши
   random.h, .cpp            случайные числа: одни и те же по началу на всех системах
@@ -74,6 +77,11 @@ src/core/                   aim_core: логика без окна, без SDL �
   tone.h, .cpp              тоны образца: попадание, промах, конец забега
   profile_file.h, .cpp      текст profileN.ini и aim_trainer.ini (D-30, D-38, D-53)
   text.h, .cpp              строки файла, числа — как разбор образца
+  json.h, .cpp              JSON запросов к нейросети и её ответов: разбор недоверенного текста без рекурсии (D-98)
+  scenario_ops.h, .cpp      операции нейросети над сценарием: схемы для модели, проверка, план, версии (D-97, D-98)
+  ai_provider.h, .cpp       поставщики нейросети: запрос без ключа и разбор ответа Anthropic, OpenAI, Gemini, своего адреса (D-98)
+  ai_agent.h, .cpp          агент: круг «модель → операции → модель», предел обращений, расход за день (D-98)
+  ai_panel.h, .cpp          вид «Нейросеть» редактора: запрос, план, «Применить», версии, настройки (D-98)
   wrap.h, .cpp              перенос строк и обрезка пути по ширине — мера строки от программы
   overload.h                перегрузка лямбд для std::visit
   flow.h, .cpp              экраны и переходы, ввод экранам (AUD-02, AUD-16)
@@ -410,6 +418,95 @@ src/core/                   aim_core: логика без окна, без SDL �
   дней; интервал скорости без нуля — изменение есть. Отклонено сессией:
   интервал предсказания при норме меньше 15 (пол разброса делает то же
   проще).
+
+**Нейросеть конструктора** (D-98, `task-ai`; пока без сети и окна).
+`core/json.h` — свой JSON: ответ поставщика — недоверенный текст, поэтому
+разбор, запись, сравнение и копия идут своим стеком, без рекурсии
+(глубина — не больше `kMaxJsonDepth`), числа — только конечные. `Json`
+только перемещается, копия — `clone()`. `core/scenario_ops.h` — что модель
+делает со сценарием (D-97): `get_scenario`, `set_name`, `add_stage`,
+`remove_stage`, `move_stage`, `add_variant`, `remove_variant`,
+`set_options`, `set_condition` — те же правки, что у игрока в редакторе
+этапов. Нумерация для модели — с 1; опции — ключами и словами файла
+сценария (`write_option_lines`, `apply_option`), без второго словаря;
+модель видит только опции, что относятся к замеру (`option_applies`).
+Операция проверяется целиком на копии: границы опций, число этапов и
+вариантов; условие округляется к шагу редактора (5 %, 10 мс), так что
+этап всегда проходит `reset_out_of_range` без сброса; ошибка — текст
+модели (`{"error": …}`), сценарий не меняется. Описания операций, схемы
+параметров и правила (`scenario_instructions`) — по-английски: это
+разговор с моделью, а не интерфейс, и английский текст короче в
+токенах; игрок видит план — строки выполненных правок на своём языке
+(`ScenarioEdit::plan`), — и решает, применить ли его. Версии до
+применённых правок — `ScenarioVersions`, не больше `kMaxVersions`, в
+памяти: «Отменить» возвращает последнюю.
+
+Адаптеры (`core/ai_provider.h`) собирают HTTP-запрос и разбирают ответ
+без сети и без ключа: ключ платформа подставляет в заголовок
+`HttpRequest::key_header`, так что в `core`, журнале и истории разговора
+его нет. История — элементы в формате поставщика; ответ модели уходит в
+неё как пришёл: думающие модели требуют вернуть свои блоки размышлений
+без правки. Форматы сверены по справке поставщиков 24.10.2026:
+
+- **Anthropic** — Messages API `POST https://api.anthropic.com/v1/messages`,
+  заголовки `x-api-key` и `anthropic-version: 2026-10-21` (с этой версией
+  `temperature` и прочие параметры выборки отклоняются — их нет);
+  операции — `tools` с `input_schema`; вызовы — блоки `tool_use`, итоги —
+  `tool_result` (`is_error` у ошибки) одним сообщением; `stop_reason`
+  `refusal` — отказ, `max_tokens` — ответ обрезан; `max_tokens` запроса —
+  16000 (без потока). У `claude-fable-5-1`, `claude-opus-5-5`,
+  `claude-opus-5`, `claude-sonnet-5-5` — `fallbacks: "default"` с
+  бетой `server-side-fallback-2026-07-01`: отказ по правилам безопасности
+  повторяет рекомендованная поставщиком модель. Модель по умолчанию —
+  `claude-opus-5-5`.
+- **OpenAI** — Responses API `POST https://api.openai.com/v1/responses`
+  (у новых моделей вызов функций — только через него; Chat Completions
+  `gpt-6.1-sol` принимает лишь без функций), `Authorization: Bearer`;
+  `instructions`, `input`, функции с `strict: false` (необязательные
+  параметры строгому режиму не годятся); `store: false` и
+  `include: ["reasoning.encrypted_content"]` — разговор не хранится у
+  поставщика, размышления возвращаются зашифрованными; вызовы —
+  элементы `function_call` (параметры — строка JSON), итоги —
+  `function_call_output`. Модель по умолчанию — `gpt-6.1-sol`.
+- **Gemini** — Interactions API
+  `POST https://generativelanguage.googleapis.com/v1beta/interactions`,
+  `x-goog-api-key`; `system_instruction`, `input` из шагов, `store: false`
+  (история — в каждом запросе, шаги модели с подписями размышлений — как
+  пришли); вызовы — шаги `function_call` (параметры — объект), итоги —
+  `function_result`; `status: incomplete` — обрезано. Модель по
+  умолчанию — `gemini-3.8-flash`.
+- **Свой адрес** — Chat Completions (`<адрес>/chat/completions`): так
+  говорят OpenRouter, Ollama и LM Studio; `Authorization: Bearer`, пустой
+  ключ — без заголовка; `http://` — только на этот компьютер
+  (`url_allowed`).
+
+Агент (`core/ai_agent.h`) кладёт в первое сообщение запрос игрока и
+сценарий в JSON (`first_message`), выполняет вызовы модели над
+`ScenarioEdit` и возвращает итоги, пока модель не ответит словами; на
+один запрос — не больше `kMaxModelCalls` обращений и не больше, чем
+осталось на день (`AiUsage`, «Запросов в день» — `kDefaultAiRequestsPerDay`).
+Ошибка операции или неразобранные параметры — ответ модели, а не конец
+разговора; ошибка поставщика, отказ, сеть — конец с текстом игроку.
+Число токенов из ответа ограничено (`kMaxReplyTokens`): ответ — чужой
+текст, счётчик не переполнится (нашла проверка на мусоре
+`ParseFuzz.ProviderReply`).
+
+Игрок видит это в редакторе сценария: третий вид «Нейросеть» рядом с
+«Опции» и «Переход» (`core/ai_panel.h`, `EditorView::Ai`). Набор текста
+идёт в поле вида (запрос, модель, адрес, ключ — `AiField`), щелчок по
+имени — снова в имя; `Enter` в поле запроса — «Отправить», `Ctrl+V` —
+вставка из буфера обмена (программа отдаёт её текстом, §10). Панель без
+сети: она шлёт запросы `AiSend`, `AiCancel`, `AiCheck`, `AiSaveKey`,
+`SaveAi`, а программа (`app/ai_session.h`) ведёт по кадрам агента и
+`platform::HttpCall`, берёт ключ из хранилища в момент запроса, считает
+обращения и токены в `aim_trainer.ini` и отдаёт итог (`AiPanel::finished`).
+Нельзя отправить без ключа (у своего адреса — без адреса и модели) и сверх
+«Запросов в день» — подсказка вместо запроса. Итог — план строками;
+«Применить» кладёт сценарий модели в редактор, прежний — в версии
+(«Вернуть прежний»); записывает, как всегда, «Сохранить». Закрытый
+редактор прерывает разговор. Ключ и расход панель узнаёт, когда открыт её
+вид: системное хранилище не спрашивается при запуске. Обход экранов
+подменяет сеть ответами по образцу Anthropic (`AiSession::set_fake`).
 
 ## 3. Ввод: поток сырого ввода и время клика
 
@@ -1178,7 +1275,10 @@ SDL3 (48 кГц, стерео: тоны — в оба канала, как мо�
 `WindowFullscreen`, D-53; наборы оборудования — `Hardware.N.Name`,
 `.MonitorMs`, `.MouseMs`, `.Method` (`numbers`, `camera`, `sensor`), `.Date` (ГГГГ-ММ-ДД) и
 `HardwareSelected`, D-89: не больше восьми, новый сверх — вместо самого
-старого; без имени — не набор, поправки — в границах на шаге), и папка
+старого; без имени — не набор, поправки — в границах на шаге; нейросеть
+— `AiProvider`, `AiModel.<поставщик>`, `AiUrl`, `AiRequestsPerDay`,
+`AiDay`, `AiRequests`, `AiTokensDay`, `AiTokensTotal`, D-98: пишутся,
+когда её трогали; ключа здесь нет — он в системном хранилище), и папка
 сохранений — там
 файлы игрока; пока игрок не выбрал другую, это одна папка. «Экспорт в
 CSV» панели «История» копирует историю профиля в
@@ -1253,3 +1353,8 @@ D-97) пишет его файл сценария (имя — на языке и
 | заголовок окна на X11 (Linux) | `SDL_X11_SetWindowTitle`: `_NET_WM_NAME` — через `Xutf8TextListToTextProperty`; в локали процесса «C» (программа её не меняет, SDL возвращает прежнюю после настройки ввода) кириллица не проходит, и `_NET_WM_NAME` остаётся прежним, а `WM_NAME` получает байты UTF-8. Проверено под Xvfb 16 октября 2026. У оригинала заголовок — латиницей, «Aim Trainer»; кириллица — только в отладочном заголовке каркаса |
 | файлы и папки реплеев сценария (`SDL_filesystem.c`, `windows/` и `posix/SDL_sysfsops.c`) | `SDL_RemovePath`: Windows — `DeleteFileW` или, у папки, `RemoveDirectoryW`; POSIX — `remove`. Папка удаляется только пустой — `PlayerFiles::delete_scenario` сперва удаляет её файлы. Пути уже нет (`ERROR_FILE_NOT_FOUND`, `ENOENT`) — успех; нет родительской папки на Windows (`ERROR_PATH_NOT_FOUND`) — ошибка. `SDL_RenamePath`: Windows — `MoveFileExW` с `MOVEFILE_REPLACE_EXISTING` (без `MOVEFILE_COPY_ALLOWED`: только в пределах тома — у «☆/★» та же папка), POSIX — `rename`; файл с новым именем заменяется. `SDL_CreateDirectory` не вышло — создаёт недостающие родительские папки по одной: `Storage::open` создаёт `scenarios/profileN/<номер>/` за раз. `SDL_EnumerateDirectory` пропускает только `.` и `..` (Windows — `FindFirstFileExW` с `\*`, POSIX — `readdir`); файл или папка — по `SDL_GetPathInfo` (`Storage::files`, `Storage::folders`) (D-87, D-95) |
 | вывод звука из потока (`SDL_audio.c`, `SDL_audiocvt.c`, `wasapi/`, `pulseaudio/`, `pipewire/`, `dummy/`) | поток устройства в цикле `SDL_PlaybackAudioThreadIterate` — `WaitDevice`, затем `GetDeviceBuf`, забор из потока (`SDL_GetAudioStreamDataAdjustGain`) с начала буфера устройства и `PlayDevice`: поданное, пока поток устройства ждёт, уходит со следующим забором — от 0 до одного ожидания. Колбэк получения (`SDL_SetAudioStreamGetCallback`) вызывается под замком потока перед каждым забором; `additional_amount < total_amount` — в потоке есть данные. `SDL_ClearAudioStream` очищает очередь (`SDL_GetAudioStreamQueued` — 0), но уже забранное доиграет. 48 кГц к 48 кГц — без передискретизации, задержки в потоке нет. Буфер устройства — `sample_frames` (по умолчанию 1024 при 48 кГц, бэкенд меняет: WASAPI — период общего режима, обычно 480; PipeWire — квант графа, бывает меньше). WASAPI — только общий режим, `WASAPI_WaitDevice` пишет, когда впереди не больше `sample_frames`: впереди новых данных — от 0 до буфера, это верхняя граница, а не нижняя. API задержки или позиции вывода у SDL3 нет. Итог для замера на звук (D-85): видимая нижняя граница выхода тона — момент забора потоком устройства; буфер устройства и всё после (микшер Windows, драйвер, PulseAudio и PipeWire, наушники) не видно — при сомнении меньше: не вычитается. Драйвер `dummy` (`SDL_AUDIO_DRIVER=dummy`) забирает в реальном времени: 1024 кадра раз в 21 мс |
+| libcurl 8.5.0 (`include/curl/curl.h`, `easy.h`; на Linux — системная, через `dlopen`, D-98) | номер опции — `CURLOPTTYPE_*` + номер: `CURLOPT_URL` 10002, `CURLOPT_POSTFIELDS` 10015, `CURLOPT_POSTFIELDSIZE_LARGE` 30120, `CURLOPT_HTTPHEADER` 10023, `CURLOPT_WRITEFUNCTION` 20011 / `WRITEDATA` 10001, `CURLOPT_XFERINFOFUNCTION` 20219 / `XFERINFODATA` 10057, `CURLOPT_NOPROGRESS` 43, `CURLOPT_TIMEOUT` 13, `CURLOPT_CONNECTTIMEOUT` 78, `CURLOPT_NOSIGNAL` 99, `CURLOPT_PROTOCOLS_STR` 10318 (с 7.85.0; раньше — `CURLOPT_PROTOCOLS` 181 битами), `CURLINFO_RESPONSE_CODE` 0x200002, `CURL_GLOBAL_DEFAULT` 3. Перенаправления по умолчанию не идут (`CURLOPT_FOLLOWLOCATION` 0). Обратный вызов прогресса — и при простое, около раза в секунду: ненулевой ответ прерывает запрос (`CURLE_ABORTED_BY_CALLBACK` 42) — `~HttpCall` ждёт поток не дольше секунды (проверка `Http.CancelIsQuick`). Запись вернула меньше данного — `CURLE_WRITE_ERROR` 23. Прокси — из переменных окружения, как у системы |
+| WinHTTP (справка `WinHttpCloseHandle`, `WinHttpOpen`, 24.10.2026) | синхронный запрос **нельзя** прерывать закрытием описателя из другого потока («should never call WinHttpCloseHandle on a synchronous request» — гонка); прерывается только асинхронный. Поэтому отменённый запрос поток доделывает сам (не дольше `kRequestTimeoutS`), окно его не ждёт (`detail::cancel_is_quick`). Прокси системы — `WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY` (Windows 8.1+), раньше — `DEFAULT_PROXY`; перенаправления выключены (`WINHTTP_OPTION_REDIRECT_POLICY_NEVER`) |
+| libsecret 0.21.4 (`secret-schema.h`, `secret-password.h`, `secret-types.h`) и GLib 2.80 (`gerror.h`) | `SecretSchema` — имя, флаги, 32 атрибута «имя, тип» (16 байт), `gint` и 7 указателей запаса: раскладка повторена в `key_store_secret.cpp`; атрибуты `secret_password_*_sync` — пары «имя, значение» с `NULL` в конце; коллекция `NULL` — по умолчанию (`SECRET_COLLECTION_DEFAULT` «default»); пароль освобождает `secret_password_free`, ошибку — `g_error_free` (находится `dlsym` по описателю libsecret — в её зависимостях). Служба есть, если поиск без совпадений проходит без ошибки |
+| диспетчер учётных данных (`wincred.h` llvm-mingw 20261006) | общие учётные данные `CRED_TYPE_GENERIC` 1, `CRED_PERSIST_LOCAL_MACHINE` 2; ключ — байтами, не больше `CRED_MAX_CREDENTIAL_BLOB_SIZE` 512 (`core::kMaxApiKeyBytes`); `CredReadW` — освобождать `CredFree`; `CredDeleteW` несуществующего — `ERROR_NOT_FOUND` (для программы — уже удалён). `wincred.h` — только после `windows.h` |
+| буфер обмена (`SDL_GetClipboardText`, `SDL_clipboard.c`) | возвращает копию текста (`SDL_GetClipboardData` по типам текста или `SDL_strdup("")`), её освобождает вызвавший — `SDL_free`; пустой буфер — пустая строка, а не `NULL`. `Ctrl+V` знаком текста не приходит: `SDL_SendKeyboardText` молчит на управляющем первом байте (строка «ввод текста» выше) — программа сама отдаёт буфер вводом текста, пока ввод включён (D-98) |

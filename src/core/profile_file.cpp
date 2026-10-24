@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <format>
 #include <map>
 #include <optional>
@@ -392,6 +393,23 @@ std::string write_app_state(const AppState& state, std::string_view newline) {
     }
     if (state.hardware_selected > 0)
         out += std::format("HardwareSelected={}{}", state.hardware_selected, newline);
+    // Нейросеть (D-98) — когда её трогали; ключа здесь нет.
+    if (const AiSettings& ai = state.ai; ai != AiSettings{}) {
+        out += std::format("AiProvider={}{}", provider_word(ai.provider), newline);
+        for (int i = 0; i < kProviderCount; ++i) {
+            const std::string& model = ai.models.at(static_cast<std::size_t>(i));
+            if (!model.empty())
+                out += std::format("AiModel.{}={}{}", provider_word(static_cast<Provider>(i)),
+                                   model, newline);
+        }
+        if (!ai.url.empty()) out += std::format("AiUrl={}{}", ai.url, newline);
+        out += std::format("AiRequestsPerDay={}{}", ai.requests_per_day, newline);
+        const LocalTime& d = ai.usage.day;
+        out += std::format("AiDay={:04}-{:02}-{:02}{}AiRequests={}{}", d.year, d.month, d.day,
+                           newline, ai.usage.requests, newline);
+        out += std::format("AiTokensDay={}{}AiTokensTotal={}{}", ai.usage.tokens_day, newline,
+                           ai.usage.tokens_total, newline);
+    }
     return out;
 }
 
@@ -443,6 +461,46 @@ void read_hardware(std::string_view text, AppState& state) {
 
 }  // namespace
 
+namespace {
+
+// Нейросеть (D-98): значение вне смысла — по умолчанию.
+void read_ai(std::string_view text, AiSettings& ai) {
+    const auto count = [](std::string_view v) -> long long {
+        const std::optional<std::int64_t> n = parse_i64(v);
+        return n && *n >= 0 ? *n : 0;
+    };
+    for (const std::string_view raw : split_lines(text)) {
+        const std::size_t eq = raw.find('=');
+        if (!raw.starts_with("Ai") || eq == std::string_view::npos) continue;
+        const std::string_view key = raw.substr(0, eq);
+        const std::string_view value = raw.substr(eq + 1);
+        if (key == "AiProvider") {
+            ai.provider = parse_provider(value).value_or(Provider::Anthropic);
+        } else if (key.starts_with("AiModel.")) {
+            const std::optional<Provider> p = parse_provider(key.substr(8));
+            if (p && model_valid(value))
+                ai.models.at(static_cast<std::size_t>(*p)) = std::string(value);
+        } else if (key == "AiUrl") {
+            if (url_text_valid(value)) ai.url = std::string(value);
+        } else if (key == "AiRequestsPerDay") {
+            const std::optional<int> n = parse_int(value);
+            if (n && *n >= kMinAiRequestsPerDay && *n <= kMaxAiRequestsPerDay)
+                ai.requests_per_day = *n;
+        } else if (key == "AiDay") {
+            if (const std::optional<LocalTime> d = parse_when(value, "00:00:00")) ai.usage.day = *d;
+        } else if (key == "AiRequests") {
+            const std::optional<int> n = parse_int(value);
+            ai.usage.requests = n && *n >= 0 ? *n : 0;
+        } else if (key == "AiTokensDay") {
+            ai.usage.tokens_day = count(value);
+        } else if (key == "AiTokensTotal") {
+            ai.usage.tokens_total = count(value);
+        }
+    }
+}
+
+}  // namespace
+
 AppState read_app_state(std::string_view text) {
     AppState state;
     // Окно: числа — по ключам, затем проверка, что их хватает.
@@ -488,6 +546,7 @@ AppState read_app_state(std::string_view text) {
         state.window = window;
     }
     read_hardware(text, state);
+    read_ai(text, state.ai);
     return state;
 }
 

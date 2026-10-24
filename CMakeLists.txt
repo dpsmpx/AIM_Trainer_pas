@@ -101,6 +101,9 @@ endfunction()
 
 # Логика без окна: только стандартная библиотека, без SDL и ОС (D-20, D-25).
 add_library(aim_core STATIC
+    src/core/ai_agent.cpp
+    src/core/ai_panel.cpp
+    src/core/ai_provider.cpp
     src/core/click_time.cpp
     src/core/flow.cpp
     src/core/frame_budget.cpp
@@ -108,6 +111,7 @@ add_library(aim_core STATIC
     src/core/hardware.cpp
     src/core/health.cpp
     src/core/health_file.cpp
+    src/core/json.cpp
     src/core/lang.cpp
     src/core/lang_en.cpp
     src/core/latency.cpp
@@ -123,6 +127,7 @@ add_library(aim_core STATIC
     src/core/replay.cpp
     src/core/runs.cpp
     src/core/scenario_file.cpp
+    src/core/scenario_ops.cpp
     src/core/scenario_replays.cpp
     src/core/scenario_run.cpp
     src/core/scenario_totals.cpp
@@ -141,22 +146,34 @@ aim_own_code(aim_core)
 
 # SDL3 и системные вызовы (D-25); свой поток сырого ввода (D-24) и статистика
 # кадров (D-75) — только Windows.
+# Сеть и ключи нейросети (D-98): на Windows — WinHTTP и диспетчер учётных
+# данных, на Linux — системные libcurl и libsecret через dlopen (в сборке их
+# нет).
 if(WIN32)
     add_library(aim_platform STATIC src/platform/raw_mouse_win.cpp
-                src/platform/display_timing_win.cpp)
+                src/platform/display_timing_win.cpp src/platform/http_win.cpp
+                src/platform/key_store_win.cpp)
 else()
     add_library(aim_platform STATIC src/platform/raw_mouse_none.cpp
-                src/platform/display_timing_none.cpp)
+                src/platform/display_timing_none.cpp src/platform/http_curl.cpp
+                src/platform/key_store_secret.cpp)
 endif()
 target_sources(aim_platform PRIVATE
-    src/platform/folders.cpp src/platform/single_instance.cpp src/platform/sound.cpp
-    src/platform/storage.cpp)
+    src/platform/folders.cpp src/platform/http.cpp src/platform/key_store.cpp
+    src/platform/single_instance.cpp src/platform/sound.cpp src/platform/storage.cpp)
 target_link_libraries(aim_platform PUBLIC aim_core SDL3::SDL3)
+if(WIN32)
+    target_link_libraries(aim_platform PRIVATE winhttp advapi32)
+else()
+    find_package(Threads REQUIRED)
+    target_link_libraries(aim_platform PUBLIC Threads::Threads PRIVATE ${CMAKE_DL_LIBS})
+endif()
 aim_own_code(aim_platform)
 
 # Экраны, холст, текст и файлы игрока — библиотека: её берут программа и
 # тесты экранов (tests/app/screens_test.cpp).
 add_library(aim_app STATIC
+    src/app/ai_session.cpp
     src/app/app.cpp
     src/app/canvas.cpp
     src/app/effects.cpp

@@ -236,16 +236,20 @@ std::string run_title(const std::vector<Scenario>& list, const MeasureOptions& o
     return std::string(tr(kCustomScenarioName));
 }
 
-std::string append_name(std::string_view name, std::string_view text) {
-    std::string out(name);
+std::string append_text(std::string_view field, std::string_view text, int max_chars) {
+    std::string out(field);
     int chars = utf8_length(out);
     for (const char c : text) {
         const auto u = static_cast<unsigned char>(c);
         if (u < 0x20U || u == 0x7FU) continue;
-        if (starts_char(c) && ++chars > kMaxScenarioName) break;
+        if (starts_char(c) && ++chars > max_chars) break;
         out += c;
     }
     return out;
+}
+
+std::string append_name(std::string_view name, std::string_view text) {
+    return append_text(name, text, kMaxScenarioName);
 }
 
 std::string clean_name(std::string_view name) {

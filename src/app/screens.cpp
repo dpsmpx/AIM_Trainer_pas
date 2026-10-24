@@ -31,6 +31,8 @@ Screens::Screens(SDL_Window* window, SDL_Renderer* renderer, Text& text, core::P
       sound_(sound) {
     // У каких замеров страницы сценария есть реплей — знают файлы (D-95).
     menu_.set_replay_shelf(&files_);
+    // Нейросеть (D-98): настройки компьютера; ключ — когда откроют её вид.
+    menu_.ai().set_settings(files_.ai());
 }
 
 void Screens::shutdown() {
@@ -326,6 +328,25 @@ void Screens::menu_request(const core::MenuRequest& r, core::Flow& flow, core::N
             // замер берёт выбранный при начале.
             [&](const core::StartShoot&) { flow.start_shoot(); },
             [&](const core::StartHealth& h) { flow.start_health(h.protocol, h.survey, now); },
+            // Нейросеть (D-98): разговор — по кадрам в ai_session_.
+            [&](const core::AiSend& a) { ai_session_.send(a, local_now()); },
+            [&](const core::AiCancel&) { ai_session_.cancel(); },
+            [&](const core::AiCheck& a) { ai_session_.check(a, local_now()); },
+            [&](const core::AiSaveKey& k) {
+                std::string error;
+                if (!keys_.save(core::provider_word(k.provider), k.key, error) && !error.empty())
+                    message(core::trf("Ключ API: {}", error));
+                ai_key_for_.reset();
+            },
+            [&](const core::SaveAi& a) {
+                // Расход ведёт разговор (ai_session_), остальное — панель.
+                core::AiSettings s = a.settings;
+                s.usage = files_.ai().usage;
+                std::string error;
+                if (!files_.save_ai(s, error))
+                    message(core::trf("Настройки нейросети не записаны: {}", error));
+                ai_key_for_.reset();
+            },
             [&](const core::StartSensor&) { flow.start_sensor(); },
             [&](const core::NextHardware&) {
                 std::string error;
@@ -428,6 +449,26 @@ void Screens::after_update(core::Flow& flow, core::Vec2 mouse, core::Nanoseconds
     }
     for (const core::MenuRequest& r : menu_.take_requests())
         menu_request(r, flow, now);
+    // Разговор с нейросетью идёт и в замере: ответ ждёт панель редактора.
+    if (ai_session_.busy()) {
+        std::vector<std::string> messages;
+        ai_session_.update(menu_.ai(), local_now(), messages);
+        for (std::string& m : messages)
+            message(std::move(m));
+    }
+    // Ключ и расход за сегодня — когда открыт вид нейросети: системное
+    // хранилище не спрашивается при запуске.
+    if (flow.screen() == core::Screen::Menu && menu_.panel() == core::Panel::Constructor &&
+        menu_.editor_view() == core::EditorView::Ai) {
+        const core::Provider p = menu_.ai().settings().provider;
+        if (ai_key_for_ != p) {
+            menu_.ai().set_key_state(ai_session_.key_state(p));
+            core::AiUsage usage = files_.ai().usage;
+            core::roll_day(usage, local_now());
+            menu_.ai().set_usage(usage);
+            ai_key_for_ = p;
+        }
+    }
     // Ответ диалога папки посреди замера ждёт его конца: копирование и
     // запись файлов — не в кадре замера (AUD-40, D-41). На Linux диалог не
     // модальный — замер можно начать, пока он открыт.

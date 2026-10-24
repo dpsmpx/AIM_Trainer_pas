@@ -649,6 +649,14 @@ bool PlayerFiles::add_hardware(const core::HardwareSet& set, std::string& error)
     return write_state(state, error);
 }
 
+bool PlayerFiles::save_ai(const core::AiSettings& ai, std::string& error) {
+    // Прочие поля aim_trainer.ini — как записаны, а не по умолчанию.
+    if (!state_read_) read_state();
+    core::AppState state = remembered_;
+    state.ai = ai;
+    return write_state(state, error);
+}
+
 bool PlayerFiles::save_window(const core::WindowState& window, std::string& error) {
     core::AppState state = remembered_;
     state.window = window;

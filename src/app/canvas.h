@@ -139,6 +139,10 @@ public:
     int text_lines(std::string_view s, Font font, int width) {
         return static_cast<int>(text_.wrap(s, font, width).size());
     }
+    /// Строки s при переносе по ширине width — рисовать по одной.
+    std::vector<std::string> wrap(std::string_view s, Font font, int width) {
+        return text_.wrap(s, font, width);
+    }
     /// Шрифт всех надписей (настройка «Шрифт», D-43).
     void set_family(Family family) { text_.set_family(family); }
 

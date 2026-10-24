@@ -695,6 +695,18 @@ void App::poll_events() {
                     toggle_fullscreen();
                     break;
                 }
+                // Ctrl+V при вводе текста — вставка из буфера обмена текстом
+                // (ключ API, D-98): SDL отдаёт копию строки, пустую — если
+                // буфер пуст (§10). Сам знак Ctrl+V текстом не приходит.
+                if (event.key.scancode == SDL_SCANCODE_V && (event.key.mod & SDL_KMOD_CTRL) != 0 &&
+                    SDL_TextInputActive(window_)) {
+                    char* clip = SDL_GetClipboardText();
+                    if (clip != nullptr && *clip != '\0')
+                        inputs_.emplace_back(
+                            core::TextInput{.text = clip, .time = event.key.timestamp});
+                    SDL_free(clip);
+                    break;
+                }
                 if (const auto key = to_key(event.key.scancode))
                     inputs_.emplace_back(core::KeyInput{.key = *key, .time = event.key.timestamp});
                 break;

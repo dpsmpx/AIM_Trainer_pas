@@ -1,0 +1,127 @@
+#include "core/ai_agent.h"
+
+#include <algorithm>
+#include <utility>
+
+#include "core/lang.h"
+
+namespace aim::core {
+
+std::string first_message(std::string_view request, const ScenarioDraft& scenario) {
+    return std::string(request) + "\n\nCurrent scenario (JSON):\n" +
+           write_json(scenario_json(scenario));
+}
+
+Agent::Agent(ProviderSettings settings, ScenarioDraft scenario, std::string_view request,
+             int calls_left)
+    : settings_(std::move(settings)),
+      edit_(std::move(scenario)),
+      operations_(scenario_operations()),
+      instructions_(scenario_instructions()),
+      limit_(std::clamp(calls_left, 0, kMaxModelCalls)) {
+    if (limit_ == 0) {
+        state_ = State::Failed;
+        error_ = tr("Запросы к нейросети на сегодня кончились");
+        return;
+    }
+    push_user_text(settings_.provider, history_, first_message(request, edit_.base()));
+    ask();
+}
+
+void Agent::ask() {
+    request_ = build_request(settings_, instructions_, operations_, history_);
+    ++calls_;
+    state_ = State::Waiting;
+}
+
+void Agent::answer(int status, std::string_view body) {
+    if (state_ != State::Waiting) return;
+    ProviderReply r = parse_reply(settings_.provider, status, body);
+    tokens_in_ += r.tokens_in;
+    tokens_out_ += r.tokens_out;
+    if (!r.ok) {
+        fail(std::move(r.error));
+        return;
+    }
+    for (Json& item : r.history)
+        history_.push_back(std::move(item));
+    if (!r.text.empty()) {
+        if (!reply_.empty()) reply_ += "\n";
+        reply_ += r.text;
+    }
+    if (r.truncated) notes_.emplace_back(tr("Ответ модели обрезан: ей не хватило места"));
+    if (r.calls.empty()) {
+        state_ = State::Done;
+        return;
+    }
+    std::vector<ToolResult> results;
+    results.reserve(r.calls.size());
+    for (ToolCall& call : r.calls) {
+        ToolResult res{.id = std::move(call.id), .name = call.name, .reply = {}, .error = false};
+        if (!call.bad_args.empty()) {
+            res.reply = Json::object();
+            res.reply.set("error", Json::string(call.bad_args));
+            res.error = true;
+        } else {
+            OperationResult op = edit_.apply(call.name, call.args);
+            res.reply = std::move(op.reply);
+            res.error = !op.ok;
+        }
+        results.push_back(std::move(res));
+    }
+    push_results(settings_.provider, history_, results);
+    if (calls_ >= limit_) {
+        notes_.emplace_back(tr("Обращения к модели на этот запрос кончились — правка остановлена"));
+        state_ = State::Done;
+        return;
+    }
+    ask();
+}
+
+void Agent::fail(std::string what) {
+    if (state_ != State::Waiting) return;
+    error_ = std::move(what);
+    state_ = State::Failed;
+}
+
+void roll_day(AiUsage& usage, const LocalTime& now) {
+    const LocalTime day{.year = now.year, .month = now.month, .day = now.day};
+    if (usage.day == day) return;
+    usage.day = day;
+    usage.requests = 0;
+    usage.tokens_day = 0;
+}
+
+int requests_left(const AiUsage& usage, int limit) {
+    return std::max(0, limit - usage.requests);
+}
+
+ProviderSettings provider_settings(const AiSettings& s) {
+    return {.provider = s.provider,
+            .model = s.models.at(static_cast<std::size_t>(s.provider)),
+            .url = s.url};
+}
+
+void step_ai_limit(AiSettings& s, int delta) {
+    s.requests_per_day = std::clamp(s.requests_per_day + delta * kAiRequestsStep,
+                                    kMinAiRequestsPerDay, kMaxAiRequestsPerDay);
+}
+
+namespace {
+
+bool visible_ascii(std::string_view text, int max) {
+    return std::cmp_less_equal(text.size(), max) &&
+           std::ranges::all_of(text, [](char c) { return c > ' ' && c < '\x7f'; });
+}
+
+}  // namespace
+
+bool model_valid(std::string_view model) {
+    return visible_ascii(model, kMaxModelChars);
+}
+
+bool url_text_valid(std::string_view url) {
+    return visible_ascii(url, kMaxUrlChars);
+}
+
+}  // namespace aim::core
