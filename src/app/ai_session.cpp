@@ -1,5 +1,6 @@
 #include "app/ai_session.h"
 
+#include <algorithm>
 #include <utility>
 
 #include "app/player_files.h"
