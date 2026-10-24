@@ -19,6 +19,7 @@ else()
 endif()
 
 add_executable(aim_core_tests
+    core/adaptive_test.cpp
     core/ai_agent_test.cpp
     core/ai_provider_test.cpp
     core/click_time_test.cpp

@@ -65,6 +65,7 @@ int reset_out_of_range(Stage& stage) {
         stage.attempts = kDefaultAttempts;
         ++reset;
     }
+    reset += reset_out_of_range(stage.adapt);
     return reset;
 }
 

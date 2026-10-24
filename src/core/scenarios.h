@@ -12,6 +12,7 @@
 #include <string_view>
 #include <vector>
 
+#include "core/adaptive.h"
 #include "core/measure.h"
 
 namespace aim::core {
@@ -59,6 +60,7 @@ struct Stage {
     int pass_accuracy = 0;  ///< точность не ниже, %; 0 — без условия
     int pass_reaction_ms = 0;  ///< медиана чистой реакции не выше, мс; 0 — без условия
     int attempts = kDefaultAttempts;
+    Adaptation adapt;  ///< «Усложнять» (D-100); нет — ступеней нет
 
     friend bool operator==(const Stage&, const Stage&) = default;
 };
