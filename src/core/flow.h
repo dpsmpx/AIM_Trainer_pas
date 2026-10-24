@@ -134,6 +134,9 @@ public:
     virtual void wheel(const WheelInput& wheel) = 0;
     /// Набранный текст: имя в редакторе сценария (D-65).
     virtual void text(const TextInput& text) = 0;
+    /// Номер сценария (Scenario::id) начатого замера: его ступени
+    /// «Усложнять» — в профиле (D-100); замер не сценария — пусто.
+    [[nodiscard]] virtual std::optional<int> run_scenario() const { return std::nullopt; }
 };
 
 /// Длительность отсчёта перед игрой.
@@ -278,6 +281,8 @@ private:
     /// Замер по плану из меню (D-97): без звука замер со звуком не
     /// начинается (D-85).
     void start_plan(RunPlan plan);
+    /// Сценарий профиля, которым идёт ход; не сценарий — nullptr.
+    Scenario* plan_owner();
     /// Этап хода сейчас — отсчёт его варианта.
     void start_stage();
     /// Сценарий с первого этапа: R и «Ещё раз» у этапа и итога сценария.
@@ -326,6 +331,7 @@ private:
     std::optional<Game> game_;
     std::optional<ReplayRecorder> recorder_;  // вход замера game_
     std::optional<ScenarioRun> plan_;         // ход сценария (D-97)
+    std::optional<int> plan_scenario_;  // его номер: ступени — в профиль (D-100)
     std::optional<ReplayPlayer> player_;
     std::optional<RunFinished> last_run_;
     // Замер здоровья (D-88): протокол, опрос, начало, оборудование, помехи

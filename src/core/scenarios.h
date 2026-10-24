@@ -123,6 +123,9 @@ struct Scenario {
     friend bool operator==(const Scenario&, const Scenario&) = default;
 };
 
+/// У этапов есть правило «Усложнять» (D-100): рекорда сценария нет —
+/// прохождения на разных ступенях не сравнить.
+bool has_adaptation(std::span<const Stage> stages);
 /// Ступень игрока на этапе stage (с 0) к его правилу: записи нет —
 /// первая (adapt_sync).
 AdaptState adapt_state(const Scenario& s, int stage);

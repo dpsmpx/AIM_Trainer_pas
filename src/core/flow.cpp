@@ -48,8 +48,18 @@ void Flow::start_plan(RunPlan plan) {
         return;
     }
     health_.reset();
-    plan_.emplace(std::move(plan));
+    // Ступени «Усложнять» (D-100) — игрока: из профиля по номеру сценария.
+    plan_scenario_ = menu_.run_scenario();
+    std::vector<AdaptState> adapt;
+    if (const Scenario* s = plan_owner()) adapt = s->adapt;
+    plan_.emplace(std::move(plan), std::move(adapt));
     restart_plan();
+}
+
+Scenario* Flow::plan_owner() {
+    if (!plan_scenario_) return nullptr;
+    const auto it = std::ranges::find(profile_.scenarios, *plan_scenario_, &Scenario::id);
+    return it == profile_.scenarios.end() ? nullptr : &*it;
 }
 
 void Flow::start_stage() {
@@ -155,8 +165,15 @@ void Flow::finish_run() {
         events_.emplace_back(AchievementUnlocked{.id = id});
     std::shared_ptr<const Replay> replay = recorder_ ? recorder_->take(run) : nullptr;
     recorder_.reset();
-    // Замер этапа — в ход сценария: условие и что дальше (D-97).
-    if (plan_ && plan_->composite()) plan_->finish(run);
+    // Замер этапа — в ход сценария: условие и что дальше (D-97); ступени —
+    // в профиль сценария (D-100), его запишет итог замера.
+    if (plan_ && plan_->composite()) {
+        plan_->finish(run);
+        if (Scenario* s = plan_owner())
+            for (std::size_t i = 0; i < plan_->adapt().size(); ++i)
+                if (!plan_->adapt()[i].rule.empty())
+                    set_adapt_state(*s, static_cast<int>(i), plan_->adapt()[i]);
+    }
     last_run_ = RunFinished{
         .record = std::move(run), .new_best = result.new_best, .replay = std::move(replay)};
     events_.emplace_back(*last_run_);

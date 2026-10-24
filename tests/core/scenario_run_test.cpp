@@ -110,6 +110,79 @@ TEST(ScenarioRun, StagesRepeatUntilPassOrAttemptsRunOut) {
     EXPECT_EQ(r.stages_passed(), 3);
 }
 
+// ---- «Усложнять» (D-100) ----
+
+// Этап «Классики» с правилом: жизнь цели 1000 → 400 мс за 4 ступени,
+// условие — точность не ниже 80 %.
+Stage adaptive_stage() {
+    Stage s = stage_of(preset_options(1, {}));
+    s.pass_accuracy = 80;
+    s.attempts = 2;
+    s.adapt = {.option = AdaptOption::Lifetime, .easy = 1000, .hard = 400, .steps = 4};
+    return s;
+}
+
+TEST(ScenarioRun, AdaptiveStageClimbsByStaircase) {
+    ScenarioRun r({adaptive_stage()});
+    EXPECT_TRUE(r.composite()) << "этап с правилом — не простой замер";
+    ScriptedRandom rng;
+    r.restart(rng);
+    EXPECT_EQ(r.step(), 1);
+    EXPECT_EQ(r.options().lifetime_ms, 1000);
+    // Два успеха — ступень 2: следующий замер — с жизнью 800 мс.
+    r.finish(run(r.options(), 90, 9, 300));
+    EXPECT_EQ(r.runs().back().step, 1);
+    EXPECT_EQ(r.runs().back().step_after, 1);
+    r.restart(rng);
+    r.finish(run(r.options(), 90, 9, 300));
+    EXPECT_EQ(r.runs().back().step_after, 2);
+    r.restart(rng);
+    EXPECT_EQ(r.step(), 2);
+    EXPECT_EQ(r.options().lifetime_ms, 800);
+    // Неудача — легче; повтор этапа — уже на ступени 1.
+    r.finish(run(r.options(), 50, 5, 300));
+    EXPECT_EQ(r.runs().back().step, 2);
+    EXPECT_EQ(r.runs().back().step_after, 1);
+    ASSERT_EQ(r.next(), ScenarioRun::Next::Repeat);
+    r.advance(rng);
+    EXPECT_EQ(r.options().lifetime_ms, 1000);
+    // Лучшая — высшая ступень с успехом: на второй успеха не было.
+    EXPECT_EQ(r.adapt().front().best, 1);
+    EXPECT_EQ(r.adapt().front().rule, adapt_rule_key(adaptive_stage().adapt));
+}
+
+TEST(ScenarioRun, StepsFromProfileAndForeignOnesStartOver) {
+    const Stage stage = adaptive_stage();
+    const AdaptState saved{.step = 3, .streak = 1, .best = 3, .rule = adapt_rule_key(stage.adapt)};
+    ScenarioRun r({stage, stage_of(preset_options(2, {}))}, {saved});
+    ScriptedRandom rng;
+    r.restart(rng);
+    EXPECT_EQ(r.step(), 3);
+    EXPECT_EQ(r.options().lifetime_ms, 600);
+    ASSERT_EQ(r.adapt().size(), 2U);
+    EXPECT_TRUE(r.adapt()[1].rule.empty()) << "у этапа без правила ступени нет";
+    // Ступень по другому правилу — заново с первой.
+    const AdaptState other{.step = 3, .streak = 0, .best = 3, .rule = "size:40:20:5"};
+    ScenarioRun fresh({stage}, {other});
+    fresh.restart(rng);
+    EXPECT_EQ(fresh.step(), 1);
+}
+
+TEST(ScenarioRun, AdaptSuccessWithoutCondition) {
+    Stage s = stage_of(preset_options(1, {}));
+    const MeasureOptions classic = preset_options(1, {});
+    EXPECT_TRUE(adapt_success(s, run(classic, kAdaptAccuracy, 8, 900).summary));
+    EXPECT_FALSE(adapt_success(s, run(classic, kAdaptAccuracy - 1, 8, 300).summary));
+    // У наведения точности нет — медиана.
+    MeasureOptions hover = classic;
+    hover.action = Action::Hover;
+    EXPECT_TRUE(adapt_success(s, run(hover, 0, 5, kAdaptReactionMs).summary));
+    EXPECT_FALSE(adapt_success(s, run(hover, 0, 5, kAdaptReactionMs + 1).summary));
+    // С условием — оно.
+    s.pass_reaction_ms = 300;
+    EXPECT_FALSE(adapt_success(s, run(classic, 100, 8, 350).summary));
+}
+
 TEST(ScenarioRun, EmptyPlanIsDefaultStage) {
     const ScenarioRun r({});
     EXPECT_EQ(r.stages(), 1);

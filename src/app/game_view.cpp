@@ -218,11 +218,21 @@ void render_health_countdown(Canvas& c, const core::Flow& flow, core::Nanosecond
 
 namespace {
 
-// Этап составного сценария (D-97): «Этап 2 из 4 · попытка 2 из 3».
-std::string stage_line(const core::ScenarioRun& run) {
+// Этап составного сценария (D-97): «Этап 2 из 4 · попытка 2 из 3 ·
+// ступень 3 из 5» — ступень «Усложнять» (D-100), на которой этап играется.
+std::string stage_line(const core::ScenarioRun& run, int step) {
     std::string line = core::trf("Этап {} из {}", run.stage() + 1, run.stages());
     if (run.attempts() > 1) line += core::trf(" · попытка {} из {}", run.attempt(), run.attempts());
+    if (step > 0) line += core::trf(" · ступень {} из {}", step, run.current().adapt.steps);
     return line;
+}
+
+// Ступень этапа после замера: «ступень 3 → 4»; не сдвинулась — пусто.
+std::string step_move(const core::ScenarioRun& run) {
+    if (run.runs().empty()) return {};
+    const core::StageRun& last = run.runs().back();
+    if (last.step == 0 || last.step == last.step_after) return {};
+    return core::trf(" · ступень {} → {}", last.step, last.step_after);
 }
 
 // Что не выполнено в условии этапа: «точность < 80 %, медиана > 300 мс».
@@ -239,11 +249,16 @@ std::string stage_failure(const core::Stage& stage, const core::StageResult& r) 
 // Итог этапа под заголовком итога: пройден ли; что дальше — на кнопке.
 std::string stage_status(const core::ScenarioRun& run) {
     const core::StageResult r = run.last().value_or(core::StageResult{});
+    // Строка — со ступенью, на которой играли, и куда она сдвинулась.
+    const int played = run.runs().empty() ? run.step() : run.runs().back().step;
+    const std::string line = stage_line(run, played);
     if (!r.passed())
-        return core::trf("{} — не пройден: {}", stage_line(run), stage_failure(run.current(), r));
-    return run.next() == core::ScenarioRun::Next::Done
-               ? core::trf("{} — пройден, сценарий пройден", stage_line(run))
-               : core::trf("{} — пройден", stage_line(run));
+        return core::trf("{} — не пройден: {}", line, stage_failure(run.current(), r)) +
+               step_move(run);
+    return (run.next() == core::ScenarioRun::Next::Done
+                ? core::trf("{} — пройден, сценарий пройден", line)
+                : core::trf("{} — пройден", line)) +
+           step_move(run);
 }
 
 }  // namespace
@@ -263,7 +278,9 @@ void render_countdown(Canvas& c, const core::Theme& theme, const core::Flow& flo
     c.text_centered(0, cy - 154, w, cy - 120, title, kTitle, theme.text);
     // Этап составного сценария и почему повтор — над именем (D-97).
     if (const core::ScenarioRun* run = flow.scenario()) {
-        c.text_centered(0, cy - 190, w, cy - 156, stage_line(*run), kTitle, theme.accent);
+        c.text_centered(0, cy - 190, w, cy - 156,
+                        fit_text(c, stage_line(*run, run->step()), w, kTitle), kTitle,
+                        theme.accent);
         if (const std::optional<core::StageResult>& retry = run->retry())
             c.text_centered(
                 40, cy - 216, w - 40, cy - 192,
@@ -735,14 +752,30 @@ void render_scenario_over(Canvas& c, const core::Theme& theme, const core::Scena
         y += 22;
     }
     y += 12;
-    const std::optional<std::size_t> best = core::scenario_record(profile.scenario_runs, total.key);
-    std::string record(core::tr("Рекорда сценария пока нет"));
-    if (new_record)
-        record = std::string(core::tr("Новый рекорд сценария!"));
-    else if (best)
-        record = core::trf("Рекорд сценария: {:.0f} мс",
-                           profile.scenario_runs.at(*best).median_net_ms.value_or(0.0));
-    c.text_centered(kM1, y, kM2, y + 20, record, kTextBold, theme.gold);
+    if (core::has_adaptation(run.plan())) {
+        // «Усложнять» (D-100): вместо рекорда сценария — ступени этапов.
+        for (int st = 0; st < run.stages(); ++st) {
+            const core::Stage& stage = run.plan().at(static_cast<std::size_t>(st));
+            if (!stage.adapt.active()) continue;
+            const core::AdaptState& a = run.adapt().at(static_cast<std::size_t>(st));
+            c.text_centered(kM1, y, kM2, y + 20,
+                            core::trf("Этап {}: ступень {} из {} · лучшая {}", st + 1, a.step,
+                                      stage.adapt.steps, a.best),
+                            kTextBold, theme.gold);
+            y += 22;
+        }
+        y -= 22;
+    } else {
+        const std::optional<std::size_t> best =
+            core::scenario_record(profile.scenario_runs, total.key);
+        std::string record(core::tr("Рекорда сценария пока нет"));
+        if (new_record)
+            record = std::string(core::tr("Новый рекорд сценария!"));
+        else if (best)
+            record = core::trf("Рекорд сценария: {:.0f} мс",
+                               profile.scenario_runs.at(*best).median_net_ms.value_or(0.0));
+        c.text_centered(kM1, y, kM2, y + 20, record, kTextBold, theme.gold);
+    }
     const core::ScenarioCounts counts = core::scenario_counts(profile.scenario_runs, total.key);
     c.text_centered(kM1, y + 24, kM2, y + 44,
                     core::trf("Пройден: {} из {}", counts.passed, counts.runs), kText,

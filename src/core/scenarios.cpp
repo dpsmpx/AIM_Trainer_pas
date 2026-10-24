@@ -69,6 +69,10 @@ int reset_out_of_range(Stage& stage) {
     return reset;
 }
 
+bool has_adaptation(std::span<const Stage> stages) {
+    return std::ranges::any_of(stages, [](const Stage& s) { return s.adapt.active(); });
+}
+
 AdaptState adapt_state(const Scenario& s, int stage) {
     AdaptState state;
     if (stage >= 0 && std::cmp_less(stage, s.adapt.size()))
@@ -118,7 +122,7 @@ void step_stage(Stage& stage, StageRow row, int delta) {
 
 bool composite(std::span<const Stage> stages) {
     return stages.size() > 1 || std::ranges::any_of(stages, [](const Stage& s) {
-               return s.variants.size() > 1 || has_condition(s);
+               return s.variants.size() > 1 || has_condition(s) || s.adapt.active();
            });
 }
 
