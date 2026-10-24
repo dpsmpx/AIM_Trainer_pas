@@ -17,6 +17,10 @@
 //   [stage.1.variant.1]
 //   stimulus=target
 //   …
+//
+// Этап с правилом «Усложнять» (D-100) — версия 2: в разделе этапа ещё
+// adapt (ключ опции), adapt_easy, adapt_hard (значения словами опции) и
+// adapt_steps. Без правила файл пишется версией 1, как прежде.
 
 #include <cstdint>
 #include <optional>
@@ -31,6 +35,7 @@
 namespace aim::core {
 
 inline constexpr std::string_view kScenarioVersionLine = "# DP AIM Trainer scenario v1";
+inline constexpr std::string_view kScenarioVersionLine2 = "# DP AIM Trainer scenario v2";
 /// Имя файла сценария в его каталоге и копии файла, который не прочитан.
 inline constexpr std::string_view kScenarioFileName = "scenario.ini";
 inline constexpr std::string_view kScenarioBackupName = "scenario_corrupt_backup.txt";
@@ -48,7 +53,8 @@ struct ScenarioFile {
     std::vector<std::string> reset;
 };
 
-/// Текст файла сценария: имя и этапы как есть.
+/// Текст файла сценария: имя и этапы как есть; с правилом «Усложнять» —
+/// версия 2.
 std::string write_scenario_file(std::string_view name, std::span<const Stage> stages,
                                 std::string_view newline = "\n");
 /// Файл сценария из текста. Повтор ключа — последний; незнакомые ключи и
@@ -85,7 +91,8 @@ bool is_scenario_export(std::string_view name);
 Scenario imported_scenario(const ScenarioFile& f, const std::vector<Scenario>& list);
 
 /// Ключ сценария (D-97): 16 шестнадцатеричных знаков от этапов к сути
-/// (normalized_stage), варианты этапа — по ключу набора, без имени.
+/// (normalized_stage), варианты этапа — по ключу набора, правило
+/// «Усложнять» — по его ключу (D-100), без имени.
 /// Рекорд сценария — по нему, как рекорд замера — по ключу набора (D-38).
 std::string scenario_key(std::span<const Stage> stages);
 

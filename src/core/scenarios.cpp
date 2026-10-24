@@ -69,6 +69,22 @@ int reset_out_of_range(Stage& stage) {
     return reset;
 }
 
+AdaptState adapt_state(const Scenario& s, int stage) {
+    AdaptState state;
+    if (stage >= 0 && std::cmp_less(stage, s.adapt.size()))
+        state = s.adapt.at(static_cast<std::size_t>(stage));
+    if (stage >= 0 && std::cmp_less(stage, s.stages.size()))
+        adapt_sync(state, s.stages.at(static_cast<std::size_t>(stage)).adapt);
+    return state;
+}
+
+void set_adapt_state(Scenario& s, int stage, AdaptState state) {
+    if (stage < 0 || stage >= kMaxStages) return;
+    if (std::cmp_greater_equal(stage, s.adapt.size()))
+        s.adapt.resize(static_cast<std::size_t>(stage) + 1);
+    s.adapt.at(static_cast<std::size_t>(stage)) = std::move(state);
+}
+
 Stage stage_of(const MeasureOptions& options) {
     Stage s;
     s.variants.front() = options;
@@ -155,7 +171,8 @@ Scenario builtin_scenario(int index, const PresetSettings& settings) {
     const int i = std::clamp(index, 0, kPresetCount - 1);
     return {.name = std::string(kPresets.at(static_cast<std::size_t>(i)).name),
             .stages = {stage_of(preset_options(i, settings))},
-            .builtin = i};
+            .builtin = i,
+            .adapt = {}};
 }
 
 std::vector<Scenario> builtin_scenarios(const PresetSettings& settings) {

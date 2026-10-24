@@ -672,7 +672,8 @@ TEST_F(MenuTest, ExportFromPageImportFromSettings) {
     menu_.click(click_at(center(settings_import())));
     EXPECT_EQ(count<ImportScenario>(menu_.take_requests()), 1);
     const std::size_t size = profile_.scenarios.size();
-    Scenario s{.name = "Чужой", .stages = {stage_of(preset_options(4, {}))}, .builtin = 4};
+    Scenario s{
+        .name = "Чужой", .stages = {stage_of(preset_options(4, {}))}, .builtin = 4, .adapt = {}};
     s.id = 3;
     ASSERT_TRUE(menu_.import_scenario(s));
     ASSERT_EQ(profile_.scenarios.size(), size + 1);

@@ -393,7 +393,10 @@ void Menu::save_draft(bool as_new) {
             requests_.emplace_back(ScenarioChanged{.scenario = s.id, .gone = std::move(gone)});
         selected_ = *editing_;
     } else {
-        list.push_back({.name = unique_name(list, name), .stages = draft_stages(), .builtin = {}});
+        list.push_back({.name = unique_name(list, name),
+                        .stages = draft_stages(),
+                        .builtin = {},
+                        .adapt = {}});
         number_scenarios(list);
         selected_ = static_cast<int>(list.size()) - 1;
     }

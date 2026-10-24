@@ -116,9 +116,18 @@ struct Scenario {
     int id = 0;
     /// Реплеев последних замеров хранить, 0…kMaxReplayKeep.
     int keep = kDefaultReplayKeep;
+    /// Ступени игрока по этапам (D-100) — из профиля; у этапа без правила
+    /// «Усложнять» и без записи — пусто.
+    std::vector<AdaptState> adapt;
 
     friend bool operator==(const Scenario&, const Scenario&) = default;
 };
+
+/// Ступень игрока на этапе stage (с 0) к его правилу: записи нет —
+/// первая (adapt_sync).
+AdaptState adapt_state(const Scenario& s, int stage);
+/// Ступень этапа stage — в сценарий: список растёт до него.
+void set_adapt_state(Scenario& s, int stage, AdaptState state);
 
 /// Главный набор сценария — первый вариант первого этапа: превью, цвет
 /// строки, описание и страница простого сценария.

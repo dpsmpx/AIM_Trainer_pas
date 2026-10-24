@@ -36,7 +36,7 @@ TEST(Scenarios, RestoreAddsOnlyMissingToTheEnd) {
     list.erase(list.begin() + 2);
     list.erase(list.begin());
     main_options(list.front()).target_size = 22;  // «Классика» изменена
-    list.push_back({.name = "Мой", .builtin = {}});
+    list.push_back({.name = "Мой", .builtin = {}, .adapt = {}});
     EXPECT_EQ(missing_builtins(list), 2);
     EXPECT_EQ(restore_builtins(list), 2);
     EXPECT_EQ(missing_builtins(list), 0);
@@ -48,15 +48,16 @@ TEST(Scenarios, RestoreAddsOnlyMissingToTheEnd) {
 }
 
 TEST(Scenarios, RestoreKeepsListWithinLimit) {
-    std::vector<Scenario> list(kMaxScenarios - 1, Scenario{.name = "x", .builtin = {}});
+    std::vector<Scenario> list(kMaxScenarios - 1,
+                               Scenario{.name = "x", .builtin = {}, .adapt = {}});
     EXPECT_EQ(restore_builtins(list), 1);
     EXPECT_EQ(static_cast<int>(list.size()), kMaxScenarios);
 }
 
 TEST(Scenarios, TitleTranslatesDefaultNamesOnly) {
     const Scenario classic = builtin_scenario(1);
-    const Scenario custom{.name = std::string(kCustomScenarioName), .builtin = {}};
-    const Scenario own{.name = "Моя разминка", .builtin = {}};
+    const Scenario custom{.name = std::string(kCustomScenarioName), .builtin = {}, .adapt = {}};
+    const Scenario own{.name = "Моя разминка", .builtin = {}, .adapt = {}};
     EXPECT_EQ(scenario_title(classic), "Классика");
     set_lang(Lang::En);
     EXPECT_EQ(scenario_title(classic), "Classic");
@@ -82,7 +83,7 @@ TEST(Scenarios, RunTitleByParametersElseCustom) {
     MeasureOptions other = preset_options(1, {});
     other.target_size = 22;
     EXPECT_EQ(run_title(list, other), "Свой сценарий");
-    list.push_back({.name = "Мелкие", .stages = {stage_of(other)}, .builtin = {}});
+    list.push_back({.name = "Мелкие", .stages = {stage_of(other)}, .builtin = {}, .adapt = {}});
     EXPECT_EQ(run_title(list, other), "Мелкие");
     // Параметры — как у ключа: опции, к замеру не относящиеся, не в счёт.
     MeasureOptions same = other;
@@ -105,7 +106,7 @@ TEST(Scenarios, NamesAreCleanedAndUnique) {
     std::vector<Scenario> list = builtin_scenarios();
     EXPECT_EQ(unique_name(list, "Новый"), "Новый");
     EXPECT_EQ(unique_name(list, "Классика"), "Классика 2");
-    list.push_back({.name = "Классика 2", .builtin = {}});
+    list.push_back({.name = "Классика 2", .builtin = {}, .adapt = {}});
     EXPECT_EQ(unique_name(list, "Классика"), "Классика 3");
     EXPECT_EQ(unique_name(list, "Классика 2", static_cast<int>(list.size()) - 1), "Классика 2")
         << "своё имя — не повтор";
@@ -205,7 +206,7 @@ TEST(Stages, CompositeSetsAndTitles) {
     EXPECT_EQ(run_title(list, preset_options(3, {})), "Свой сценарий");
 
     // Главный набор — и для правки, пустой сценарий получает этап.
-    Scenario empty{.name = "x", .stages = {}, .builtin = {}};
+    Scenario empty{.name = "x", .stages = {}, .builtin = {}, .adapt = {}};
     main_options(empty).lives = 4;
     ASSERT_EQ(empty.stages.size(), 1U);
     EXPECT_EQ(empty.stages.front().variants.front().lives, 4);
