@@ -65,6 +65,8 @@ gtest_discover_tests(aim_core_tests DISCOVERY_MODE PRE_TEST
 
 add_executable(aim_platform_tests
     platform/display_timing_test.cpp
+    platform/http_test.cpp
+    platform/key_store_test.cpp
     platform/raw_mouse_test.cpp
     platform/sdl_version_test.cpp
     platform/single_instance_test.cpp

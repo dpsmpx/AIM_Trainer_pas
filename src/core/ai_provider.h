@@ -8,6 +8,7 @@
 // модели требуют вернуть свои блоки без правки). Форматы сверены по
 // документации поставщиков — docs/ARCHITECTURE.md, §2.
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -46,6 +47,13 @@ std::string model_of(const ProviderSettings& s);
 /// Адрес годится: https://…, а http:// — только на этот компьютер
 /// (localhost, 127.0.0.1, [::1]): незашифрованным запрос не уходит в сеть.
 bool url_allowed(std::string_view url);
+
+/// Ключ API — не длиннее, байт (столько берёт диспетчер учётных данных
+/// Windows).
+inline constexpr std::size_t kMaxApiKeyBytes = 512;
+/// Ключ годится в заголовок: видимые знаки ASCII без пробелов, не длиннее
+/// kMaxApiKeyBytes — перевод строки не допишет в запрос своих заголовков.
+bool api_key_valid(std::string_view key);
 
 /// HTTP-запрос к поставщику без ключа: ключ — заголовком key_header со
 /// словом key_prefix перед ним (у своего адреса пустой ключ — без

@@ -78,6 +78,14 @@ TEST(AiProvider, UrlAllowed) {
         EXPECT_FALSE(url_allowed(bad)) << bad;
 }
 
+TEST(AiProvider, ApiKeyValid) {
+    EXPECT_TRUE(api_key_valid("sk-ant-api03-AbC_123"));
+    EXPECT_TRUE(api_key_valid(std::string(kMaxApiKeyBytes, 'k')));
+    EXPECT_FALSE(api_key_valid(std::string(kMaxApiKeyBytes + 1, 'k')));
+    for (const char* bad : {"", "sk ant", "sk\r\nX-Evil: 1", "ключ", "sk\t1", "sk\x7f"})
+        EXPECT_FALSE(api_key_valid(bad)) << bad;
+}
+
 // ---- Anthropic ----
 
 TEST(AiProvider, AnthropicRequest) {

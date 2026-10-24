@@ -442,6 +442,11 @@ bool url_allowed(std::string_view url) {
     return host == "localhost" || host == "127.0.0.1";
 }
 
+bool api_key_valid(std::string_view key) {
+    return !key.empty() && key.size() <= kMaxApiKeyBytes &&
+           std::ranges::all_of(key, [](char c) { return c > ' ' && c < '\x7f'; });
+}
+
 HttpRequest build_request(const ProviderSettings& s, std::string_view instructions,
                           const std::vector<OperationSpec>& operations,
                           const std::vector<Json>& history) {

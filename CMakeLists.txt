@@ -145,17 +145,28 @@ aim_own_code(aim_core)
 
 # SDL3 и системные вызовы (D-25); свой поток сырого ввода (D-24) и статистика
 # кадров (D-75) — только Windows.
+# Сеть и ключи нейросети (D-98): на Windows — WinHTTP и диспетчер учётных
+# данных, на Linux — системные libcurl и libsecret через dlopen (в сборке их
+# нет).
 if(WIN32)
     add_library(aim_platform STATIC src/platform/raw_mouse_win.cpp
-                src/platform/display_timing_win.cpp)
+                src/platform/display_timing_win.cpp src/platform/http_win.cpp
+                src/platform/key_store_win.cpp)
 else()
     add_library(aim_platform STATIC src/platform/raw_mouse_none.cpp
-                src/platform/display_timing_none.cpp)
+                src/platform/display_timing_none.cpp src/platform/http_curl.cpp
+                src/platform/key_store_secret.cpp)
 endif()
 target_sources(aim_platform PRIVATE
-    src/platform/folders.cpp src/platform/single_instance.cpp src/platform/sound.cpp
-    src/platform/storage.cpp)
+    src/platform/folders.cpp src/platform/http.cpp src/platform/key_store.cpp
+    src/platform/single_instance.cpp src/platform/sound.cpp src/platform/storage.cpp)
 target_link_libraries(aim_platform PUBLIC aim_core SDL3::SDL3)
+if(WIN32)
+    target_link_libraries(aim_platform PRIVATE winhttp advapi32)
+else()
+    find_package(Threads REQUIRED)
+    target_link_libraries(aim_platform PUBLIC Threads::Threads PRIVATE ${CMAKE_DL_LIBS})
+endif()
 aim_own_code(aim_platform)
 
 # Экраны, холст, текст и файлы игрока — библиотека: её берут программа и
