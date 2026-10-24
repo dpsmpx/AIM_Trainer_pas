@@ -533,6 +533,15 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         tour.click(center(core::constructor_minus(2)));
         ASSERT_EQ(tour.menu().editor_stages()[1].attempts, 2);
         tour.shot("editor_transition");
+        // «Усложнять» (D-100): опция щелчком по строке, края и ступени.
+        const core::Rect adapt = core::constructor_row(static_cast<int>(core::StageRow::Adapt));
+        tour.click(center(adapt));
+        ASSERT_TRUE(tour.menu().editor_stages()[1].adapt.active());
+        tour.shot("editor_transition_adapt");
+        tour.click(center(adapt));
+        tour.click(center(adapt));
+        tour.click(center(adapt));
+        tour.click(center(adapt));
         // Нейросеть (D-98): вид запроса, без ключа — подсказка, запрос и
         // ответ модели — ответами по образцу Anthropic вместо сети: план,
         // «Применить», «Вернуть прежний», настройки.

@@ -53,10 +53,10 @@ TEST(ScenarioOps, OperationsAreObjectSchemas) {
         const OperationResult r = apply_operation(d, op.name, Json::object());
         EXPECT_EQ(error_of(r).find("unknown operation"), std::string::npos) << op.name;
     }
-    EXPECT_EQ(names,
-              (std::set<std::string_view>{"get_scenario", "set_name", "add_stage", "remove_stage",
-                                          "move_stage", "add_variant", "remove_variant",
-                                          "set_options", "set_condition", "mark_confidence"}));
+    EXPECT_EQ(names, (std::set<std::string_view>{"get_scenario", "set_name", "add_stage",
+                                                 "remove_stage", "move_stage", "add_variant",
+                                                 "remove_variant", "set_options", "set_condition",
+                                                 "set_adaptation", "mark_confidence"}));
 }
 
 TEST(ScenarioOps, OptionsSchemaListsEveryOption) {
@@ -381,6 +381,54 @@ TEST(ScenarioOps, EditCollectsPlan) {
     EXPECT_TRUE(back.apply("move_stage", args(R"({"stage":1,"to":2})")).ok);
     EXPECT_FALSE(back.changed());
     EXPECT_EQ(back.plan().size(), 2U);
+}
+
+TEST(ScenarioOps, SetAdaptation) {
+    // «Усложнять» (D-100): опция, края словами или числами, ступени; этапу
+    // без условия — условие по умолчанию.
+    ScenarioDraft d = two_stages();
+    OperationResult r = apply_operation(
+        d, "set_adaptation",
+        args(R"({"stage":1,"option":"lifetime_ms","easy":"1200","hard":400,"steps":5})"));
+    ASSERT_TRUE(r.ok) << error_of(r);
+    EXPECT_EQ(d.stages[0].adapt,
+              (Adaptation{.option = AdaptOption::Lifetime, .easy = 1200, .hard = 400, .steps = 5}));
+    EXPECT_EQ(d.stages[0].pass_accuracy, kAdaptAccuracy);
+    EXPECT_NE(r.reply.find("note"), nullptr);
+    EXPECT_TRUE(r.plan.starts_with("Этап 1: Усложнять — ")) << r.plan;
+    EXPECT_TRUE(r.plan.ends_with(", ступеней 5")) << r.plan;
+    // Правило видно модели в сценарии.
+    const Json* adaptation = r.reply.find("stage")->find("adaptation");
+    ASSERT_NE(adaptation, nullptr);
+    EXPECT_EQ(adaptation->string_at("easy"), "1200");
+    // Без краёв — от значения варианта к трудному краю.
+    r = apply_operation(d, "set_adaptation", args(R"({"stage":1,"option":"size"})"));
+    ASSERT_TRUE(r.ok) << error_of(r);
+    EXPECT_EQ(d.stages[0].adapt.hard, kMinTargetSize);
+    // Снять.
+    r = apply_operation(d, "set_adaptation", args(R"({"stage":1,"option":"none"})"));
+    ASSERT_TRUE(r.ok) << error_of(r);
+    EXPECT_FALSE(d.stages[0].adapt.active());
+    EXPECT_EQ(r.plan, "Этап 1: Усложнять — нет");
+}
+
+TEST(ScenarioOps, SetAdaptationRejects) {
+    ScenarioDraft d = two_stages();
+    const ScenarioDraft before = d;
+    const auto error = [&d](std::string_view text) {
+        return error_of(apply_operation(d, "set_adaptation", args(text)));
+    };
+    EXPECT_FALSE(error(R"({"stage":1,"option":"stimulus"})").empty());
+    // Цели на поле нет у смены цвета (второй этап).
+    EXPECT_EQ(error(R"({"stage":2,"option":"size"})"),
+              "size does not apply to the variants of this stage");
+    EXPECT_EQ(error(R"({"stage":1,"option":"range","easy":"any"})"),
+              "range does not apply to the variants of this stage");
+    EXPECT_EQ(error(R"({"stage":1,"option":"size","easy":"big"})"),
+              "easy and hard must be values of the option");
+    EXPECT_EQ(error(R"({"stage":1,"option":"size","easy":30,"hard":30})"),
+              "easy and hard must differ");
+    EXPECT_EQ(d, before);
 }
 
 TEST(ScenarioOps, MarkConfidenceIsPlanLineOnly) {

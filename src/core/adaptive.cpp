@@ -47,6 +47,11 @@ int snapped(AdaptOption o, double v) {
 
 }  // namespace
 
+bool adapt_applies(AdaptOption o, const MeasureOptions& m) {
+    return option_applies(m, adapt_row(o)) &&
+           (o != AdaptOption::Lives || m.ending == Ending::Lives);
+}
+
 std::string_view adapt_key(AdaptOption o) {
     switch (o) {
         case AdaptOption::Size: return "size";
@@ -106,6 +111,28 @@ Adaptation default_adaptation(AdaptOption o, const MeasureOptions& options) {
     // Опция уже на трудном краю — лёгкая ступень на другом.
     if (easy == hard) easy = hard == l.min ? l.max : l.min;
     return {.option = o, .easy = easy, .hard = hard, .steps = kDefaultAdaptSteps};
+}
+
+void step_adapt_end(Adaptation& a, bool hard, int delta) {
+    if (!a.option || delta == 0) return;
+    const AdaptLimits l = adapt_limits(*a.option);
+    int& end = hard ? a.hard : a.easy;
+    const int other = hard ? a.easy : a.hard;
+    int next = std::clamp(end + delta * l.step, l.min, l.max);
+    if (next == other) {
+        const int beyond = next + (delta > 0 ? l.step : -l.step);
+        if (beyond < l.min || beyond > l.max) return;
+        next = beyond;
+    }
+    end = next;
+    step_adapt_steps(a, 0);
+}
+
+void step_adapt_steps(Adaptation& a, int delta) {
+    if (!a.option) return;
+    const int distinct = std::abs(a.hard - a.easy) / adapt_limits(*a.option).step + 1;
+    const int top = std::max(std::min(kMaxAdaptSteps, distinct), kMinAdaptSteps);
+    a.steps = std::clamp(a.steps + delta, kMinAdaptSteps, top);
 }
 
 int adapt_value(const Adaptation& a, int step) {

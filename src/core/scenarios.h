@@ -86,17 +86,26 @@ enum class StageRow : std::uint8_t {
     Accuracy,
     Reaction,
     Attempts,
+    Adapt,      ///< «Усложнять» (D-100): опция — щелчком по строке
+    AdaptEasy,  ///< значение лёгкой ступени
+    AdaptHard,  ///< трудной
+    AdaptSteps,  ///< ступеней
     Move,
     DeleteStage,
     DeleteVariant
 };
-inline constexpr int kStageRows = 6;
+inline constexpr int kStageRows = 10;
 /// Шаг строки row этапа stage на delta ступеней: точность 0 (без условия)…
 /// 100 % шагом kPassAccuracyStep; медиана — 0, затем kMinPassReactionMs…
 /// kMaxPassReactionMs шагом kPassReactionStepMs, «+» с 0 —
 /// kDefaultPassReactionMs, «−» с меньшей — 0; попытки
 /// kMinAttempts…kMaxAttempts. Прочие строки не шагают.
 void step_stage(Stage& stage, StageRow row, int delta);
+/// «Усложнять» (D-100) — следующая опция, которую можно усложнять у
+/// варианта shown; после последней — без правила. Новое правило — от
+/// значения варианта к трудному краю; этапу без условия — условие:
+/// точность kAdaptAccuracy, у наведения — медиана kAdaptReactionMs.
+void cycle_adaptation(Stage& stage, const MeasureOptions& shown);
 /// Составной сценарий: больше одного этапа или варианта либо условие —
 /// ход этапов и итог сценария; иначе — простой: замер, как прежде (D-97).
 bool composite(std::span<const Stage> stages);

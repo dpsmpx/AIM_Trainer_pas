@@ -114,10 +114,31 @@ void step_stage(Stage& stage, StageRow row, int delta) {
         case StageRow::Attempts:
             stage.attempts = std::clamp(stage.attempts + delta, kMinAttempts, kMaxAttempts);
             return;
+        case StageRow::AdaptEasy: step_adapt_end(stage.adapt, false, delta); return;
+        case StageRow::AdaptHard: step_adapt_end(stage.adapt, true, delta); return;
+        case StageRow::AdaptSteps: step_adapt_steps(stage.adapt, delta); return;
+        case StageRow::Adapt:
         case StageRow::Move:
         case StageRow::DeleteStage:
         case StageRow::DeleteVariant: return;
     }
+}
+
+void cycle_adaptation(Stage& stage, const MeasureOptions& shown) {
+    const int from = stage.adapt.option ? static_cast<int>(*stage.adapt.option) + 1 : 0;
+    for (int i = from; i < kAdaptOptions; ++i) {
+        const auto o = static_cast<AdaptOption>(i);
+        if (!adapt_applies(o, shown)) continue;
+        stage.adapt = default_adaptation(o, shown);
+        if (!has_condition(stage)) {
+            if (std::ranges::any_of(stage.variants, accuracy_applies))
+                stage.pass_accuracy = kAdaptAccuracy;
+            else
+                stage.pass_reaction_ms = kAdaptReactionMs;
+        }
+        return;
+    }
+    stage.adapt = {};
 }
 
 bool composite(std::span<const Stage> stages) {

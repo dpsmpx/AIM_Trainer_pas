@@ -99,6 +99,39 @@ TEST(Adaptive, RuleIntoBounds) {
     EXPECT_EQ(stage.adapt.easy, 42);
 }
 
+TEST(Adaptive, StepEndsAndSteps) {
+    Adaptation a{.option = AdaptOption::Targets, .easy = 1, .hard = 3, .steps = 3};
+    // Край не встаёт на другой — шагает дальше.
+    step_adapt_end(a, false, 2);
+    EXPECT_EQ(a.easy, 4);
+    step_adapt_end(a, true, 10);
+    EXPECT_EQ(a.hard, kMaxTargets);
+    // Ступеней — не больше значений между краями (4 и 5 — два).
+    EXPECT_EQ(a.steps, 2);
+    step_adapt_steps(a, 5);
+    EXPECT_EQ(a.steps, 2);
+    step_adapt_end(a, false, -3);
+    EXPECT_EQ(a.easy, 1);
+    step_adapt_steps(a, 5);
+    EXPECT_EQ(a.steps, 5);
+    // Край на границе и другой рядом — некуда.
+    Adaptation r{.option = AdaptOption::Range, .easy = 2, .hard = 3, .steps = 2};
+    step_adapt_end(r, false, 1);
+    EXPECT_EQ(r.easy, 2);
+}
+
+TEST(Adaptive, AppliesByVariant) {
+    MeasureOptions m;
+    EXPECT_TRUE(adapt_applies(AdaptOption::Size, m));
+    EXPECT_FALSE(adapt_applies(AdaptOption::Range, m)) << "дальность — только у площадки";
+    m.ending = Ending::Time;
+    EXPECT_FALSE(adapt_applies(AdaptOption::Lives, m)) << "жизни — только по жизням";
+    m.stimulus = Stimulus::Peek;
+    m.arena = Arena::Yard;
+    EXPECT_TRUE(adapt_applies(AdaptOption::Range, m));
+    EXPECT_TRUE(adapt_applies(AdaptOption::Dash, m));
+}
+
 TEST(Adaptive, WordsAndRuleKey) {
     EXPECT_EQ(adapt_word(AdaptOption::Range, static_cast<int>(Range::Far)), "far");
     EXPECT_EQ(adapt_word(AdaptOption::Lifetime, 600), "600");

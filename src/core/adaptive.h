@@ -31,6 +31,9 @@ inline constexpr int kAdaptReactionMs = 400;
 enum class AdaptOption : std::uint8_t { Size, Lifetime, Targets, Lives, Range, Dash };
 inline constexpr int kAdaptOptions = 6;
 
+/// Опцию можно усложнять у варианта m: её строка относится к замеру, а
+/// жизни — только у окончания по жизням.
+bool adapt_applies(AdaptOption o, const MeasureOptions& m);
 /// Ключ опции — тот же, что в файле сценария («size», «lifetime_ms»…).
 std::string_view adapt_key(AdaptOption o);
 std::optional<AdaptOption> parse_adapt_key(std::string_view key);
@@ -60,6 +63,11 @@ struct Adaptation {
 /// Правило на опцию o: края — значение опции в options (лёгкое) и самое
 /// трудное по направлению, где опция становится трудней.
 Adaptation default_adaptation(AdaptOption o, const MeasureOptions& options);
+/// Край правила на delta шагов опции: в её границах и не равен другому
+/// краю (тогда — шагом дальше, если есть куда). hard — трудный край.
+void step_adapt_end(Adaptation& a, bool hard, int delta);
+/// Ступеней на delta: 2…10, но не больше значений между краями.
+void step_adapt_steps(Adaptation& a, int delta);
 /// Значение опции на ступени step (1…steps; вне — к краю).
 int adapt_value(const Adaptation& a, int step);
 /// Опции варианта на ступени: значение — в опцию правила.

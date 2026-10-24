@@ -319,8 +319,14 @@ void Menu::click_transition(Vec2 p) {
             case StageRow::Accuracy:
             case StageRow::Reaction:
             case StageRow::Attempts:
+            case StageRow::AdaptEasy:
+            case StageRow::AdaptHard:
+            case StageRow::AdaptSteps:
                 if (step != 0) step_stage(stage, row, step);
                 return;
+            // «Усложнять» (D-100): щелчок — следующая опция выбранного
+            // варианта, после последней — без правила.
+            case StageRow::Adapt: cycle_adaptation(stage, draft_); return;
             case StageRow::Move: {
                 // «◀»/«▶» — этап на место раньше или позже.
                 const int to = draft_stage_ + step;
