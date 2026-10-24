@@ -53,9 +53,10 @@ TEST(ScenarioOps, OperationsAreObjectSchemas) {
         const OperationResult r = apply_operation(d, op.name, Json::object());
         EXPECT_EQ(error_of(r).find("unknown operation"), std::string::npos) << op.name;
     }
-    EXPECT_EQ(names, (std::set<std::string_view>{
-                         "get_scenario", "set_name", "add_stage", "remove_stage", "move_stage",
-                         "add_variant", "remove_variant", "set_options", "set_condition"}));
+    EXPECT_EQ(names,
+              (std::set<std::string_view>{"get_scenario", "set_name", "add_stage", "remove_stage",
+                                          "move_stage", "add_variant", "remove_variant",
+                                          "set_options", "set_condition", "mark_confidence"}));
 }
 
 TEST(ScenarioOps, OptionsSchemaListsEveryOption) {
@@ -380,6 +381,64 @@ TEST(ScenarioOps, EditCollectsPlan) {
     EXPECT_TRUE(back.apply("move_stage", args(R"({"stage":1,"to":2})")).ok);
     EXPECT_FALSE(back.changed());
     EXPECT_EQ(back.plan().size(), 2U);
+}
+
+TEST(ScenarioOps, MarkConfidenceIsPlanLineOnly) {
+    ScenarioDraft d = two_stages();
+    d.stages[0].variants.push_back(MeasureOptions{});
+    const ScenarioDraft before = d;
+    const OperationResult r =
+        apply_operation(d, "mark_confidence",
+                        args(R"({"stage":1,"variant":2,"option":"size","confidence":"estimated",)"
+                             R"("note":"  враг занимает\nпол-экрана  "})"));
+    ASSERT_TRUE(r.ok) << error_of(r);
+    EXPECT_EQ(d, before);
+    EXPECT_EQ(r.reply.string_at("option"), "size");
+    EXPECT_EQ(r.reply.find("value")->as_int(), MeasureOptions{}.target_size);
+    // Значение — как в плане set_options, пометка — словом игрока, пояснение
+    // — без перевода строки и пробелов по краям.
+    EXPECT_TRUE(r.plan.starts_with("Этап 1 · вариант 2: Размер цели — ")) << r.plan;
+    EXPECT_TRUE(r.plan.ends_with(" · оценено: враг занимаетпол-экрана")) << r.plan;
+    // Без варианта — первый; без пояснения — без двоеточия.
+    const OperationResult first = apply_operation(
+        d, "mark_confidence", args(R"({"stage":2,"option":"stimulus","confidence":"confirmed"})"));
+    ASSERT_TRUE(first.ok) << error_of(first);
+    EXPECT_TRUE(first.plan.starts_with("Этап 2: ")) << first.plan;
+    EXPECT_TRUE(first.plan.ends_with(" · подтверждено")) << first.plan;
+}
+
+TEST(ScenarioOps, MarkConfidenceRejects) {
+    ScenarioDraft d = two_stages();
+    const auto error = [&d](std::string_view text) {
+        return error_of(apply_operation(d, "mark_confidence", args(text)));
+    };
+    EXPECT_EQ(error(R"({"stage":1,"option":"speed","confidence":"unknown"})"),
+              "option must be an option key");
+    // У цели на поле нет дальности двора.
+    EXPECT_EQ(error(R"({"stage":1,"option":"range","confidence":"unknown"})"),
+              "range does not apply to this measurement");
+    EXPECT_EQ(error(R"({"stage":1,"option":"size","confidence":"sure"})"),
+              "confidence must be confirmed, estimated or unknown");
+    EXPECT_FALSE(error(R"({"stage":3,"option":"size","confidence":"unknown"})").empty());
+    EXPECT_FALSE(
+        error(R"({"stage":1,"variant":2,"option":"size","confidence":"unknown"})").empty());
+    // Пояснение — не длиннее kMaxConfidenceNote знаков.
+    Json long_note = args(R"({"stage":1,"option":"size","confidence":"unknown"})");
+    std::string text;
+    for (int i = 0; i < kMaxConfidenceNote + 40; ++i)
+        text += "ж";
+    long_note.set("note", Json::string(text));
+    const OperationResult r = apply_operation(d, "mark_confidence", long_note);
+    ASSERT_TRUE(r.ok) << error_of(r);
+    EXPECT_TRUE(
+        r.plan.ends_with(": " + text.substr(0, 2 * static_cast<std::size_t>(kMaxConfidenceNote))))
+        << r.plan;
+    EXPECT_EQ(utf8_length(r.plan.substr(r.plan.rfind(": ") + 2)), kMaxConfidenceNote);
+}
+
+TEST(ScenarioOps, VideoRulesAskForMarks) {
+    EXPECT_NE(video_instructions().find("mark_confidence"), std::string::npos);
+    EXPECT_NE(video_instructions().find("peek"), std::string::npos);
 }
 
 TEST(ScenarioOps, PlanInEnglish) {

@@ -496,6 +496,48 @@ Outcome op_set_options(ScenarioDraft& d, const Json& args) {
     return done(std::move(reply), changes.empty() ? "" : prefix + changes);
 }
 
+// Пометка уверенности (D-99): слово модели — слово игроку.
+constexpr std::array<std::pair<std::string_view, std::string_view>, 3> kConfidence{{
+    {"confirmed", "подтверждено"},
+    {"estimated", "оценено"},
+    {"unknown", "неизвестно"},
+}};
+
+// Опция из кадров записи — с пометкой, насколько она подтверждена: строка
+// плана, сценарий не меняется.
+Outcome op_mark_confidence(const ScenarioDraft& d, const Json& args) {
+    std::string error;
+    const std::optional<int> n = number_arg(args, "stage", stage_count(d), error);
+    if (!n) return fail(error);
+    const Stage& stage = d.stages.at(static_cast<std::size_t>(*n - 1));
+    std::string prefix = trf("Этап {}: ", *n);
+    const MeasureOptions* shown = &stage.variants.front();
+    if (args.find("variant") != nullptr) {
+        const std::optional<int> v =
+            number_arg(args, "variant", static_cast<int>(stage.variants.size()), error);
+        if (!v) return fail(error);
+        shown = &stage.variants.at(static_cast<std::size_t>(*v - 1));
+        prefix = trf("Этап {} · вариант {}: ", *n, *v);
+    }
+    const std::optional<std::string> key = args.string_at("option");
+    const OptionSpec* spec = key ? find_option(*key) : nullptr;
+    if (spec == nullptr) return fail("option must be an option key");
+    if (!spec_applies(*shown, *spec))
+        return fail(std::format("{} does not apply to this measurement", spec->key));
+    const std::optional<std::string> level = args.string_at("confidence");
+    const auto it = std::ranges::find(kConfidence, level.value_or(""),
+                                      &std::pair<std::string_view, std::string_view>::first);
+    if (it == kConfidence.end()) return fail("confidence must be confirmed, estimated or unknown");
+    const std::string note = clean_text(args.string_at("note").value_or(""), kMaxConfidenceNote);
+    Json reply = ok_reply();
+    reply.set("option", Json::string(std::string(spec->key)));
+    reply.set("value", option_value_json(*shown, *spec));
+    std::string plan = prefix + std::format("{} — {} · {}", option_label(*shown, spec->row),
+                                            option_value(*shown, spec->row), tr(it->second));
+    if (!note.empty()) plan += ": " + note;
+    return done(std::move(reply), std::move(plan));
+}
+
 Outcome op_set_condition(ScenarioDraft& d, const Json& args) {
     std::string error;
     const std::optional<int> n = number_arg(args, "stage", stage_count(d), error);
@@ -704,6 +746,36 @@ std::vector<OperationSpec> scenario_operations() {
                         prop("attempts", integer_schema("tries before the scenario ends",
                                                         kMinAttempts, kMaxAttempts))),
                {"stage"}));
+    Json level = Json::object();
+    level.set("type", Json::string("string"));
+    level.set("description",
+              Json::string("confirmed - the frames show it; estimated - inferred from the "
+                           "frames; unknown - the frames do not show it, the value is a default"));
+    Json& levels = level.set("enum", Json::array());
+    for (const auto& [word, label] : kConfidence)
+        levels.push(Json::string(std::string(word)));
+    Json key = Json::object();
+    key.set("type", Json::string("string"));
+    key.set("description", Json::string("option key, as in set_options"));
+    Json& keys = key.set("enum", Json::array());
+    for (const OptionSpec& spec : kOptionSpecs)
+        keys.push(Json::string(std::string(spec.key)));
+    Json note = Json::object();
+    note.set("type", Json::string("string"));
+    note.set("description",
+             Json::string(std::format("why, briefly, in the language of the request; up to {} "
+                                      "characters",
+                                      kMaxConfidenceNote)));
+    add("mark_confidence",
+        "Mark how well the frames of a recording support the current value of an option of one "
+        "variant (or of the first variant when variant is omitted). Changes nothing; the player "
+        "sees the mark next to the value in the plan. Call it after setting the option.",
+        params(props_of(
+                   stage_prop("stage"),
+                   prop("variant", integer_schema("variant; omit for the first", 1, kMaxVariants)),
+                   prop("option", std::move(key)), prop("confidence", std::move(level)),
+                   prop("note", std::move(note))),
+               {"stage", "option", "confidence"}));
     return out;
 }
 
@@ -741,6 +813,25 @@ std::string scenario_instructions() {
     return out;
 }
 
+std::string video_instructions() {
+    return "\n\nThe player attached frames of a short clip of a real game, evenly spaced over "
+           "the clip; each frame is labeled with its time from the clip start. Build or adjust "
+           "the scenario so that it trains the reaction the clip shows. The first supported "
+           "category is an enemy peeking from cover: use stimulus peek; arena by the cover "
+           "(doorway - one opening, doors - two, yard - boxes in the open); range by the "
+           "enemy's apparent distance; dash by how the enemy comes out (none - steps out, walk, "
+           "run or knife - crosses the opening); moving if the enemy keeps moving while "
+           "visible; lifetime_ms by how long the enemy stays visible; targets by enemies "
+           "visible at once; prefire if the exit point is predictable; cue if steps or a "
+           "shadow give the peek away. Times come from the frame labels and are accurate only "
+           "to the step between frames. Use only what the frames show: an option the frames do "
+           "not support stays as it is. Mark every option you set from the clip with "
+           "mark_confidence: confirmed, estimated or unknown, with a short reason. "
+           "If the clip is not a peek from cover, say what it shows and change nothing. End "
+           "the reply with what is missing in the frames to set the options more precisely "
+           "(for example the moment the enemy appears, or a frame closer to it).";
+}
+
 OperationResult apply_operation(ScenarioDraft& draft, std::string_view name, const Json& args) {
     OperationResult result;
     if (args.kind() != Json::Kind::Object && !args.is_null()) {
@@ -767,6 +858,8 @@ OperationResult apply_operation(ScenarioDraft& draft, std::string_view name, con
         outcome = op_set_options(next, args);
     else if (name == "set_condition")
         outcome = op_set_condition(next, args);
+    else if (name == "mark_confidence")
+        outcome = op_mark_confidence(draft, args);
     else
         outcome = fail(std::format("unknown operation {}", name));
     if (!outcome.done) {

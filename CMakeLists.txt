@@ -139,6 +139,7 @@ add_library(aim_core STATIC
     src/core/theme.cpp
     src/core/theme_editor.cpp
     src/core/tone.cpp
+    src/core/video.cpp
     src/core/window_state.cpp
     src/core/wrap.cpp)
 target_include_directories(aim_core PUBLIC src)
@@ -148,7 +149,7 @@ aim_own_code(aim_core)
 # кадров (D-75) — только Windows.
 # Сеть и ключи нейросети (D-98): на Windows — WinHTTP и диспетчер учётных
 # данных, на Linux — системные libcurl и libsecret через dlopen (в сборке их
-# нет).
+# нет). Кадры записи игры (D-99) — ffmpeg игрока процессом SDL.
 if(WIN32)
     add_library(aim_platform STATIC src/platform/raw_mouse_win.cpp
                 src/platform/display_timing_win.cpp src/platform/http_win.cpp
@@ -160,7 +161,8 @@ else()
 endif()
 target_sources(aim_platform PRIVATE
     src/platform/folders.cpp src/platform/http.cpp src/platform/key_store.cpp
-    src/platform/single_instance.cpp src/platform/sound.cpp src/platform/storage.cpp)
+    src/platform/single_instance.cpp src/platform/sound.cpp src/platform/storage.cpp
+    src/platform/video_frames.cpp)
 target_link_libraries(aim_platform PUBLIC aim_core SDL3::SDL3)
 if(WIN32)
     target_link_libraries(aim_platform PRIVATE winhttp advapi32)
@@ -185,6 +187,7 @@ add_library(aim_app STATIC
     src/app/screens.cpp
     src/app/text.cpp
     src/app/toast.cpp
+    src/app/video_session.cpp
     src/app/view.cpp)
 target_link_libraries(aim_app PUBLIC aim_platform SDL3_ttf::SDL3_ttf)
 target_include_directories(aim_app PUBLIC "${CMAKE_BINARY_DIR}/generated")

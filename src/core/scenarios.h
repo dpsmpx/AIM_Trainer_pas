@@ -166,6 +166,9 @@ std::string run_title(const std::vector<Scenario>& list, const MeasureOptions& o
 /// Имя из ввода: без управляющих знаков, без пробелов по краям, не длиннее
 /// kMaxScenarioName знаков UTF-8.
 std::string clean_name(std::string_view name);
+/// Текст без управляющих знаков и пробелов по краям, не длиннее max_chars
+/// знаков UTF-8.
+std::string clean_text(std::string_view text, int max_chars);
 /// Имя, которого в списке нет: base, затем «base 2», «base 3»… Сценарий
 /// skip не в счёт: его же имя — не повтор.
 std::string unique_name(const std::vector<Scenario>& list, std::string_view base, int skip = -1);

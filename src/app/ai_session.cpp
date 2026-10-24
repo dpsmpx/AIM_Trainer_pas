@@ -39,8 +39,39 @@ void AiSession::start(core::Agent agent, bool check, std::string model) {
 }
 
 void AiSession::send(const core::AiSend& s, const core::LocalTime& now) {
+    if (s.video) {
+        // Кадры — сперва: обращения к модели считаются, когда она спрошена.
+        cancel();
+        pending_ = s;
+        video_.frames(*s.video);
+        return;
+    }
     const int left = core::requests_left(usage(now), s.requests_per_day);
     start(core::Agent(s.settings, s.draft, s.request, left), false, core::model_of(s.settings));
+}
+
+void AiSession::frames_ready(core::AiPanel& panel, const core::LocalTime& now) {
+    std::optional<platform::VideoResult> frames = video_.take_frames();
+    if (!frames) return;
+    const core::AiSend s = std::exchange(pending_, std::nullopt).value_or(core::AiSend{});
+    if (!s.video) return;
+    if (!frames->ok) {
+        panel.finished({.ok = false,
+                        .reply = {},
+                        .plan = {},
+                        .notes = {},
+                        .error = std::move(frames->error),
+                        .result = s.draft,
+                        .changed = false});
+        return;
+    }
+    // Наружу — кадры, игра и длина отрезка: файла и его пути нет (D-99).
+    const core::VideoBrief brief{.game = s.video->game,
+                                 .length_s = s.video->clip.length_s,
+                                 .frames = std::move(frames->frames)};
+    const int left = core::requests_left(usage(now), s.requests_per_day);
+    start(core::Agent(s.settings, s.draft, s.request, left, &brief), false,
+          core::model_of(s.settings));
 }
 
 void AiSession::check(const core::AiCheck& c, const core::LocalTime& now) {
@@ -49,7 +80,10 @@ void AiSession::check(const core::AiCheck& c, const core::LocalTime& now) {
 }
 
 void AiSession::cancel() {
-    // HttpCall прерывает запрос сам (platform/http.h).
+    // HttpCall прерывает запрос сам (platform/http.h), ffmpeg убивает
+    // VideoTask.
+    if (pending_) video_.cancel_frames();
+    pending_.reset();
     call_.reset();
     run_.reset();
 }
@@ -86,6 +120,7 @@ void AiSession::take(Run& run, const platform::HttpResponse& r, core::AiPanel& p
 
 void AiSession::update(core::AiPanel& panel, const core::LocalTime& now,
                        std::vector<std::string>& messages) {
+    if (pending_) frames_ready(panel, now);
     if (!run_) return;
     Run& run = *run_;
     core::Agent& agent = run.agent;

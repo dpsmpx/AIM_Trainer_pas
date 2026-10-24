@@ -23,8 +23,20 @@ namespace aim::core {
 /// правит по одной опции, не съест «Запросов в день».
 inline constexpr int kMaxModelCalls = 8;
 
-/// Первое сообщение модели: запрос игрока и сценарий в JSON.
-std::string first_message(std::string_view request, const ScenarioDraft& scenario);
+/// Запись игры для модели (D-99): игра, отрезок и его кадры. Имени и пути
+/// файла, начала отрезка в записи и звука здесь нет — они не уходят.
+struct VideoBrief {
+    std::string game;
+    double length_s = 0.0;            ///< длина отрезка, с
+    std::vector<std::string> frames;  ///< JPEG поровну по отрезку
+};
+/// Кадры с подписями «Frame 2 of 10, t = 0.50 s» — время от начала отрезка.
+std::vector<ImagePart> video_images(const VideoBrief& video);
+
+/// Первое сообщение модели: запрос игрока, игра и отрезок записи, если
+/// есть, и сценарий в JSON.
+std::string first_message(std::string_view request, const ScenarioDraft& scenario,
+                          const VideoBrief* video = nullptr);
 
 class Agent {
 public:
@@ -37,8 +49,10 @@ public:
     /// Разговор о сценарии scenario по запросу игрока request; calls_left —
     /// сколько обращений ещё можно сегодня («Запросов в день»). Нельзя ни
     /// одного — сразу Failed.
+    /// Кадры записи video — в первом сообщении, правила — с добавкой для
+    /// записи.
     Agent(ProviderSettings settings, ScenarioDraft scenario, std::string_view request,
-          int calls_left);
+          int calls_left, const VideoBrief* video = nullptr);
 
     [[nodiscard]] State state() const { return state_; }
     [[nodiscard]] const ProviderSettings& settings() const { return settings_; }
@@ -88,6 +102,8 @@ inline constexpr int kAiRequestsStep = 5;
 /// Модель — не длиннее, знаков; адрес своего — не длиннее.
 inline constexpr int kMaxModelChars = 100;
 inline constexpr int kMaxUrlChars = 300;
+/// Путь к ffmpeg (D-99) — не длиннее, знаков UTF-8.
+inline constexpr int kMaxFfmpegPathChars = 260;
 
 /// Расход за день и всего: обращения к модели и токены по ответам
 /// поставщика (цен программа не знает).
@@ -108,9 +124,15 @@ struct AiSettings {
     std::string url;                                 ///< адрес своего (Provider::Custom)
     int requests_per_day = kDefaultAiRequestsPerDay;
     AiUsage usage;
+    std::string ffmpeg;  ///< путь к ffmpeg игрока (D-99); пусто — ffmpeg из PATH
 
     friend bool operator==(const AiSettings&, const AiSettings&) = default;
 };
+/// Чем запускать ffmpeg: путь из настроек или имя в PATH.
+std::string ffmpeg_command(const AiSettings& s);
+/// Путь к ffmpeg годится: не пуст, без управляющих знаков, не длиннее
+/// kMaxFfmpegPathChars.
+bool ffmpeg_path_valid(std::string_view path);
 /// Поставщик и модель запроса из настроек.
 ProviderSettings provider_settings(const AiSettings& s);
 /// «Запросов в день» на delta шагов в границах.

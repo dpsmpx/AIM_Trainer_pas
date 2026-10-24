@@ -409,6 +409,8 @@ std::string write_app_state(const AppState& state, std::string_view newline) {
                            newline, ai.usage.requests, newline);
         out += std::format("AiTokensDay={}{}AiTokensTotal={}{}", ai.usage.tokens_day, newline,
                            ai.usage.tokens_total, newline);
+        // Путь к ffmpeg (D-99) — путь программы, не данные игрока.
+        if (!ai.ffmpeg.empty()) out += std::format("AiFfmpeg={}{}", ai.ffmpeg, newline);
     }
     return out;
 }
@@ -495,6 +497,8 @@ void read_ai(std::string_view text, AiSettings& ai) {
             ai.usage.tokens_day = count(value);
         } else if (key == "AiTokensTotal") {
             ai.usage.tokens_total = count(value);
+        } else if (key == "AiFfmpeg") {
+            if (ffmpeg_path_valid(value)) ai.ffmpeg = std::string(value);
         }
     }
 }

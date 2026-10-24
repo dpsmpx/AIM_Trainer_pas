@@ -463,6 +463,7 @@ TEST(ProfileFile, AppStateKeepsAi) {
                       .requests = 7,
                       .tokens_day = 12'345,
                       .tokens_total = 9'876'543'210LL};
+    state.ai.ffmpeg = "C:\\Программы\\ffmpeg\\bin\\ffmpeg.exe";
     const std::string text = write_app_state(state, "\r\n");
     EXPECT_NE(text.find("AiProvider=custom\r\n"), std::string::npos) << text;
     EXPECT_NE(text.find("AiModel.custom=qwen3:8b\r\n"), std::string::npos);
@@ -471,12 +472,13 @@ TEST(ProfileFile, AppStateKeepsAi) {
     EXPECT_NE(text.find("AiDay=2026-10-24\r\n"), std::string::npos);
     EXPECT_NE(text.find("AiTokensTotal=9876543210\r\n"), std::string::npos);
     EXPECT_EQ(text.find("Key"), std::string::npos);
+    EXPECT_NE(text.find("AiFfmpeg=C:\\Программы\\ffmpeg\\bin\\ffmpeg.exe\r\n"), std::string::npos);
     EXPECT_EQ(read_app_state(text), state);
     // Вне смысла — по умолчанию.
     const AppState odd = read_app_state(
         "AiProvider=claude\nAiModel.openai=two words\nAiModel.nobody=x\nAiUrl=a b\n"
         "AiRequestsPerDay=0\nAiDay=2026-13-40\nAiRequests=-3\nAiTokensDay=x\n"
-        "AiTokensTotal=-1\n");
+        "AiTokensTotal=-1\nAiFfmpeg=\nAiFfmpeg= ffmpeg\n");
     EXPECT_EQ(odd.ai, AiSettings{});
 }
 

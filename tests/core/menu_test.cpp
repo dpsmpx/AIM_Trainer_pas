@@ -1389,6 +1389,39 @@ TEST(Layout, AiViewFitsEditor) {
     EXPECT_FALSE(overlap(editor_view_tab(0), constructor_presets()));
 }
 
+TEST(Layout, AiVideoViewFitsEditor) {
+    // «По видео…» (D-99): кнопка — в ряду «Отправить» между ней и
+    // настройками; вид записи — над кнопками внизу, части не налезают.
+    const auto overlap = [](const Rect& a, const Rect& b) {
+        return a.x1 <= b.x2 && b.x1 <= a.x2 && a.y1 <= b.y2 && b.y1 <= a.y2;
+    };
+    EXPECT_FALSE(overlap(ai_video_open(), ai_send()));
+    EXPECT_FALSE(overlap(ai_video_open(), ai_settings_open()));
+    EXPECT_FALSE(overlap(ai_ffmpeg_check(), ai_setting_row(AiSettingRow::FfmpegState)));
+    const Rect panel = constructor_panel();
+    const std::vector<Rect> parts{
+        ai_video_file(),        ai_video_pick(),       ai_video_thumb(),
+        ai_video_start_minus(), ai_video_start_plus(), ai_video_length_minus(),
+        ai_video_length_plus(), ai_video_frames(),     ai_video_game(),
+        ai_video_timeline(),    ai_video_state(),      ai_video_note()};
+    for (std::size_t i = 0; i < parts.size(); ++i) {
+        const Rect& r = parts[i];
+        EXPECT_GE(r.x1, panel.x1) << i;
+        EXPECT_LE(r.x2, panel.x2) << i;
+        EXPECT_GE(r.y1, constructor_row(0).y1) << i;
+        EXPECT_LT(r.y2, ai_apply().y1) << i;
+        for (std::size_t j = i + 1; j < parts.size(); ++j)
+            EXPECT_FALSE(overlap(r, parts[j])) << i << " " << j;
+    }
+    // Начало и длина — справа от кадра шкалы, их «−»/«+» — в своих рядах.
+    EXPECT_GT(ai_video_start().x1, ai_video_thumb().x2);
+    EXPECT_TRUE(ai_video_start().contains(center(ai_video_start_minus())));
+    EXPECT_TRUE(ai_video_length().contains(center(ai_video_length_plus())));
+    // Кадр шкалы — 16:9.
+    const Rect thumb = ai_video_thumb();
+    EXPECT_NEAR(static_cast<double>(thumb.x2 - thumb.x1) / (thumb.y2 - thumb.y1), 16.0 / 9.0, 0.02);
+}
+
 TEST(Layout, MiniButtonsAreTheDrawnRectangles) {
     // (10, H−35)–(100, H−10), шаг 100.
     const Rect help = mini_button(MiniButton::Help);
@@ -1718,6 +1751,134 @@ TEST_F(MenuAiTest, CustomNeedsUrlAndModel) {
     press(Key::Enter);
     // Без ключа — можно: свой адрес часто без него.
     EXPECT_TRUE(first<AiSend>(menu_.take_requests()).has_value());
+}
+
+// ---- «По видео…» (D-99) ----
+
+TEST_F(MenuAiTest, VideoViewChecksFfmpegAndPicksFile) {
+    menu_.click(click_at(center(ai_video_open())));
+    ASSERT_TRUE(menu_.ai().video_open());
+    // Без ffmpeg — подсказка сразу: проверка — при первом открытии.
+    const std::vector<MenuRequest> requests = menu_.take_requests();
+    EXPECT_EQ(only<FfmpegCheck>(requests).ffmpeg, "ffmpeg");
+    EXPECT_TRUE(menu_.ai().ffmpeg_checking());
+    menu_.ai().ffmpeg_checked(false, "Нет ffmpeg");
+    EXPECT_EQ(menu_.ai().ffmpeg_text(), "Нет ffmpeg");
+    // Набор — не в запрос: в виде записи поле не выбрано.
+    type("x");
+    EXPECT_EQ(menu_.ai().request(), "");
+    menu_.click(click_at(center(ai_video_pick())));
+    EXPECT_EQ(only<VideoPick>(menu_.take_requests()).start, "");
+    // Диалог ответил — запись читается.
+    menu_.ai().video_chosen("C:\\Записи\\peek.mp4");
+    EXPECT_TRUE(menu_.ai().video().reading);
+    const auto probe = only<VideoProbe>(menu_.take_requests());
+    EXPECT_EQ(probe.path, "C:\\Записи\\peek.mp4");
+    EXPECT_EQ(probe.ffmpeg, "ffmpeg");
+    // Следующий выбор — с папки прежнего файла.
+    menu_.click(click_at(center(ai_video_file())));
+    EXPECT_EQ(only<VideoPick>(menu_.take_requests()).start, "C:\\Записи\\");
+    // Вид закрыт и открыт снова — ffmpeg тот же, не проверяется заново.
+    menu_.click(click_at(center(ai_settings_close())));
+    EXPECT_FALSE(menu_.ai().video_open());
+    menu_.click(click_at(center(ai_video_open())));
+    EXPECT_FALSE(first<FfmpegCheck>(menu_.take_requests()).has_value());
+}
+
+TEST_F(MenuAiTest, ClipFollowsStepsTimelineAndRecording) {
+    menu_.click(click_at(center(ai_video_open())));
+    menu_.ai().video_chosen("/home/p/peek.mkv");
+    menu_.take_requests();
+    // Пока длина не известна — «−»/«+» и «Приложить» не действуют.
+    menu_.click(click_at(center(ai_video_start_plus())));
+    menu_.click(click_at(center(ai_apply())));
+    EXPECT_TRUE(menu_.take_requests().empty());
+    EXPECT_FALSE(menu_.ai().video().attached);
+    // Прочитана: отрезок — в её границах, кадр шкалы — по началу.
+    menu_.ai().video_read(3.0, {});
+    EXPECT_EQ(menu_.ai().video().clip, (Clip{.start_s = 0.0, .length_s = 3.0}));
+    EXPECT_EQ(only<VideoThumb>(menu_.take_requests()).at_s, 0.0);
+    menu_.ai().video_read(0.0, "битый файл");
+    EXPECT_EQ(menu_.ai().video().problem, "битый файл");
+    menu_.ai().video_chosen("/home/p/peek.mkv");
+    menu_.ai().video_read(60.0, {});
+    menu_.take_requests();
+    menu_.click(click_at(center(ai_video_start_plus())));
+    EXPECT_EQ(only<VideoThumb>(menu_.take_requests()).at_s, kClipStepS);
+    menu_.click(click_at(center(ai_video_length_plus())));
+    EXPECT_EQ(menu_.ai().video().clip.length_s, 4.0);
+    for (int i = 0; i < 20; ++i)
+        menu_.click(click_at(center(ai_video_length_plus())));
+    EXPECT_EQ(menu_.ai().video().clip.length_s, kMaxClipS);
+    // Щелчок по шкале у самого конца — отрезок упирается в конец записи.
+    const Rect bar = ai_video_timeline();
+    menu_.click(click_at({.x = bar.x2 - 1.0, .y = (bar.y1 + bar.y2) / 2.0}));
+    EXPECT_EQ(menu_.ai().video().clip.start_s, 60.0 - kMaxClipS);
+    const std::uint64_t id = menu_.ai().video().thumb_id;
+    menu_.ai().video_thumb("BM…", {});
+    EXPECT_EQ(menu_.ai().video().thumb, "BM…");
+    EXPECT_GT(menu_.ai().video().thumb_id, id);
+    // Кадра нет — прежний остаётся, причина — игроку.
+    menu_.ai().video_thumb({}, "Кадр не получен: нет потока");
+    EXPECT_EQ(menu_.ai().video().thumb, "BM…");
+    EXPECT_EQ(menu_.ai().video().problem, "Кадр не получен: нет потока");
+}
+
+TEST_F(MenuAiTest, AttachedVideoGoesWithSend) {
+    menu_.click(click_at(center(ai_video_open())));
+    menu_.ai().video_chosen("/home/p/peek.mkv");
+    menu_.ai().video_read(60.0, {});
+    menu_.click(click_at(center(ai_video_game())));
+    type("CS2\n");
+    press(Key::Backspace);
+    type("2");
+    EXPECT_EQ(menu_.ai().video().game, "CS2");
+    menu_.click(click_at(center(ai_apply())));
+    EXPECT_TRUE(menu_.ai().video().attached);
+    EXPECT_FALSE(menu_.ai().video_open());
+    EXPECT_EQ(menu_.ai().field(), AiField::Request);
+    menu_.take_requests();
+    // С записью можно и без слов.
+    press(Key::Enter);
+    const auto send = only<AiSend>(menu_.take_requests());
+    ASSERT_TRUE(send.video.has_value());
+    EXPECT_EQ(send.video.value_or(AiVideoSend{}).path, "/home/p/peek.mkv");
+    EXPECT_EQ(send.video.value_or(AiVideoSend{}).game, "CS2");
+    EXPECT_EQ(send.video.value_or(AiVideoSend{}).clip, (Clip{.start_s = 0.0, .length_s = 5.0}));
+    EXPECT_TRUE(menu_.ai().sent_video());
+    // «Убрать» — запрос снова без записи.
+    menu_.click(click_at(center(ai_send())));
+    menu_.click(click_at(center(ai_video_open())));
+    menu_.click(click_at(center(ai_discard())));
+    EXPECT_FALSE(menu_.ai().video().attached);
+    menu_.click(click_at(center(ai_settings_close())));
+    menu_.take_requests();
+    type("Сделай");
+    press(Key::Enter);
+    EXPECT_FALSE(only<AiSend>(menu_.take_requests()).video.has_value());
+}
+
+TEST_F(MenuAiTest, FfmpegPathInSettings) {
+    menu_.click(click_at(center(ai_settings_open())));
+    menu_.click(click_at(center(ai_setting_row(AiSettingRow::Ffmpeg))));
+    EXPECT_EQ(menu_.ai().field(), AiField::Ffmpeg);
+    type("  /opt/ffmpeg 7/bin/ffmpeg\t ");
+    // Поле отпущено — путь без пробелов по краям записан.
+    menu_.click(click_at(center(ai_ffmpeg_check())));
+    const std::vector<MenuRequest> requests = menu_.take_requests();
+    EXPECT_EQ(only<SaveAi>(requests).settings.ffmpeg, "/opt/ffmpeg 7/bin/ffmpeg");
+    EXPECT_EQ(only<FfmpegCheck>(requests).ffmpeg, "/opt/ffmpeg 7/bin/ffmpeg");
+    // Пока проверка идёт — вторая не уходит.
+    menu_.click(click_at(center(ai_ffmpeg_check())));
+    EXPECT_FALSE(first<FfmpegCheck>(menu_.take_requests()).has_value());
+    menu_.ai().ffmpeg_checked(true, "ffmpeg 7.1");
+    EXPECT_TRUE(menu_.ai().ffmpeg_ok());
+    // Запись читает ffmpeg из настроек.
+    menu_.click(click_at(center(ai_settings_close())));
+    menu_.click(click_at(center(ai_video_open())));
+    EXPECT_FALSE(first<FfmpegCheck>(menu_.take_requests()).has_value()) << "этот путь проверен";
+    menu_.ai().video_chosen("/v.mp4");
+    EXPECT_EQ(only<VideoProbe>(menu_.take_requests()).ffmpeg, "/opt/ffmpeg 7/bin/ffmpeg");
 }
 
 TEST_F(MenuAiTest, ReopenedEditorForgetsConversation) {

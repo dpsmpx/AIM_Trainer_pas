@@ -143,7 +143,8 @@ using MenuRequest =
                  PlayReplay, PlayRunReplay, ToggleFavorite, KeepReplays, ScenarioChanged,
                  ScenarioDeleted, ExportScenario, ImportScenario, NextTheme, EditTheme, SaveTheme,
                  NextLanguage, Quit, NextHardware, SaveHardware, StartShoot, StartSensor,
-                 StartHealth, AiSend, AiCancel, AiCheck, AiSaveKey, SaveAi>;
+                 StartHealth, AiSend, AiCancel, AiCheck, AiSaveKey, SaveAi, VideoPick, VideoProbe,
+                 VideoThumb, FfmpegCheck>;
 
 /// Вид редактора сценария (D-97, D-98): опции варианта, переход этапа или
 /// нейросеть.

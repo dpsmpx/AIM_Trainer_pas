@@ -230,14 +230,49 @@ Rect ai_apply();
 Rect ai_discard();
 Rect ai_revert();
 /// Вид настроек: ряды по порядку; у ключа справа — «Удалить», у предела —
-/// «−»/«+», у проверки — кнопка слева и итог правее.
-enum class AiSettingRow : unsigned char { Provider, Model, Url, Key, Store, Limit, Usage, Check };
-inline constexpr int kAiSettingRows = 8;
+/// «−»/«+», у проверки — кнопка слева и итог правее; у пути к ffmpeg
+/// (D-99) — «Проверить» справа, итог — рядом ниже.
+enum class AiSettingRow : unsigned char {
+    Provider,
+    Model,
+    Url,
+    Key,
+    Store,
+    Limit,
+    Usage,
+    Check,
+    Ffmpeg,
+    FfmpegState
+};
+inline constexpr int kAiSettingRows = 10;
 Rect ai_setting_row(AiSettingRow row);
 Rect ai_key_clear();
 Rect ai_limit_minus();
 Rect ai_limit_plus();
 Rect ai_check();
+Rect ai_ffmpeg_check();
+
+// ---- «По видео…» (D-99): запись игры к запросу нейросети ----
+/// Кнопка вида записи — в ряду «Отправить», справа от неё.
+Rect ai_video_open();
+/// Вид записи: файл и «Выбрать…»; кадр шкалы слева, справа — начало и
+/// длина отрезка с «−»/«+», число кадров, игра; шкала записи во всю ширину;
+/// состояние и что уходит поставщику. «Приложить», «Убрать» и «К запросу»
+/// — на месте «Применить», «Отбросить» и «Вернуть прежний».
+Rect ai_video_file();
+Rect ai_video_pick();
+Rect ai_video_thumb();
+Rect ai_video_start();
+Rect ai_video_start_minus();
+Rect ai_video_start_plus();
+Rect ai_video_length();
+Rect ai_video_length_minus();
+Rect ai_video_length_plus();
+Rect ai_video_frames();
+Rect ai_video_game();
+Rect ai_video_timeline();
+Rect ai_video_state();
+Rect ai_video_note();
 
 // ---- Редактор темы (D-51): список ролей слева, цвет роли справа ----
 inline constexpr int kEditorW = 760;

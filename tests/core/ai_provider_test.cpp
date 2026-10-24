@@ -86,6 +86,64 @@ TEST(AiProvider, ApiKeyValid) {
         EXPECT_FALSE(api_key_valid(bad)) << bad;
 }
 
+TEST(AiProvider, Base64ByRfc4648) {
+    EXPECT_EQ(base64(""), "");
+    EXPECT_EQ(base64("f"), "Zg==");
+    EXPECT_EQ(base64("fo"), "Zm8=");
+    EXPECT_EQ(base64("foo"), "Zm9v");
+    EXPECT_EQ(base64("foob"), "Zm9vYg==");
+    EXPECT_EQ(base64("fooba"), "Zm9vYmE=");
+    EXPECT_EQ(base64("foobar"), "Zm9vYmFy");
+    // Начало JPEG и байты старше 127.
+    EXPECT_EQ(base64("\xFF\xD8\xFF"), "/9j/");
+    EXPECT_EQ(base64("\xFB\xEF\xBE"), "++++");
+}
+
+// Кадры записи (D-99): «JPG» и «PNG» вместо настоящих — в Base64 «SlBH» и
+// «UE5H».
+std::vector<ImagePart> two_frames() {
+    return {{.label = "Frame 1 of 2, t = 0.00 s", .jpeg = "JPG"},
+            {.label = "Frame 2 of 2, t = 2.50 s", .jpeg = "PNG"}};
+}
+
+std::string with_frames(Provider p) {
+    std::vector<Json> history;
+    push_user_text(p, history, "Сделай как в записи", two_frames());
+    EXPECT_EQ(history.size(), 1U);
+    return history.empty() ? std::string{} : write_json(history.front());
+}
+
+TEST(AiProvider, FramesBeforeWordsInFirstMessage) {
+    EXPECT_EQ(
+        with_frames(Provider::Anthropic),
+        R"({"role":"user","content":[{"type":"text","text":"Frame 1 of 2, t = 0.00 s"},)"
+        R"({"type":"image","source":{"type":"base64","media_type":"image/jpeg","data":"SlBH"}},)"
+        R"({"type":"text","text":"Frame 2 of 2, t = 2.50 s"},)"
+        R"({"type":"image","source":{"type":"base64","media_type":"image/jpeg","data":"UE5H"}},)"
+        R"({"type":"text","text":"Сделай как в записи"}]})");
+    EXPECT_EQ(
+        with_frames(Provider::OpenAI),
+        R"({"role":"user","content":[{"type":"input_text","text":"Frame 1 of 2, t = 0.00 s"},)"
+        R"({"type":"input_image","image_url":"data:image/jpeg;base64,SlBH"},)"
+        R"({"type":"input_text","text":"Frame 2 of 2, t = 2.50 s"},)"
+        R"({"type":"input_image","image_url":"data:image/jpeg;base64,UE5H"},)"
+        R"({"type":"input_text","text":"Сделай как в записи"}]})");
+    EXPECT_EQ(
+        with_frames(Provider::Gemini),
+        R"({"type":"user_input","content":[{"type":"text","text":"Frame 1 of 2, t = 0.00 s"},)"
+        R"({"type":"image","data":"SlBH","mime_type":"image/jpeg"},)"
+        R"({"type":"text","text":"Frame 2 of 2, t = 2.50 s"},)"
+        R"({"type":"image","data":"UE5H","mime_type":"image/jpeg"},)"
+        R"({"type":"text","text":"Сделай как в записи"}]})");
+    // Свой адрес — слова первыми.
+    EXPECT_EQ(with_frames(Provider::Custom),
+              R"({"role":"user","content":[{"type":"text","text":"Сделай как в записи"},)"
+              R"({"type":"text","text":"Frame 1 of 2, t = 0.00 s"},)"
+              R"({"type":"image_url","image_url":{"url":"data:image/jpeg;base64,SlBH"}},)"
+              R"({"type":"text","text":"Frame 2 of 2, t = 2.50 s"},)"
+              R"({"type":"image_url","image_url":{"url":"data:image/jpeg;base64,UE5H"}}]})");
+}
+
 // ---- Anthropic ----
 
 TEST(AiProvider, AnthropicRequest) {
@@ -102,6 +160,8 @@ TEST(AiProvider, AnthropicRequest) {
     EXPECT_EQ(body.string_at("system"), "rules");
     EXPECT_EQ(body.string_at("fallbacks"), "default");
     EXPECT_EQ(body.find("max_tokens")->as_int(), 16000);
+    // Кэш запроса: следующее обращение круга читает всё до метки из кэша.
+    EXPECT_EQ(write_json(*body.find("cache_control")), R"({"type":"ephemeral"})");
     ASSERT_EQ(body.find("tools")->items().size(), ops.size());
     const Json& tool = body.find("tools")->items().front();
     EXPECT_EQ(tool.string_at("name"), ops.front().name);

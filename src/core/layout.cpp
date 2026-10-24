@@ -407,6 +407,90 @@ Rect ai_check() {
     return {r.x1, r.y1, r.x1 + 260, r.y2};
 }
 
+Rect ai_ffmpeg_check() {
+    const Rect r = ai_setting_row(AiSettingRow::Ffmpeg);
+    return {r.x2 - 120, r.y1, r.x2, r.y2};
+}
+
+Rect ai_video_open() {
+    const Rect send = ai_send();
+    return {send.x2 + 12, send.y1, send.x2 + 12 + 130, send.y2};
+}
+
+namespace {
+
+// Вид записи: ряды строк опций; кадр шкалы — слева в рядах 1–4, 16:9.
+constexpr int kVideoThumbRows = 4;
+constexpr int kVideoThumbW = (kVideoThumbRows * kConstructorRowH - 4) * 16 / 9;
+
+// Ряд row правой части: справа от кадра шкалы.
+Rect video_right(int row) {
+    const Rect r = constructor_row(row);
+    return {r.x1 + kVideoThumbW + 12, r.y1, r.x2, r.y2};
+}
+
+}  // namespace
+
+Rect ai_video_file() {
+    const Rect r = constructor_row(0);
+    return {r.x1, r.y1, ai_video_pick().x1 - 8, r.y2};
+}
+
+Rect ai_video_pick() {
+    const Rect r = constructor_row(0);
+    return {r.x2 - 150, r.y1, r.x2, r.y2};
+}
+
+Rect ai_video_thumb() {
+    const Rect top = constructor_row(1);
+    return {top.x1, top.y1, top.x1 + kVideoThumbW, constructor_row(kVideoThumbRows).y2};
+}
+
+Rect ai_video_start() {
+    return video_right(1);
+}
+
+Rect ai_video_start_minus() {
+    return constructor_minus(1);
+}
+
+Rect ai_video_start_plus() {
+    return constructor_plus(1);
+}
+
+Rect ai_video_length() {
+    return video_right(2);
+}
+
+Rect ai_video_length_minus() {
+    return constructor_minus(2);
+}
+
+Rect ai_video_length_plus() {
+    return constructor_plus(2);
+}
+
+Rect ai_video_frames() {
+    return video_right(3);
+}
+
+Rect ai_video_game() {
+    return video_right(4);
+}
+
+Rect ai_video_timeline() {
+    return constructor_row(kVideoThumbRows + 1);
+}
+
+Rect ai_video_state() {
+    return constructor_row(kVideoThumbRows + 2);
+}
+
+Rect ai_video_note() {
+    const Rect top = constructor_row(kVideoThumbRows + 3);
+    return {top.x1, top.y1, top.x2, ai_apply().y1 - 6};
+}
+
 Rect theme_editor_panel() {
     const int x = (kW - kEditorW) / 2;
     const int y = (kH - kEditorH) / 2;

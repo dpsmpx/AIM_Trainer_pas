@@ -72,6 +72,11 @@ inline constexpr Font kCountdown{.size = kCountdownSize};
 class Canvas {
 public:
     Canvas(SDL_Renderer* renderer, Text& text);
+    ~Canvas();
+    Canvas(const Canvas&) = delete;
+    Canvas& operator=(const Canvas&) = delete;
+    Canvas(Canvas&&) = delete;
+    Canvas& operator=(Canvas&&) = delete;
 
     // ---- Фигуры ----
     /// Всё окно цветом c.
@@ -157,6 +162,14 @@ public:
 
     [[nodiscard]] SDL_Renderer* renderer() const { return renderer_; }
 
+    // ---- Картинка (кадр записи игры, D-99) ----
+    /// BMP bmp в прямоугольник r с сохранением сторон, по центру. Текстура —
+    /// одна: новая — когда меняется id. Не читается — false.
+    bool picture(const core::Rect& r, std::string_view bmp, std::uint64_t id);
+    /// Устройство рендера сброшено (§10): текстура картинки — заново при
+    /// следующем показе.
+    void forget_picture();
+
 private:
     /// Надпись с кириллицей на английском — в журнал и счёт (проверка
     /// текста).
@@ -167,6 +180,8 @@ private:
 
     SDL_Renderer* renderer_;
     Text& text_;
+    SDL_Texture* picture_ = nullptr;
+    std::uint64_t picture_id_ = 0;
     bool check_text_ = false;
     std::set<std::string, std::less<>> clipped_;
     std::set<std::string, std::less<>> untranslated_;

@@ -35,11 +35,19 @@ struct OperationSpec {
     std::string_view description;
     Json parameters;
 };
+/// Пояснение пометки уверенности (mark_confidence, D-99) — не длиннее,
+/// знаков.
+inline constexpr int kMaxConfidenceNote = 160;
+
 /// Все операции по порядку.
 std::vector<OperationSpec> scenario_operations();
 /// Правила для модели: что она делает, нумерация, пределы, стимулы, опции
 /// с их значениями и границами, условие перехода.
 std::string scenario_instructions();
+/// Добавка к правилам, когда к запросу приложены кадры записи игры
+/// (D-99): что искать в кадрах, какие опции из них следуют, честность
+/// оценок и «чего не хватает».
+std::string video_instructions();
 
 /// Опции варианта для модели — только те, что относятся к замеру
 /// (option_applies), словами файла сценария.

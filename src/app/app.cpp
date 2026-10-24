@@ -722,6 +722,7 @@ void App::poll_events() {
             // знаки шрифта, пусты — текст заново; не вышло — как потеря.
             case SDL_EVENT_RENDER_DEVICE_RESET: {
                 std::string problem;
+                screens_.forget_textures();
                 if (!text_.reset_device(problem)) device_lost(problem);
                 break;
             }
