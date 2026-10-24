@@ -101,6 +101,8 @@ TEST_F(VideoFramesTest, OtherProgramIsNotFfmpeg) {
 TEST_F(VideoFramesTest, DurationThumbAndFramesOfRecording) {
     if (!have_ffmpeg()) GTEST_SKIP() << "ffmpeg нет в системе";
     const std::string file = make_recording();
+    VideoTask check = VideoTask::check("ffmpeg", folder());
+    EXPECT_FALSE(finish(check).version.empty());
 
     VideoTask probe = VideoTask::probe("ffmpeg", file, folder());
     const VideoResult length = finish(probe);

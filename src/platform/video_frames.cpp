@@ -224,6 +224,7 @@ VideoResult VideoTask::result() const {
     switch (kind_) {
         case Kind::Check:
             r.ok = core::is_ffmpeg_version(output);
+            r.version = core::ffmpeg_version(output);
             if (!r.ok) r.error = core::trf("Это не ffmpeg: {}", ffmpeg_);
             break;
         case Kind::Probe:

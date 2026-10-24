@@ -86,6 +86,7 @@ std::string system_temp_dir();
 struct VideoResult {
     bool ok = false;
     std::string error;                ///< не ok — почему, игроку
+    std::string version;              ///< Check: версия ffmpeg
     double duration_s = 0.0;          ///< Probe
     std::string thumb_bmp;            ///< Thumb: кадр шкалы, BMP
     std::vector<std::string> frames;  ///< Frames: кадры отрезка, JPEG

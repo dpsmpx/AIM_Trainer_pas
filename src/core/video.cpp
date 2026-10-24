@@ -131,4 +131,11 @@ bool is_ffmpeg_version(std::string_view output) {
     return output.starts_with("ffmpeg version ");
 }
 
+std::string ffmpeg_version(std::string_view output) {
+    constexpr std::string_view kHead = "ffmpeg version ";
+    if (!output.starts_with(kHead)) return {};
+    const std::string_view rest = output.substr(kHead.size());
+    return std::string(rest.substr(0, rest.find_first_of(" \r\n")));
+}
+
 }  // namespace aim::core

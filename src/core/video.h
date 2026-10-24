@@ -55,5 +55,7 @@ std::vector<std::string> frames_args(std::string_view ffmpeg, std::string_view f
                                      const Clip& clip, std::string_view out_pattern);
 /// Вывод ffmpeg — его версия: «ffmpeg version …».
 bool is_ffmpeg_version(std::string_view output);
+/// Версия из такого вывода — слово после «ffmpeg version»; нет — пусто.
+std::string ffmpeg_version(std::string_view output);
 
 }  // namespace aim::core

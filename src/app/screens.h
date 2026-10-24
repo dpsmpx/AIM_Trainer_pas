@@ -19,6 +19,7 @@
 #include "app/player_files.h"
 #include "app/text.h"
 #include "app/toast.h"
+#include "app/video_session.h"
 #include "core/flow.h"
 #include "core/menu.h"
 #include "core/profile.h"
@@ -62,6 +63,8 @@ public:
     [[nodiscard]] std::size_t untranslated_texts() const { return canvas_.untranslated_texts(); }
     /// Разговор с нейросетью (D-98): проверки подменяют им сеть.
     AiSession& ai_session() { return ai_session_; }
+    /// ffmpeg записи (D-99): проверки подменяют его.
+    VideoSession& video_session() { return video_session_; }
 
 private:
     /// Записать профиль; посреди замера — по его концу (AUD-40): запись в
@@ -88,6 +91,8 @@ private:
     void take_folder_choice();
     /// Ответ диалога импорта сценария (D-97): прочитать файл — в список.
     void take_import_choice();
+    /// Ответ диалога записи игры (D-99): прочитать её в панели нейросети.
+    void take_video_choice();
     /// Звук, если он включён в настройках.
     void play(core::Beep beep);
     /// Тема из настроек (D-44): встроенная или файл игрока; перечитывается,
@@ -108,8 +113,10 @@ private:
     Toasts toasts_;
     platform::FolderPicker folder_picker_;
     platform::FolderPicker import_picker_;  ///< файл сценария для импорта (D-97)
-    platform::KeyStore keys_;               ///< ключи нейросети (D-98)
-    AiSession ai_session_{files_, keys_};
+    platform::FolderPicker video_picker_;  ///< запись игры для нейросети (D-99)
+    platform::KeyStore keys_;              ///< ключи нейросети (D-98)
+    VideoSession video_session_;           ///< ffmpeg записи (D-99)
+    AiSession ai_session_{files_, keys_, video_session_};
     /// Ключ какого поставщика показан в панели нейросети; не спрашивался — пусто.
     std::optional<core::Provider> ai_key_for_;
     bool quit_requested_ = false;  ///< подтверждён выход (D-62)

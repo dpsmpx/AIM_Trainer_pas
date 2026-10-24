@@ -113,6 +113,10 @@ TEST(VideoCommands, VersionLooksLikeFfmpeg) {
     EXPECT_TRUE(is_ffmpeg_version("ffmpeg version 6.1.1-3ubuntu5 Copyright (c) 2000-2023"));
     EXPECT_FALSE(is_ffmpeg_version("ffprobe version 6.1.1"));
     EXPECT_FALSE(is_ffmpeg_version(""));
+    EXPECT_EQ(ffmpeg_version("ffmpeg version 6.1.1-3ubuntu5 Copyright (c) 2000-2023"),
+              "6.1.1-3ubuntu5");
+    EXPECT_EQ(ffmpeg_version("ffmpeg version n7.1\r\nbuilt with gcc"), "n7.1");
+    EXPECT_EQ(ffmpeg_version("ffprobe version 6.1.1"), "");
 }
 
 }  // namespace

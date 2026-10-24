@@ -5,6 +5,7 @@
 #include <utility>
 
 #include "core/lang.h"
+#include "core/scenarios.h"
 
 namespace aim::core {
 
@@ -157,6 +158,14 @@ bool model_valid(std::string_view model) {
 
 bool url_text_valid(std::string_view url) {
     return visible_ascii(url, kMaxUrlChars);
+}
+
+std::string ffmpeg_command(const AiSettings& s) {
+    return s.ffmpeg.empty() ? std::string("ffmpeg") : s.ffmpeg;
+}
+
+bool ffmpeg_path_valid(std::string_view path) {
+    return !path.empty() && clean_text(path, kMaxFfmpegPathChars) == path;
 }
 
 }  // namespace aim::core

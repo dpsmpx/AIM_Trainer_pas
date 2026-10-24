@@ -3,6 +3,8 @@
 #include <array>
 #include <utility>
 
+#include "core/lang.h"
+
 namespace aim::platform {
 
 bool open_folder(const std::string& dir, std::string& error) {
@@ -44,6 +46,24 @@ void FolderPicker::show_file(SDL_Window* window, const std::string& start) {
     auto* holder = new std::shared_ptr<State>(state_);
     SDL_ShowOpenFileDialog(on_answer, holder, window, kFilters.data(),
                            static_cast<int>(kFilters.size()),
+                           start.empty() ? nullptr : start.c_str(), false);
+}
+
+void FolderPicker::show_video(SDL_Window* window, const std::string& start) {
+    if (!begin()) return;
+    // Расширения — в обоих регистрах: zenity на Linux сравнивает с учётом
+    // регистра. Имена фильтров — на языке интерфейса; массивы статические,
+    // как у show_file.
+    constexpr const char* kVideo =
+        "mp4;MP4;mkv;MKV;mov;MOV;avi;AVI;webm;WEBM;m4v;M4V;wmv;WMV;flv;FLV;ts;TS";
+    static constexpr std::array<SDL_DialogFileFilter, 2> kRu{
+        {{"Видео", kVideo}, {"Все файлы", "*"}}};  // не переводится: kEn — английские
+    static constexpr std::array<SDL_DialogFileFilter, 2> kEn{
+        {{"Video", kVideo}, {"All files", "*"}}};
+    const auto& filters = core::lang() == core::Lang::En ? kEn : kRu;
+    auto* holder = new std::shared_ptr<State>(state_);
+    SDL_ShowOpenFileDialog(on_answer, holder, window, filters.data(),
+                           static_cast<int>(filters.size()),
                            start.empty() ? nullptr : start.c_str(), false);
 }
 

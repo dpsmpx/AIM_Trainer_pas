@@ -132,6 +132,16 @@ void Screens::take_folder_choice() {
         message(std::move(m));
 }
 
+void Screens::take_video_choice() {
+    const std::optional<platform::FolderChoice> choice = video_picker_.take();
+    if (!choice) return;
+    if (!choice->error.empty()) {
+        message(core::trf("Выбор файла недоступен: {}", choice->error));
+        return;
+    }
+    if (!choice->path.empty()) menu_.ai().video_chosen(choice->path);
+}
+
 void Screens::take_import_choice() {
     const std::optional<platform::FolderChoice> choice = import_picker_.take();
     if (!choice) return;
@@ -347,6 +357,18 @@ void Screens::menu_request(const core::MenuRequest& r, core::Flow& flow, core::N
                     message(core::trf("Настройки нейросети не записаны: {}", error));
                 ai_key_for_.reset();
             },
+            // Запись игры (D-99): диалог файла и ffmpeg — по кадрам в
+            // video_session_.
+            [&](const core::VideoPick& v) {
+                std::string start = v.start;
+                if (const char* videos = SDL_GetUserFolder(SDL_FOLDER_VIDEOS);
+                    start.empty() && videos != nullptr)
+                    start = videos;
+                video_picker_.show_video(window_, start);
+            },
+            [&](const core::VideoProbe& v) { video_session_.probe(v); },
+            [&](const core::VideoThumb& v) { video_session_.thumb(v); },
+            [&](const core::FfmpegCheck& c) { video_session_.check(c); },
             [&](const core::StartSensor&) { flow.start_sensor(); },
             [&](const core::NextHardware&) {
                 std::string error;
@@ -449,6 +471,8 @@ void Screens::after_update(core::Flow& flow, core::Vec2 mouse, core::Nanoseconds
     }
     for (const core::MenuRequest& r : menu_.take_requests())
         menu_request(r, flow, now);
+    // Задачи ffmpeg записи (D-99) — итог панели, когда готов.
+    video_session_.update(menu_.ai());
     // Разговор с нейросетью идёт и в замере: ответ ждёт панель редактора.
     if (ai_session_.busy()) {
         std::vector<std::string> messages;
@@ -475,6 +499,7 @@ void Screens::after_update(core::Flow& flow, core::Vec2 mouse, core::Nanoseconds
     if (!in_run_) {
         take_folder_choice();
         take_import_choice();
+        take_video_choice();
     }
     // Ввод текста системы — только пока открыт редактор сценария (D-65): с
     // ним SDL шлёт набранный текст, а на Windows включает IME (§10).

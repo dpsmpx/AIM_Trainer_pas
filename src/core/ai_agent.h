@@ -102,6 +102,8 @@ inline constexpr int kAiRequestsStep = 5;
 /// Модель — не длиннее, знаков; адрес своего — не длиннее.
 inline constexpr int kMaxModelChars = 100;
 inline constexpr int kMaxUrlChars = 300;
+/// Путь к ffmpeg (D-99) — не длиннее, знаков UTF-8.
+inline constexpr int kMaxFfmpegPathChars = 260;
 
 /// Расход за день и всего: обращения к модели и токены по ответам
 /// поставщика (цен программа не знает).
@@ -122,9 +124,15 @@ struct AiSettings {
     std::string url;                                 ///< адрес своего (Provider::Custom)
     int requests_per_day = kDefaultAiRequestsPerDay;
     AiUsage usage;
+    std::string ffmpeg;  ///< путь к ffmpeg игрока (D-99); пусто — ffmpeg из PATH
 
     friend bool operator==(const AiSettings&, const AiSettings&) = default;
 };
+/// Чем запускать ffmpeg: путь из настроек или имя в PATH.
+std::string ffmpeg_command(const AiSettings& s);
+/// Путь к ffmpeg годится: не пуст, без управляющих знаков, не длиннее
+/// kMaxFfmpegPathChars.
+bool ffmpeg_path_valid(std::string_view path);
 /// Поставщик и модель запроса из настроек.
 ProviderSettings provider_settings(const AiSettings& s);
 /// «Запросов в день» на delta шагов в границах.
