@@ -284,19 +284,50 @@ Pt gdi(int x, int y) {
 Canvas::Canvas(SDL_Renderer* renderer, Text& text) : renderer_(renderer), text_(text) {}
 
 Canvas::~Canvas() {
-    forget_picture();
+    forget_textures();
 }
 
-void Canvas::forget_picture() {
+void Canvas::forget_textures() {
     if (picture_ != nullptr) SDL_DestroyTexture(picture_);
     picture_ = nullptr;
     picture_id_ = 0;
+    if (field_ != nullptr) SDL_DestroyTexture(field_);
+    field_ = nullptr;
+}
+
+bool Canvas::begin_field(core::Field field) {
+    if (field_ != nullptr && field_size_ != field) {
+        SDL_DestroyTexture(field_);
+        field_ = nullptr;
+    }
+    if (field_ == nullptr) {
+        // Формат, которого нет у рендера, SDL заменит ближайшим (§10).
+        field_ = SDL_CreateTexture(renderer_, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET,
+                                   field.w, field.h);
+        if (field_ == nullptr) return false;
+        field_size_ = field;
+        // Поле непрозрачно и уменьшается: без смешивания, сглаженно.
+        SDL_SetTextureBlendMode(field_, SDL_BLENDMODE_NONE);
+        SDL_SetTextureScaleMode(field_, SDL_SCALEMODE_LINEAR);
+    }
+    Mesh::flush(renderer_);
+    return SDL_SetRenderTarget(renderer_, field_);
+}
+
+void Canvas::end_field(const core::Rect& r) {
+    Mesh::flush(renderer_);
+    SDL_SetRenderTarget(renderer_, nullptr);
+    if (field_ == nullptr) return;
+    const SDL_FRect dst{static_cast<float>(r.x1), static_cast<float>(r.y1),
+                        static_cast<float>(r.x2 - r.x1), static_cast<float>(r.y2 - r.y1)};
+    SDL_RenderTexture(renderer_, field_, nullptr, &dst);
 }
 
 bool Canvas::picture(const core::Rect& r, std::string_view bmp, std::uint64_t id) {
     if (bmp.empty()) return false;
     if (picture_ == nullptr || picture_id_ != id) {
-        forget_picture();
+        if (picture_ != nullptr) SDL_DestroyTexture(picture_);
+        picture_ = nullptr;
         SDL_Surface* surface = SDL_LoadBMP_IO(SDL_IOFromConstMem(bmp.data(), bmp.size()), true);
         if (surface == nullptr) return false;
         picture_ = SDL_CreateTextureFromSurface(renderer_, surface);

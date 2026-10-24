@@ -13,6 +13,7 @@
 #include "app/canvas.h"
 #include "app/player_files.h"
 #include "app/toast.h"
+#include "app/wizard_preview.h"
 #include "core/menu.h"
 #include "core/mouse.h"
 #include "core/palette.h"
@@ -31,8 +32,8 @@ class MenuView {
 public:
     /// Меню показано: частицы заново, анимация — с нуля.
     void enter(core::Random& rng, core::Nanoseconds now);
-    /// Кадр меню: частицы и часы анимации.
-    void update(core::Nanoseconds now);
+    /// Кадр меню: частицы, часы анимации и предпросмотр мастера (D-101).
+    void update(core::Nanoseconds now, const core::Menu& menu, const core::Theme& theme);
     /// Меню целиком: фон, частицы, плашка, кнопки наборов, описание,
     /// график, рекорд набора, кнопки внизу, открытая панель, туториал,
     /// уведомления — поверх всего (AUD-33).
@@ -40,7 +41,7 @@ public:
     /// (D-39).
     void render(Canvas& canvas, Toasts& toasts, const core::Theme& theme, const core::Menu& menu,
                 const core::Profile& profile, const PlayerFiles& files, core::Vec2 mouse,
-                core::Nanoseconds now) const;
+                core::Nanoseconds now);
 
 private:
     void render_particles(Canvas& canvas, const core::Theme& theme, const core::Profile& profile,
@@ -50,6 +51,7 @@ private:
     void render_plate(Canvas& canvas, const core::Theme& theme, std::string_view title, int kind,
                       std::string_view record, core::Vec2 mouse) const;
 
+    WizardPreview preview_;  // живой предпросмотр мастера
     core::Particles particles_;
     double anim_ms_ = 0;  ///< MenuAnimTimer: время в меню, мс
     core::Nanoseconds last_ = 0;

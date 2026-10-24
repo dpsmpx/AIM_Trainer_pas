@@ -30,6 +30,9 @@ void render_settings(Canvas& c, const core::Theme& th, const core::Profile& prof
                      std::string_view folder, const std::optional<core::HardwareSet>& hardware);
 /// Редактор сценария (D-65): имя, заготовки, строки опций (D-37), кнопки.
 void render_editor(Canvas& c, const core::Theme& th, const core::Menu& menu);
+/// Мастер упражнения (D-101): вкладки шагов, вопрос, ответы плитками,
+/// пояснение, строки шага и кнопки; предпросмотр — app/wizard_preview.h.
+void render_wizard(Canvas& c, const core::Theme& th, const core::Menu& menu);
 /// Редактор темы (D-51): роли с образцами, цвет выбранной — ползунками;
 /// th — тема из редактора: правки видны сразу.
 void render_theme_editor(Canvas& c, const core::Theme& th, const core::ThemeEditor& e);

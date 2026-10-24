@@ -215,6 +215,29 @@ Rect constructor_plus(int row);
 enum class EditorButton : unsigned char { Start, Save, SaveNew, Delete };
 Rect editor_button(EditorButton b);
 
+// ---- Мастер упражнения (D-101): на месте редактора ----
+/// Вкладки шагов вверху: щелчок — к шагу.
+Rect wizard_step_tab(int step);
+/// Вопрос шага — слева под вкладками.
+Rect wizard_question();
+/// Ответ i (0…kMaxWizardAnswers − 1) — плитки в два столбца под вопросом.
+Rect wizard_answer(int i);
+/// Пояснение выбранного ответа — под плитками answers ответов.
+Rect wizard_hint(int answers);
+/// Живой предпросмотр справа — 4:3, как поле по умолчанию; подпись под
+/// ним.
+Rect wizard_preview();
+Rect wizard_caption();
+/// Строка r шага во всю ширину: подпись, «−»/«+» или значение справа.
+inline constexpr int kWizardRows = 5;
+Rect wizard_row(int r);
+Rect wizard_minus(int r);
+Rect wizard_plus(int r);
+/// Кнопки внизу: «Назад» (на первом шаге — «Пустой редактор»), «В
+/// редактор», «Дальше» (на последнем — «Начать»).
+enum class WizardButton : unsigned char { Back, Editor, Next };
+Rect wizard_button(WizardButton b);
+
 // ---- Нейросеть в редакторе сценария (D-98): на месте строк опций ----
 /// Вид запроса: поле запроса, «Отправить» (или «Прервать»), переход к
 /// настройкам нейросети и обратно — справа; ответ модели и план — ниже;

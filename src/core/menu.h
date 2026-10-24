@@ -27,6 +27,7 @@
 #include "core/scenario_replays.h"
 #include "core/shoot.h"
 #include "core/theme_editor.h"
+#include "core/wizard.h"
 
 namespace aim::core {
 
@@ -43,6 +44,7 @@ enum class Panel : std::uint8_t {
     Calibration,  ///< калибровка оборудования: ввод чисел и съёмка (D-89)
     Health,  ///< «Здоровье»: оценка, замер, серия, год рождения (D-88, D-96)
     HealthSurvey,  ///< опрос перед замером здоровья (D-96)
+    Wizard,  ///< мастер упражнения — «Новый сценарий» (D-101)
 };
 
 /// Записать профиль: изменились настройки, тема, туториал, сценарии.
@@ -262,6 +264,12 @@ public:
     [[nodiscard]] const std::vector<int>& preset_marks() const { return preset_marks_; }
     /// Записать можно: имя не пустое, «новым» — и место в списке есть.
     [[nodiscard]] bool can_save(bool as_new) const;
+    /// Мастер упражнения (D-101): шаг, ответы, этап; «Начать» — есть место
+    /// в списке.
+    [[nodiscard]] const Wizard& wizard() const { return wizard_; }
+    [[nodiscard]] bool wizard_can_start() const {
+        return static_cast<int>(profile_.scenarios.size()) < kMaxScenarios;
+    }
     /// Плашка «Удалить сценарий?» (D-65): Enter — удалить, Esc или щелчок —
     /// оставить.
     [[nodiscard]] bool delete_asked() const { return delete_asked_; }
@@ -355,6 +363,14 @@ private:
     /// Отметка заготовки i в списке (D-92): снять или поставить, если
     /// подходит; опции — сумма отмеченных.
     void toggle_preset(int i);
+    /// Мастер с первого шага — на «Новом сценарии» (D-101).
+    void open_wizard();
+    /// Щелчок в мастере: ответ, вкладка шага, строка, кнопки; «Начать» —
+    /// сценарий мастера в список и его замер.
+    std::optional<RunPlan> click_wizard(Vec2 p);
+    void key_wizard(Key key);
+    /// Сценарий мастера — в редактор как новый, до записи.
+    void wizard_to_editor();
     /// Удалить сценарий редактора (Enter на плашке).
     void delete_edited();
     /// Редактор этапов (D-97): правимый вариант — в этапы и обратно; выбрать,
@@ -404,6 +420,7 @@ private:
     MeasureOptions draft_;                      // опции правимого варианта
     EditorView editor_view_ = EditorView::Options;  // опции, переход или нейросеть
     AiPanel ai_;
+    Wizard wizard_;  // мастер упражнения (D-101)
     std::string name_;
     const ReplayShelf* shelf_ = nullptr;  // реплеи сценариев (D-95)
     std::optional<int> run_scenario_;     // сценарий начатого замера
