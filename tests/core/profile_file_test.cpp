@@ -70,7 +70,8 @@ TEST(ProfileFile, WriteThenReadKeepsEverything) {
                                                 .catch_trials = true,
                                                 .cue = true,
                                                 .choice = Buttons::Four})},
-                           .builtin = {}});
+                           .builtin = {},
+                           .adapt = {}});
     p.selected = 6;
     p.scenarios.back().keep = 0;
     number_scenarios(p.scenarios);
@@ -447,6 +448,29 @@ TEST(ProfileFile, AppStateKeepsWindow) {
     EXPECT_FALSE(w.maximized);
     EXPECT_FALSE(w.fullscreen);
     EXPECT_EQ(plain.last_profile, 3);
+}
+
+TEST(ProfileFile, KeepsAdaptationSteps) {
+    // Ступени «Усложнять» (D-100) — в профиле, по номеру сценария и этапа,
+    // с ключом правила; без ступеней — строк нет.
+    Profile p;
+    EXPECT_EQ(write_profile(p, "\n").find(".adapt."), std::string::npos);
+    set_adapt_state(p.scenarios.front(), 1,
+                    {.step = 3, .streak = 1, .best = 4, .rule = "lifetime_ms:1000:400:4"});
+    const std::string text = write_profile(p, "\n");
+    EXPECT_NE(text.find("scenario.1.adapt.2=3,1,4,lifetime_ms:1000:400:4\n"), std::string::npos)
+        << text;
+    EXPECT_EQ(text.find("scenario.1.adapt.1="), std::string::npos);
+    const Profile back = read_profile(text).profile;
+    ASSERT_EQ(back.scenarios.front().adapt.size(), 2U);
+    EXPECT_EQ(back.scenarios.front().adapt[1], p.scenarios.front().adapt[1]);
+    // Вне смысла — без ступени.
+    std::string odd = text;
+    odd.replace(odd.find("3,1,4,"), 6, "x,1,4,");
+    EXPECT_TRUE(read_profile(odd).profile.scenarios.front().adapt.empty());
+    std::string short_line = text;
+    short_line.replace(short_line.find(",lifetime_ms:1000:400:4"), 23, "");
+    EXPECT_TRUE(read_profile(short_line).profile.scenarios.front().adapt.empty());
 }
 
 TEST(ProfileFile, AppStateKeepsAi) {

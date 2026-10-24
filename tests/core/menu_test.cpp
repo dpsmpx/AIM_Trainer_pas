@@ -39,6 +39,11 @@ Vec2 center(const Rect& r) {
     return {(r.x1 + r.x2) / 2.0, (r.y1 + r.y2) / 2.0};
 }
 
+// Строка вида «Переход» по имени.
+int stage_row(StageRow row) {
+    return static_cast<int>(row);
+}
+
 ClickInput click_at(Vec2 p, Nanoseconds t = kLater, MouseButton b = MouseButton::Left) {
     return {.button = b, .position = p, .time = t};
 }
@@ -617,10 +622,10 @@ TEST_F(MenuTest, EditorStagesAndVariants) {
     EXPECT_EQ(second.pass_reaction_ms, kDefaultPassReactionMs);
     EXPECT_EQ(second.attempts, kDefaultAttempts - 1);
     // Сдвинуть второй этап на первое место — и обратно.
-    menu_.click(click_at(center(constructor_minus(3))));
+    menu_.click(click_at(center(constructor_minus(stage_row(StageRow::Move)))));
     EXPECT_EQ(menu_.draft_stage(), 0);
     EXPECT_EQ(menu_.editor_stages()[0].pass_reaction_ms, kDefaultPassReactionMs);
-    menu_.click(click_at(center(constructor_plus(3))));
+    menu_.click(click_at(center(constructor_plus(stage_row(StageRow::Move)))));
     EXPECT_EQ(menu_.draft_stage(), 1);
     menu_.take_requests();
     menu_.key({.key = Key::Enter, .time = kLater});
@@ -634,11 +639,40 @@ TEST_F(MenuTest, EditorStagesAndVariants) {
     EXPECT_EQ(count<ScenarioChanged>(menu_.take_requests()), 0) << "прежний набор — на месте";
 }
 
+TEST_F(MenuTest, EditorAdaptationRows) {
+    // «Усложнять» (D-100) у «Классики»: щелчок по строке — опции по
+    // порядку, после последней — без правила; этапу без условия — условие.
+    menu_.click(click_at(center(menu_row_edit(1, kLater))));
+    menu_.click(click_at(center(editor_view_tab(1))));
+    const Rect adapt = constructor_row(stage_row(StageRow::Adapt));
+    menu_.click(click_at(center(adapt)));
+    const Stage& stage = menu_.editor_stages()[0];
+    ASSERT_TRUE(stage.adapt.active());
+    EXPECT_EQ(stage.adapt.option, AdaptOption::Size);
+    EXPECT_EQ(stage.pass_accuracy, kAdaptAccuracy);
+    menu_.click(click_at(center(adapt)));
+    EXPECT_EQ(menu_.editor_stages()[0].adapt.option, AdaptOption::Lifetime);
+    // Края и ступени — «−»/«+».
+    const int easy = menu_.editor_stages()[0].adapt.easy;
+    menu_.click(click_at(center(constructor_plus(stage_row(StageRow::AdaptEasy)))));
+    EXPECT_EQ(menu_.editor_stages()[0].adapt.easy, easy + kLifetimeStepMs);
+    menu_.click(click_at(center(constructor_minus(stage_row(StageRow::AdaptSteps)))));
+    EXPECT_EQ(menu_.editor_stages()[0].adapt.steps, kDefaultAdaptSteps - 1);
+    // Дальше — число целей, жизни, и снова без правила.
+    for (int i = 0; i < 3; ++i)
+        menu_.click(click_at(center(adapt)));
+    EXPECT_FALSE(menu_.editor_stages()[0].adapt.active());
+    // Записанный сценарий — с правилом.
+    menu_.click(click_at(center(adapt)));
+    menu_.key({.key = Key::Enter, .time = kLater});
+    EXPECT_TRUE(profile_.scenarios[1].stages[0].adapt.active());
+}
+
 TEST_F(MenuTest, EditorDeletesStageAndVariantButKeepsOne) {
     menu_.click(click_at(center(menu_row_edit(1, kLater))));
     menu_.click(click_at(center(editor_view_tab(1))));
-    menu_.click(click_at(center(constructor_row(4))));  // удалить этап
-    menu_.click(click_at(center(constructor_row(5))));  // удалить вариант
+    menu_.click(click_at(center(constructor_row(stage_row(StageRow::DeleteStage)))));
+    menu_.click(click_at(center(constructor_row(stage_row(StageRow::DeleteVariant)))));
     EXPECT_EQ(menu_.editor_stages().size(), 1U) << "последний этап не удаляется";
     EXPECT_EQ(menu_.editor_stages()[0].variants.size(), 1U);
     menu_.click(click_at(center(editor_variant_tab(1))));
@@ -646,10 +680,10 @@ TEST_F(MenuTest, EditorDeletesStageAndVariantButKeepsOne) {
     ASSERT_EQ(menu_.editor_stages().size(), 2U);
     menu_.click(click_at(center(editor_stage_tab(0))));
     menu_.click(click_at(center(editor_variant_tab(1))));
-    menu_.click(click_at(center(constructor_row(5))));
+    menu_.click(click_at(center(constructor_row(stage_row(StageRow::DeleteVariant)))));
     EXPECT_EQ(menu_.editor_stages()[0].variants.size(), 1U);
     EXPECT_EQ(menu_.draft_variant(), 0);
-    menu_.click(click_at(center(constructor_row(4))));
+    menu_.click(click_at(center(constructor_row(stage_row(StageRow::DeleteStage)))));
     EXPECT_EQ(menu_.editor_stages().size(), 1U);
     EXPECT_EQ(menu_.draft_stage(), 0);
     // Этапов не больше kMaxStages: «+» на месте последнего — нет.
@@ -672,7 +706,8 @@ TEST_F(MenuTest, ExportFromPageImportFromSettings) {
     menu_.click(click_at(center(settings_import())));
     EXPECT_EQ(count<ImportScenario>(menu_.take_requests()), 1);
     const std::size_t size = profile_.scenarios.size();
-    Scenario s{.name = "Чужой", .stages = {stage_of(preset_options(4, {}))}, .builtin = 4};
+    Scenario s{
+        .name = "Чужой", .stages = {stage_of(preset_options(4, {}))}, .builtin = 4, .adapt = {}};
     s.id = 3;
     ASSERT_TRUE(menu_.import_scenario(s));
     ASSERT_EQ(profile_.scenarios.size(), size + 1);

@@ -603,6 +603,15 @@ void render_transition(Canvas& c, const core::Theme& th, const core::Menu& menu)
     const bool accuracy = std::ranges::any_of(stage.variants, core::accuracy_applies);
     const bool condition = core::has_condition(stage);
     const auto stages = static_cast<int>(menu.editor_stages().size());
+    // «Усложнять» (D-100): значения краёв — словами конструктора у
+    // выбранного варианта.
+    const core::MeasureOptions& shown =
+        stage.variants.at(static_cast<std::size_t>(menu.draft_variant()));
+    const core::Adaptation& adapt = stage.adapt;
+    const auto end_value = [&](int step) {
+        return core::option_value(core::at_step(shown, adapt, step),
+                                  core::adapt_row(*adapt.option));
+    };
     for (int r = 0; r < core::kStageRows; ++r) {
         const auto row = static_cast<core::StageRow>(r);
         const Rect box = core::constructor_row(r);
@@ -628,6 +637,28 @@ void render_transition(Canvas& c, const core::Theme& th, const core::Menu& menu)
                 value = std::to_string(stage.attempts);
                 active = condition;
                 break;
+            case core::StageRow::Adapt:
+                text = core::tr("Усложнять");
+                value = adapt.option
+                            ? std::string(core::option_label(shown, core::adapt_row(*adapt.option)))
+                            : std::string(core::tr("нет"));
+                steps = false;
+                break;
+            case core::StageRow::AdaptEasy:
+                text = core::tr("Лёгкая ступень");
+                value = adapt.option ? end_value(1) : std::string("—");
+                active = adapt.active();
+                break;
+            case core::StageRow::AdaptHard:
+                text = core::tr("Трудная ступень");
+                value = adapt.option ? end_value(adapt.steps) : std::string("—");
+                active = adapt.active();
+                break;
+            case core::StageRow::AdaptSteps:
+                text = core::tr("Ступеней");
+                value = adapt.active() ? std::to_string(adapt.steps) : std::string("—");
+                active = adapt.active();
+                break;
             case core::StageRow::Move:
                 text = core::trf("Этап {} из {}: сдвинуть", menu.draft_stage() + 1, stages);
                 value = "◀ ▶";
@@ -646,6 +677,10 @@ void render_transition(Canvas& c, const core::Theme& th, const core::Menu& menu)
         }
         c.fill_round_rect(box, 8, 8, th.row);
         c.text(box.x1 + 12, row_y, text, kText, active ? th.text : th.text_dim);
+        // «Усложнять» — щелчком по строке: значение справа, как у поставщика.
+        if (row == core::StageRow::Adapt)
+            c.text(box.x2 - 12 - c.text_width(value, kText), row_y, value, kText,
+                   adapt.active() ? th.accent : th.text_dim);
         if (!steps) continue;
         const Rect minus = core::constructor_minus(r);
         const Rect plus = core::constructor_plus(r);
@@ -666,6 +701,10 @@ void render_transition(Canvas& c, const core::Theme& th, const core::Menu& menu)
                     core::tr(condition ? "Условие не выполнено — этап ещё раз, пока есть попытки"
                                        : "Без условия — следующий этап после любого итога"),
                     kText, th.text_dim);
+    if (adapt.active())
+        c.text_centered(last.x1, last.y2 + 30, last.x2, last.y2 + 52,
+                        core::tr("Ступень: два успеха подряд — трудней, неудача — легче"), kText,
+                        th.text_dim);
 }
 
 }  // namespace
@@ -1158,6 +1197,27 @@ bool render_sets(Canvas& c, const core::Theme& th, const core::Profile& profile,
 
 }  // namespace
 
+namespace {
+
+// Ступень «Усложнять» на странице (D-100) вместо рекорда сценария — у
+// этапа набора страницы, иначе у первого этапа с правилом: «Ступень 3/5 ·
+// лучшая 4»; значение опции — в строке параметров выше.
+std::string page_steps(const core::Scenario& sc, const core::MeasureOptions& o) {
+    const std::optional<core::SetPlace> at = core::set_place(sc, o);
+    std::size_t stage = at ? static_cast<std::size_t>(at->stage) : 0;
+    if (!sc.stages.at(stage).adapt.active()) {
+        const auto first =
+            std::ranges::find_if(sc.stages, [](const core::Stage& s) { return s.adapt.active(); });
+        if (first == sc.stages.end()) return {};
+        stage = static_cast<std::size_t>(first - sc.stages.begin());
+    }
+    const core::AdaptState a = core::adapt_state(sc, static_cast<int>(stage));
+    return core::trf("Ступень {}/{} · лучшая {}", a.step, sc.stages.at(stage).adapt.steps,
+                     a.best > 0 ? std::to_string(a.best) : std::string("—"));
+}
+
+}  // namespace
+
 // Страница сценария (D-90): параметры, рекорд с датой и «▶», среднее за N,
 // лучшие замеры слева, все его замеры справа — листаются; у замеров с
 // реплеем — «▶» и «☆/★», «Все / Избранные», «Хранить последних» (D-95).
@@ -1205,9 +1265,10 @@ void render_page(Canvas& c, const core::Theme& th, const core::Profile& profile,
         c.text(
             t.x1, t.y1,
             fit_text(c,
-                     best ? core::trf("Рекорд сценария: {:.0f} мс",
-                                      profile.scenario_runs.at(*best).median_net_ms.value_or(0.0))
-                          : std::string(core::tr("Рекорда сценария пока нет")),
+                     core::has_adaptation(sc.stages) ? page_steps(sc, o)
+                     : best ? core::trf("Рекорд сценария: {:.0f} мс",
+                                        profile.scenario_runs.at(*best).median_net_ms.value_or(0.0))
+                            : std::string(core::tr("Рекорда сценария пока нет")),
                      t.x2 - t.x1),
             kText, th.gold);
         c.text(t.x1, t.y1 + 22, core::trf("Пройден: {} из {}", counts.passed, counts.runs), kText,

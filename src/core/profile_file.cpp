@@ -100,6 +100,13 @@ std::string write_profile(const Profile& p, std::string_view newline) {
         // Номер — каталог сценария, последних — сколько хранить (D-87).
         if (sc.id > 0) line(std::format("{}.id={}", prefix, sc.id));
         line(std::format("{}.keep={}", prefix, sc.keep));
+        // Ступени «Усложнять» (D-100): ступень, серия, лучшая и ключ правила.
+        for (std::size_t st = 0; st < sc.adapt.size(); ++st) {
+            const AdaptState& a = sc.adapt[st];
+            if (!a.rule.empty())
+                line(std::format("{}.adapt.{}={},{},{},{}", prefix, st + 1, a.step, a.streak,
+                                 a.best, a.rule));
+        }
     }
     for (std::size_t i = 0; i < kAchievements.size(); ++i)
         line(std::format("achievement.{}={}", kAchievements.at(i).key,
@@ -108,6 +115,33 @@ std::string write_profile(const Profile& p, std::string_view newline) {
 }
 
 namespace {
+
+// Ступень «Усложнять» этапа (D-100): «ступень,серия,лучшая,ключ правила»;
+// не то — false. Границы ступеней — по правилу этапа при игре (adapt_sync).
+bool read_adapt(std::string_view stage_word, std::string_view value, Scenario& sc) {
+    const std::optional<int> stage = parse_int(stage_word);
+    if (!stage || *stage < 1 || *stage > kMaxStages) return false;
+    std::array<std::string_view, 4> parts{};
+    std::string_view rest = value;
+    for (std::size_t i = 0; i < parts.size(); ++i) {
+        const std::size_t comma = i + 1 < parts.size() ? rest.find(',') : std::string_view::npos;
+        parts.at(i) = rest.substr(0, comma);
+        if (comma == std::string_view::npos) {
+            if (i + 1 < parts.size()) return false;
+            break;
+        }
+        rest = rest.substr(comma + 1);
+    }
+    const std::optional<int> step = parse_int(parts[0]);
+    const std::optional<int> streak = parse_int(parts[1]);
+    const std::optional<int> best = parse_int(parts[2]);
+    if (!step || !streak || !best || parts[3].empty() || *step < 1 || *streak < 0 || *best < 0)
+        return false;
+    set_adapt_state(
+        sc, *stage - 1,
+        {.step = *step, .streak = *streak, .best = *best, .rule = std::string(parts[3])});
+    return true;
+}
 
 // Прочитанное до сборки списка сценариев: ключи списка (D-65) и ключи
 // прежних профилей — общие настройки наборов и «Свой набор».
@@ -225,6 +259,7 @@ bool apply(std::string_view key, std::string_view value, Profile& p, Reading& r)
             sc.keep = *keep;
             return true;
         }
+        if (field.starts_with("adapt.")) return read_adapt(field.substr(6), value, sc);
         const std::optional<bool> applied =
             apply_option(field, value, sc.stages.front().variants.front());
         if (applied) r.inline_entries.insert(*n);
@@ -317,7 +352,8 @@ void migrate_list(Reading& r, Profile& p, std::vector<std::string>& reset) {
     if (same == p.scenarios.end())
         p.scenarios.push_back({.name = std::string(kCustomScenarioName),
                                .stages = {stage_of(r.old_custom)},
-                               .builtin = {}});
+                               .builtin = {},
+                               .adapt = {}});
     const int item = r.old_item.value_or(Profile{}.selected);
     p.selected = item == kPresetCount ? custom_at : item;
 }

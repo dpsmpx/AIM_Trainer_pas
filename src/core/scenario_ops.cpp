@@ -291,6 +291,14 @@ Json stage_json(const Stage& stage, int number) {
     out.set("accuracy", Json::number(stage.pass_accuracy));
     out.set("reaction_ms", Json::number(stage.pass_reaction_ms));
     out.set("attempts", Json::number(stage.attempts));
+    // «Усложнять» (D-100): опция, края словами файла, ступеней.
+    if (const std::optional<AdaptOption> o = stage.adapt.option) {
+        Json& adapt = out.set("adaptation", Json::object());
+        adapt.set("option", Json::string(std::string(adapt_key(*o))));
+        adapt.set("easy", Json::string(adapt_word(*o, stage.adapt.easy)));
+        adapt.set("hard", Json::string(adapt_word(*o, stage.adapt.hard)));
+        adapt.set("steps", Json::number(stage.adapt.steps));
+    }
     return out;
 }
 
@@ -494,6 +502,64 @@ Outcome op_set_options(ScenarioDraft& d, const Json& args) {
     reply.set("not_applied", not_applied(*shown, keys));
     const std::string changes = options_plan(*shown, keys);
     return done(std::move(reply), changes.empty() ? "" : prefix + changes);
+}
+
+// Край правила из параметра модели: слово или число; нет — fallback.
+std::optional<int> adapt_end(const Json* v, AdaptOption o, int fallback) {
+    if (v == nullptr) return fallback;
+    if (const std::string* w = v->as_string()) return parse_adapt_value(o, *w);
+    if (const std::optional<int> n = v->as_int()) return parse_adapt_value(o, std::to_string(*n));
+    return std::nullopt;
+}
+
+// «Усложнять» этапа (D-100): опция, края, ступеней; «none» — снять.
+Outcome op_set_adaptation(ScenarioDraft& d, const Json& args) {
+    std::string error;
+    const std::optional<int> n = number_arg(args, "stage", stage_count(d), error);
+    if (!n) return fail(error);
+    Stage& stage = stage_at(d, *n);
+    const std::optional<std::string> key = args.string_at("option");
+    if (!key) return fail("option is required");
+    Json reply = ok_reply();
+    if (*key == "none") {
+        stage.adapt = {};
+        reply.set("stage", stage_json(stage, *n));
+        return done(std::move(reply), trf("Этап {}: Усложнять — нет", *n));
+    }
+    const std::optional<AdaptOption> o = parse_adapt_key(*key);
+    if (!o) return fail("option must be none, size, lifetime_ms, targets, lives, range or dash");
+    const auto shown = std::ranges::find_if(
+        stage.variants, [&](const MeasureOptions& v) { return adapt_applies(*o, v); });
+    if (shown == stage.variants.end())
+        return fail(std::format("{} does not apply to the variants of this stage", *key));
+    Adaptation rule = default_adaptation(*o, *shown);
+    const std::optional<int> easy = adapt_end(args.find("easy"), *o, rule.easy);
+    const std::optional<int> hard = adapt_end(args.find("hard"), *o, rule.hard);
+    if (!easy || !hard) return fail("easy and hard must be values of the option");
+    rule.easy = *easy;
+    rule.hard = *hard;
+    if (const Json* steps = args.find("steps")) {
+        const std::optional<int> v = steps->as_int();
+        if (!v) return fail("steps must be an integer");
+        rule.steps = *v;
+    }
+    reset_out_of_range(rule);
+    if (!rule.active()) return fail("easy and hard must differ");
+    stage.adapt = rule;
+    // Ступень судится по условию этапа: нет его — условие по умолчанию.
+    if (!has_condition(stage)) {
+        if (std::ranges::any_of(stage.variants, accuracy_applies))
+            stage.pass_accuracy = kAdaptAccuracy;
+        else
+            stage.pass_reaction_ms = kAdaptReactionMs;
+        reply.set("note", Json::string("the stage had no condition: a default one was set"));
+    }
+    reply.set("stage", stage_json(stage, *n));
+    const OptionRow row = adapt_row(*o);
+    return done(std::move(reply),
+                trf("Этап {}: Усложнять — {}: {} → {}, ступеней {}", *n, option_label(*shown, row),
+                    option_value(at_step(*shown, rule, 1), row),
+                    option_value(at_step(*shown, rule, rule.steps), row), rule.steps));
 }
 
 // Пометка уверенности (D-99): слово модели — слово игроку.
@@ -746,6 +812,32 @@ std::vector<OperationSpec> scenario_operations() {
                         prop("attempts", integer_schema("tries before the scenario ends",
                                                         kMinAttempts, kMaxAttempts))),
                {"stage"}));
+    Json option = Json::object();
+    option.set("type", Json::string("string"));
+    option.set("description", Json::string("option to make harder; none - remove the rule"));
+    Json& adapt_keys = option.set("enum", Json::array());
+    adapt_keys.push(Json::string("none"));
+    for (int i = 0; i < kAdaptOptions; ++i)
+        adapt_keys.push(Json::string(std::string(adapt_key(static_cast<AdaptOption>(i)))));
+    const auto end_schema = [](std::string_view description) {
+        Json schema = Json::object();
+        schema.set("type", Json::string("string"));
+        schema.set("description", Json::string(std::string(description)));
+        return schema;
+    };
+    add("set_adaptation",
+        "Set the adaptation rule of a stage (or remove it with option none): one option goes "
+        "from an easy to a hard value in 2-10 steps. The program plays the stage at the player's "
+        "step and moves it between runs: two successes in a row (the stage condition met) - "
+        "harder, a failure - easier. A stage without a condition gets a default one.",
+        params(props_of(stage_prop("stage"), prop("option", std::move(option)),
+                        prop("easy", end_schema("value of the easiest step, as in set_options "
+                                                "(number or word); default - the variant's")),
+                        prop("hard", end_schema("value of the hardest step; default - the "
+                                                "option's hardest")),
+                        prop("steps",
+                             integer_schema("number of steps", kMinAdaptSteps, kMaxAdaptSteps))),
+               {"stage", "option"}));
     Json level = Json::object();
     level.set("type", Json::string("string"));
     level.set("description",
@@ -858,6 +950,8 @@ OperationResult apply_operation(ScenarioDraft& draft, std::string_view name, con
         outcome = op_set_options(next, args);
     else if (name == "set_condition")
         outcome = op_set_condition(next, args);
+    else if (name == "set_adaptation")
+        outcome = op_set_adaptation(next, args);
     else if (name == "mark_confidence")
         outcome = op_mark_confidence(draft, args);
     else

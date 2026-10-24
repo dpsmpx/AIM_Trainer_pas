@@ -12,6 +12,7 @@
 #include <string_view>
 #include <vector>
 
+#include "core/adaptive.h"
 #include "core/measure.h"
 
 namespace aim::core {
@@ -59,6 +60,7 @@ struct Stage {
     int pass_accuracy = 0;  ///< точность не ниже, %; 0 — без условия
     int pass_reaction_ms = 0;  ///< медиана чистой реакции не выше, мс; 0 — без условия
     int attempts = kDefaultAttempts;
+    Adaptation adapt;  ///< «Усложнять» (D-100); нет — ступеней нет
 
     friend bool operator==(const Stage&, const Stage&) = default;
 };
@@ -84,17 +86,26 @@ enum class StageRow : std::uint8_t {
     Accuracy,
     Reaction,
     Attempts,
+    Adapt,      ///< «Усложнять» (D-100): опция — щелчком по строке
+    AdaptEasy,  ///< значение лёгкой ступени
+    AdaptHard,  ///< трудной
+    AdaptSteps,  ///< ступеней
     Move,
     DeleteStage,
     DeleteVariant
 };
-inline constexpr int kStageRows = 6;
+inline constexpr int kStageRows = 10;
 /// Шаг строки row этапа stage на delta ступеней: точность 0 (без условия)…
 /// 100 % шагом kPassAccuracyStep; медиана — 0, затем kMinPassReactionMs…
 /// kMaxPassReactionMs шагом kPassReactionStepMs, «+» с 0 —
 /// kDefaultPassReactionMs, «−» с меньшей — 0; попытки
 /// kMinAttempts…kMaxAttempts. Прочие строки не шагают.
 void step_stage(Stage& stage, StageRow row, int delta);
+/// «Усложнять» (D-100) — следующая опция, которую можно усложнять у
+/// варианта shown; после последней — без правила. Новое правило — от
+/// значения варианта к трудному краю; этапу без условия — условие:
+/// точность kAdaptAccuracy, у наведения — медиана kAdaptReactionMs.
+void cycle_adaptation(Stage& stage, const MeasureOptions& shown);
 /// Составной сценарий: больше одного этапа или варианта либо условие —
 /// ход этапов и итог сценария; иначе — простой: замер, как прежде (D-97).
 bool composite(std::span<const Stage> stages);
@@ -114,18 +125,35 @@ struct Scenario {
     int id = 0;
     /// Реплеев последних замеров хранить, 0…kMaxReplayKeep.
     int keep = kDefaultReplayKeep;
+    /// Ступени игрока по этапам (D-100) — из профиля; у этапа без правила
+    /// «Усложнять» и без записи — пусто.
+    std::vector<AdaptState> adapt;
 
     friend bool operator==(const Scenario&, const Scenario&) = default;
 };
+
+/// У этапов есть правило «Усложнять» (D-100): рекорда сценария нет —
+/// прохождения на разных ступенях не сравнить.
+bool has_adaptation(std::span<const Stage> stages);
+/// Ступень игрока на этапе stage (с 0) к его правилу: записи нет —
+/// первая (adapt_sync).
+AdaptState adapt_state(const Scenario& s, int stage);
+/// Ступень этапа stage — в сценарий: список растёт до него.
+void set_adapt_state(Scenario& s, int stage, AdaptState state);
 
 /// Главный набор сценария — первый вариант первого этапа: превью, цвет
 /// строки, описание и страница простого сценария.
 const MeasureOptions& main_options(const Scenario& s);
 MeasureOptions& main_options(Scenario& s);
 /// Наборы параметров сценария — варианты всех этапов по порядку, без
-/// повторов по ключу набора (страница, реплеи рекорда, D-95, D-97).
+/// повторов по ключу набора (страница, реплеи рекорда, D-95, D-97); у
+/// этапа с «Усложнять» — на ступени игрока (D-100).
 std::vector<MeasureOptions> scenario_sets(const Scenario& s);
-/// Сценарий играет набор options: он — вариант одного из этапов.
+/// Все наборы, которые сценарий может сыграть: у этапа с «Усложнять» — и
+/// на каждой его ступени (D-100).
+std::vector<MeasureOptions> played_sets(const Scenario& s);
+/// Сценарий играет набор options: он — вариант одного из этапов, у этапа
+/// с «Усложнять» — на любой ступени.
 bool plays_set(const Scenario& s, const MeasureOptions& options);
 /// Где набор options в сценарии впервые: этап и вариант (с 0); не играет —
 /// пусто.

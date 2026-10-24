@@ -65,7 +65,28 @@ int reset_out_of_range(Stage& stage) {
         stage.attempts = kDefaultAttempts;
         ++reset;
     }
+    reset += reset_out_of_range(stage.adapt);
     return reset;
+}
+
+bool has_adaptation(std::span<const Stage> stages) {
+    return std::ranges::any_of(stages, [](const Stage& s) { return s.adapt.active(); });
+}
+
+AdaptState adapt_state(const Scenario& s, int stage) {
+    AdaptState state;
+    if (stage >= 0 && std::cmp_less(stage, s.adapt.size()))
+        state = s.adapt.at(static_cast<std::size_t>(stage));
+    if (stage >= 0 && std::cmp_less(stage, s.stages.size()))
+        adapt_sync(state, s.stages.at(static_cast<std::size_t>(stage)).adapt);
+    return state;
+}
+
+void set_adapt_state(Scenario& s, int stage, AdaptState state) {
+    if (stage < 0 || stage >= kMaxStages) return;
+    if (std::cmp_greater_equal(stage, s.adapt.size()))
+        s.adapt.resize(static_cast<std::size_t>(stage) + 1);
+    s.adapt.at(static_cast<std::size_t>(stage)) = std::move(state);
 }
 
 Stage stage_of(const MeasureOptions& options) {
@@ -93,15 +114,36 @@ void step_stage(Stage& stage, StageRow row, int delta) {
         case StageRow::Attempts:
             stage.attempts = std::clamp(stage.attempts + delta, kMinAttempts, kMaxAttempts);
             return;
+        case StageRow::AdaptEasy: step_adapt_end(stage.adapt, false, delta); return;
+        case StageRow::AdaptHard: step_adapt_end(stage.adapt, true, delta); return;
+        case StageRow::AdaptSteps: step_adapt_steps(stage.adapt, delta); return;
+        case StageRow::Adapt:
         case StageRow::Move:
         case StageRow::DeleteStage:
         case StageRow::DeleteVariant: return;
     }
 }
 
+void cycle_adaptation(Stage& stage, const MeasureOptions& shown) {
+    const int from = stage.adapt.option ? static_cast<int>(*stage.adapt.option) + 1 : 0;
+    for (int i = from; i < kAdaptOptions; ++i) {
+        const auto o = static_cast<AdaptOption>(i);
+        if (!adapt_applies(o, shown)) continue;
+        stage.adapt = default_adaptation(o, shown);
+        if (!has_condition(stage)) {
+            if (std::ranges::any_of(stage.variants, accuracy_applies))
+                stage.pass_accuracy = kAdaptAccuracy;
+            else
+                stage.pass_reaction_ms = kAdaptReactionMs;
+        }
+        return;
+    }
+    stage.adapt = {};
+}
+
 bool composite(std::span<const Stage> stages) {
     return stages.size() > 1 || std::ranges::any_of(stages, [](const Stage& s) {
-               return s.variants.size() > 1 || has_condition(s);
+               return s.variants.size() > 1 || has_condition(s) || s.adapt.active();
            });
 }
 
@@ -117,35 +159,63 @@ MeasureOptions& main_options(Scenario& s) {
     return s.stages.front().variants.front();
 }
 
+namespace {
+
+// Наборы варианта v этапа: сам вариант и, у правила «Усложнять», он на
+// каждой ступени (D-100).
+std::vector<MeasureOptions> variant_sets(const Stage& stage, const MeasureOptions& v) {
+    std::vector<MeasureOptions> out{v};
+    if (stage.adapt.active())
+        for (int step = 1; step <= stage.adapt.steps; ++step)
+            out.push_back(at_step(v, stage.adapt, step));
+    return out;
+}
+
+// Набор в список без повторов по ключу.
+void add_set(std::vector<MeasureOptions>& sets, std::vector<std::string>& keys,
+             const MeasureOptions& set) {
+    std::string key = options_key(set);
+    if (std::ranges::find(keys, key) != keys.end()) return;
+    keys.push_back(std::move(key));
+    sets.push_back(set);
+}
+
+}  // namespace
+
 std::vector<MeasureOptions> scenario_sets(const Scenario& s) {
     std::vector<MeasureOptions> sets;
     std::vector<std::string> keys;
-    for (const Stage& stage : s.stages) {
-        for (const MeasureOptions& v : stage.variants) {
-            std::string key = options_key(v);
-            if (std::ranges::find(keys, key) != keys.end()) continue;
-            keys.push_back(std::move(key));
-            sets.push_back(v);
-        }
+    for (std::size_t i = 0; i < s.stages.size(); ++i) {
+        const Stage& stage = s.stages[i];
+        const int step = adapt_state(s, static_cast<int>(i)).step;
+        for (const MeasureOptions& v : stage.variants)
+            add_set(sets, keys, at_step(v, stage.adapt, step));
     }
     return sets;
 }
 
+std::vector<MeasureOptions> played_sets(const Scenario& s) {
+    std::vector<MeasureOptions> sets;
+    std::vector<std::string> keys;
+    for (const Stage& stage : s.stages)
+        for (const MeasureOptions& v : stage.variants)
+            for (const MeasureOptions& set : variant_sets(stage, v))
+                add_set(sets, keys, set);
+    return sets;
+}
+
 bool plays_set(const Scenario& s, const MeasureOptions& options) {
-    const std::string key = options_key(options);
-    return std::ranges::any_of(s.stages, [&](const Stage& stage) {
-        return std::ranges::any_of(stage.variants,
-                                   [&](const MeasureOptions& v) { return options_key(v) == key; });
-    });
+    return set_place(s, options).has_value();
 }
 
 std::optional<SetPlace> set_place(const Scenario& s, const MeasureOptions& options) {
     const std::string key = options_key(options);
     for (std::size_t i = 0; i < s.stages.size(); ++i) {
-        const std::vector<MeasureOptions>& variants = s.stages[i].variants;
-        for (std::size_t j = 0; j < variants.size(); ++j)
-            if (options_key(variants[j]) == key)
-                return SetPlace{.stage = static_cast<int>(i), .variant = static_cast<int>(j)};
+        const Stage& stage = s.stages[i];
+        for (std::size_t j = 0; j < stage.variants.size(); ++j)
+            for (const MeasureOptions& set : variant_sets(stage, stage.variants[j]))
+                if (options_key(set) == key)
+                    return SetPlace{.stage = static_cast<int>(i), .variant = static_cast<int>(j)};
     }
     return std::nullopt;
 }
@@ -154,7 +224,8 @@ Scenario builtin_scenario(int index, const PresetSettings& settings) {
     const int i = std::clamp(index, 0, kPresetCount - 1);
     return {.name = std::string(kPresets.at(static_cast<std::size_t>(i)).name),
             .stages = {stage_of(preset_options(i, settings))},
-            .builtin = i};
+            .builtin = i,
+            .adapt = {}};
 }
 
 std::vector<Scenario> builtin_scenarios(const PresetSettings& settings) {

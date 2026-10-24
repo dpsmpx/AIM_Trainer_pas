@@ -4,7 +4,9 @@
 // каждом начале, условие перехода — по итогу замера этапа, не выполнено —
 // повтор, пока есть попытки. Простой сценарий (один этап, один вариант,
 // без условия) — один замер, как прежде: генератор вариантов не трогается,
-// и начала замеров те же. Замеры и экраны — Flow (core/flow.h).
+// и начала замеров те же. Этап с правилом «Усложнять» (D-100) играется на
+// ступени игрока; итог замера сдвигает её «лесенкой». Замеры и экраны —
+// Flow (core/flow.h).
 
 #include <cstdint>
 #include <optional>
@@ -30,12 +32,21 @@ struct StageResult {
 /// относится (accuracy_applies), медиана чистой реакции — по попаданиям.
 StageResult check_stage(const Stage& stage, const GameSummary& summary);
 
-/// Замер хода: этап (с 0), попытка (с 1), замер и итог по условию.
+/// Успех замера для ступени «Усложнять» (D-100): условие этапа; без
+/// условия — точность не ниже kAdaptAccuracy, где она есть, иначе медиана
+/// чистой реакции не выше kAdaptReactionMs.
+bool adapt_success(const Stage& stage, const GameSummary& summary);
+
+/// Замер хода: этап (с 0), попытка (с 1), замер и итог по условию;
+/// ступень «Усложнять», на которой играли, и куда она сдвинулась (0 — у
+/// этапа нет правила).
 struct StageRun {
     int stage = 0;
     int attempt = 1;
     RunRecord run;
     StageResult result;
+    int step = 0;
+    int step_after = 0;
 };
 
 class ScenarioRun {
@@ -48,8 +59,8 @@ public:
     };
 
     /// План stages — хотя бы один этап с вариантом (иначе — этап по
-    /// умолчанию).
-    explicit ScenarioRun(std::vector<Stage> stages);
+    /// умолчанию); adapt — ступени игрока по этапам (нет — с первой).
+    explicit ScenarioRun(std::vector<Stage> stages, std::vector<AdaptState> adapt = {});
 
     /// Составной: этапы, варианты или условие (composite) — ход этапов и
     /// итог сценария; иначе — замер, как прежде.
@@ -67,6 +78,10 @@ public:
     [[nodiscard]] int attempts() const;
     /// Этап сейчас.
     [[nodiscard]] const Stage& current() const;
+    /// Ступень «Усложнять» этапа сейчас (с 1); у этапа без правила — 0.
+    [[nodiscard]] int step() const;
+    /// Ступени игрока по этапам — после замеров хода; в профиль.
+    [[nodiscard]] const std::vector<AdaptState>& adapt() const { return adapt_; }
 
     /// Замер этапа окончен и записан: итог по условию — в last().
     void finish(const RunRecord& run);
@@ -101,6 +116,7 @@ private:
     std::optional<StageResult> last_;
     std::optional<StageResult> retry_;
     std::vector<StageRun> runs_;
+    std::vector<AdaptState> adapt_;
 };
 
 }  // namespace aim::core

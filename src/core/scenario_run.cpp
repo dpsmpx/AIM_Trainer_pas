@@ -16,12 +16,34 @@ StageResult check_stage(const Stage& stage, const GameSummary& summary) {
     return r;
 }
 
-ScenarioRun::ScenarioRun(std::vector<Stage> stages) : stages_(std::move(stages)) {
+bool adapt_success(const Stage& stage, const GameSummary& summary) {
+    if (has_condition(stage)) return check_stage(stage, summary).passed();
+    Stage fallback = stage;
+    if (accuracy_applies(summary.options))
+        fallback.pass_accuracy = kAdaptAccuracy;
+    else
+        fallback.pass_reaction_ms = kAdaptReactionMs;
+    return check_stage(fallback, summary).passed();
+}
+
+ScenarioRun::ScenarioRun(std::vector<Stage> stages, std::vector<AdaptState> adapt)
+    : stages_(std::move(stages)), adapt_(std::move(adapt)) {
     if (stages_.empty()) stages_.emplace_back();
     for (Stage& s : stages_)
         if (s.variants.empty()) s.variants.emplace_back();
+    // Ступени — по этапам и к их правилам: чужие и лишние — заново.
+    adapt_.resize(stages_.size());
+    for (std::size_t i = 0; i < stages_.size(); ++i)
+        if (stages_[i].adapt.active())
+            adapt_sync(adapt_[i], stages_[i].adapt);
+        else
+            adapt_[i] = {};
     composite_ = aim::core::composite(stages_);
-    options_ = normalized(stages_.front().variants.front());
+    options_ = normalized(at_step(stages_.front().variants.front(), stages_.front().adapt, step()));
+}
+
+int ScenarioRun::step() const {
+    return current().adapt.active() ? adapt_.at(static_cast<std::size_t>(stage_)).step : 0;
 }
 
 int ScenarioRun::attempts() const {
@@ -38,7 +60,8 @@ void ScenarioRun::pick(Random& rng) {
     // сценария — те же, что до этапов.
     const int n = static_cast<int>(variants.size());
     const int i = n > 1 ? rng.between(0, n - 1) : 0;
-    options_ = normalized(variants.at(static_cast<std::size_t>(i)));
+    options_ =
+        normalized(at_step(variants.at(static_cast<std::size_t>(i)), current().adapt, step()));
 }
 
 void ScenarioRun::restart(Random& rng) {
@@ -52,7 +75,18 @@ void ScenarioRun::restart(Random& rng) {
 
 void ScenarioRun::finish(const RunRecord& run) {
     last_ = check_stage(current(), run.summary);
-    runs_.push_back({.stage = stage_, .attempt = attempt_, .run = run, .result = *last_});
+    const int played = step();
+    // Ступень — «лесенкой» по итогу замера (D-100): следующий замер этапа —
+    // на новой.
+    if (current().adapt.active())
+        adapt_after(adapt_.at(static_cast<std::size_t>(stage_)), current().adapt,
+                    adapt_success(current(), run.summary));
+    runs_.push_back({.stage = stage_,
+                     .attempt = attempt_,
+                     .run = run,
+                     .result = *last_,
+                     .step = played,
+                     .step_after = step()});
 }
 
 ScenarioRun::Next ScenarioRun::next() const {

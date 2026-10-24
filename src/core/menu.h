@@ -186,7 +186,7 @@ public:
     /// Сценарий последнего начатого замера (D-95): строка списка или
     /// плашка — выбранный; «Начать» в редакторе — редактируемый, если
     /// параметры равны его записанным; иначе — пусто, замер без сценария.
-    [[nodiscard]] std::optional<int> run_scenario() const { return run_scenario_; }
+    [[nodiscard]] std::optional<int> run_scenario() const override { return run_scenario_; }
     /// Страница сценария (D-95): «Избранные» вместо «Все» и её замеры —
     /// индексы profile.runs, свежие первыми.
     [[nodiscard]] bool page_favorites() const { return page_favorites_; }

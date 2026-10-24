@@ -176,7 +176,7 @@ TEST_F(PlayerFilesTest, MissingOrBrokenScenarioFiles) {
     {
         PlayerFiles f = files();
         p = f.load(messages_);
-        p.scenarios.push_back({.name = "Своя", .builtin = {}});
+        p.scenarios.push_back({.name = "Своя", .builtin = {}, .adapt = {}});
         core::number_scenarios(p.scenarios);
         p.selected = static_cast<int>(p.scenarios.size()) - 1;
         ASSERT_TRUE(f.save(p, error_)) << error_;

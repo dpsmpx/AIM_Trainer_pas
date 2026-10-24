@@ -34,8 +34,10 @@ public:
     void key(const KeyInput& k) override { keys.push_back(k); }
     void wheel(const WheelInput& w) override { wheels.push_back(w); }
     void text(const TextInput& t) override { texts.push_back(t); }
+    [[nodiscard]] std::optional<int> run_scenario() const override { return scenario; }
 
     PresetSettings settings;
+    std::optional<int> scenario;  ///< номер сценария профиля (D-100)
     int preset = 1;
     std::optional<RunPlan> plan;  ///< составной сценарий вместо «Классики» (D-97)
     std::vector<ClickInput> clicks;
@@ -449,6 +451,37 @@ TEST(Flow, StageResultRestartsOrLeavesScenario) {
     f.send({key(Key::M, t)}, t);
     EXPECT_EQ(f.flow.screen(), Screen::Menu);
     EXPECT_EQ(count_of<ScenarioFinished>(f.flow.take_events()), 0);
+}
+
+TEST(Flow, AdaptiveStepsComeFromProfileAndGoBack) {
+    // «Усложнять» (D-100): ступень — из профиля сценария, после замера —
+    // обратно туда.
+    Fixture f;
+    Stage stage = stage_of(preset_options(1, {}));
+    stage.pass_accuracy = 80;
+    stage.adapt = {.option = AdaptOption::Lifetime, .easy = 1000, .hard = 400, .steps = 4};
+    Scenario& sc = f.profile.scenarios.front();
+    sc.id = 7;
+    sc.stages = {stage};
+    set_adapt_state(sc, 0,
+                    {.step = 2, .streak = 0, .best = 2, .rule = adapt_rule_key(stage.adapt)});
+    f.menu.plan = RunPlan{stage};
+    f.menu.scenario = 7;
+    f.send({click_at(500, 50, kT0)}, kT0);
+    ASSERT_NE(f.flow.scenario(), nullptr);
+    EXPECT_EQ(f.flow.scenario()->step(), 2);
+    EXPECT_EQ(f.flow.options().lifetime_ms, 800);
+    // Esc сразу — точности нет: неудача, ступень легче.
+    play_stage(f, kT0);
+    ASSERT_EQ(f.flow.screen(), Screen::GameOver);
+    EXPECT_EQ(adapt_state(f.profile.scenarios.front(), 0).step, 1);
+    EXPECT_EQ(adapt_state(f.profile.scenarios.front(), 0).best, 2);
+    // Не сценарий профиля — ступени не пишутся.
+    Fixture other;
+    other.menu.plan = RunPlan{stage};
+    other.send({click_at(500, 50, kT0)}, kT0);
+    play_stage(other, kT0);
+    EXPECT_TRUE(other.profile.scenarios.front().adapt.empty());
 }
 
 TEST(Flow, ScenarioWithSoundStageNeedsOutputDevice) {

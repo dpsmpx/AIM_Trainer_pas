@@ -319,8 +319,14 @@ void Menu::click_transition(Vec2 p) {
             case StageRow::Accuracy:
             case StageRow::Reaction:
             case StageRow::Attempts:
+            case StageRow::AdaptEasy:
+            case StageRow::AdaptHard:
+            case StageRow::AdaptSteps:
                 if (step != 0) step_stage(stage, row, step);
                 return;
+            // «Усложнять» (D-100): щелчок — следующая опция выбранного
+            // варианта, после последней — без правила.
+            case StageRow::Adapt: cycle_adaptation(stage, draft_); return;
             case StageRow::Move: {
                 // «◀»/«▶» — этап на место раньше или позже.
                 const int to = draft_stage_ + step;
@@ -382,7 +388,8 @@ void Menu::save_draft(bool as_new) {
         // Имя не правилось — прежнее: имя встроенного остаётся на языке
         // интерфейса.
         if (name != scenario_title(s)) s.name = unique_name(list, name, *editing_);
-        const std::vector<MeasureOptions> old = scenario_sets(s);
+        // Все наборы — и на ступенях «Усложнять» (D-100).
+        const std::vector<MeasureOptions> old = played_sets(s);
         s.stages = draft_stages();
         // Наборов, которых сценарий больше не играет, реплей рекорда — не
         // его (D-95, D-97).
@@ -393,7 +400,10 @@ void Menu::save_draft(bool as_new) {
             requests_.emplace_back(ScenarioChanged{.scenario = s.id, .gone = std::move(gone)});
         selected_ = *editing_;
     } else {
-        list.push_back({.name = unique_name(list, name), .stages = draft_stages(), .builtin = {}});
+        list.push_back({.name = unique_name(list, name),
+                        .stages = draft_stages(),
+                        .builtin = {},
+                        .adapt = {}});
         number_scenarios(list);
         selected_ = static_cast<int>(list.size()) - 1;
     }

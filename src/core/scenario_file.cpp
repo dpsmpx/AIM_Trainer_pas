@@ -18,7 +18,9 @@ std::string write_scenario_file(std::string_view name, std::span<const Stage> st
         out += text;
         out += newline;
     };
-    line(kScenarioVersionLine);
+    const bool adaptive =
+        std::ranges::any_of(stages, [](const Stage& st) { return st.adapt.active(); });
+    line(adaptive ? kScenarioVersionLine2 : kScenarioVersionLine);
     line("[scenario]");
     line(std::format("name={}", clean_name(name)));
     for (std::size_t i = 0; i < stages.size(); ++i) {
@@ -28,6 +30,12 @@ std::string write_scenario_file(std::string_view name, std::span<const Stage> st
         line(std::format("pass_accuracy={}", s.pass_accuracy));
         line(std::format("pass_reaction_ms={}", s.pass_reaction_ms));
         line(std::format("attempts={}", s.attempts));
+        if (const std::optional<AdaptOption> o = s.adapt.option) {
+            line(std::format("adapt={}", adapt_key(*o)));
+            line(std::format("adapt_easy={}", adapt_word(*o, s.adapt.easy)));
+            line(std::format("adapt_hard={}", adapt_word(*o, s.adapt.hard)));
+            line(std::format("adapt_steps={}", s.adapt.steps));
+        }
         for (std::size_t j = 0; j < s.variants.size(); ++j) {
             line("");
             line(std::format("[stage.{}.variant.{}]", i + 1, j + 1));
@@ -46,11 +54,31 @@ struct Section {
     int variant = 0;
 };
 
-// Этап по ходу чтения: варианты — по номерам разделов.
+// Этап по ходу чтения: варианты — по номерам разделов; правило
+// «Усложнять» — словами, пока не известна его опция.
 struct StageReading {
     Stage stage;
     std::map<int, MeasureOptions> variants;
+    std::optional<std::string> adapt;
+    std::string adapt_easy;
+    std::string adapt_hard;
+    std::string adapt_steps;
 };
+
+// Правило «Усложнять» этапа n из прочитанных слов; не то — без правила и в
+// reset.
+void read_adaptation(StageReading& r, int n, std::vector<std::string>& reset) {
+    if (!r.adapt) return;
+    const std::optional<AdaptOption> o = parse_adapt_key(*r.adapt);
+    const std::optional<int> easy = o ? parse_adapt_value(*o, r.adapt_easy) : std::nullopt;
+    const std::optional<int> hard = o ? parse_adapt_value(*o, r.adapt_hard) : std::nullopt;
+    const std::optional<int> steps = parse_int(r.adapt_steps);
+    if (!o || !easy || !hard || !steps) {
+        reset.push_back(std::format("stage.{}.adapt", n));
+        return;
+    }
+    r.stage.adapt = {.option = o, .easy = *easy, .hard = *hard, .steps = *steps};
+}
 
 // Номер в границах 1…limit из начала rest до точки или конца; rest — за ним.
 std::optional<int> take_number(std::string_view& rest, int limit, bool& out_of_range) {
@@ -94,7 +122,9 @@ Section parse_section(std::string_view inner, std::vector<std::string>& reset) {
 ScenarioFile read_scenario_file(std::string_view text) {
     ScenarioFile f;
     const std::vector<std::string_view> lines = split_lines(text);
-    if (lines.empty() || trim(lines.front()) != kScenarioVersionLine) return f;
+    if (lines.empty() || (trim(lines.front()) != kScenarioVersionLine &&
+                          trim(lines.front()) != kScenarioVersionLine2))
+        return f;
     Section section;
     std::map<int, StageReading> stages;
     std::optional<std::string> name;
@@ -119,7 +149,12 @@ ScenarioFile read_scenario_file(std::string_view text) {
                 if (key == "name") name = clean_name(value);
                 break;
             case Section::Kind::Stage: {
-                Stage& s = stages[section.stage].stage;
+                StageReading& r = stages[section.stage];
+                if (key == "adapt") r.adapt = std::string(value);
+                if (key == "adapt_easy") r.adapt_easy = value;
+                if (key == "adapt_hard") r.adapt_hard = value;
+                if (key == "adapt_steps") r.adapt_steps = value;
+                Stage& s = r.stage;
                 int* field = key == "pass_accuracy"      ? &s.pass_accuracy
                              : key == "pass_reaction_ms" ? &s.pass_reaction_ms
                              : key == "attempts"         ? &s.attempts
@@ -145,6 +180,7 @@ ScenarioFile read_scenario_file(std::string_view text) {
             f.reset.push_back(std::format("stage.{}", n));
             continue;
         }
+        read_adaptation(reading, n, f.reset);
         Stage s = std::move(reading.stage);
         s.variants.clear();
         for (auto& [m, options] : reading.variants)
@@ -226,6 +262,8 @@ std::string scenario_key(std::span<const Stage> stages) {
             keys.push_back(options_key(v));
         std::ranges::sort(keys);
         canon += std::format("stage;{};{};{}", s.pass_accuracy, s.pass_reaction_ms, s.attempts);
+        // Правило «Усложнять» (D-100) — в ключе; без него ключ прежний.
+        if (s.adapt.active()) canon += ";adapt=" + adapt_rule_key(s.adapt);
         for (const std::string& k : keys)
             canon += "|" + k;
         canon += '\n';

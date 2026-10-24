@@ -273,7 +273,9 @@ void Screens::scenario_finished(const core::ScenarioFinished& done) {
     profile_.scenario_runs.push_back(total);
     const std::optional<std::size_t> best =
         core::scenario_record(profile_.scenario_runs, total.key);
-    scenario_record_ = best && *best + 1 == profile_.scenario_runs.size();
+    // У сценария с «Усложнять» рекорда сценария нет (D-100).
+    scenario_record_ =
+        !core::has_adaptation(done.plan) && best && *best + 1 == profile_.scenario_runs.size();
     std::string error;
     if (!files_.log_scenario_run(total, error))
         message(core::trf("Итог сценария не записан: {}", error));
