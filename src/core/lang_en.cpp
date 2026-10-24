@@ -100,6 +100,11 @@ constexpr auto kEnglish = std::to_array<Translation>({
     {"Этап {} из {}: сдвинуть", "Stage {} of {}: move"},
     {"Удалить этап {}", "Delete stage {}"},
     {"Удалить вариант {}", "Delete variant {}"},
+    // План правок нейросети (D-98).
+    {"Имя: {}", "Name: {}"},
+    {"Новый этап {}: {}", "New stage {}: {}"},
+    {"Этап {} — на место {}", "Stage {} — to place {}"},
+    {"Этап {}: новый вариант {} — {}", "Stage {}: new variant {} — {}"},
     {"Условие не выполнено — этап ещё раз, пока есть попытки",
      "Condition failed — the stage again while attempts last"},
     {"Без условия — следующий этап после любого итога",

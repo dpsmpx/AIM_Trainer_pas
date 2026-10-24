@@ -124,6 +124,7 @@ add_library(aim_core STATIC
     src/core/replay.cpp
     src/core/runs.cpp
     src/core/scenario_file.cpp
+    src/core/scenario_ops.cpp
     src/core/scenario_replays.cpp
     src/core/scenario_run.cpp
     src/core/scenario_totals.cpp

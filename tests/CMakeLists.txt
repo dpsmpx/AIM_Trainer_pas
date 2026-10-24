@@ -45,6 +45,7 @@ add_executable(aim_core_tests
     core/replay_test.cpp
     core/runs_test.cpp
     core/scenario_file_test.cpp
+    core/scenario_ops_test.cpp
     core/scenario_replays_test.cpp
     core/scenario_run_test.cpp
     core/scenario_totals_test.cpp
