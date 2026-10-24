@@ -253,7 +253,11 @@ std::string append_name(std::string_view name, std::string_view text) {
 }
 
 std::string clean_name(std::string_view name) {
-    const std::string out = append_name({}, name);
+    return clean_text(name, kMaxScenarioName);
+}
+
+std::string clean_text(std::string_view text, int max_chars) {
+    const std::string out = append_text({}, text, max_chars);
     const std::size_t first = out.find_first_not_of(' ');
     if (first == std::string::npos) return {};
     const std::size_t last = out.find_last_not_of(' ');

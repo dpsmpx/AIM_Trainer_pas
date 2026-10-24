@@ -35,6 +35,10 @@ struct OperationSpec {
     std::string_view description;
     Json parameters;
 };
+/// Пояснение пометки уверенности (mark_confidence, D-99) — не длиннее,
+/// знаков.
+inline constexpr int kMaxConfidenceNote = 160;
+
 /// Все операции по порядку.
 std::vector<OperationSpec> scenario_operations();
 /// Правила для модели: что она делает, нумерация, пределы, стимулы, опции

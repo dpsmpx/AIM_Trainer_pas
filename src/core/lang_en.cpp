@@ -89,6 +89,10 @@ constexpr auto kEnglish = std::to_array<Translation>({
     {"Рекорд сценария: {:.0f} мс", "Scenario record: {:.0f} ms"},
     {"Пройден: {} из {}", "Passed: {} of {}"},
     {"Этап {} · вариант {}: ", "Stage {} · variant {}: "},
+    // Пометки уверенности опций из кадров записи (D-99).
+    {"подтверждено", "confirmed"},
+    {"оценено", "estimated"},
+    {"неизвестно", "unknown"},
     {"Этап {}: ", "Stage {}: "},
     {"Опции", "Options"},
     {"Переход", "Transition"},
