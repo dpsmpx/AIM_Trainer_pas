@@ -1,6 +1,6 @@
 // Разбор файлов игрока на испорченном тексте (AUD-49): мутации верных
 // файлов — профиля, последнего профиля, истории, реплея, темы, сценария
-// (D-97) — замена, вставка и удаление байтов, обрезка, повтор и
+// (D-97), и ответа нейросети в JSON (D-98) — замена, вставка и удаление байтов, обрезка, повтор и
 // перестановка строк — не роняют разбор и не дают неопределённого
 // поведения (пресет linux-asan: ASan и UBSan). Что прочитано из испорченного файла, то пишется и
 // читается снова тем же: в память не попадает ничего, что не переживёт записи.
@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "core/game.h"
+#include "core/json.h"
 #include "core/profile_file.h"
 #include "core/replay.h"
 #include "core/runs.h"
@@ -247,6 +248,29 @@ TEST(ParseFuzz, Scenario) {
         const std::vector<std::string> expected =
             read.name.empty() ? std::vector<std::string>{"name"} : std::vector<std::string>{};
         EXPECT_EQ(again.reset, expected) << i;
+    }
+}
+
+TEST(ParseFuzz, Json) {
+    // Ответ поставщика — недоверенный текст (D-98).
+    const std::string text =
+        "{\"content\":[{\"type\":\"tool_use\",\"name\":\"set_option\",\"input\":"
+        "{\"stage\":1,\"variant\":2,\"key\":\"size\",\"value\":-40.5e1}}],"
+        "\"text\":\"Этап \\u0031\\n\\ud83c\\udfaf\",\"ok\":[true,false,null],"
+        "\"usage\":{\"input_tokens\":1200,\"output_tokens\":0}}";
+    ASSERT_TRUE(parse_json(text).has_value());
+    Mutator mutate(7);
+    for (int i = 0; i < kRounds; ++i) {
+        const std::optional<Json> read = parse_json(mutate(text));
+        if (!read) continue;
+        const std::string written = write_json(*read);
+        const std::optional<Json> again = parse_json(written);
+        if (!again) {
+            ADD_FAILURE() << i << ": " << written;
+            continue;
+        }
+        EXPECT_EQ(*again, *read) << i;
+        EXPECT_EQ(write_json(*again), written) << i;
     }
 }
 

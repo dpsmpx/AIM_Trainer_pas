@@ -108,6 +108,7 @@ add_library(aim_core STATIC
     src/core/hardware.cpp
     src/core/health.cpp
     src/core/health_file.cpp
+    src/core/json.cpp
     src/core/lang.cpp
     src/core/lang_en.cpp
     src/core/latency.cpp
