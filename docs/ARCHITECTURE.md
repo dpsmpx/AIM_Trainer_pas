@@ -76,6 +76,8 @@ src/core/                   aim_core: логика без окна, без SDL �
   text.h, .cpp              строки файла, числа — как разбор образца
   json.h, .cpp              JSON запросов к нейросети и её ответов: разбор недоверенного текста без рекурсии (D-98)
   scenario_ops.h, .cpp      операции нейросети над сценарием: схемы для модели, проверка, план, версии (D-97, D-98)
+  ai_provider.h, .cpp       поставщики нейросети: запрос без ключа и разбор ответа Anthropic, OpenAI, Gemini, своего адреса (D-98)
+  ai_agent.h, .cpp          агент: круг «модель → операции → модель», предел обращений, расход за день (D-98)
   wrap.h, .cpp              перенос строк и обрезка пути по ширине — мера строки от программы
   overload.h                перегрузка лямбд для std::visit
   flow.h, .cpp              экраны и переходы, ввод экранам (AUD-02, AUD-16)
@@ -434,6 +436,56 @@ src/core/                   aim_core: логика без окна, без SDL �
 (`ScenarioEdit::plan`), — и решает, применить ли его. Версии до
 применённых правок — `ScenarioVersions`, не больше `kMaxVersions`, в
 памяти: «Отменить» возвращает последнюю.
+
+Адаптеры (`core/ai_provider.h`) собирают HTTP-запрос и разбирают ответ
+без сети и без ключа: ключ платформа подставляет в заголовок
+`HttpRequest::key_header`, так что в `core`, журнале и истории разговора
+его нет. История — элементы в формате поставщика; ответ модели уходит в
+неё как пришёл: думающие модели требуют вернуть свои блоки размышлений
+без правки. Форматы сверены по справке поставщиков 24.10.2026:
+
+- **Anthropic** — Messages API `POST https://api.anthropic.com/v1/messages`,
+  заголовки `x-api-key` и `anthropic-version: 2026-10-21` (с этой версией
+  `temperature` и прочие параметры выборки отклоняются — их нет);
+  операции — `tools` с `input_schema`; вызовы — блоки `tool_use`, итоги —
+  `tool_result` (`is_error` у ошибки) одним сообщением; `stop_reason`
+  `refusal` — отказ, `max_tokens` — ответ обрезан; `max_tokens` запроса —
+  16000 (без потока). У `claude-fable-5-1`, `claude-opus-5-5`,
+  `claude-opus-5`, `claude-sonnet-5-5` — `fallbacks: "default"` с
+  бетой `server-side-fallback-2026-07-01`: отказ по правилам безопасности
+  повторяет рекомендованная поставщиком модель. Модель по умолчанию —
+  `claude-opus-5-5`.
+- **OpenAI** — Responses API `POST https://api.openai.com/v1/responses`
+  (у новых моделей вызов функций — только через него; Chat Completions
+  `gpt-6.1-sol` принимает лишь без функций), `Authorization: Bearer`;
+  `instructions`, `input`, функции с `strict: false` (необязательные
+  параметры строгому режиму не годятся); `store: false` и
+  `include: ["reasoning.encrypted_content"]` — разговор не хранится у
+  поставщика, размышления возвращаются зашифрованными; вызовы —
+  элементы `function_call` (параметры — строка JSON), итоги —
+  `function_call_output`. Модель по умолчанию — `gpt-6.1-sol`.
+- **Gemini** — Interactions API
+  `POST https://generativelanguage.googleapis.com/v1beta/interactions`,
+  `x-goog-api-key`; `system_instruction`, `input` из шагов, `store: false`
+  (история — в каждом запросе, шаги модели с подписями размышлений — как
+  пришли); вызовы — шаги `function_call` (параметры — объект), итоги —
+  `function_result`; `status: incomplete` — обрезано. Модель по
+  умолчанию — `gemini-3.8-flash`.
+- **Свой адрес** — Chat Completions (`<адрес>/chat/completions`): так
+  говорят OpenRouter, Ollama и LM Studio; `Authorization: Bearer`, пустой
+  ключ — без заголовка; `http://` — только на этот компьютер
+  (`url_allowed`).
+
+Агент (`core/ai_agent.h`) кладёт в первое сообщение запрос игрока и
+сценарий в JSON (`first_message`), выполняет вызовы модели над
+`ScenarioEdit` и возвращает итоги, пока модель не ответит словами; на
+один запрос — не больше `kMaxModelCalls` обращений и не больше, чем
+осталось на день (`AiUsage`, «Запросов в день» — `kDefaultAiRequestsPerDay`).
+Ошибка операции или неразобранные параметры — ответ модели, а не конец
+разговора; ошибка поставщика, отказ, сеть — конец с текстом игроку.
+Число токенов из ответа ограничено (`kMaxReplyTokens`): ответ — чужой
+текст, счётчик не переполнится (нашла проверка на мусоре
+`ParseFuzz.ProviderReply`).
 
 ## 3. Ввод: поток сырого ввода и время клика
 
