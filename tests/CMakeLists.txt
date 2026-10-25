@@ -40,6 +40,7 @@ add_executable(aim_core_tests
     core/parse_fuzz_test.cpp
     core/particles_test.cpp
     core/peek_test.cpp
+    core/texture_art_test.cpp
     core/preset_run_test.cpp
     core/profile_file_test.cpp
     core/profile_test.cpp
