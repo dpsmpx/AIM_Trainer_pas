@@ -531,11 +531,13 @@ std::string clean_name(std::string_view name) {
 }
 
 std::string clean_text(std::string_view text, int max_chars) {
-    const std::string out = append_text({}, text, max_chars);
-    const std::size_t first = out.find_first_not_of(' ');
+    // Пробелы слева — не в счёт знаков: иначе метка «, x…» после записи
+    // через запятую (tags_text) теряла бы последний знак.
+    const std::string all = append_text({}, text, utf8_length(text));
+    const std::size_t first = all.find_first_not_of(' ');
     if (first == std::string::npos) return {};
-    const std::size_t last = out.find_last_not_of(' ');
-    return out.substr(first, last - first + 1);
+    const std::string out = append_text({}, std::string_view(all).substr(first), max_chars);
+    return out.substr(0, out.find_last_not_of(' ') + 1);
 }
 
 std::string unique_name(const std::vector<Scenario>& list, std::string_view base, int skip) {

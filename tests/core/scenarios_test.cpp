@@ -289,6 +289,12 @@ TEST(ScenarioAbout, TagsFromInput) {
               static_cast<std::size_t>(kMaxTagChars));
     EXPECT_EQ(tags_text({"разминка", "CS2"}), "разминка, CS2");
     EXPECT_EQ(parse_tags(tags_text({"a b", "c"})), (std::vector<std::string>{"a b", "c"}));
+    // Метка в kMaxTagChars знаков — та же после записи через «, » (нашла
+    // проверка на мусоре ParseFuzz.Scenario).
+    const std::string longest(static_cast<std::size_t>(kMaxTagChars), '9');
+    EXPECT_EQ(parse_tags(tags_text({"a", longest})), (std::vector<std::string>{"a", longest}));
+    EXPECT_EQ(clean_text("   abcd  ", 3), "abc") << "пробелы слева — не в счёт";
+    EXPECT_EQ(clean_text("ab   cd", 3), "ab");
     ScenarioAbout about{.description = "  текст\t ",
                         .difficulty = Difficulty::Hard,
                         .tags = {"a", "a", " "},
