@@ -106,6 +106,7 @@ add_library(aim_core STATIC
     src/core/adaptive.cpp
     src/core/ai_provider.cpp
     src/core/click_time.cpp
+    src/core/demo.cpp
     src/core/flow.cpp
     src/core/frame_budget.cpp
     src/core/game.cpp
@@ -142,6 +143,7 @@ add_library(aim_core STATIC
     src/core/tone.cpp
     src/core/video.cpp
     src/core/window_state.cpp
+    src/core/wizard.cpp
     src/core/wrap.cpp)
 target_include_directories(aim_core PUBLIC src)
 aim_own_code(aim_core)
@@ -189,7 +191,8 @@ add_library(aim_app STATIC
     src/app/text.cpp
     src/app/toast.cpp
     src/app/video_session.cpp
-    src/app/view.cpp)
+    src/app/view.cpp
+    src/app/wizard_preview.cpp)
 target_link_libraries(aim_app PUBLIC aim_platform SDL3_ttf::SDL3_ttf)
 target_include_directories(aim_app PUBLIC "${CMAKE_BINARY_DIR}/generated")
 aim_own_code(aim_app)

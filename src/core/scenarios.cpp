@@ -124,18 +124,70 @@ void step_stage(Stage& stage, StageRow row, int delta) {
     }
 }
 
+std::string_view stage_label(StageRow row) {
+    switch (row) {
+        case StageRow::Accuracy: return tr("Точность не ниже");
+        case StageRow::Reaction: return tr("Медиана реакции не выше");
+        case StageRow::Attempts: return tr("Попыток, если условие не выполнено");
+        case StageRow::Adapt: return tr("Усложнять");
+        case StageRow::AdaptEasy: return tr("Лёгкая ступень");
+        case StageRow::AdaptHard: return tr("Трудная ступень");
+        case StageRow::AdaptSteps: return tr("Ступеней");
+        case StageRow::Move:
+        case StageRow::DeleteStage:
+        case StageRow::DeleteVariant: break;
+    }
+    return {};
+}
+
+std::string stage_value(const Stage& stage, const MeasureOptions& shown, StageRow row) {
+    const Adaptation& adapt = stage.adapt;
+    // Края «Усложнять» — словами конструктора у варианта shown.
+    const auto end_value = [&](int step) {
+        if (!adapt.option) return std::string("—");
+        return option_value(at_step(shown, adapt, step), adapt_row(*adapt.option));
+    };
+    switch (row) {
+        case StageRow::Accuracy:
+            return stage.pass_accuracy > 0 ? trf("{} %", stage.pass_accuracy)
+                                           : std::string(tr("нет"));
+        case StageRow::Reaction:
+            return stage.pass_reaction_ms > 0 ? trf("{} мс", stage.pass_reaction_ms)
+                                              : std::string(tr("нет"));
+        case StageRow::Attempts: return std::to_string(stage.attempts);
+        case StageRow::Adapt:
+            return adapt.option ? std::string(option_label(shown, adapt_row(*adapt.option)))
+                                : std::string(tr("нет"));
+        case StageRow::AdaptEasy: return end_value(1);
+        case StageRow::AdaptHard: return end_value(adapt.steps);
+        case StageRow::AdaptSteps:
+            return adapt.active() ? std::to_string(adapt.steps) : std::string("—");
+        case StageRow::Move:
+        case StageRow::DeleteStage:
+        case StageRow::DeleteVariant: break;
+    }
+    return {};
+}
+
+void set_adaptation(Stage& stage, std::optional<AdaptOption> option, const MeasureOptions& shown) {
+    if (!option || !adapt_applies(*option, shown)) {
+        stage.adapt = {};
+        return;
+    }
+    stage.adapt = default_adaptation(*option, shown);
+    if (has_condition(stage)) return;
+    if (std::ranges::any_of(stage.variants, accuracy_applies))
+        stage.pass_accuracy = kAdaptAccuracy;
+    else
+        stage.pass_reaction_ms = kAdaptReactionMs;
+}
+
 void cycle_adaptation(Stage& stage, const MeasureOptions& shown) {
     const int from = stage.adapt.option ? static_cast<int>(*stage.adapt.option) + 1 : 0;
     for (int i = from; i < kAdaptOptions; ++i) {
         const auto o = static_cast<AdaptOption>(i);
         if (!adapt_applies(o, shown)) continue;
-        stage.adapt = default_adaptation(o, shown);
-        if (!has_condition(stage)) {
-            if (std::ranges::any_of(stage.variants, accuracy_applies))
-                stage.pass_accuracy = kAdaptAccuracy;
-            else
-                stage.pass_reaction_ms = kAdaptReactionMs;
-        }
+        set_adaptation(stage, o, shown);
         return;
     }
     stage.adapt = {};

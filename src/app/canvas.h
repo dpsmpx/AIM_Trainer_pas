@@ -166,9 +166,17 @@ public:
     /// BMP bmp в прямоугольник r с сохранением сторон, по центру. Текстура —
     /// одна: новая — когда меняется id. Не читается — false.
     bool picture(const core::Rect& r, std::string_view bmp, std::uint64_t id);
-    /// Устройство рендера сброшено (§10): текстура картинки — заново при
-    /// следующем показе.
-    void forget_picture();
+
+    // ---- Поле в текстуре (живой предпросмотр мастера, D-101) ----
+    /// Дальше — в текстуру поля field: её точки — логические пиксели поля,
+    /// у неё своя раскладка (§10). Текстуры нет — false, рисовать некуда.
+    bool begin_field(core::Field field);
+    /// Обратно в окно; текстура поля — уменьшенно в r.
+    void end_field(const core::Rect& r);
+
+    /// Устройство рендера сброшено (§10): текстуры картинки и поля — заново
+    /// при следующем показе.
+    void forget_textures();
 
 private:
     /// Надпись с кириллицей на английском — в журнал и счёт (проверка
@@ -182,6 +190,8 @@ private:
     Text& text_;
     SDL_Texture* picture_ = nullptr;
     std::uint64_t picture_id_ = 0;
+    SDL_Texture* field_ = nullptr;  // поле предпросмотра
+    core::Field field_size_;
     bool check_text_ = false;
     std::set<std::string, std::less<>> clipped_;
     std::set<std::string, std::less<>> untranslated_;

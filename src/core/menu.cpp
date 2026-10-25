@@ -215,7 +215,7 @@ void Menu::close_tutorial() {
 std::optional<RunPlan> Menu::start_selected() {
     const int i = selected();
     if (i >= static_cast<int>(profile_.scenarios.size())) {
-        open_editor(std::nullopt);
+        open_wizard();
         return std::nullopt;
     }
     if (profile_.selected != i) {
@@ -244,6 +244,85 @@ void Menu::open_editor(std::optional<int> index) {
     ai_.reset();
     load_draft();
     panel_ = Panel::Constructor;
+}
+
+void Menu::open_wizard() {
+    wizard_ = Wizard{};
+    editing_.reset();
+    delete_asked_ = false;
+    panel_ = Panel::Wizard;
+}
+
+void Menu::wizard_to_editor() {
+    open_editor(std::nullopt);
+    set_editor_draft(
+        {.name = unique_name(profile_.scenarios, wizard_.name()), .stages = wizard_.stages()});
+}
+
+std::optional<RunPlan> Menu::click_wizard(Vec2 p) {
+    const auto answers = static_cast<int>(wizard_.answers().size());
+    for (int i = 0; i < answers; ++i) {
+        if (wizard_answer(i).contains(p)) {
+            wizard_.choose(i);
+            return std::nullopt;
+        }
+    }
+    for (int s = 0; s < kWizardSteps; ++s) {
+        if (wizard_step_tab(s).contains(p)) {
+            wizard_.go(static_cast<WizardStep>(s));
+            return std::nullopt;
+        }
+    }
+    const std::vector<WizardRow> rows = wizard_.rows();
+    for (int r = 0; r < static_cast<int>(rows.size()) && r < kWizardRows; ++r) {
+        if (!wizard_row(r).contains(p)) continue;
+        const WizardRow& row = rows.at(static_cast<std::size_t>(r));
+        if (Wizard::toggles(row)) {
+            wizard_.toggle(row);
+        } else if (wizard_minus(r).contains(p)) {
+            wizard_.step_row(row, -1);
+        } else if (wizard_plus(r).contains(p)) {
+            wizard_.step_row(row, 1);
+        }
+        return std::nullopt;
+    }
+    if (wizard_button(WizardButton::Back).contains(p)) {
+        // На первом шаге — пустой редактор: прежний путь (D-101).
+        if (wizard_.step() == WizardStep::Skill)
+            open_editor(std::nullopt);
+        else
+            wizard_.back();
+        return std::nullopt;
+    }
+    if (wizard_button(WizardButton::Editor).contains(p)) {
+        wizard_to_editor();
+        return std::nullopt;
+    }
+    if (!wizard_button(WizardButton::Next).contains(p)) return std::nullopt;
+    if (!wizard_.last()) {
+        wizard_.next();
+        return std::nullopt;
+    }
+    // «Начать»: сценарий мастера — в конец списка и сразу его замер.
+    if (!wizard_can_start()) return std::nullopt;
+    wizard_to_editor();
+    save_draft(true);
+    return start_selected();
+}
+
+void Menu::key_wizard(Key key) {
+    switch (key) {
+        case Key::Escape: panel_ = Panel::None; return;
+        case Key::Enter: wizard_.next(); return;
+        case Key::Backspace: wizard_.back(); return;
+        case Key::Space:
+        case Key::R:
+        case Key::M:
+        case Key::Up:
+        case Key::Down:
+        case Key::PageUp:
+        case Key::PageDown: return;
+    }
 }
 
 ScenarioDraft Menu::editor_draft() const {
@@ -538,6 +617,7 @@ std::optional<RunPlan> Menu::click(const ClickInput& click) {
             return std::nullopt;
         case Panel::Settings: click_settings(p); return std::nullopt;
         case Panel::Constructor: return click_constructor(p);
+        case Panel::Wizard: return click_wizard(p);
         case Panel::ThemeEditor: click_theme_editor(p); return std::nullopt;
         case Panel::Calibration: click_calibration(p); return std::nullopt;
         case Panel::Health: click_health(p); return std::nullopt;
@@ -1209,6 +1289,10 @@ void Menu::key(const KeyInput& key) {
     }
     if (panel_ == Panel::Constructor && !tutorial_) {
         key_editor(key.key);
+        return;
+    }
+    if (panel_ == Panel::Wizard && !tutorial_) {
+        key_wizard(key.key);
         return;
     }
     if (panel_ == Panel::ThemeEditor && !tutorial_) {

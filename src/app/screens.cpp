@@ -196,38 +196,12 @@ void Screens::screen_changed(const core::ScreenChanged& s, core::Nanoseconds now
 
 void Screens::game_event(const core::GameEvent& g, core::Stimulus stimulus, core::Field field,
                          const core::Theme& th, bool replay, core::Nanoseconds now) {
-    const int x = core::round_half_even(g.position.x);
-    const int y = core::round_half_even(g.position.y);
-    const core::Rgba color = th.target(g.color);
-    // Надписи замеров реакции — посреди окна; у 3D — под прицелом, чтобы не
-    // закрывать его (D-58).
-    const int label_y = field.h / 2 + (stimulus == core::Stimulus::Peek ? 70 : 0);
+    show_event(effects_, g, stimulus, field, th, rng_, now);
     switch (g.kind) {
         case core::GameEventKind::Hit:
-            play(core::kHitBeep);
-            if (stimulus != core::Stimulus::Target) {
-                // Реакция — надписью, чистая (D-75).
-                effects_.label(field.w / 2, label_y, core::trf("{:.0f} мс", core::to_ms(g.net)),
-                               th.text, now);
-                break;
-            }
-            effects_.hit(x, y, color, th.text, g.points, rng_, now);
-            break;
+        case core::GameEventKind::Tracked: play(core::kHitBeep); break;
         case core::GameEventKind::FalseStart:
-            play(core::kMissBeep);
-            effects_.label(field.w / 2, label_y, std::string(core::tr("Фальстарт")), th.warn, now);
-            break;
-        case core::GameEventKind::Tracked:
-            effects_.hit(x, y, color, th.text, g.points, rng_, now);
-            play(core::kHitBeep);
-            break;
-        case core::GameEventKind::Miss:
-            play(core::kMissBeep);
-            // У замера на цвет промах — не та кнопка (D-84).
-            if (stimulus == core::Stimulus::Screen)
-                effects_.label(field.w / 2, label_y, std::string(core::tr("Не та кнопка")), th.warn,
-                               now);
-            break;
+        case core::GameEventKind::Miss: play(core::kMissBeep); break;
         // Тон сигнала замера на звук (D-85) в замере подаёт программа сама
         // (App::frame); в реплее — здесь. Это стимул: звучит и при «Звук: OFF».
         case core::GameEventKind::Tone:
@@ -513,7 +487,7 @@ void Screens::after_update(core::Flow& flow, core::Vec2 mouse, core::Nanoseconds
             SDL_StopTextInput(window_);
     }
     switch (flow.screen()) {
-        case core::Screen::Menu: menu_view_.update(now); break;
+        case core::Screen::Menu: menu_view_.update(now, menu_, theme()); break;
         case core::Screen::Game:
             trail_.add(core::round_half_even(mouse.x), core::round_half_even(mouse.y));
             break;

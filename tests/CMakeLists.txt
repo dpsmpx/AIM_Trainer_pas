@@ -23,6 +23,7 @@ add_executable(aim_core_tests
     core/ai_agent_test.cpp
     core/ai_provider_test.cpp
     core/click_time_test.cpp
+    core/demo_test.cpp
     core/flow_test.cpp
     core/frame_budget_test.cpp
     core/game_test.cpp
@@ -59,6 +60,7 @@ add_executable(aim_core_tests
     core/tone_test.cpp
     core/video_test.cpp
     core/window_state_test.cpp
+    core/wizard_test.cpp
     core/wrap_test.cpp)
 target_link_libraries(aim_core_tests PRIVATE aim_core GTest::gtest_main)
 aim_own_code(aim_core_tests)

@@ -101,10 +101,18 @@ inline constexpr int kStageRows = 10;
 /// kDefaultPassReactionMs, «−» с меньшей — 0; попытки
 /// kMinAttempts…kMaxAttempts. Прочие строки не шагают.
 void step_stage(Stage& stage, StageRow row, int delta);
-/// «Усложнять» (D-100) — следующая опция, которую можно усложнять у
-/// варианта shown; после последней — без правила. Новое правило — от
-/// значения варианта к трудному краю; этапу без условия — условие:
-/// точность kAdaptAccuracy, у наведения — медиана kAdaptReactionMs.
+/// Подпись строки row этапа и её значение для игрока у варианта shown —
+/// строки условия, попыток и «Усложнять» (у сдвига и удаления подпись —
+/// с номером, её пишет редактор).
+std::string_view stage_label(StageRow row);
+std::string stage_value(const Stage& stage, const MeasureOptions& shown, StageRow row);
+/// «Усложнять» (D-100) опцией option у варианта shown; пусто — без
+/// правила. Новое правило — от значения варианта к трудному краю; этапу
+/// без условия — условие: точность kAdaptAccuracy, у наведения — медиана
+/// kAdaptReactionMs.
+void set_adaptation(Stage& stage, std::optional<AdaptOption> option, const MeasureOptions& shown);
+/// «Усложнять» — следующая опция, которую можно усложнять у варианта
+/// shown; после последней — без правила (set_adaptation).
 void cycle_adaptation(Stage& stage, const MeasureOptions& shown);
 /// Составной сценарий: больше одного этапа или варианта либо условие —
 /// ход этапов и итог сценария; иначе — простой: замер, как прежде (D-97).

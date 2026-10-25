@@ -30,6 +30,12 @@ void render_sensor(Canvas& canvas, const core::Sensor& sensor, core::Field field
 void render_countdown(Canvas& canvas, const core::Theme& theme, const core::Flow& flow,
                       std::string_view title, core::Nanoseconds now);
 
+/// Событие замера g — эффектами: вспышка попадания, реакция надписью у
+/// замеров реакции (чистая, D-75), «Фальстарт», «Не та кнопка» (D-84).
+/// Звук — у вызывающего.
+void show_event(Effects& effects, const core::GameEvent& g, core::Stimulus stimulus,
+                core::Field field, const core::Theme& th, core::Random& rng, core::Nanoseconds now);
+
 /// Кадр замера без уведомления: след, цель или цвет окна, эффекты; с hud —
 /// ещё панель мер, подсказка кнопок, серия (интерфейс замера, D-45).
 void render_game(Canvas& canvas, const core::Theme& theme, const core::Game& game, Effects& effects,

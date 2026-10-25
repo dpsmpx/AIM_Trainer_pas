@@ -22,6 +22,7 @@
 #include "core/scenario_totals.h"
 #include "core/theme.h"
 #include "core/video.h"
+#include "core/wizard.h"
 #include "core/wrap.h"
 
 namespace aim::app {
@@ -608,57 +609,22 @@ void render_transition(Canvas& c, const core::Theme& th, const core::Menu& menu)
     const core::MeasureOptions& shown =
         stage.variants.at(static_cast<std::size_t>(menu.draft_variant()));
     const core::Adaptation& adapt = stage.adapt;
-    const auto end_value = [&](int step) {
-        return core::option_value(core::at_step(shown, adapt, step),
-                                  core::adapt_row(*adapt.option));
-    };
     for (int r = 0; r < core::kStageRows; ++r) {
         const auto row = static_cast<core::StageRow>(r);
         const Rect box = core::constructor_row(r);
         const int row_y = box.y1 + (box.y2 - box.y1 - c.line_height(kText)) / 2;
-        std::string text;
-        std::string value;
+        std::string text(core::stage_label(row));
+        std::string value = core::stage_value(stage, shown, row);
         bool active = true;
         bool steps = true;
         switch (row) {
-            case core::StageRow::Accuracy:
-                text = core::tr("Точность не ниже");
-                value = stage.pass_accuracy > 0 ? core::trf("{} %", stage.pass_accuracy)
-                                                : std::string(core::tr("нет"));
-                active = accuracy;
-                break;
-            case core::StageRow::Reaction:
-                text = core::tr("Медиана реакции не выше");
-                value = stage.pass_reaction_ms > 0 ? core::trf("{} мс", stage.pass_reaction_ms)
-                                                   : std::string(core::tr("нет"));
-                break;
-            case core::StageRow::Attempts:
-                text = core::tr("Попыток, если условие не выполнено");
-                value = std::to_string(stage.attempts);
-                active = condition;
-                break;
-            case core::StageRow::Adapt:
-                text = core::tr("Усложнять");
-                value = adapt.option
-                            ? std::string(core::option_label(shown, core::adapt_row(*adapt.option)))
-                            : std::string(core::tr("нет"));
-                steps = false;
-                break;
+            case core::StageRow::Accuracy: active = accuracy; break;
+            case core::StageRow::Reaction: break;
+            case core::StageRow::Attempts: active = condition; break;
+            case core::StageRow::Adapt: steps = false; break;
             case core::StageRow::AdaptEasy:
-                text = core::tr("Лёгкая ступень");
-                value = adapt.option ? end_value(1) : std::string("—");
-                active = adapt.active();
-                break;
             case core::StageRow::AdaptHard:
-                text = core::tr("Трудная ступень");
-                value = adapt.option ? end_value(adapt.steps) : std::string("—");
-                active = adapt.active();
-                break;
-            case core::StageRow::AdaptSteps:
-                text = core::tr("Ступеней");
-                value = adapt.active() ? std::to_string(adapt.steps) : std::string("—");
-                active = adapt.active();
-                break;
+            case core::StageRow::AdaptSteps: active = adapt.active(); break;
             case core::StageRow::Move:
                 text = core::trf("Этап {} из {}: сдвинуть", menu.draft_stage() + 1, stages);
                 value = "◀ ▶";
@@ -1095,6 +1061,80 @@ void render_editor(Canvas& c, const core::Theme& th, const core::Menu& menu) {
                      : "«Начать» — без записи · Enter — сохранить · Esc — закрыть");
     // Открытый список — поверх строк и кнопок.
     if (menu.presets_open()) render_presets_list(c, th, menu);
+}
+
+void render_wizard(Canvas& c, const core::Theme& th, const core::Menu& menu) {
+    const Rect p = core::constructor_panel();
+    panel_back(c, th, p);
+    const core::Wizard& w = menu.wizard();
+    // Вкладки шагов: нынешний — ярче; щелчок — к шагу.
+    for (int s = 0; s < core::kWizardSteps; ++s) {
+        const Rect r = core::wizard_step_tab(s);
+        const bool on = static_cast<int>(w.step()) == s;
+        c.fill_round_rect(r, 8, 8, on ? th.accent : th.row);
+        c.text_centered(r, core::wizard_step_name(static_cast<core::WizardStep>(s)), kText,
+                        on ? th.background : th.text);
+    }
+    const Rect q = core::wizard_question();
+    c.text_left(q.x1, q.y1, q.x2, q.y2, w.question(), kTitle, th.text);
+    // Ответы плитками: выбранный — цветом выбора, с пояснением ниже.
+    const std::vector<core::WizardAnswer> answers = w.answers();
+    const std::optional<int> chosen = w.chosen();
+    for (int i = 0; i < static_cast<int>(answers.size()); ++i) {
+        const Rect r = core::wizard_answer(i);
+        const bool on = chosen == i;
+        c.fill_round_rect(r, 10, 10, on ? th.control : th.row);
+        if (on) c.stroke_round_rect(r, 10, 10, {.color = th.accent, .width = 2});
+        c.text_centered(r, answers.at(static_cast<std::size_t>(i)).label, on ? kTextBold : kText,
+                        on ? th.text : th.text_dim);
+    }
+    if (chosen) {
+        const Rect h = core::wizard_hint(static_cast<int>(answers.size()));
+        c.text_left(h.x1, h.y1, h.x2, h.y2, answers.at(static_cast<std::size_t>(*chosen)).hint,
+                    kText, th.text_dim);
+    }
+    // Под предпросмотром — что он показывает и что соберётся.
+    std::string caption(core::tr(w.step() == core::WizardStep::Harder && w.stage().adapt.active()
+                                     ? "Так выглядит трудная ступень"
+                                     : "Так выглядит замер"));
+    if (w.warmup()) caption += core::trf(" · с разминкой {} с", core::kWarmupS);
+    c.text_centered(core::wizard_caption(), caption, kText, th.text_dim);
+    // Строки шага — как в конструкторе: переключатель — значение справа,
+    // иначе «−»/«+».
+    const std::vector<core::WizardRow> rows = w.rows();
+    for (int r = 0; r < static_cast<int>(rows.size()) && r < core::kWizardRows; ++r) {
+        const core::WizardRow& row = rows.at(static_cast<std::size_t>(r));
+        const Rect box = core::wizard_row(r);
+        c.fill_round_rect(box, 8, 8, th.row);
+        const int row_y = box.y1 + (box.y2 - box.y1 - c.line_height(kText)) / 2;
+        c.text(box.x1 + 12, row_y, w.label(row), kText, th.text);
+        const std::string value = w.value(row);
+        if (core::Wizard::toggles(row)) {
+            c.text(box.x2 - 12 - c.text_width(value, kText), row_y, value, kText, th.accent);
+            continue;
+        }
+        const Rect minus = core::wizard_minus(r);
+        const Rect plus = core::wizard_plus(r);
+        steppers(c, th, minus, plus);
+        c.text_centered(minus.x2, box.y1, plus.x1, box.y2, value, kText, th.text);
+    }
+    const auto button = [&](core::WizardButton b, std::string_view text, core::Rgba color,
+                            bool active) {
+        const Rect r = core::wizard_button(b);
+        c.fill_round_rect(r, 10, 10, active ? color : faded(color, 0.4));
+        c.text_centered(r, core::tr(text), kTextBold, th.text);
+    };
+    const bool first = w.step() == core::WizardStep::Skill;
+    button(core::WizardButton::Back, first ? "Пустой редактор" : "Назад", th.control, true);
+    button(core::WizardButton::Editor, "В редактор", th.control, true);
+    if (w.last())
+        button(core::WizardButton::Next, "Начать", th.good, menu.wizard_can_start());
+    else
+        button(core::WizardButton::Next, "Дальше", th.good, true);
+    panel_footer(c, th, p,
+                 w.last() && !menu.wizard_can_start()
+                     ? "Список сценариев полон — удали лишний"
+                     : "Enter — дальше · Backspace — назад · Esc — закрыть");
 }
 
 namespace {

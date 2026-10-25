@@ -6,6 +6,7 @@
 #include "core/measure.h"
 #include "core/rounding.h"
 #include "core/scenarios.h"
+#include "core/wizard.h"
 
 namespace aim::core {
 
@@ -341,6 +342,88 @@ Rect editor_button(EditorButton b) {
     constexpr int kButton = (kConstructorW - 32 - 3 * kGap) / 4;
     const int x = p.x1 + 16 + static_cast<int>(b) * (kButton + kGap);
     const int y = p.y1 + kOptionsTop + kShownRowsMax * kConstructorRowH + 6;
+    return {x, y, x + kButton, y + 34};
+}
+
+namespace {
+
+// Мастер (D-101): вопрос — во всю ширину; под ним слева плитки и
+// пояснение, справа — предпросмотр; строки — во всю ширину ниже.
+constexpr int kWizardTabsTop = 12;
+constexpr int kWizardTabH = 28;
+constexpr int kWizardTabGap = 6;
+constexpr int kWizardTop = 48;
+constexpr int kWizardPreviewW = 272;
+constexpr int kWizardPreviewH = kWizardPreviewW * kH / kW;
+constexpr int kWizardLeftW = kConstructorW - 32 - kWizardPreviewW - 16;
+constexpr int kWizardTileH = 44;
+constexpr int kWizardTileGap = 6;
+constexpr int kWizardTilesTop = kWizardTop + 42;
+constexpr int kWizardRowsTop = 344;
+constexpr int kWizardRowStep = 30;
+constexpr int kWizardButtonsTop = 498;
+
+}  // namespace
+
+Rect wizard_step_tab(int step) {
+    const Rect p = constructor_panel();
+    constexpr int kStepTabW = (kConstructorW - 32 - 5 * kWizardTabGap) / 6;
+    const int x = p.x1 + 16 + step * (kStepTabW + kWizardTabGap);
+    return {x, p.y1 + kWizardTabsTop, x + kStepTabW, p.y1 + kWizardTabsTop + kWizardTabH};
+}
+
+Rect wizard_question() {
+    const Rect p = constructor_panel();
+    return {p.x1 + 16, p.y1 + kWizardTop, p.x2 - 16, p.y1 + kWizardTilesTop - 6};
+}
+
+Rect wizard_answer(int i) {
+    const Rect p = constructor_panel();
+    constexpr int kTileW = (kWizardLeftW - kWizardTileGap) / 2;
+    const int x = p.x1 + 16 + (i % 2) * (kTileW + kWizardTileGap);
+    const int y = p.y1 + kWizardTilesTop + (i / 2) * (kWizardTileH + kWizardTileGap);
+    return {x, y, x + kTileW, y + kWizardTileH};
+}
+
+Rect wizard_hint(int answers) {
+    const Rect last = wizard_answer(std::clamp(answers, 1, kMaxWizardAnswers) - 1);
+    const Rect p = constructor_panel();
+    return {p.x1 + 16, last.y2 + 10, p.x1 + 16 + kWizardLeftW, p.y1 + kWizardRowsTop - 6};
+}
+
+Rect wizard_preview() {
+    const Rect p = constructor_panel();
+    return {p.x2 - 16 - kWizardPreviewW, p.y1 + kWizardTilesTop, p.x2 - 16,
+            p.y1 + kWizardTilesTop + kWizardPreviewH};
+}
+
+Rect wizard_caption() {
+    const Rect v = wizard_preview();
+    return {v.x1, v.y2 + 6, v.x2, constructor_panel().y1 + kWizardRowsTop - 6};
+}
+
+Rect wizard_row(int r) {
+    const Rect p = constructor_panel();
+    const int y = p.y1 + kWizardRowsTop + r * kWizardRowStep;
+    return {p.x1 + 16, y, p.x2 - 16, y + kWizardRowStep - 4};
+}
+
+Rect wizard_minus(int r) {
+    const Rect row = wizard_row(r);
+    return {row.x2 - 150, row.y1, row.x2 - 122, row.y2};
+}
+
+Rect wizard_plus(int r) {
+    const Rect row = wizard_row(r);
+    return {row.x2 - 28, row.y1, row.x2, row.y2};
+}
+
+Rect wizard_button(WizardButton b) {
+    const Rect p = constructor_panel();
+    constexpr int kGap = 16;
+    constexpr int kButton = (kConstructorW - 32 - 2 * kGap) / 3;
+    const int x = p.x1 + 16 + static_cast<int>(b) * (kButton + kGap);
+    const int y = p.y1 + kWizardButtonsTop;
     return {x, y, x + kButton, y + 34};
 }
 

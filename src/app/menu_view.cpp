@@ -260,7 +260,8 @@ void render_description(Canvas& c, const core::Theme& theme, const core::Menu& m
     const std::string description =
         i < static_cast<int>(profile.scenarios.size())
             ? core::scenario_description(profile.scenarios.at(static_cast<std::size_t>(i)))
-            : std::string(core::tr("Свой сценарий: имя и любые опции замера. Щелчок — редактор."));
+            : std::string(core::tr(
+                  "Свой сценарий: мастер — шесть вопросов и замер справа. Щелчок — мастер."));
     // Перенос — по мере строк шрифта (D-43): у Condensed знаки разной ширины.
     c.text_left(d.x1 + 12, d.y1 + 6, d.x2 - 10, d.y2 - 6, description, kText, theme.text);
 }
@@ -384,7 +385,8 @@ void MenuView::enter(core::Random& rng, core::Nanoseconds now) {
     last_ = now;
 }
 
-void MenuView::update(core::Nanoseconds now) {
+void MenuView::update(core::Nanoseconds now, const core::Menu& menu, const core::Theme& theme) {
+    preview_.update(menu, theme, now);
     // Как MenuAnimTimer образца: часы назад или долгая пауза между кадрами —
     // один кадр.
     core::Nanoseconds dt = now >= last_ ? now - last_ : core::ms(16);
@@ -466,7 +468,7 @@ void MenuView::render_plate(Canvas& c, const core::Theme& theme, std::string_vie
 
 void MenuView::render(Canvas& c, Toasts& toasts, const core::Theme& theme, const core::Menu& menu,
                       const core::Profile& profile, const PlayerFiles& files, core::Vec2 mouse,
-                      core::Nanoseconds now) const {
+                      core::Nanoseconds now) {
     c.clear(theme.background);
     render_particles(c, theme, profile, mouse);
     // Выбранный сценарий или «Новый сценарий» — его опции по умолчанию.
@@ -505,6 +507,10 @@ void MenuView::render(Canvas& c, Toasts& toasts, const core::Theme& theme, const
             break;
         case core::Panel::Profiles: render_profiles(c, theme, menu.profile_number()); break;
         case core::Panel::Constructor: render_editor(c, theme, menu); break;
+        case core::Panel::Wizard:
+            render_wizard(c, theme, menu);
+            preview_.render(c, theme, core::wizard_preview(), now);
+            break;
         case core::Panel::ThemeEditor: render_theme_editor(c, theme, menu.theme_editor()); break;
         case core::Panel::Calibration: render_calibration(c, theme, menu); break;
         case core::Panel::Health: render_health(c, theme, profile, menu); break;

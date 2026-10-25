@@ -450,9 +450,63 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         const auto new_row = [&] {
             return static_cast<int>(tour.profile().scenarios.size()) - tour.menu().list_scroll();
         };
-        // Редактор нового сценария: как есть, со сменой цвета окна и с 3D
-        // (D-58), у 3D — и площадка (D-61).
+        // Мастер упражнения (D-101): «Новый сценарий» — мастер; шаги с живым
+        // предпросмотром — бот играет замер шага, у каждого вида свой.
         start_row(new_row());
+        ASSERT_EQ(tour.menu().panel(), core::Panel::Wizard);
+        const auto answer = [&](int i) { tour.click(center(core::wizard_answer(i))); };
+        const auto next = [&] {
+            tour.click(center(core::wizard_button(core::WizardButton::Next)));
+        };
+        tour.wait(core::ms(1500));
+        tour.shot("wizard_skill");
+        next();
+        answer(1);  // несколько целей сразу
+        tour.shot("wizard_setting");
+        next();
+        answer(1);  // движутся
+        tour.shot("wizard_targets");
+        next();
+        answer(1);  // две кнопки по цвету
+        tour.wait(core::ms(1000));
+        tour.shot("wizard_action");
+        next();
+        answer(3);  // точность и реакция
+        ASSERT_TRUE(core::has_condition(tour.menu().wizard().stage()));
+        tour.shot("wizard_success");
+        next();
+        ASSERT_TRUE(tour.menu().wizard().last());
+        answer(1);  // меньше цель
+        ASSERT_TRUE(tour.menu().wizard().stage().adapt.active());
+        tour.click(center(core::wizard_row(2)));  // разминка
+        ASSERT_TRUE(tour.menu().wizard().warmup());
+        tour.wait(core::ms(1500));
+        tour.shot("wizard_harder");
+        // 3D: площадка, перебежка с ножом; сигнал с пустыми пробами.
+        const auto tab = [&](core::WizardStep s) {
+            tour.click(center(core::wizard_step_tab(static_cast<int>(s))));
+        };
+        tab(core::WizardStep::Skill);
+        answer(static_cast<int>(core::Skill::Peek));
+        tab(core::WizardStep::Setting);
+        answer(1);
+        tab(core::WizardStep::Targets);
+        answer(3);
+        ASSERT_EQ(tour.menu().wizard().options().dash, core::Dash::Knife);
+        tour.wait(core::ms(2500));
+        tour.shot("wizard_peek");
+        tab(core::WizardStep::Skill);
+        answer(static_cast<int>(core::Skill::Signal));
+        tab(core::WizardStep::Targets);
+        answer(1);
+        ASSERT_TRUE(tour.menu().wizard().options().catch_trials);
+        tour.wait(core::ms(2000));
+        tour.shot("wizard_signal");
+        // «Пустой редактор» на первом шаге — прежний редактор нового
+        // сценария: как есть, со сменой цвета окна и с 3D (D-58), у 3D — и
+        // площадка (D-61).
+        tab(core::WizardStep::Skill);
+        tour.click(center(core::wizard_button(core::WizardButton::Back)));
         ASSERT_EQ(tour.menu().panel(), core::Panel::Constructor);
         tour.shot("constructor");
         // Заготовки (D-92): список с отметками; «Две кнопки» + «Флик» —
@@ -1022,6 +1076,8 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         ASSERT_EQ(tour.menu().panel(), core::Panel::None);
         tour.wait(kMenuSettled);  // кнопки меню на месте
         start_row(new_row());
+        ASSERT_EQ(tour.menu().panel(), core::Panel::Wizard);
+        tour.click(center(core::wizard_button(core::WizardButton::Back)));  // пустой редактор
         ASSERT_EQ(tour.menu().panel(), core::Panel::Constructor);
         for (int i = 0; i < 20; ++i)
             tour.key(core::Key::Backspace);

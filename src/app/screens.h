@@ -62,7 +62,7 @@ public:
     [[nodiscard]] std::size_t clipped_texts() const { return canvas_.clipped_texts(); }
     [[nodiscard]] std::size_t untranslated_texts() const { return canvas_.untranslated_texts(); }
     /// Устройство рендера сброшено (§10): картинки холста — заново.
-    void forget_textures() { canvas_.forget_picture(); }
+    void forget_textures() { canvas_.forget_textures(); }
     /// Разговор с нейросетью (D-98): проверки подменяют им сеть.
     AiSession& ai_session() { return ai_session_; }
     /// ffmpeg записи (D-99): проверки подменяют его.

@@ -395,6 +395,44 @@ void render_hud(Canvas& c, const core::Theme& theme, core::Field f,
     }
 }
 
+void show_event(Effects& effects, const core::GameEvent& g, core::Stimulus stimulus,
+                core::Field field, const core::Theme& th, core::Random& rng,
+                core::Nanoseconds now) {
+    const int x = core::round_half_even(g.position.x);
+    const int y = core::round_half_even(g.position.y);
+    const core::Rgba color = th.target(g.color);
+    // Надписи замеров реакции — посреди окна; у 3D — под прицелом, чтобы не
+    // закрывать его (D-58).
+    const int label_y = field.h / 2 + (stimulus == core::Stimulus::Peek ? 70 : 0);
+    switch (g.kind) {
+        case core::GameEventKind::Hit:
+            if (stimulus != core::Stimulus::Target) {
+                // Реакция — надписью, чистая (D-75).
+                effects.label(field.w / 2, label_y, core::trf("{:.0f} мс", core::to_ms(g.net)),
+                              th.text, now);
+                break;
+            }
+            effects.hit(x, y, color, th.text, g.points, rng, now);
+            break;
+        case core::GameEventKind::FalseStart:
+            effects.label(field.w / 2, label_y, std::string(core::tr("Фальстарт")), th.warn, now);
+            break;
+        case core::GameEventKind::Tracked:
+            effects.hit(x, y, color, th.text, g.points, rng, now);
+            break;
+        case core::GameEventKind::Miss:
+            // У замера на цвет промах — не та кнопка (D-84).
+            if (stimulus == core::Stimulus::Screen)
+                effects.label(field.w / 2, label_y, std::string(core::tr("Не та кнопка")), th.warn,
+                              now);
+            break;
+        case core::GameEventKind::Tone:
+        case core::GameEventKind::Cue:
+        case core::GameEventKind::Bomb:
+        case core::GameEventKind::Expired: break;
+    }
+}
+
 void render_game(Canvas& c, const core::Theme& theme, const core::Game& game, Effects& effects,
                  const CursorTrail& trail, int fps, core::Nanoseconds now, bool hud) {
     if (game.health()) {
