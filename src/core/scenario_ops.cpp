@@ -378,6 +378,17 @@ Outcome op_set_name(ScenarioDraft& d, const Json& args) {
     return done(std::move(reply), trf("Имя: {}", clean));
 }
 
+Outcome op_set_description(ScenarioDraft& d, const Json& args) {
+    const std::optional<std::string> text = args.string_at("description");
+    if (!text) return fail("description is required");
+    // Пустое — описание из опций, как у сценария без своего (D-102).
+    d.description = clean_text(*text, kMaxDescription);
+    Json reply = ok_reply();
+    reply.set("description", Json::string(d.description));
+    return done(std::move(reply), d.description.empty() ? std::string(tr("Описание: из опций"))
+                                                        : trf("Описание: {}", d.description));
+}
+
 // Опции args["options"] у каждого варианта этапа; заданных нет — ничего.
 bool options_to_stage(const Json& args, Stage& stage, std::vector<const OptionSpec*>& keys,
                       std::string& error) {
@@ -745,6 +756,7 @@ Json options_json(const MeasureOptions& options) {
 Json scenario_json(const ScenarioDraft& draft) {
     Json out = Json::object();
     out.set("name", Json::string(draft.name));
+    out.set("description", Json::string(draft.description));
     Json& stages = out.set("stages", Json::array());
     for (std::size_t i = 0; i < draft.stages.size(); ++i)
         stages.push(stage_json(draft.stages[i], static_cast<int>(i) + 1));
@@ -764,6 +776,15 @@ std::vector<OperationSpec> scenario_operations() {
     name.set("description", Json::string(std::format("up to {} characters", kMaxScenarioName)));
     add("set_name", "Rename the scenario.",
         params(props_of(prop("name", std::move(name))), {"name"}));
+    Json text = Json::object();
+    text.set("type", Json::string("string"));
+    text.set("description", Json::string(std::format("up to {} characters; empty - the player "
+                                                     "sees a description built from the options",
+                                                     kMaxDescription)));
+    add("set_description",
+        "Set the scenario description the player reads in the menu and on the scenario page: "
+        "what it trains and how, in one or two sentences.",
+        params(props_of(prop("description", std::move(text))), {"description"}));
     add("add_stage",
         "Insert a stage. Without copy_of the stage has one variant with default options; "
         "options then apply to every variant of the new stage.",
@@ -877,7 +898,8 @@ std::string scenario_instructions() {
         "shooters, at the player's request. Change it only with the tools: each call is "
         "checked, and an error says what to fix. The player sees the list of your changes "
         "and applies or discards them.\n\n"
-        "A scenario has a name and 1-{} stages played in order. A stage has 1-{} variants "
+        "A scenario has a name, a description for the player and 1-{} stages played in "
+        "order. A stage has 1-{} variants "
         "- "
         "measurement options; each time the stage starts, one variant is picked at random. "
         "A "
@@ -900,6 +922,8 @@ std::string scenario_instructions() {
         out += std::format("- {}: {} - {}\n", s.key, values, s.about);
     }
     out +=
+        "\nWhen you build a scenario or change what it trains, also write its description "
+        "with set_description in the language of the request.\n"
         "\nReply to the player briefly in the language of the request: what you changed and "
         "why. If the request cannot be done with these options, say so and change nothing.";
     return out;
@@ -936,6 +960,8 @@ OperationResult apply_operation(ScenarioDraft& draft, std::string_view name, con
         outcome = op_get(draft);
     else if (name == "set_name")
         outcome = op_set_name(next, args);
+    else if (name == "set_description")
+        outcome = op_set_description(next, args);
     else if (name == "add_stage")
         outcome = op_add_stage(next, args);
     else if (name == "remove_stage")

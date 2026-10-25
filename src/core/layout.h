@@ -31,14 +31,16 @@ inline constexpr int kH = kWindowHeight;
 // ---- Меню ----
 inline constexpr Rect kPlate{50, 40, 50 + 330, 40 + 240};  ///< плашка-превью сценария
 // Список сценариев (D-65): kMenuRows строк сразу — сценарии и последней
-// «Новый сценарий»; длиннее — листается. Двенадцать строк по 18 px от
-// верха окна — все встроенные с «Перебежкой» (D-66) и «Новый сценарий» над
-// описанием.
+// «Новый сценарий»; длиннее — листается. Двенадцать строк по 17 px под
+// фильтром (D-102) — все встроенные с «Перебежкой» (D-66) и «Новый
+// сценарий» над описанием.
 inline constexpr int kButtonsX = 420;
-inline constexpr int kButtonsY = 12;
+inline constexpr int kButtonsY = 23;
 inline constexpr int kButtonW = 330;
-inline constexpr int kButtonH = 18;
+inline constexpr int kButtonH = 17;
 inline constexpr int kButtonGap = 2;
+/// Фильтр списка (D-102) — над строками: щелчок — следующий по кругу.
+inline constexpr Rect kMenuFilter{kButtonsX, 4, kButtonsX + kButtonW, kButtonsY - 3};
 inline constexpr int kMenuRows = 12;
 inline constexpr Rect kDescription{420, 252, 420 + 330, 252 + 90};  ///< график — ниже
 // Список — над описанием.
@@ -187,14 +189,16 @@ inline constexpr int kConstructorW = 680;
 inline constexpr int kConstructorH = 592;  ///< с вкладками этапов (D-97) — почти во всё окно
 inline constexpr int kConstructorRowH = 30;  ///< шаг строк опций
 Rect constructor_panel();
-/// Поле имени сценария вверху панели.
+/// Поле имени сценария вверху панели; справа от него — вкладка «О
+/// сценарии».
 Rect editor_name();
 /// Строка «Заготовки: …» под именем (D-92): щелчок открывает список.
 Rect constructor_presets();
 /// Этапы (D-97): справа от заготовок — вид «Опции» (0), «Переход» (1) или
-/// «Нейросеть» (2, D-98);
+/// «Нейросеть» (2, D-98); «О сценарии» (3, D-102) — справа от имени;
 /// строкой ниже — вкладки этапов 0…kMaxStages и вариантов
 /// 0…kMaxVariants: вкладка с номером, равным их числу, — «+».
+inline constexpr int kAboutTab = 3;
 Rect editor_view_tab(int tab);
 Rect editor_stage_tab(int i);
 Rect editor_variant_tab(int i);
@@ -214,6 +218,13 @@ Rect constructor_plus(int row);
 /// «Сохранить новым», «Удалить» — после плашки.
 enum class EditorButton : unsigned char { Start, Save, SaveNew, Delete };
 Rect editor_button(EditorButton b);
+
+// ---- «О сценарии» в редакторе (D-102): на месте строк опций ----
+/// Описание — поле в четыре строки опций; ниже — сложность (щелчок —
+/// следующая), поля меток и автора, строка версии.
+enum class AboutRow : unsigned char { Description, Difficulty, Tags, Author, Version };
+inline constexpr int kAboutRows = 5;
+Rect about_row(AboutRow row);
 
 // ---- Мастер упражнения (D-101): на месте редактора ----
 /// Вкладки шагов вверху: щелчок — к шагу.
@@ -322,10 +333,15 @@ Rect theme_editor_cancel();
 
 // ---- Страница сценария (D-90) ----
 inline constexpr int kPageW = 760;
-inline constexpr int kPageH = 540;
+inline constexpr int kPageH = 590;  ///< с «О сценарии» (D-102) — почти во всё окно
 inline constexpr int kPageBest = 10;  ///< лучших замеров на странице
 inline constexpr int kPageRows = 12;  ///< замеров сценария сразу; больше — листаются
 Rect page_panel();
+/// «О сценарии» (D-102) под параметрами: строка сложности, меток, версии и
+/// автора, ниже — описание игрока до трёх строк.
+Rect page_about();
+/// Рекорд и среднее за N — две строки под «О сценарии».
+Rect page_stats();
 /// «▶ Реплей рекорда» — правее рекорда.
 Rect page_replay();
 /// Лучший замер i (0…kPageBest − 1) — левый столбец.

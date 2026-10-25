@@ -115,7 +115,7 @@ TEST_F(PlayerFilesTest, ScenarioFilesHoldNamesAndStages) {
         ASSERT_TRUE(disk_.exists(file));
         EXPECT_EQ(disk_.read(file),
                   core::write_scenario_file(p.scenarios.at(1).name, p.scenarios.at(1).stages,
-                                            platform::kNewline));
+                                            p.scenarios.at(1).about, platform::kNewline));
         p.scenarios.at(1).name = "Разминка";
         core::Stage second = core::stage_of(core::preset_options(0, {}));
         second.pass_reaction_ms = 300;
@@ -139,8 +139,9 @@ TEST_F(PlayerFilesTest, ScenarioFilesHoldNamesAndStages) {
     ASSERT_EQ(messages_.size(), 1U);
     EXPECT_NE(messages_[0].find("Разминка"), std::string::npos) << messages_[0];
     EXPECT_EQ(read.scenarios.at(1).stages[1].pass_reaction_ms, 0);
-    EXPECT_EQ(disk_.read(file), core::write_scenario_file("Разминка", read.scenarios.at(1).stages,
-                                                          platform::kNewline));
+    EXPECT_EQ(disk_.read(file),
+              core::write_scenario_file("Разминка", read.scenarios.at(1).stages,
+                                        read.scenarios.at(1).about, platform::kNewline));
 }
 
 TEST_F(PlayerFilesTest, OldProfileGivesItsScenariosToFiles) {
@@ -162,7 +163,7 @@ TEST_F(PlayerFilesTest, OldProfileGivesItsScenariosToFiles) {
     EXPECT_EQ(core::main_options(p.scenarios[0]).lives, 7);
     EXPECT_EQ(core::main_options(p.scenarios[1]).stimulus, core::Stimulus::Screen);
     EXPECT_EQ(disk_.read("scenarios/profile1/12/scenario.ini"),
-              core::write_scenario_file("Моя", p.scenarios[1].stages, platform::kNewline));
+              core::write_scenario_file("Моя", p.scenarios[1].stages, {}, platform::kNewline));
     const std::string written = disk_.read("profile1.ini").value_or("");
     EXPECT_EQ(written, core::write_profile(p, platform::kNewline));
     EXPECT_EQ(written.find("name="), std::string::npos) << "имена — в файлах сценариев";
@@ -176,7 +177,7 @@ TEST_F(PlayerFilesTest, MissingOrBrokenScenarioFiles) {
     {
         PlayerFiles f = files();
         p = f.load(messages_);
-        p.scenarios.push_back({.name = "Своя", .builtin = {}, .adapt = {}});
+        p.scenarios.push_back({.name = "Своя", .builtin = {}, .adapt = {}, .about = {}});
         core::number_scenarios(p.scenarios);
         p.selected = static_cast<int>(p.scenarios.size()) - 1;
         ASSERT_TRUE(f.save(p, error_)) << error_;

@@ -5,6 +5,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -28,9 +29,10 @@ std::vector<Stage> sample() {
 }
 
 TEST(ScenarioFile, WritesSectionsInOrder) {
-    const std::string text = write_scenario_file("Разминка", sample(), "\r\n");
+    const std::string text = write_scenario_file("Разминка", sample(), {}, "\r\n");
     EXPECT_TRUE(text.starts_with(std::string(kScenarioVersionLine) +
-                                 "\r\n[scenario]\r\nname=Разминка\r\n\r\n[stage.1]\r\n"
+                                 "\r\n[scenario]\r\nname=Разминка\r\nversion=1\r\n"
+                                 "difficulty=none\r\n\r\n[stage.1]\r\n"
                                  "pass_accuracy=0\r\npass_reaction_ms=300\r\nattempts=5\r\n"
                                  "\r\n[stage.1.variant.1]\r\nstimulus=screen\r\n"))
         << text;
@@ -226,16 +228,19 @@ TEST(ScenarioFile, SettleFromFileProfileOrPreset) {
 
     // Файла нет: профиль прежней версии — как прочитан; встроенный — по
     // набору; свой — убрать.
-    const Scenario old{
-        .name = "Моя", .stages = {stage_of(preset_options(0, {}))}, .builtin = {}, .adapt = {}};
+    const Scenario old{.name = "Моя",
+                       .stages = {stage_of(preset_options(0, {}))},
+                       .builtin = {},
+                       .adapt = {},
+                       .about = {}};
     Scenario kept = old;
     EXPECT_EQ(settle_scenario(kept, std::nullopt, true, reset), ScenarioSource::Profile);
     EXPECT_EQ(kept, old);
-    Scenario builtin{.name = "", .builtin = 4, .adapt = {}};
+    Scenario builtin{.name = "", .builtin = 4, .adapt = {}, .about = {}};
     EXPECT_EQ(settle_scenario(builtin, std::nullopt, false, reset), ScenarioSource::Builtin);
     EXPECT_EQ(builtin.stages, builtin_scenario(4).stages);
     EXPECT_EQ(builtin.name, builtin_scenario(4).name);
-    Scenario own{.name = "", .builtin = {}, .adapt = {}};
+    Scenario own{.name = "", .builtin = {}, .adapt = {}, .about = {}};
     EXPECT_EQ(settle_scenario(own, std::nullopt, false, reset), ScenarioSource::Missing);
 
     // Файл не прочитан: встроенный — по набору, свой — «Классика»; имя из
@@ -244,10 +249,10 @@ TEST(ScenarioFile, SettleFromFileProfileOrPreset) {
     EXPECT_EQ(settle_scenario(broken, "мусор", true, reset), ScenarioSource::Broken);
     EXPECT_EQ(broken.name, "Моя");
     EXPECT_EQ(broken.stages, builtin_scenario(1).stages);
-    Scenario nameless{.name = "", .builtin = {}, .adapt = {}};
+    Scenario nameless{.name = "", .builtin = {}, .adapt = {}, .about = {}};
     EXPECT_EQ(settle_scenario(nameless, "мусор", false, reset), ScenarioSource::Broken);
     EXPECT_TRUE(nameless.name.empty()) << "имя даст список без повтора";
-    Scenario dash{.name = "", .builtin = 10, .adapt = {}};
+    Scenario dash{.name = "", .builtin = 10, .adapt = {}, .about = {}};
     EXPECT_EQ(settle_scenario(dash, "", false, reset), ScenarioSource::Broken);
     EXPECT_EQ(dash.stages, builtin_scenario(10).stages);
     EXPECT_EQ(dash.name, builtin_scenario(10).name);
@@ -271,6 +276,79 @@ TEST(ScenarioFile, ExportNameAndImport) {
     EXPECT_EQ(s.id, 0);
     f.name.clear();
     EXPECT_EQ(imported_scenario(f, list).name, kCustomScenarioName);
+}
+
+TEST(ScenarioFile, AboutKeysRoundTripAndOldFilesReadAsBefore) {
+    // Описание, сложность, метки, версия и автор (D-102) — в разделе
+    // сценария; версия формата прежняя.
+    const ScenarioAbout about{.description = "Перед матчем: щелчок и флик",
+                              .difficulty = Difficulty::Medium,
+                              .tags = {"разминка", "CS2"},
+                              .version = 3,
+                              .author = "dpsmpx"};
+    const std::string text = write_scenario_file("Разминка", sample(), about);
+    EXPECT_TRUE(text.starts_with(std::string(kScenarioVersionLine) +
+                                 "\n[scenario]\nname=Разминка\nversion=3\ndifficulty=medium\n"
+                                 "description=Перед матчем: щелчок и флик\ntags=разминка, CS2\n"
+                                 "author=dpsmpx\n"))
+        << text;
+    const ScenarioFile f = read_scenario_file(text);
+    ASSERT_TRUE(f.ok);
+    EXPECT_EQ(f.about, about);
+    EXPECT_TRUE(f.difficulty_set);
+    EXPECT_TRUE(f.reset.empty());
+    // Пустое — не пишется; файл без ключей — по умолчанию, сложность не задана.
+    const std::string plain = write_scenario_file("x", sample());
+    EXPECT_EQ(plain.find("description="), std::string::npos);
+    EXPECT_EQ(plain.find("tags="), std::string::npos);
+    EXPECT_EQ(plain.find("author="), std::string::npos);
+    std::string old = plain;
+    old.erase(old.find("version=1\n"), 10);
+    old.erase(old.find("difficulty=none\n"), 16);
+    const ScenarioFile was = read_scenario_file(old);
+    ASSERT_TRUE(was.ok);
+    EXPECT_EQ(was.about, ScenarioAbout{});
+    EXPECT_FALSE(was.difficulty_set);
+}
+
+TEST(ScenarioFile, AboutOutOfRangeIsFixed) {
+    std::string text = write_scenario_file("x", sample());
+    text.replace(text.find("version=1"), 9, "version=-4");
+    text.replace(text.find("difficulty=none"), 15,
+                 "difficulty=legendary\ndescription=" + std::string(300, 'a') +
+                     "\ntags=a, A, , b,c,d,e,f,g\nauthor=\t" + std::string(60, 'z'));
+    const ScenarioFile f = read_scenario_file(text);
+    ASSERT_TRUE(f.ok);
+    EXPECT_EQ(f.about.version, 1);
+    EXPECT_EQ(f.about.difficulty, Difficulty::None);
+    EXPECT_FALSE(f.difficulty_set);
+    EXPECT_EQ(f.about.description, std::string(kMaxDescription, 'a'));
+    EXPECT_EQ(f.about.tags, (std::vector<std::string>{"a", "b", "c", "d", "e"}));
+    EXPECT_EQ(f.about.author, std::string(kMaxAuthor, 'z'));
+    EXPECT_NE(std::ranges::find(f.reset, "version"), f.reset.end());
+    EXPECT_NE(std::ranges::find(f.reset, "difficulty"), f.reset.end());
+}
+
+TEST(ScenarioFile, BuiltinWithoutDifficultyGetsItsOwn) {
+    // Файл встроенного прежней версии — без сложности: у него своя (D-102);
+    // записанная игроком «нет» — остаётся.
+    Scenario s = builtin_scenario(10);
+    std::string old = write_scenario_file(s.name, s.stages);
+    old.erase(old.find("difficulty=none\n"), 16);
+    s.about = {};
+    std::vector<std::string> reset;
+    ASSERT_EQ(settle_scenario(s, old, false, reset), ScenarioSource::File);
+    EXPECT_EQ(s.about.difficulty, Difficulty::Expert);
+    s.about = {};
+    ASSERT_EQ(settle_scenario(s, write_scenario_file(s.name, s.stages), false, reset),
+              ScenarioSource::File);
+    EXPECT_EQ(s.about.difficulty, Difficulty::None);
+    // Импорт — со всем о сценарии.
+    ScenarioFile f;
+    f.ok = true;
+    f.stages = s.stages;
+    f.about.author = "кто-то";
+    EXPECT_EQ(imported_scenario(f, {}).about.author, "кто-то");
 }
 
 }  // namespace

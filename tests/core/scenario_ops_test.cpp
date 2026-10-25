@@ -2,6 +2,7 @@
 
 #include <gtest/gtest.h>
 
+#include <format>
 #include <optional>
 #include <set>
 #include <string>
@@ -53,10 +54,10 @@ TEST(ScenarioOps, OperationsAreObjectSchemas) {
         const OperationResult r = apply_operation(d, op.name, Json::object());
         EXPECT_EQ(error_of(r).find("unknown operation"), std::string::npos) << op.name;
     }
-    EXPECT_EQ(names, (std::set<std::string_view>{"get_scenario", "set_name", "add_stage",
-                                                 "remove_stage", "move_stage", "add_variant",
-                                                 "remove_variant", "set_options", "set_condition",
-                                                 "set_adaptation", "mark_confidence"}));
+    EXPECT_EQ(names, (std::set<std::string_view>{
+                         "get_scenario", "set_name", "set_description", "add_stage", "remove_stage",
+                         "move_stage", "add_variant", "remove_variant", "set_options",
+                         "set_condition", "set_adaptation", "mark_confidence"}));
 }
 
 TEST(ScenarioOps, OptionsSchemaListsEveryOption) {
@@ -117,8 +118,10 @@ TEST(ScenarioOps, OptionsJsonOnlyApplying) {
 TEST(ScenarioOps, ScenarioJson) {
     ScenarioDraft d = two_stages();
     d.stages[0].pass_accuracy = 80;
+    d.description = "Две разминки";
     const Json j = scenario_json(d);
     EXPECT_EQ(j.string_at("name"), "Разминка");
+    EXPECT_EQ(j.string_at("description"), "Две разминки");
     const Json* stages = j.find("stages");
     ASSERT_NE(stages, nullptr);
     ASSERT_EQ(stages->items().size(), 2U);
@@ -151,6 +154,30 @@ TEST(ScenarioOps, SetName) {
     EXPECT_EQ(d.name, "Флик разминка");
     r = apply_operation(d, "set_name", args(R"({"name":5})"));
     EXPECT_EQ(error_of(r), "name is required");
+}
+
+TEST(ScenarioOps, SetDescription) {
+    // Описание игрока (D-102): очищено и не длиннее kMaxDescription;
+    // пустое — описание из опций.
+    ScenarioDraft d = two_stages();
+    OperationResult r =
+        apply_operation(d, "set_description", args(R"({"description":"  Флик\n и цвет "})"));
+    ASSERT_TRUE(r.ok) << error_of(r);
+    EXPECT_EQ(d.description, "Флик и цвет");
+    EXPECT_EQ(r.plan, "Описание: Флик и цвет");
+    EXPECT_EQ(r.reply.string_at("description"), "Флик и цвет");
+    r = apply_operation(d, "set_description",
+                        args(std::format(R"({{"description":"{}"}})", std::string(300, 'x'))));
+    ASSERT_TRUE(r.ok);
+    EXPECT_EQ(d.description, std::string(kMaxDescription, 'x'));
+    r = apply_operation(d, "set_description", args(R"({"description":""})"));
+    ASSERT_TRUE(r.ok);
+    EXPECT_TRUE(d.description.empty());
+    EXPECT_EQ(r.plan, "Описание: из опций");
+    r = apply_operation(d, "set_description", args(R"({"description":5})"));
+    EXPECT_EQ(error_of(r), "description is required");
+    EXPECT_EQ(d.name, "Разминка") << "имя и этапы — как были";
+    EXPECT_EQ(d.stages, two_stages().stages);
 }
 
 TEST(ScenarioOps, AddStage) {

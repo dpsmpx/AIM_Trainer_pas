@@ -238,15 +238,22 @@ TEST(ParseFuzz, Scenario) {
     stages[0].pass_reaction_ms = 300;
     stages[1].variants.push_back(preset_options(5, PresetSettings{}));
     stages[2].pass_accuracy = 75;
-    const std::string text = write_scenario_file("Проба", stages, "\r\n");
+    const ScenarioAbout about{.description = "Проба описания",
+                              .difficulty = Difficulty::Hard,
+                              .tags = {"разминка", "CS2"},
+                              .version = 4,
+                              .author = "автор"};
+    const std::string text = write_scenario_file("Проба", stages, about, "\r\n");
     Mutator mutate(6);
     for (int i = 0; i < kRounds; ++i) {
         const ScenarioFile read = read_scenario_file(mutate(text));
         if (!read.ok) continue;
-        const ScenarioFile again = read_scenario_file(write_scenario_file(read.name, read.stages));
+        const ScenarioFile again =
+            read_scenario_file(write_scenario_file(read.name, read.stages, read.about));
         EXPECT_TRUE(again.ok) << i;
         EXPECT_EQ(again.name, read.name) << i;
         EXPECT_EQ(again.stages, read.stages) << i;
+        EXPECT_EQ(again.about, read.about) << i;
         const std::vector<std::string> expected =
             read.name.empty() ? std::vector<std::string>{"name"} : std::vector<std::string>{};
         EXPECT_EQ(again.reset, expected) << i;

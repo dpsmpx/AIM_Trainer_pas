@@ -414,6 +414,42 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         tour.move(row_at(3));
         ASSERT_EQ(tour.menu().selected(), rows - 1);
         tour.shot("menu_hover");
+        // Фильтр списка (D-102): по сложности — подходящие сценарии с меткой
+        // сложности; по метке игрока — его описание под списком вместо
+        // описания из опций, длинное — с «…»; «Все» — как было.
+        {
+            const bool en = language == core::Lang::En;
+            core::Scenario& flick = tour.profile().scenarios.at(4);
+            flick.about.tags = {en ? "flick" : "флик", "CS2"};
+            flick.about.author = "DP";
+            flick.about.version = 3;
+            flick.about.description =
+                en ? "Flicks to small targets far from the crosshair: aim first, then speed. "
+                     "Warm-up before ranked games; play it after the classic one and before "
+                     "the duels, three times in a row, then rest for a minute or two."
+                   : "Флики к мелким целям далеко от прицела: сперва точность, потом скорость. "
+                     "Разминка перед рейтинговыми играми; играть после классики и перед "
+                     "дуэлями, три раза подряд, потом отдых на минуту-другую.";
+            tour.click(center(core::kMenuFilter));
+            tour.click(center(core::kMenuFilter));
+            ASSERT_EQ(tour.menu().list_filter().difficulty, core::Difficulty::Medium);
+            tour.shot("menu_filter_medium");
+            for (int i = 0; i < 3; ++i)
+                tour.click(center(core::kMenuFilter));
+            ASSERT_EQ(tour.menu().list_filter().kind, core::ListFilter::Kind::Tag);
+            tour.click(row_at(0));
+            ASSERT_EQ(tour.menu().selected(), 4);
+            tour.shot("menu_filter_tag");
+            // Страница — описание целиком, сложность, метки, версия, автор.
+            tour.click(center(core::menu_row_page(0, core::ms(10'000))));
+            ASSERT_EQ(tour.menu().panel(), core::Panel::Scenario);
+            tour.shot("page_about");
+            tour.key(core::Key::Escape);
+            for (int i = 0; i < 2; ++i)
+                tour.click(center(core::kMenuFilter));
+            ASSERT_EQ(tour.menu().list_filter(), core::ListFilter{});
+            flick.about = core::builtin_scenario(4).about;
+        }
         // Видимая строка i — замер: невыбранную щелчок сперва выбирает.
         const auto start_row = [&](int i) {
             if (tour.menu().selected() != tour.menu().list_scroll() + i) tour.click(row_at(i));
@@ -596,13 +632,35 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         tour.click(center(adapt));
         tour.click(center(adapt));
         tour.click(center(adapt));
+        // «О сценарии» (D-102): пустой вид, затем описание в три строки,
+        // метки, автор и сложность.
+        tour.click(center(core::editor_view_tab(core::kAboutTab)));
+        ASSERT_EQ(tour.menu().editor_view(), core::EditorView::About);
+        tour.click(center(core::editor_name()));
+        tour.shot("editor_about_empty");
+        tour.click(center(core::about_row(core::AboutRow::Description)));
+        const bool en = language == core::Lang::En;
+        tour.type(en ? "Classic targets at the center of the field, then a color stage: "
+                       "aim first, then pure reaction. Two stages, the second one "
+                       "only after a median under 300 ms. Warm-up before ranked games."
+                     : "Классические цели в центре поля, затем этап на цвет: сперва "
+                       "точность, потом чистая реакция. Два этапа, второй — после "
+                       "медианы до 300 мс. Разминка перед рейтинговыми играми.");
+        tour.click(center(core::about_row(core::AboutRow::Tags)));
+        tour.type(en ? "aim, warm-up, color" : "точность, разминка, цвет");
+        tour.click(center(core::about_row(core::AboutRow::Author)));
+        tour.type("DP");
+        // У «Классики» — лёгкая: три щелчка — «эксперт».
+        for (int i = 0; i < 3; ++i)
+            tour.click(center(core::about_row(core::AboutRow::Difficulty)));
+        ASSERT_EQ(tour.menu().draft_about().difficulty, core::Difficulty::Expert);
+        tour.shot("editor_about");
         // Нейросеть (D-98): вид запроса, без ключа — подсказка, запрос и
         // ответ модели — ответами по образцу Anthropic вместо сети: план,
         // «Применить», «Вернуть прежний», настройки.
         tour.click(center(core::editor_view_tab(2)));
         ASSERT_EQ(tour.menu().editor_view(), core::EditorView::Ai);
         tour.shot("editor_ai");
-        const bool en = language == core::Lang::En;
         tour.type(en ? "Add a color stage and make the condition stricter"
                      : "Добавь этап на цвет и сделай условие строже");
         tour.menu().ai().set_key_state({});

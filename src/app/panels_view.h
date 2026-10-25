@@ -72,6 +72,11 @@ void render_series_plate(Canvas& c, const core::Theme& th);
 /// visible — сколько видно. Всё видно — полосы нет.
 void list_bar(Canvas& c, const core::Theme& th, const core::Rect& track, int first, int visible,
               int total);
+/// Метка сложности (D-102): кружки цвета сложности по её ступени — у
+/// лёгкой один, у «эксперта» четыре — слева направо от x на высоте cy;
+/// без сложности — ничего. Возвращает правый край метки (без неё — x).
+int difficulty_mark(Canvas& c, const core::Theme& th, int x, int cy, core::Difficulty d,
+                    int alpha = 255);
 /// Строка не шире width шрифтом font: конец — «…».
 std::string fit_text(Canvas& c, std::string_view s, int width, Font font = kText);
 

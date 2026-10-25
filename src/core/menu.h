@@ -148,9 +148,15 @@ using MenuRequest =
                  StartHealth, AiSend, AiCancel, AiCheck, AiSaveKey, SaveAi, VideoPick, VideoProbe,
                  VideoThumb, FfmpegCheck>;
 
-/// Вид редактора сценария (D-97, D-98): опции варианта, переход этапа или
-/// нейросеть.
-enum class EditorView : std::uint8_t { Options, Transition, Ai };
+/// Вид редактора сценария (D-97, D-98, D-102): опции варианта, переход
+/// этапа, нейросеть или «О сценарии».
+enum class EditorView : std::uint8_t { Options, Transition, Ai, About };
+inline constexpr int kEditorViews = 4;
+static_assert(static_cast<int>(EditorView::About) == kAboutTab);
+/// Поле вида «О сценарии», куда идёт набор (D-102); нет — имя сценария.
+enum class AboutField : std::uint8_t { None, Description, Tags, Author };
+/// Поле меток — не длиннее, знаков: kMaxTags меток с запятой и пробелом.
+inline constexpr int kMaxTagsInput = kMaxTags * (kMaxTagChars + 2);
 
 /// Шагов туториала первого запуска.
 inline constexpr int kTutorialSteps = 4;
@@ -230,12 +236,17 @@ public:
     /// Выбранная строка списка: сценарий profile.scenarios или, равная их
     /// числу, — «Новый сценарий».
     [[nodiscard]] int selected() const;
-    /// Строка под курсором; нет — пусто.
+    /// Сценарий под курсором (или «Новый сценарий»); нет — пусто.
     [[nodiscard]] std::optional<int> hovered() const { return hovered_; }
     /// Опции выбранной строки: сценария или нового — по умолчанию.
     [[nodiscard]] MeasureOptions selected_options() const;
     /// Первая видимая строка списка (D-65).
     [[nodiscard]] int list_scroll() const { return list_scroll_; }
+    /// Фильтр списка (D-102), который действует (live_filter), и строки
+    /// списка по порядку: подходящие сценарии и последней — «Новый
+    /// сценарий» (номер, равный числу сценариев).
+    [[nodiscard]] ListFilter list_filter() const;
+    [[nodiscard]] std::vector<int> list_items() const;
     /// Редактор сценария: какой правится — номер в списке; новый — пусто.
     [[nodiscard]] std::optional<int> editing() const { return editing_; }
     /// Опции и имя в редакторе — до записи: опции — правимого варианта
@@ -258,6 +269,12 @@ public:
     /// Сценарий редактора — имя и этапы с правками.
     [[nodiscard]] ScenarioDraft editor_draft() const;
     [[nodiscard]] const std::string& draft_name() const { return name_; }
+    /// «О сценарии» (D-102): описание, сложность и автор редактора, метки —
+    /// как набраны, поле набора; версия, которую даст «Сохранить».
+    [[nodiscard]] const ScenarioAbout& draft_about() const { return draft_about_; }
+    [[nodiscard]] const std::string& tags_input() const { return tags_input_; }
+    [[nodiscard]] AboutField about_field() const { return about_field_; }
+    [[nodiscard]] int draft_version() const;
     /// Заготовки редактора (D-92): список открыт; отмеченные — по порядку
     /// отметки, опции редактора — их сумма (preset_sum).
     [[nodiscard]] bool presets_open() const { return presets_open_; }
@@ -382,6 +399,13 @@ private:
     void add_stage();
     void add_variant();
     void click_transition(Vec2 p);
+    /// Щелчок по виду «О сценарии»: мимо его строк — false.
+    bool click_about(Vec2 p);
+    /// Вид редактора view: набор — в его поле (нейросеть, «О сценарии»)
+    /// или в имя.
+    void show_view(EditorView view);
+    /// Изменённые описание, метки и автор — в границах (D-102).
+    [[nodiscard]] ScenarioAbout edited_about() const;
     /// Сценарий редактора — из d (нейросеть: «Применить», «Вернуть прежний»).
     void set_editor_draft(const ScenarioDraft& d);
     /// Щелчок по списку сценариев; щелчок мимо — пусто.
@@ -413,12 +437,16 @@ private:
     int selected_ = 0;
     std::optional<int> hovered_;
     int list_scroll_ = 0;
+    ListFilter filter_;  // фильтр списка (D-102): до выхода или смены профиля
     std::optional<int> editing_;
     std::vector<Stage> draft_stages_{Stage{}};  // этапы редактора (D-97)
     int draft_stage_ = 0;                       // правимый этап
     int draft_variant_ = 0;                     // и его вариант
     MeasureOptions draft_;                      // опции правимого варианта
-    EditorView editor_view_ = EditorView::Options;  // опции, переход или нейросеть
+    EditorView editor_view_ = EditorView::Options;  // опции, переход, нейросеть, о сценарии
+    ScenarioAbout draft_about_;                  // о сценарии (D-102): правки
+    std::string tags_input_;                     // метки — как набраны
+    AboutField about_field_ = AboutField::None;  // поле набора; нет — имя
     AiPanel ai_;
     Wizard wizard_;  // мастер упражнения (D-101)
     std::string name_;

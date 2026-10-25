@@ -353,7 +353,8 @@ void migrate_list(Reading& r, Profile& p, std::vector<std::string>& reset) {
         p.scenarios.push_back({.name = std::string(kCustomScenarioName),
                                .stages = {stage_of(r.old_custom)},
                                .builtin = {},
-                               .adapt = {}});
+                               .adapt = {},
+                               .about = {}});
     const int item = r.old_item.value_or(Profile{}.selected);
     p.selected = item == kPresetCount ? custom_at : item;
 }

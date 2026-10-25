@@ -36,7 +36,7 @@ TEST(Scenarios, RestoreAddsOnlyMissingToTheEnd) {
     list.erase(list.begin() + 2);
     list.erase(list.begin());
     main_options(list.front()).target_size = 22;  // «Классика» изменена
-    list.push_back({.name = "Мой", .builtin = {}, .adapt = {}});
+    list.push_back({.name = "Мой", .builtin = {}, .adapt = {}, .about = {}});
     EXPECT_EQ(missing_builtins(list), 2);
     EXPECT_EQ(restore_builtins(list), 2);
     EXPECT_EQ(missing_builtins(list), 0);
@@ -49,15 +49,16 @@ TEST(Scenarios, RestoreAddsOnlyMissingToTheEnd) {
 
 TEST(Scenarios, RestoreKeepsListWithinLimit) {
     std::vector<Scenario> list(kMaxScenarios - 1,
-                               Scenario{.name = "x", .builtin = {}, .adapt = {}});
+                               Scenario{.name = "x", .builtin = {}, .adapt = {}, .about = {}});
     EXPECT_EQ(restore_builtins(list), 1);
     EXPECT_EQ(static_cast<int>(list.size()), kMaxScenarios);
 }
 
 TEST(Scenarios, TitleTranslatesDefaultNamesOnly) {
     const Scenario classic = builtin_scenario(1);
-    const Scenario custom{.name = std::string(kCustomScenarioName), .builtin = {}, .adapt = {}};
-    const Scenario own{.name = "Моя разминка", .builtin = {}, .adapt = {}};
+    const Scenario custom{
+        .name = std::string(kCustomScenarioName), .builtin = {}, .adapt = {}, .about = {}};
+    const Scenario own{.name = "Моя разминка", .builtin = {}, .adapt = {}, .about = {}};
     EXPECT_EQ(scenario_title(classic), "Классика");
     set_lang(Lang::En);
     EXPECT_EQ(scenario_title(classic), "Classic");
@@ -83,7 +84,8 @@ TEST(Scenarios, RunTitleByParametersElseCustom) {
     MeasureOptions other = preset_options(1, {});
     other.target_size = 22;
     EXPECT_EQ(run_title(list, other), "Свой сценарий");
-    list.push_back({.name = "Мелкие", .stages = {stage_of(other)}, .builtin = {}, .adapt = {}});
+    list.push_back(
+        {.name = "Мелкие", .stages = {stage_of(other)}, .builtin = {}, .adapt = {}, .about = {}});
     EXPECT_EQ(run_title(list, other), "Мелкие");
     // Параметры — как у ключа: опции, к замеру не относящиеся, не в счёт.
     MeasureOptions same = other;
@@ -106,7 +108,7 @@ TEST(Scenarios, NamesAreCleanedAndUnique) {
     std::vector<Scenario> list = builtin_scenarios();
     EXPECT_EQ(unique_name(list, "Новый"), "Новый");
     EXPECT_EQ(unique_name(list, "Классика"), "Классика 2");
-    list.push_back({.name = "Классика 2", .builtin = {}, .adapt = {}});
+    list.push_back({.name = "Классика 2", .builtin = {}, .adapt = {}, .about = {}});
     EXPECT_EQ(unique_name(list, "Классика"), "Классика 3");
     EXPECT_EQ(unique_name(list, "Классика 2", static_cast<int>(list.size()) - 1), "Классика 2")
         << "своё имя — не повтор";
@@ -223,7 +225,7 @@ TEST(Stages, CompositeSetsAndTitles) {
     EXPECT_EQ(run_title({adaptive}, at_step(main_options(adaptive), rule, rule.steps)), "Лесенка");
 
     // Главный набор — и для правки, пустой сценарий получает этап.
-    Scenario empty{.name = "x", .stages = {}, .builtin = {}, .adapt = {}};
+    Scenario empty{.name = "x", .stages = {}, .builtin = {}, .adapt = {}, .about = {}};
     main_options(empty).lives = 4;
     ASSERT_EQ(empty.stages.size(), 1U);
     EXPECT_EQ(empty.stages.front().variants.front().lives, 4);
@@ -258,6 +260,90 @@ TEST(Stages, StepConditionRows) {
     EXPECT_EQ(copy, s);
     Stage checked = s;
     EXPECT_EQ(reset_out_of_range(checked), 0) << "шаги — в границах файла";
+}
+
+TEST(ScenarioAbout, DifficultyWordsAndCycle) {
+    for (int i = 0; i < kDifficulties; ++i) {
+        const auto d = static_cast<Difficulty>(i);
+        EXPECT_EQ(parse_difficulty(difficulty_word(d)), d);
+        EXPECT_FALSE(difficulty_name(d).empty());
+    }
+    EXPECT_EQ(parse_difficulty("legendary"), std::nullopt);
+    EXPECT_EQ(next_difficulty(Difficulty::None), Difficulty::Easy);
+    EXPECT_EQ(next_difficulty(Difficulty::Expert), Difficulty::None);
+    // Встроенные — со своей сложностью (D-102).
+    EXPECT_EQ(builtin_scenario(0).about.difficulty, Difficulty::Easy);
+    EXPECT_EQ(builtin_scenario(4).about.difficulty, Difficulty::Hard);
+    EXPECT_EQ(builtin_scenario(10).about.difficulty, Difficulty::Expert);
+    for (int i = 0; i < kPresetCount; ++i)
+        EXPECT_NE(builtin_difficulty(i), Difficulty::None) << i;
+    EXPECT_EQ(builtin_difficulty(kPresetCount), Difficulty::None);
+}
+
+TEST(ScenarioAbout, TagsFromInput) {
+    EXPECT_EQ(parse_tags(" разминка ,CS2,, cs2 ,AWP"),
+              (std::vector<std::string>{"разминка", "CS2", "AWP"}));
+    EXPECT_EQ(parse_tags(""), std::vector<std::string>{});
+    EXPECT_EQ(parse_tags("a,b,c,d,e,f").size(), static_cast<std::size_t>(kMaxTags));
+    EXPECT_EQ(parse_tags(std::string(30, 'x')).front().size(),
+              static_cast<std::size_t>(kMaxTagChars));
+    EXPECT_EQ(tags_text({"разминка", "CS2"}), "разминка, CS2");
+    EXPECT_EQ(parse_tags(tags_text({"a b", "c"})), (std::vector<std::string>{"a b", "c"}));
+    // Метка в kMaxTagChars знаков — та же после записи через «, » (нашла
+    // проверка на мусоре ParseFuzz.Scenario).
+    const std::string longest(static_cast<std::size_t>(kMaxTagChars), '9');
+    EXPECT_EQ(parse_tags(tags_text({"a", longest})), (std::vector<std::string>{"a", longest}));
+    EXPECT_EQ(clean_text("   abcd  ", 3), "abc") << "пробелы слева — не в счёт";
+    EXPECT_EQ(clean_text("ab   cd", 3), "ab");
+    ScenarioAbout about{.description = "  текст\t ",
+                        .difficulty = Difficulty::Hard,
+                        .tags = {"a", "a", " "},
+                        .version = 0,
+                        .author = "кто"};
+    EXPECT_EQ(reset_out_of_range(about), 3);
+    EXPECT_EQ(about.description, "текст");
+    EXPECT_EQ(about.tags, std::vector<std::string>{"a"});
+    EXPECT_EQ(about.version, 1);
+    EXPECT_EQ(reset_out_of_range(about), 0);
+}
+
+TEST(ScenarioAbout, ListFiltersCycleDifficultiesThenTags) {
+    // Фильтр списка (D-102): «Все», сложности, что есть, по порядку, затем
+    // метки по первой встрече без учёта регистра латиницы.
+    std::vector<Scenario> list = builtin_scenarios();
+    list.at(1).about.difficulty = Difficulty::Medium;
+    list.at(0).about.tags = {"CS2", "разминка"};
+    list.at(4).about.tags = {"cs2", "флик"};
+    std::vector<Scenario> easy_hard;
+    for (const Scenario& s : list)
+        if (s.about.difficulty != Difficulty::Expert && s.about.difficulty != Difficulty::Medium)
+            easy_hard.push_back(s);
+    const std::vector<ListFilter> filters = list_filters(easy_hard);
+    ASSERT_EQ(filters.size(), 6U);
+    EXPECT_EQ(filters[0], ListFilter{});
+    EXPECT_EQ(filters[1].difficulty, Difficulty::Easy);
+    EXPECT_EQ(filters[2].difficulty, Difficulty::Hard);
+    EXPECT_EQ(filters[3].tag, "CS2");
+    EXPECT_EQ(filters[4].tag, "разминка");
+    EXPECT_EQ(filters[5].tag, "флик");
+    const ListFilter cs2{.kind = ListFilter::Kind::Tag, .difficulty = {}, .tag = "cs2"};
+    EXPECT_TRUE(fits_filter(list.at(0), cs2));
+    EXPECT_TRUE(fits_filter(list.at(4), cs2));
+    EXPECT_FALSE(fits_filter(list.at(2), cs2));
+    EXPECT_TRUE(fits_filter(list.at(2), ListFilter{}));
+    const ListFilter medium{
+        .kind = ListFilter::Kind::Difficulty, .difficulty = Difficulty::Medium, .tag = {}};
+    EXPECT_TRUE(fits_filter(list.at(1), medium));
+    EXPECT_FALSE(fits_filter(list.at(0), medium));
+    // По кругу: после последней метки — «Все»; фильтра, которого в списке
+    // нет, — «Все», а следующий — первый после «Все».
+    EXPECT_EQ(live_filter(easy_hard, cs2).tag, "CS2");
+    EXPECT_EQ(next_filter(easy_hard, filters[2]), filters[3]);
+    EXPECT_EQ(next_filter(easy_hard, filters[5]), ListFilter{});
+    EXPECT_EQ(live_filter(easy_hard, medium), ListFilter{});
+    EXPECT_EQ(next_filter(easy_hard, medium), filters[1]);
+    EXPECT_EQ(list_filters({}), std::vector<ListFilter>{ListFilter{}});
+    EXPECT_EQ(next_filter({}, ListFilter{}), ListFilter{});
 }
 
 }  // namespace

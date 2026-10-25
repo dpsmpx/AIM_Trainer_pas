@@ -88,6 +88,24 @@ static_assert(kTutorial.size() == core::kTutorialSteps);
 
 }  // namespace
 
+int difficulty_mark(Canvas& c, const core::Theme& th, int x, int cy, core::Difficulty d,
+                    int alpha) {
+    if (d == core::Difficulty::None) return x;
+    const core::Rgba color = d == core::Difficulty::Easy     ? th.good
+                             : d == core::Difficulty::Medium ? th.gold
+                             : d == core::Difficulty::Hard   ? th.warn
+                                                             : th.enemy;
+    // Кружок — с тёмным краем: виден и на цветной строке списка.
+    constexpr int kStep = 9;
+    const int count = static_cast<int>(d);
+    for (int i = 0; i < count; ++i) {
+        const int cx = x + 4 + i * kStep;
+        c.fill_circle(cx, cy, 4, with_alpha(th.background, alpha));
+        c.fill_circle(cx, cy, 3, with_alpha(color, alpha));
+    }
+    return x + count * kStep;
+}
+
 std::string fit_text(Canvas& c, std::string_view s, int width, Font font) {
     return core::fit_right(s, width,
                            [&](std::string_view line) { return c.text_width(line, font); });
@@ -561,11 +579,13 @@ void render_presets_list(Canvas& c, const core::Theme& th, const core::Menu& men
 // Строки — только те, что относятся к замеру (shown_rows).
 namespace {
 
-/// Вкладки редактора этапов (D-97): вид «Опции | Переход», этапы и
-/// варианты с «+»; правимые — ярче, этап с условием — с меткой «✓».
+/// Вкладки редактора этапов (D-97): вид «Опции | Переход | Нейросеть | О
+/// сценарии», этапы и варианты с «+»; правимые — ярче, этап с условием — с
+/// меткой «✓».
 void render_stage_tabs(Canvas& c, const core::Theme& th, const core::Menu& menu) {
-    constexpr std::array<std::string_view, 3> kViews{"Опции", "Переход", "Нейросеть"};
-    for (int tab = 0; tab < 3; ++tab) {
+    constexpr std::array<std::string_view, core::kEditorViews> kViews{"Опции", "Переход",
+                                                                      "Нейросеть", "О сценарии"};
+    for (int tab = 0; tab < core::kEditorViews; ++tab) {
         const Rect r = core::editor_view_tab(tab);
         const bool on = static_cast<int>(menu.editor_view()) == tab;
         c.fill_round_rect(r, 8, 8, on ? th.control : th.row);
@@ -1001,13 +1021,80 @@ void render_ai(Canvas& c, const core::Theme& th, const core::Menu& menu) {
         render_ai_request(c, th, menu.ai());
 }
 
+/// Вид «О сценарии» (D-102): описание с переносом, сложность щелчком,
+/// метки и автор — поля набора, версия; набор — в поле с рамкой.
+void render_about(Canvas& c, const core::Theme& th, const core::Menu& menu) {
+    const core::ScenarioAbout& about = menu.draft_about();
+    const core::AboutField focus = menu.about_field();
+    // Описание: подпись и счёт знаков сверху, текст — строками ниже; не
+    // влезает — при наборе последние строки (виден набираемый знак), иначе
+    // первые.
+    const Rect d = core::about_row(core::AboutRow::Description);
+    const bool typing = focus == core::AboutField::Description;
+    c.fill_round_rect(d, 8, 8, th.row);
+    if (typing) c.stroke_round_rect(d, 8, 8, {.color = th.accent});
+    c.text(d.x1 + 12, d.y1 + 4, core::tr("Описание:"), kText, th.label);
+    const std::string count =
+        std::format("{}/{}", core::utf8_length(about.description), core::kMaxDescription);
+    c.text(d.x2 - 12 - c.text_width(count, kText), d.y1 + 4, count, kText, th.text_dim);
+    const int width = d.x2 - d.x1 - 24;
+    constexpr int kLines = 4;
+    const int line_h = (d.y2 - d.y1 - 26) / kLines;
+    if (about.description.empty() && !typing) {
+        c.text(d.x1 + 12, d.y1 + 26, core::tr("Пусто — описание из опций и этапов"), kText,
+               th.text_dim);
+    } else {
+        std::vector<std::string> lines = c.wrap(about.description, kText, width - 4);
+        if (lines.empty()) lines.emplace_back();
+        const auto first = typing ? std::max<std::ptrdiff_t>(0, std::ssize(lines) - kLines) : 0;
+        const auto end = std::min<std::ptrdiff_t>(std::ssize(lines), first + kLines);
+        int y = d.y1 + 26;
+        for (auto i = first; i < end; ++i) {
+            c.text(d.x1 + 12, y, lines.at(static_cast<std::size_t>(i)), kText, th.text);
+            y += line_h;
+        }
+        if (typing) {
+            const int caret = d.x1 + 12 + c.text_width(lines.back(), kText) + 1;
+            const int top = y - line_h;
+            c.fill_rect(caret, top + 2, caret + 2, top + c.line_height(kText) - 2, th.accent);
+        }
+    }
+    // Сложность — щелчком по строке: метка и слово справа, как у
+    // переключателя опции.
+    const Rect r = core::about_row(core::AboutRow::Difficulty);
+    const int ty = r.y1 + (r.y2 - r.y1 - c.line_height(kText)) / 2;
+    c.fill_round_rect(r, 8, 8, th.row);
+    c.text(r.x1 + 12, ty, core::tr("Сложность"), kText, th.text);
+    const std::string_view word = core::difficulty_name(about.difficulty);
+    const int wx = r.x2 - 12 - c.text_width(word, kText);
+    c.text(wx, ty, word, kText,
+           about.difficulty == core::Difficulty::None ? th.text_dim : th.accent);
+    const int marks = static_cast<int>(about.difficulty) * 9;
+    difficulty_mark(c, th, wx - 8 - marks, (r.y1 + r.y2) / 2, about.difficulty);
+    ai_field(c, th, core::about_row(core::AboutRow::Tags), "Метки:", menu.tags_input(),
+             core::trf("до {} через запятую", core::kMaxTags), focus == core::AboutField::Tags);
+    ai_field(c, th, core::about_row(core::AboutRow::Author), "Автор:", about.author,
+             core::tr("не указан"), focus == core::AboutField::Author);
+    // Версия — сама: растёт, когда «Сохранить» меняет этапы.
+    const Rect v = core::about_row(core::AboutRow::Version);
+    const int vy = v.y1 + (v.y2 - v.y1 - c.line_height(kText)) / 2;
+    c.text(v.x1 + 12, vy, core::trf("Версия {}", menu.draft_version()), kText, th.text);
+    const std::string_view grows = core::tr("растёт, когда «Сохранить» меняет этапы");
+    c.text(v.x2 - 12 - c.text_width(grows, kText), vy, grows, kText, th.text_dim);
+    c.text_centered(v.x1, v.y2 + 8, v.x2, v.y2 + 30,
+                    core::tr("Сложность и метки — фильтр списка в меню"), kText, th.text_dim);
+}
+
 void render_editor(Canvas& c, const core::Theme& th, const core::Menu& menu) {
     const Rect p = core::constructor_panel();
     panel_back(c, th, p);
-    // Имя — поле вверху: набирается сразу, курсор — за последним знаком.
+    // Имя — поле вверху: набирается сразу, курсор — за последним знаком;
+    // набор в поле «О сценарии» — без курсора и рамки у имени.
+    const bool name_typed = menu.editor_view() != core::EditorView::About ||
+                            menu.about_field() == core::AboutField::None;
     const Rect field = core::editor_name();
     c.fill_round_rect(field, 8, 8, th.row);
-    c.stroke_round_rect(field, 8, 8, {.color = th.accent});
+    if (name_typed) c.stroke_round_rect(field, 8, 8, {.color = th.accent});
     const std::string_view label = core::tr("Сценарий: ");
     const int ty = field.y1 + (field.y2 - field.y1 - c.line_height(kText)) / 2;
     c.text(field.x1 + 12, ty, label, kText, th.label);
@@ -1015,13 +1102,14 @@ void render_editor(Canvas& c, const core::Theme& th, const core::Menu& menu) {
     const std::string& name = menu.draft_name();
     c.text(name_x, ty, name, kTextBold, th.text);
     const int caret = name_x + c.text_width(name, kTextBold) + 1;
-    c.fill_rect(caret, field.y1 + 6, caret + 2, field.y2 - 6, th.accent);
+    if (name_typed) c.fill_rect(caret, field.y1 + 6, caret + 2, field.y2 - 6, th.accent);
 
     const core::MeasureOptions& o = menu.draft();
     render_presets_line(c, th, menu);
     render_stage_tabs(c, th, menu);
     if (menu.editor_view() == core::EditorView::Transition) render_transition(c, th, menu);
     if (menu.editor_view() == core::EditorView::Ai) render_ai(c, th, menu);
+    if (menu.editor_view() == core::EditorView::About) render_about(c, th, menu);
     const std::vector<core::OptionRow> rows = menu.editor_view() == core::EditorView::Options
                                                   ? core::shown_rows(o)
                                                   : std::vector<core::OptionRow>{};
@@ -1258,6 +1346,33 @@ std::string page_steps(const core::Scenario& sc, const core::MeasureOptions& o) 
 
 }  // namespace
 
+namespace {
+
+/// «О сценарии» на странице (D-102): сложность меткой и словом, метки,
+/// версия и автор — что задано; ниже — описание игрока целиком.
+void render_page_about(Canvas& c, const core::Theme& th, const core::ScenarioAbout& about) {
+    const Rect r = core::page_about();
+    int x = r.x1;
+    const int cy = r.y1 + c.line_height(kText) / 2;
+    std::vector<std::string> parts;
+    if (about.difficulty != core::Difficulty::None) {
+        x = difficulty_mark(c, th, x, cy, about.difficulty) + 4;
+        parts.push_back(core::trf("сложность: {}", core::difficulty_name(about.difficulty)));
+    }
+    if (!about.tags.empty()) parts.push_back(core::trf("метки: {}", core::tags_text(about.tags)));
+    parts.push_back(core::trf("версия {}", about.version));
+    if (!about.author.empty()) parts.push_back(core::trf("автор: {}", about.author));
+    std::string line;
+    for (const std::string& part : parts)
+        line += (line.empty() ? "" : " · ") + part;
+    c.text(x, r.y1, fit_text(c, line, r.x2 - x), kText, th.label);
+    if (about.description.empty()) return;
+    c.text_left(r.x1, r.y1 + c.line_height(kText) + 2, r.x2, r.y2, about.description, kText,
+                th.text);
+}
+
+}  // namespace
+
 // Страница сценария (D-90): параметры, рекорд с датой и «▶», среднее за N,
 // лучшие замеры слева, все его замеры справа — листаются; у замеров с
 // реплеем — «▶» и «☆/★», «Все / Избранные», «Хранить последних» (D-95).
@@ -1295,6 +1410,7 @@ void render_page(Canvas& c, const core::Theme& th, const core::Profile& profile,
         }
     }
     c.text_centered(p.x1 + margin, p.y1 + 46, p.x2 - margin, p.y1 + 86, params, kText, th.text_dim);
+    render_page_about(c, th, sc.about);
     // Итог составного сценария — под лучшими замерами: рекорд и сколько
     // пройдено (D-97).
     if (staged) {
@@ -1323,8 +1439,9 @@ void render_page(Canvas& c, const core::Theme& th, const core::Profile& profile,
         record = core::trf("Рекорд ({}): {} · {}", measure,
                            primary_text(o, core::primary_value(best.summary)), run_when(best));
     }
-    c.text(p.x1 + 24, p.y1 + 96, record, kText, th.gold);
-    c.text(p.x1 + 24, p.y1 + 118,
+    const Rect stats = core::page_stats();
+    c.text(stats.x1, stats.y1, record, kText, th.gold);
+    c.text(stats.x1, stats.y1 + 22,
            core::trf("Среднее за {}: {} · замеров: {}", st.average.runs > 0 ? st.average.runs : n,
                      st.average.primary ? primary_text(o, *st.average.primary) : std::string("—"),
                      st.runs),

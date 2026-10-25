@@ -71,7 +71,8 @@ TEST(ProfileFile, WriteThenReadKeepsEverything) {
                                                 .cue = true,
                                                 .choice = Buttons::Four})},
                            .builtin = {},
-                           .adapt = {}});
+                           .adapt = {},
+                           .about = {}});
     p.selected = 6;
     p.scenarios.back().keep = 0;
     number_scenarios(p.scenarios);

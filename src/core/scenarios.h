@@ -118,6 +118,47 @@ void cycle_adaptation(Stage& stage, const MeasureOptions& shown);
 /// ход этапов и итог сценария; иначе — простой: замер, как прежде (D-97).
 bool composite(std::span<const Stage> stages);
 
+// ---- Что сценарий говорит о себе (D-102) ----
+
+/// Сложность — метка игрока: нет или одна из четырёх.
+enum class Difficulty : std::uint8_t { None, Easy, Medium, Hard, Expert };
+inline constexpr int kDifficulties = 5;
+/// Описание, метка и автор — не длиннее, знаков; меток — не больше.
+inline constexpr int kMaxDescription = 200;
+inline constexpr int kMaxTags = 5;
+inline constexpr int kMaxTagChars = 20;
+inline constexpr int kMaxAuthor = 40;
+
+/// Описание игрока (пусто — описание из опций), сложность, метки, версия
+/// (растёт при записи новых этапов) и автор (пусто — не указан).
+struct ScenarioAbout {
+    std::string description;
+    Difficulty difficulty = Difficulty::None;
+    std::vector<std::string> tags;
+    int version = 1;
+    std::string author;
+
+    friend bool operator==(const ScenarioAbout&, const ScenarioAbout&) = default;
+};
+
+/// Сложность словом в файле («easy»…; нет — «none») и обратно.
+std::string_view difficulty_word(Difficulty d);
+std::optional<Difficulty> parse_difficulty(std::string_view word);
+/// Сложность для игрока: «лёгкая»…; нет — «не задана».
+std::string_view difficulty_name(Difficulty d);
+/// Следующая по кругу: нет → лёгкая → … → эксперт → нет.
+Difficulty next_difficulty(Difficulty d);
+/// Сложность встроенного сценария preset по умолчанию (D-102).
+Difficulty builtin_difficulty(int preset);
+/// Метки из ввода через запятую: каждая — clean_text до kMaxTagChars, без
+/// пустых и повторов (без учёта регистра латиницы), не больше kMaxTags.
+std::vector<std::string> parse_tags(std::string_view text);
+/// Метки через запятую — для поля ввода и файла.
+std::string tags_text(const std::vector<std::string>& tags);
+/// Всё о сценарии в границах: тексты очищены и обрезаны, метки — как
+/// parse_tags, версия не меньше 1. Возвращает, сколько исправлено.
+int reset_out_of_range(ScenarioAbout& about);
+
 struct Scenario {
     /// Имя, как ввёл игрок; у встроенного, пока его не переименовали, —
     /// имя набора kPresets (показывается на языке интерфейса).
@@ -136,9 +177,32 @@ struct Scenario {
     /// Ступени игрока по этапам (D-100) — из профиля; у этапа без правила
     /// «Усложнять» и без записи — пусто.
     std::vector<AdaptState> adapt;
+    /// Описание, сложность, метки, версия и автор (D-102) — из его файла.
+    ScenarioAbout about;
 
     friend bool operator==(const Scenario&, const Scenario&) = default;
 };
+
+/// Фильтр списка меню (D-102): все сценарии, одна сложность или одна метка.
+struct ListFilter {
+    enum class Kind : std::uint8_t { All, Difficulty, Tag };
+    Kind kind = Kind::All;
+    Difficulty difficulty = Difficulty::None;
+    std::string tag;
+
+    friend bool operator==(const ListFilter&, const ListFilter&) = default;
+};
+/// Фильтры по кругу: «Все», затем сложности, что есть в списке (лёгкая …
+/// эксперт), затем метки в порядке первой встречи — без повторов без учёта
+/// регистра латиницы.
+std::vector<ListFilter> list_filters(const std::vector<Scenario>& list);
+/// Сценарий подходит фильтру: его сложность или одна из его меток.
+bool fits_filter(const Scenario& s, const ListFilter& filter);
+/// Фильтр, который действует: есть среди list_filters — он, нет (метку
+/// убрали, сценарий удалили) — «Все».
+ListFilter live_filter(const std::vector<Scenario>& list, const ListFilter& filter);
+/// Следующий за действующим по кругу; после последнего — «Все».
+ListFilter next_filter(const std::vector<Scenario>& list, const ListFilter& filter);
 
 /// У этапов есть правило «Усложнять» (D-100): рекорда сценария нет —
 /// прохождения на разных ступенях не сравнить.
@@ -203,7 +267,7 @@ std::string run_title(const std::vector<Scenario>& list, const MeasureOptions& o
 /// kMaxScenarioName знаков UTF-8.
 std::string clean_name(std::string_view name);
 /// Текст без управляющих знаков и пробелов по краям, не длиннее max_chars
-/// знаков UTF-8.
+/// знаков UTF-8 (пробелы слева в счёт не идут).
 std::string clean_text(std::string_view text, int max_chars);
 /// Имя, которого в списке нет: base, затем «base 2», «base 3»… Сценарий
 /// skip не в счёт: его же имя — не повтор.

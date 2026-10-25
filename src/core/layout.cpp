@@ -249,8 +249,10 @@ Rect constructor_panel() {
 }
 
 Rect editor_name() {
+    // Справа — вкладка «О сценарии» (editor_view_tab).
+    constexpr int kAboutTabW = 120;
     const Rect p = constructor_panel();
-    return {p.x1 + 16, p.y1 + 12, p.x2 - 16, p.y1 + 40};
+    return {p.x1 + 16, p.y1 + 12, p.x2 - 16 - kAboutTabW - 8, p.y1 + 40};
 }
 
 namespace {
@@ -281,6 +283,11 @@ Rect constructor_presets() {
 
 Rect editor_view_tab(int tab) {
     const Rect p = constructor_panel();
+    // «О сценарии» (D-102) — справа от имени: о нём и речь.
+    if (tab == kAboutTab) {
+        const Rect name = editor_name();
+        return {name.x2 + kViewTabGap, name.y1, p.x2 - 16, name.y2};
+    }
     const int x2 = p.x2 - 16 - (2 - tab) * (kViewTabW + kViewTabGap);
     return {x2 - kViewTabW, p.y1 + kPresetsTop, x2, p.y1 + kPresetsTop + kPresetsH};
 }
@@ -343,6 +350,16 @@ Rect editor_button(EditorButton b) {
     const int x = p.x1 + 16 + static_cast<int>(b) * (kButton + kGap);
     const int y = p.y1 + kOptionsTop + kShownRowsMax * kConstructorRowH + 6;
     return {x, y, x + kButton, y + 34};
+}
+
+Rect about_row(AboutRow row) {
+    // Описание — четыре строки опций: до kMaxDescription знаков с
+    // переносом и широким шрифтом.
+    if (row == AboutRow::Description) {
+        const Rect first = constructor_row(0);
+        return {first.x1, first.y1, first.x2, constructor_row(3).y2};
+    }
+    return constructor_row(static_cast<int>(row) + 3);
 }
 
 namespace {
@@ -643,21 +660,44 @@ Rect page_panel() {
     return {x, y, x + kPageW, y + kPageH};
 }
 
+namespace {
+
+// Страница сверху вниз: имя и параметры; «О сценарии» — строка сведений и
+// три строки описания (D-102); рекорд и среднее; подписи списков; списки.
+constexpr int kPageAboutTop = 88;
+constexpr int kPageAboutH = 78;
+constexpr int kPageStatsTop = kPageAboutTop + kPageAboutH + 4;
+constexpr int kPageListsTop = kPageStatsTop + 80;
+constexpr int kPageBestStep = 26;
+constexpr int kPageRunStep = 23;
+
+}  // namespace
+
+Rect page_about() {
+    const Rect p = page_panel();
+    return {p.x1 + 24, p.y1 + kPageAboutTop, p.x2 - 24, p.y1 + kPageAboutTop + kPageAboutH};
+}
+
+Rect page_stats() {
+    const Rect p = page_panel();
+    return {p.x1 + 24, p.y1 + kPageStatsTop, p.x2 - 216, p.y1 + kPageStatsTop + 44};
+}
+
 Rect page_replay() {
     const Rect p = page_panel();
-    return {p.x2 - 200, p.y1 + 98, p.x2 - 20, p.y1 + 128};
+    return {p.x2 - 200, p.y1 + kPageStatsTop + 2, p.x2 - 20, p.y1 + kPageStatsTop + 32};
 }
 
 Rect page_best_row(int i) {
     const Rect p = page_panel();
-    const int y = p.y1 + 176 + i * 30;
-    return {p.x1 + 16, y, p.x1 + 256, y + 26};
+    const int y = p.y1 + kPageListsTop + i * kPageBestStep;
+    return {p.x1 + 16, y, p.x1 + 256, y + kPageBestStep - 3};
 }
 
 Rect page_run_row(int i) {
     const Rect p = page_panel();
-    const int y = p.y1 + 176 + i * 25;
-    return {p.x1 + 272, y, p.x2 - 24, y + 23};
+    const int y = p.y1 + kPageListsTop + i * kPageRunStep;
+    return {p.x1 + 272, y, p.x2 - 24, y + kPageRunStep - 2};
 }
 
 Rect page_track() {
