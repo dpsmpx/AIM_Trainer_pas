@@ -367,9 +367,9 @@ constexpr int kWizardButtonsTop = 498;
 
 Rect wizard_step_tab(int step) {
     const Rect p = constructor_panel();
-    constexpr int kTabW = (kConstructorW - 32 - 5 * kWizardTabGap) / 6;
-    const int x = p.x1 + 16 + step * (kTabW + kWizardTabGap);
-    return {x, p.y1 + kWizardTabsTop, x + kTabW, p.y1 + kWizardTabsTop + kWizardTabH};
+    constexpr int kStepTabW = (kConstructorW - 32 - 5 * kWizardTabGap) / 6;
+    const int x = p.x1 + 16 + step * (kStepTabW + kWizardTabGap);
+    return {x, p.y1 + kWizardTabsTop, x + kStepTabW, p.y1 + kWizardTabsTop + kWizardTabH};
 }
 
 Rect wizard_question() {
