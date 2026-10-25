@@ -423,6 +423,81 @@ TEST_F(MenuTest, VersionGrowsOnlyWhenStagesChange) {
     EXPECT_EQ(profile_.scenarios.back().about.version, 1);
 }
 
+TEST_F(MenuTest, AboutViewEditsDescriptionTagsAuthorAndDifficulty) {
+    // «О сценарии» (D-102): набор — в поле, на которое щёлкнули; сложность
+    // — щелчком по кругу; «Сохранить» — всё в сценарий, тексты очищены,
+    // метки — без повторов.
+    const auto type = [&](std::string_view t) {
+        menu_.text({.text = std::string(t), .time = kLater});
+    };
+    const auto press = [&](Key k) { menu_.key({.key = k, .time = kLater}); };
+    const std::string name = scenario_title(profile_.scenarios[1]);
+    ASSERT_EQ(profile_.scenarios[1].about.difficulty, Difficulty::Easy);
+    menu_.click(click_at(center(menu_row_edit(1, kLater))));
+    menu_.click(click_at(center(editor_view_tab(kAboutTab))));
+    ASSERT_EQ(menu_.editor_view(), EditorView::About);
+    EXPECT_EQ(menu_.about_field(), AboutField::Description) << "набор — сразу в описание";
+    type("  Классика на точность!");
+    press(Key::Backspace);
+    EXPECT_EQ(menu_.draft_about().description, "  Классика на точность");
+    menu_.click(click_at(center(about_row(AboutRow::Tags))));
+    EXPECT_EQ(menu_.about_field(), AboutField::Tags);
+    type("aim, Aim, точность,");
+    EXPECT_EQ(menu_.tags_input(), "aim, Aim, точность,");
+    menu_.click(click_at(center(about_row(AboutRow::Author))));
+    type("DP");
+    menu_.click(click_at(center(about_row(AboutRow::Difficulty))));
+    menu_.click(click_at(center(about_row(AboutRow::Difficulty))));
+    EXPECT_EQ(menu_.draft_about().difficulty, Difficulty::Hard);
+    // Имя — щелчком по нему: набор снова в имя.
+    menu_.click(click_at(center(editor_name())));
+    EXPECT_EQ(menu_.about_field(), AboutField::None);
+    type("!");
+    EXPECT_EQ(menu_.draft_name(), name + "!");
+    EXPECT_EQ(menu_.draft_about().author, "DP");
+    EXPECT_EQ(menu_.draft_version(), 1) << "этапы те же — версия та же";
+    menu_.click(click_at(center(editor_button(EditorButton::Save))));
+    ASSERT_EQ(menu_.panel(), Panel::None);
+    const ScenarioAbout& about = profile_.scenarios[1].about;
+    EXPECT_EQ(about.description, "Классика на точность");
+    EXPECT_EQ(about.tags, (std::vector<std::string>{"aim", "точность"}));
+    EXPECT_EQ(about.author, "DP");
+    EXPECT_EQ(about.difficulty, Difficulty::Hard);
+    EXPECT_EQ(about.version, 1);
+    // Открыт снова — правки на месте, метки — через запятую.
+    menu_.click(click_at(center(menu_row_edit(1, kLater))));
+    EXPECT_EQ(menu_.tags_input(), "aim, точность");
+    EXPECT_EQ(menu_.draft_about(), about);
+    EXPECT_EQ(menu_.editor_draft().description, "Классика на точность");
+}
+
+TEST_F(MenuTest, AboutFieldsAreCutAndEscapeKeepsScenario) {
+    const ScenarioAbout before = profile_.scenarios[1].about;
+    menu_.click(click_at(center(menu_row_edit(1, kLater))));
+    menu_.click(click_at(center(editor_view_tab(kAboutTab))));
+    menu_.text({.text = std::string(300, 'x'), .time = kLater});
+    EXPECT_EQ(utf8_length(menu_.draft_about().description), kMaxDescription);
+    menu_.click(click_at(center(about_row(AboutRow::Tags))));
+    menu_.text({.text = std::string(300, 'y'), .time = kLater});
+    EXPECT_EQ(utf8_length(menu_.tags_input()), kMaxTagsInput);
+    menu_.click(click_at(center(about_row(AboutRow::Author))));
+    menu_.text({.text = std::string(300, 'z'), .time = kLater});
+    EXPECT_EQ(utf8_length(menu_.draft_about().author), kMaxAuthor);
+    // Другой вид — набор снова в имя.
+    menu_.click(click_at(center(editor_view_tab(0))));
+    EXPECT_EQ(menu_.about_field(), AboutField::None);
+    menu_.key({.key = Key::Escape, .time = kLater});
+    EXPECT_EQ(profile_.scenarios[1].about, before) << "Esc — без записи";
+    // Новый сценарий — без описания, сложности, меток и автора, версия 1.
+    menu_.click(click_at(center(menu_row(new_row(profile_), kLater))));
+    menu_.click(click_at(center(menu_row(new_row(profile_), kLater))));
+    ASSERT_EQ(menu_.panel(), Panel::Wizard);
+    menu_.click(click_at(center(wizard_button(WizardButton::Editor))));
+    ASSERT_EQ(menu_.panel(), Panel::Constructor);
+    EXPECT_EQ(menu_.draft_about(), ScenarioAbout{});
+    EXPECT_EQ(menu_.draft_version(), 1);
+}
+
 TEST_F(MenuTest, NameIsCutAtMaxLength) {
     menu_.click(click_at(center(menu_row(new_row(profile_), kLater))));
     menu_.click(click_at(center(menu_row(new_row(profile_), kLater))));
@@ -1577,6 +1652,14 @@ TEST(Layout, AiViewFitsEditor) {
     for (int tab = 0; tab < 2; ++tab)
         EXPECT_FALSE(overlap(editor_view_tab(tab), editor_view_tab(tab + 1))) << tab;
     EXPECT_FALSE(overlap(editor_view_tab(0), constructor_presets()));
+    // «О сценарии» (D-102): вкладка — справа от имени, строки — над кнопками.
+    EXPECT_FALSE(overlap(editor_view_tab(kAboutTab), editor_name()));
+    EXPECT_LE(editor_view_tab(kAboutTab).x2, constructor_panel().x2);
+    for (int r = 0; r + 1 < kAboutRows; ++r)
+        EXPECT_FALSE(
+            overlap(about_row(static_cast<AboutRow>(r)), about_row(static_cast<AboutRow>(r + 1))))
+            << r;
+    EXPECT_LT(about_row(AboutRow::Version).y2 + 30, editor_button(EditorButton::Start).y1);
 }
 
 TEST(Layout, AiVideoViewFitsEditor) {
@@ -1828,6 +1911,7 @@ TEST_F(MenuAiTest, ApplyDiscardAndRevert) {
     menu_.take_requests();
     ScenarioDraft after = before;
     after.name = "Разминка";
+    after.description = "Разминка и цвет";
     after.stages.push_back(stage_of(preset_options(0, PresetSettings{})));
     menu_.ai().finished({.ok = true,
                          .reply = "Добавил этап",
@@ -1840,6 +1924,7 @@ TEST_F(MenuAiTest, ApplyDiscardAndRevert) {
     menu_.click(click_at(center(ai_apply())));
     EXPECT_EQ(menu_.editor_draft(), after);
     EXPECT_EQ(menu_.draft_name(), "Разминка");
+    EXPECT_EQ(menu_.draft_about().description, "Разминка и цвет") << "set_description (D-102)";
     EXPECT_EQ(menu_.editor_stages().size(), 2U);
     EXPECT_EQ(menu_.ai().versions(), 1U);
     EXPECT_EQ(menu_.ai().state(), AiState::Idle);
@@ -2079,7 +2164,7 @@ TEST_F(MenuAiTest, ReopenedEditorForgetsConversation) {
                          .plan = {"Имя: X"},
                          .notes = {},
                          .error = {},
-                         .result = {.name = "X", .stages = {Stage{}}},
+                         .result = {.name = "X", .stages = {Stage{}}, .description = {}},
                          .changed = true});
     press(Key::Escape);
     menu_.click(click_at(center(menu_row_edit(1, kLater))));

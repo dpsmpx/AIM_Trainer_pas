@@ -187,14 +187,16 @@ inline constexpr int kConstructorW = 680;
 inline constexpr int kConstructorH = 592;  ///< с вкладками этапов (D-97) — почти во всё окно
 inline constexpr int kConstructorRowH = 30;  ///< шаг строк опций
 Rect constructor_panel();
-/// Поле имени сценария вверху панели.
+/// Поле имени сценария вверху панели; справа от него — вкладка «О
+/// сценарии».
 Rect editor_name();
 /// Строка «Заготовки: …» под именем (D-92): щелчок открывает список.
 Rect constructor_presets();
 /// Этапы (D-97): справа от заготовок — вид «Опции» (0), «Переход» (1) или
-/// «Нейросеть» (2, D-98);
+/// «Нейросеть» (2, D-98); «О сценарии» (3, D-102) — справа от имени;
 /// строкой ниже — вкладки этапов 0…kMaxStages и вариантов
 /// 0…kMaxVariants: вкладка с номером, равным их числу, — «+».
+inline constexpr int kAboutTab = 3;
 Rect editor_view_tab(int tab);
 Rect editor_stage_tab(int i);
 Rect editor_variant_tab(int i);
@@ -214,6 +216,13 @@ Rect constructor_plus(int row);
 /// «Сохранить новым», «Удалить» — после плашки.
 enum class EditorButton : unsigned char { Start, Save, SaveNew, Delete };
 Rect editor_button(EditorButton b);
+
+// ---- «О сценарии» в редакторе (D-102): на месте строк опций ----
+/// Описание — поле в четыре строки опций; ниже — сложность (щелчок —
+/// следующая), поля меток и автора, строка версии.
+enum class AboutRow : unsigned char { Description, Difficulty, Tags, Author, Version };
+inline constexpr int kAboutRows = 5;
+Rect about_row(AboutRow row);
 
 // ---- Мастер упражнения (D-101): на месте редактора ----
 /// Вкладки шагов вверху: щелчок — к шагу.

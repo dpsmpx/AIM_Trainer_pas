@@ -21,10 +21,12 @@
 
 namespace aim::core {
 
-/// Сценарий, который правит нейросеть: имя и этапы.
+/// Сценарий, который правит нейросеть: имя, этапы и описание игрока
+/// (D-102; пусто — описание из опций).
 struct ScenarioDraft {
     std::string name;
     std::vector<Stage> stages{Stage{}};
+    std::string description;
 
     friend bool operator==(const ScenarioDraft&, const ScenarioDraft&) = default;
 };
@@ -52,7 +54,7 @@ std::string video_instructions();
 /// Опции варианта для модели — только те, что относятся к замеру
 /// (option_applies), словами файла сценария.
 Json options_json(const MeasureOptions& options);
-/// Сценарий для модели: имя, этапы с вариантами и условием.
+/// Сценарий для модели: имя, описание, этапы с вариантами и условием.
 Json scenario_json(const ScenarioDraft& draft);
 
 /// Итог операции.

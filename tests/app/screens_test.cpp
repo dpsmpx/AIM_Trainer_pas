@@ -596,13 +596,35 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         tour.click(center(adapt));
         tour.click(center(adapt));
         tour.click(center(adapt));
+        // «О сценарии» (D-102): пустой вид, затем описание в три строки,
+        // метки, автор и сложность.
+        tour.click(center(core::editor_view_tab(core::kAboutTab)));
+        ASSERT_EQ(tour.menu().editor_view(), core::EditorView::About);
+        tour.click(center(core::editor_name()));
+        tour.shot("editor_about_empty");
+        tour.click(center(core::about_row(core::AboutRow::Description)));
+        const bool en = language == core::Lang::En;
+        tour.type(en ? "Classic targets at the center of the field, then a color stage: "
+                       "aim first, then pure reaction. Two stages, the second one "
+                       "only after a median under 300 ms. Warm-up before ranked games."
+                     : "Классические цели в центре поля, затем этап на цвет: сперва "
+                       "точность, потом чистая реакция. Два этапа, второй — после "
+                       "медианы до 300 мс. Разминка перед рейтинговыми играми.");
+        tour.click(center(core::about_row(core::AboutRow::Tags)));
+        tour.type(en ? "aim, warm-up, color" : "точность, разминка, цвет");
+        tour.click(center(core::about_row(core::AboutRow::Author)));
+        tour.type("DP");
+        // У «Классики» — лёгкая: три щелчка — «эксперт».
+        for (int i = 0; i < 3; ++i)
+            tour.click(center(core::about_row(core::AboutRow::Difficulty)));
+        ASSERT_EQ(tour.menu().draft_about().difficulty, core::Difficulty::Expert);
+        tour.shot("editor_about");
         // Нейросеть (D-98): вид запроса, без ключа — подсказка, запрос и
         // ответ модели — ответами по образцу Anthropic вместо сети: план,
         // «Применить», «Вернуть прежний», настройки.
         tour.click(center(core::editor_view_tab(2)));
         ASSERT_EQ(tour.menu().editor_view(), core::EditorView::Ai);
         tour.shot("editor_ai");
-        const bool en = language == core::Lang::En;
         tour.type(en ? "Add a color stage and make the condition stricter"
                      : "Добавь этап на цвет и сделай условие строже");
         tour.menu().ai().set_key_state({});

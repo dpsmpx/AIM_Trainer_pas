@@ -46,7 +46,7 @@ std::string_view difficulty_name(Difficulty d) {
         case Difficulty::Expert: return tr("эксперт");
         case Difficulty::None: break;
     }
-    return tr("нет");
+    return tr("не задана");
 }
 
 Difficulty next_difficulty(Difficulty d) {

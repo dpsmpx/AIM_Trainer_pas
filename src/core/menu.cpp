@@ -234,13 +234,17 @@ void Menu::open_editor(std::optional<int> index) {
         const Scenario& s = profile_.scenarios.at(static_cast<std::size_t>(*index));
         draft_stages_ = s.stages;
         name_ = scenario_title(s);
+        draft_about_ = s.about;
     } else {
         draft_stages_ = {Stage{}};
         name_ = unique_name(profile_.scenarios, tr("Новый сценарий"));
+        draft_about_ = {};
     }
+    tags_input_ = tags_text(draft_about_.tags);
     draft_stage_ = 0;
     draft_variant_ = 0;
     editor_view_ = EditorView::Options;
+    about_field_ = AboutField::None;
     ai_.reset();
     load_draft();
     panel_ = Panel::Constructor;
@@ -255,8 +259,9 @@ void Menu::open_wizard() {
 
 void Menu::wizard_to_editor() {
     open_editor(std::nullopt);
-    set_editor_draft(
-        {.name = unique_name(profile_.scenarios, wizard_.name()), .stages = wizard_.stages()});
+    set_editor_draft({.name = unique_name(profile_.scenarios, wizard_.name()),
+                      .stages = wizard_.stages(),
+                      .description = {}});
 }
 
 std::optional<RunPlan> Menu::click_wizard(Vec2 p) {
@@ -326,11 +331,12 @@ void Menu::key_wizard(Key key) {
 }
 
 ScenarioDraft Menu::editor_draft() const {
-    return {.name = name_, .stages = draft_stages()};
+    return {.name = name_, .stages = draft_stages(), .description = draft_about_.description};
 }
 
 void Menu::set_editor_draft(const ScenarioDraft& d) {
     name_ = d.name;
+    draft_about_.description = d.description;
     draft_stages_ = d.stages.empty() ? std::vector<Stage>{Stage{}} : d.stages;
     draft_stage_ = 0;
     draft_variant_ = 0;
@@ -433,6 +439,37 @@ void Menu::click_transition(Vec2 p) {
     }
 }
 
+void Menu::show_view(EditorView view) {
+    editor_view_ = view;
+    // Нейросеть (D-98) — набор в её поле запроса, «О сценарии» — в
+    // описание (D-102), прочие — в имя.
+    if (view == EditorView::Ai)
+        ai_.focus_request();
+    else
+        ai_.release_focus();
+    about_field_ = view == EditorView::About ? AboutField::Description : AboutField::None;
+}
+
+bool Menu::click_about(Vec2 p) {
+    constexpr std::array<std::pair<AboutRow, AboutField>, 3> kFields{{
+        {AboutRow::Description, AboutField::Description},
+        {AboutRow::Tags, AboutField::Tags},
+        {AboutRow::Author, AboutField::Author},
+    }};
+    for (const auto& [row, field] : kFields) {
+        if (about_row(row).contains(p)) {
+            about_field_ = field;
+            return true;
+        }
+    }
+    // Сложность — щелчком по кругу: нет, лёгкая … эксперт (D-102).
+    if (about_row(AboutRow::Difficulty).contains(p)) {
+        draft_about_.difficulty = next_difficulty(draft_about_.difficulty);
+        return true;
+    }
+    return about_row(AboutRow::Version).contains(p);
+}
+
 void Menu::toggle_preset(int i) {
     if (const auto it = std::ranges::find(preset_marks_, i); it != preset_marks_.end()) {
         preset_marks_.erase(it);
@@ -452,6 +489,20 @@ std::vector<Stage> Menu::draft_stages() const {
     return stages;
 }
 
+ScenarioAbout Menu::edited_about() const {
+    ScenarioAbout about = draft_about_;
+    about.tags = parse_tags(tags_input_);
+    reset_out_of_range(about);
+    return about;
+}
+
+int Menu::draft_version() const {
+    if (!editing_) return 1;
+    const Scenario& s = profile_.scenarios.at(static_cast<std::size_t>(*editing_));
+    // Этапы по сути другие — «Сохранить» даст версию на 1 больше (D-102).
+    return s.about.version + (scenario_key(draft_stages()) != scenario_key(s.stages) ? 1 : 0);
+}
+
 bool Menu::can_save(bool as_new) const {
     if (clean_name(name_).empty()) return false;
     const bool adds = as_new || !editing_;
@@ -462,17 +513,18 @@ void Menu::save_draft(bool as_new) {
     if (!can_save(as_new)) return;
     std::vector<Scenario>& list = profile_.scenarios;
     const std::string name = clean_name(name_);
+    ScenarioAbout about = edited_about();
     if (editing_ && !as_new) {
+        // Этапы по сути другие — версия сценария растёт (D-102).
+        about.version = draft_version();
         Scenario& s = list.at(static_cast<std::size_t>(*editing_));
         // Имя не правилось — прежнее: имя встроенного остаётся на языке
         // интерфейса.
         if (name != scenario_title(s)) s.name = unique_name(list, name, *editing_);
         // Все наборы — и на ступенях «Усложнять» (D-100).
         const std::vector<MeasureOptions> old = played_sets(s);
-        const std::vector<Stage> stages = draft_stages();
-        // Этапы по сути другие — версия сценария растёт (D-102).
-        if (scenario_key(stages) != scenario_key(s.stages)) ++s.about.version;
-        s.stages = stages;
+        s.stages = draft_stages();
+        s.about = std::move(about);
         // Наборов, которых сценарий больше не играет, реплей рекорда — не
         // его (D-95, D-97).
         std::vector<MeasureOptions> gone;
@@ -482,11 +534,14 @@ void Menu::save_draft(bool as_new) {
             requests_.emplace_back(ScenarioChanged{.scenario = s.id, .gone = std::move(gone)});
         selected_ = *editing_;
     } else {
+        // Новый — версия 1; «Сохранить новым» берёт описание, сложность,
+        // метки и автора правимого.
+        about.version = 1;
         list.push_back({.name = unique_name(list, name),
                         .stages = draft_stages(),
                         .builtin = {},
                         .adapt = {},
-                        .about = {}});
+                        .about = std::move(about)});
         number_scenarios(list);
         selected_ = static_cast<int>(list.size()) - 1;
     }
@@ -736,24 +791,19 @@ std::optional<RunPlan> Menu::click_constructor(Vec2 p) {
     if (constructor_presets().contains(p)) {
         // Заготовки — к опциям варианта: и вид — опции.
         presets_open_ = true;
-        editor_view_ = EditorView::Options;
-        ai_.release_focus();
+        show_view(EditorView::Options);
         return std::nullopt;
     }
-    // Этапы (D-97): вид, вкладки этапов и вариантов, «+»; нейросеть (D-98)
-    // — набор в её поле запроса, иначе — в имя.
-    for (int tab = 0; tab < 3; ++tab) {
+    // Этапы (D-97): вид, вкладки этапов и вариантов, «+».
+    for (int tab = 0; tab < kEditorViews; ++tab) {
         if (editor_view_tab(tab).contains(p)) {
-            editor_view_ = static_cast<EditorView>(tab);
-            if (editor_view_ == EditorView::Ai)
-                ai_.focus_request();
-            else
-                ai_.release_focus();
+            show_view(static_cast<EditorView>(tab));
             return std::nullopt;
         }
     }
     if (editor_name().contains(p)) {
         ai_.release_focus();
+        about_field_ = AboutField::None;
         return std::nullopt;
     }
     const auto stages = static_cast<int>(draft_stages_.size());
@@ -784,6 +834,7 @@ std::optional<RunPlan> Menu::click_constructor(Vec2 p) {
         click_transition(p);
         return std::nullopt;
     }
+    if (editor_view_ == EditorView::About && click_about(p)) return std::nullopt;
     // Строки — только те, что относятся к замеру (shown_rows).
     const std::vector<OptionRow> rows =
         editor_view_ == EditorView::Options ? shown_rows(o) : std::vector<OptionRow>{};
@@ -1242,7 +1293,18 @@ void Menu::key_editor(Key key) {
             editing_.reset();
             return;
         case Key::Enter: save_draft(false); return;
-        case Key::Backspace: name_ = drop_last_char(name_); return;
+        case Key::Backspace:
+            switch (editor_view_ == EditorView::About ? about_field_ : AboutField::None) {
+                case AboutField::None: name_ = drop_last_char(name_); return;
+                case AboutField::Description:
+                    draft_about_.description = drop_last_char(draft_about_.description);
+                    return;
+                case AboutField::Tags: tags_input_ = drop_last_char(tags_input_); return;
+                case AboutField::Author:
+                    draft_about_.author = drop_last_char(draft_about_.author);
+                    return;
+            }
+            return;
         // Буквы и пробел — текстом (text), не клавишами.
         case Key::Space:
         case Key::R:
@@ -1264,6 +1326,21 @@ void Menu::text(const TextInput& text) {
         ai_.field() != AiField::None) {
         ai_.text(text.text);
         return;
+    }
+    // «О сценарии» (D-102): набор — в поле вида, в его границах.
+    switch (panel_ == Panel::Constructor && editor_view_ == EditorView::About ? about_field_
+                                                                              : AboutField::None) {
+        case AboutField::None: break;
+        case AboutField::Description:
+            draft_about_.description =
+                append_text(draft_about_.description, text.text, kMaxDescription);
+            return;
+        case AboutField::Tags:
+            tags_input_ = append_text(tags_input_, text.text, kMaxTagsInput);
+            return;
+        case AboutField::Author:
+            draft_about_.author = append_text(draft_about_.author, text.text, kMaxAuthor);
+            return;
     }
     name_ = append_name(name_, text.text);
 }

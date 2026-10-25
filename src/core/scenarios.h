@@ -144,7 +144,7 @@ struct ScenarioAbout {
 /// Сложность словом в файле («easy»…; нет — «none») и обратно.
 std::string_view difficulty_word(Difficulty d);
 std::optional<Difficulty> parse_difficulty(std::string_view word);
-/// Сложность для игрока: «лёгкая»…; нет — «нет».
+/// Сложность для игрока: «лёгкая»…; нет — «не задана».
 std::string_view difficulty_name(Difficulty d);
 /// Следующая по кругу: нет → лёгкая → … → эксперт → нет.
 Difficulty next_difficulty(Difficulty d);

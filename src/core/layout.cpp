@@ -249,8 +249,10 @@ Rect constructor_panel() {
 }
 
 Rect editor_name() {
+    // Справа — вкладка «О сценарии» (editor_view_tab).
+    constexpr int kAboutTabW = 120;
     const Rect p = constructor_panel();
-    return {p.x1 + 16, p.y1 + 12, p.x2 - 16, p.y1 + 40};
+    return {p.x1 + 16, p.y1 + 12, p.x2 - 16 - kAboutTabW - 8, p.y1 + 40};
 }
 
 namespace {
@@ -281,6 +283,11 @@ Rect constructor_presets() {
 
 Rect editor_view_tab(int tab) {
     const Rect p = constructor_panel();
+    // «О сценарии» (D-102) — справа от имени: о нём и речь.
+    if (tab == kAboutTab) {
+        const Rect name = editor_name();
+        return {name.x2 + kViewTabGap, name.y1, p.x2 - 16, name.y2};
+    }
     const int x2 = p.x2 - 16 - (2 - tab) * (kViewTabW + kViewTabGap);
     return {x2 - kViewTabW, p.y1 + kPresetsTop, x2, p.y1 + kPresetsTop + kPresetsH};
 }
@@ -343,6 +350,16 @@ Rect editor_button(EditorButton b) {
     const int x = p.x1 + 16 + static_cast<int>(b) * (kButton + kGap);
     const int y = p.y1 + kOptionsTop + kShownRowsMax * kConstructorRowH + 6;
     return {x, y, x + kButton, y + 34};
+}
+
+Rect about_row(AboutRow row) {
+    // Описание — четыре строки опций: до kMaxDescription знаков с
+    // переносом и широким шрифтом.
+    if (row == AboutRow::Description) {
+        const Rect first = constructor_row(0);
+        return {first.x1, first.y1, first.x2, constructor_row(3).y2};
+    }
+    return constructor_row(static_cast<int>(row) + 3);
 }
 
 namespace {
