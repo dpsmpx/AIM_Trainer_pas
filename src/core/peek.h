@@ -269,6 +269,20 @@ inline constexpr double kDashRunSpeed = 5.5;
 inline constexpr double kDashKnifeSpeed = 6.4;
 inline constexpr double kDashSeenShare = 0.3;
 double dash_speed(Dash d);
+/// Стрейф (D-103): скорость шагом и бегом, м/с; направление меняется через
+/// kStrafeMinTurn…kStrafeMaxTurn; бегает не дальше kStrafeSpan от места
+/// выхода (от края укрытия наружу) — у края разворачивается сам.
+inline constexpr double kStrafeWalkSpeed = 2.5;
+inline constexpr double kStrafeRunSpeed = 5.0;
+inline constexpr Nanoseconds kStrafeMinTurn = ms(300);
+inline constexpr Nanoseconds kStrafeMaxTurn = ms(1000);
+inline constexpr double kStrafeSpan = 3.0;
+/// Мера стрейфа: заход засчитан с долей удержания не ниже kStrafeHoldPass;
+/// возврат после разворота считается, если прицел сорвался с противника не
+/// позже kStrafeSlip после него.
+inline constexpr double kStrafeHoldPass = 0.5;
+inline constexpr Nanoseconds kStrafeSlip = ms(300);
+double strafe_speed(Strafe s);
 /// Тень признака (D-86) на полу: от угла укрытия наружу и перед ним, м;
 /// высота — чуть над полом.
 inline constexpr double kShadowOut = 0.7;
@@ -320,6 +334,15 @@ public:
     /// у выхода. Порядок обращений к rng: between — ящик начала; between —
     /// ящик конца (из остальных той же дальности).
     static Peek dash(Range range, Dash speed, Nanoseconds start, Random& rng, Spot from = {});
+    /// Стрейф на площадке (D-103), который начнётся в start: выход из-за
+    /// ящика дальности range, как у Peek::start; на виду exposure противник
+    /// бегает поперёк луча со скоростью speed между местом выхода и
+    /// kStrafeSpan дальше от ящика, сначала — от ящика; разворот — через
+    /// случайные kStrafeMinTurn…kStrafeMaxTurn и у края; затем прячется.
+    /// Порядок обращений к rng — как у площадки, затем unit на каждый
+    /// разворот по времени.
+    static Peek strafe(Range range, Strafe speed, Nanoseconds start, Nanoseconds exposure,
+                       Random& rng, Spot from = {});
     /// Выхода нет до until: противник ждёт (Game: честного выхода с места
     /// игрока не нашлось).
     static Peek idle(Arena arena, Nanoseconds until);
@@ -334,6 +357,12 @@ public:
     /// середины круга (у перебежки — в начале).
     [[nodiscard]] double z() const { return z_; }
     [[nodiscard]] Enemy enemy_at(Nanoseconds t) const { return core::enemy_at(x_at(t), z_at(t)); }
+    /// Вышел из укрытия целиком и пошёл обратно: на виду — между ними.
+    [[nodiscard]] Nanoseconds out_at() const { return out_at_; }
+    [[nodiscard]] Nanoseconds back_at() const { return back_at_; }
+    /// Стрейф (D-103): моменты разворотов на виду, по порядку; у прочих —
+    /// пусто.
+    [[nodiscard]] std::vector<Nanoseconds> turns() const;
     /// Перебежка (D-66): ящик, к которому бежит; у выхода — пусто.
     [[nodiscard]] std::optional<int> dash_to() const {
         return dash_to_ >= 0 ? std::optional<int>(dash_to_) : std::nullopt;
@@ -371,7 +400,8 @@ public:
     /// Выход честный для игрока в at: в начале противник за укрытием, а
     /// когда вышел — его голова на виду (D-61). Перебежка — в начале и в
     /// конце за ящиками, на виду — не меньше kDashSeenShare пути, сквозь
-    /// другие ящики не бежит (D-66).
+    /// другие ящики не бежит (D-66). Стрейф — ещё голова на виду на всём
+    /// пути, другие ящики не задевает (D-103).
     [[nodiscard]] bool fair_from(Spot at) const;
     /// Выход other мешает этому: оба на виду в одно время и в одном месте —
     /// у прохода (того же из двух) на близкой глубине (ходят от края до
@@ -388,6 +418,9 @@ private:
     [[nodiscard]] double standing_x(Nanoseconds t) const;
     /// fair_from перебежки.
     [[nodiscard]] bool fair_dash_from(Spot at) const;
+    /// Стрейф: место на виду в момент t (out_at_ ≤ t ≤ back_at_) — по
+    /// изломам пути.
+    [[nodiscard]] double strafe_x(Nanoseconds t) const;
     /// Выход у круга (D-103): ящик, своя система, глубина и места поперёк.
     void ring_start(double side, Random& rng, Spot from, double yaw);
 
@@ -406,6 +439,13 @@ private:
     double near_x_ = 0.0;
     double far_x_ = 0.0;
     bool moving_ = false;
+    // Стрейф (D-103): изломы пути на виду — момент и место поперёк, от
+    // out_at_ до back_at_; у прочих — пусто.
+    struct Knot {
+        Nanoseconds at = 0;
+        double x = 0.0;
+    };
+    std::vector<Knot> path_;
     Nanoseconds start_ = 0;    // начал выходить
     Nanoseconds out_at_ = 0;   // вышел
     Nanoseconds back_at_ = 0;  // пошёл обратно

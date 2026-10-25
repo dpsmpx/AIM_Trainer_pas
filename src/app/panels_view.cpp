@@ -1234,7 +1234,13 @@ std::string run_measures(const core::GameSummary& g) {
     // панели замера.
     // Реакция — чистая (D-75); замер, где вычесть было нечего, —
     // с пометкой.
-    if (g.options.stimulus == core::Stimulus::Peek) {
+    if (core::primary_of(g.options) == core::Primary::Hold) {
+        // Стрейф (D-103): удержание, возврат после разворота, пропуски.
+        text += core::trf("удержание {} %", one_decimal(g.hold_pct));
+        text += g.return_ms > 0.0 ? core::trf(", возврат {:.0f} мс", g.return_ms)
+                                  : std::string(core::tr(", возврат —"));
+        text += core::trf(", пропущено {}", g.expired);
+    } else if (g.options.stimulus == core::Stimulus::Peek) {
         text += core::trf("{:.0f} мс, промахов {}", g.median_net_ms, g.misses);
         // Префайр (D-67) и признаки (D-86): средний угол наводки; ложные
         // признаки и выстрелы после них.
@@ -1432,7 +1438,7 @@ void render_page(Canvas& c, const core::Theme& th, const core::Profile& profile,
     }
     const int n = profile.settings.average_runs;
     const core::ComboStats st = core::combo_stats(profile.runs, o, n);
-    const std::string_view measure = core::tr(core::lower_is_better(o) ? "медиана" : "очки");
+    const std::string_view measure = primary_name(o);
     std::string record = core::trf("Рекорд ({}): —", measure);
     if (st.best) {
         const core::RunRecord& best = profile.runs.at(*st.best);

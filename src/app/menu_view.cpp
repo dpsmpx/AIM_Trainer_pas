@@ -212,6 +212,27 @@ void render_preview(Canvas& c, const core::Theme& theme, int kind, int ax, int a
             c.fill_circle(ax, ay, 4, theme.text);
             break;
         }
+        case 13: {  // 3D: стрейф — бегает вправо-влево, прицел держится на нём
+                    // (D-103)
+            c.fill_round_rect(ax - 110, ay - 60, ax + 110, ay + 60, 8, 8, theme.scene_far);
+            c.fill_rect(ax - 110, ay + 4, ax + 110, ay + 60, theme.scene_floor);
+            // Изломами: развороты через неравные доли круга, прицел — с
+            // запаздыванием.
+            const auto run_x = [&](long long at) {
+                constexpr std::array<double, 6> kKnots{0.0, 0.8, 0.3, 1.0, 0.1, 0.6};
+                const double phase = static_cast<double>(at % 3600) / 600.0;
+                const auto i = static_cast<std::size_t>(phase);
+                const double a = kKnots.at(i);
+                const double b = kKnots.at((i + 1) % kKnots.size());
+                return ax - 30 + round_int(90 * (a + (b - a) * (phase - std::floor(phase))));
+            };
+            const int ex = run_x(timer);
+            c.fill_rect(ex - 6, ay + 4, ex + 6, ay + 38, theme.enemy);
+            c.fill_circle(ex, ay - 2, 6, theme.enemy);
+            c.fill_rect(ax - 92, ay - 14, ax - 48, ay + 40, theme.scene_wall);
+            cross(run_x(timer - 120), ay + 10, theme.text);
+            break;
+        }
         case 6: {  // 3D: противник выходит из-за ящика — по очереди ближнего,
                    // дальнего и среднего (D-61)
             c.fill_round_rect(ax - 110, ay - 60, ax + 110, ay + 60, 8, 8, theme.scene_far);
@@ -381,9 +402,10 @@ void render_graph(Canvas& c, const core::Theme& theme, const core::Profile& prof
     constexpr int kGraphY = core::kDescription.y2 + 8;  // под описанием сценария
     constexpr int kGraphW = kW - 100;
     constexpr int kGraphH = kH - 110 - kGraphY;
-    const bool by_reaction = core::lower_is_better(options);
-    double top = 1000.0;
-    if (!by_reaction) {
+    // Реакция — до 1000 мс, удержание (D-103) — до 100 %.
+    const core::Primary kind = core::primary_of(options);
+    double top = kind == core::Primary::Hold ? 100.0 : 1000.0;
+    if (kind == core::Primary::Score) {
         // Очки: шкала до ближайшего «круглого» числа над лучшим замером.
         const double most = recent.empty() ? 0.0 : *std::max_element(recent.begin(), recent.end());
         for (const double step : {100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0, 50000.0}) {
@@ -425,10 +447,9 @@ void render_bottom(Canvas& c, const core::Theme& theme, const core::Profile& pro
     // Рекорд и среднее за N выбранного сценария — по его параметрам (D-38).
     const int n = profile.settings.average_runs;
     const core::ComboStats st = core::combo_stats(profile.runs, options, n);
-    const bool by_reaction = core::lower_is_better(options);
     constexpr int kBottomY = kH - 50;
     constexpr int kCol = kW / 3;
-    const std::string_view measure = core::tr(by_reaction ? "медиана" : "очки");
+    const std::string_view measure = primary_name(options);
     const std::string best =
         st.best ? primary_text(options, core::primary_value(profile.runs.at(*st.best).summary))
                 : "—";

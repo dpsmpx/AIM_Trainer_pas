@@ -173,7 +173,9 @@ class PresetRun : public ::testing::TestWithParam<int> {};
 TEST_P(PresetRun, AimedRunAddsUp) {
     const Played r = play(GetParam(), Ending::Lives, Bot::Aim, ms(8'000));
     expect_consistent(r);
-    EXPECT_GE(r.summary.hits + r.summary.tracked, 2) << "бот попадал";
+    // Заход стрейфа (D-103) — 3 с на виду: за 8 с — хотя бы один.
+    EXPECT_GE(r.summary.hits + r.summary.tracked, r.summary.options.strafe != Strafe::None ? 1 : 2)
+        << "бот попадал";
     if (r.summary.end != EndReason::Bomb && r.summary.end != EndReason::Lives) {
         EXPECT_EQ(r.summary.end, EndReason::GaveUp);
     }

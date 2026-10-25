@@ -15,8 +15,8 @@
 namespace aim::core {
 namespace {
 
-// Конец строки версии 9 у sample(): волны нет (D-103).
-constexpr std::string_view kWaveTail = ",0";
+// Конец строки версии 9 у sample(): ни волны, ни стрейфа (D-103).
+constexpr std::string_view kWaveTail = ",0,none,0.00,0.00";
 // Конец строки версии 7 у sample(): префайра и перебежки нет (D-67, D-66).
 constexpr std::string_view kPrefireTail = ",0,0.00,none";
 // Конец строки версии 6 у sample(): пустых проб, подсказки, выбора кнопки и
@@ -82,7 +82,8 @@ TEST(Runs, LineRoundTrip) {
     EXPECT_EQ(line,
               "2026-10-16,09:05:07,1234567890123,target,click,color,0,grow,1,36,1200,lives,9,60,"
               "345,30,33,3,4,0,12,90.91,71.25,412.50,398.75,54321,lives,800,600,1,0,doorway,any,1,"
-              "400.25,386.50,28,9.75,0.5000,0,0,0,0,0,0,left,0,,0.0000,0,0.00,none,0");
+              "400.25,386.50,28,9.75,0.5000,0,0,0,0,0,0,left,0,,0.0000,0,0.00,none,0,none,0.00,"
+              "0.00");
     const auto parsed = parse_run_line(line);
     ASSERT_TRUE(parsed.has_value());
     const RunRecord back = parsed.value_or(RunRecord{});
@@ -285,12 +286,12 @@ TEST(Runs, WaveRoundTripOnlyInTheYardWithoutDash) {
     RunRecord r = sample();
     r.summary.options = preset_options(11, {});
     const std::string line = run_line(r);
-    EXPECT_TRUE(line.ends_with(",0,0.00,none,1")) << line;
+    EXPECT_TRUE(line.ends_with(",0,0.00,none,1,none,0.00,0.00")) << line;
     const GameSummary back = parse_run_line(line).value_or(RunRecord{}).summary;
     EXPECT_TRUE(back.options.wave);
     EXPECT_EQ(back.options.targets, 3);
     EXPECT_FALSE(parse_run_line(v8_of(line)).value_or(RunRecord{}).summary.options.wave);
-    EXPECT_FALSE(parse_run_line(v8_of(line) + ",2")) << "флаг — 0 или 1";
+    EXPECT_FALSE(parse_run_line(v8_of(line) + ",2,none,0.00,0.00")) << "флаг — 0 или 1";
     std::string dash = line;
     dash.replace(dash.find(",none,1"), 7, ",run,1");
     EXPECT_FALSE(parse_run_line(dash)) << "у перебежки волны нет";
@@ -300,6 +301,36 @@ TEST(Runs, WaveRoundTripOnlyInTheYardWithoutDash) {
     std::string prefire = line;
     prefire.replace(prefire.find(",0,0.00,none,1"), 14, ",1,0.00,none,1");
     EXPECT_FALSE(parse_run_line(prefire)) << "у волны префайра нет";
+}
+
+TEST(Runs, StrafeRoundTripWithHoldAndReturn) {
+    // Стрейф (D-103) — опция, доля удержания и возврат в конце строки
+    // версии 9; только на площадке без перебежки и волны, один противник;
+    // удержание и возврат без стрейфа и вне границ — испорченная строка.
+    RunRecord r = sample();
+    r.summary.options = preset_options(13, {});
+    r.summary.hold_pct = 72.5;
+    r.summary.return_ms = 183.25;
+    const std::string line = run_line(r);
+    EXPECT_TRUE(line.ends_with(",0,run,72.50,183.25")) << line;
+    const GameSummary back = parse_run_line(line).value_or(RunRecord{}).summary;
+    EXPECT_EQ(back.options.strafe, Strafe::Run);
+    EXPECT_DOUBLE_EQ(back.hold_pct, 72.5);
+    EXPECT_DOUBLE_EQ(back.return_ms, 183.25);
+    const auto with_tail = [&](std::string_view tail) {
+        return line.substr(0, line.size() - std::string_view(",run,72.50,183.25").size()) +
+               std::string(tail);
+    };
+    EXPECT_FALSE(parse_run_line(with_tail(",run,100.50,183.25"))) << "доля — до 100 %";
+    EXPECT_FALSE(parse_run_line(with_tail(",run,72.50,-1.00")));
+    EXPECT_FALSE(parse_run_line(with_tail(",jog,72.50,183.25"))) << "слово — none, walk, run";
+    EXPECT_FALSE(parse_run_line(with_tail(",none,72.50,183.25"))) << "удержание — только у стрейфа";
+    std::string doorway = line;
+    doorway.replace(doorway.find(",yard,"), 6, ",doorway,");
+    EXPECT_FALSE(parse_run_line(doorway)) << "у прохода стрейфа нет";
+    std::string wave = line;
+    wave.replace(wave.find(",none,0,run,"), 12, ",none,1,run,");
+    EXPECT_FALSE(parse_run_line(wave)) << "у волны стрейфа нет";
 }
 
 TEST(Runs, FourButtonsWordRoundTrip) {

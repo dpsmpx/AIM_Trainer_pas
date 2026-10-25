@@ -64,12 +64,12 @@ Difficulty next_difficulty(Difficulty d) {
 Difficulty builtin_difficulty(int preset) {
     // По порядку kPresets: цвет, классика, две кнопки, слежение, флик,
     // выглядывание, дальность, звук, два прохода, префайр, перебежка,
-    // волна, сбоку и сзади (D-103).
+    // волна, сбоку и сзади, стрейф (D-103).
     constexpr std::array<Difficulty, kPresetCount> kDefault{
         Difficulty::Easy, Difficulty::Easy,   Difficulty::Medium, Difficulty::Medium,
         Difficulty::Hard, Difficulty::Medium, Difficulty::Hard,   Difficulty::Easy,
         Difficulty::Hard, Difficulty::Medium, Difficulty::Expert, Difficulty::Hard,
-        Difficulty::Hard};
+        Difficulty::Hard, Difficulty::Medium};
     if (preset < 0 || preset >= kPresetCount) return Difficulty::None;
     return kDefault.at(static_cast<std::size_t>(preset));
 }
@@ -169,8 +169,10 @@ int reset_out_of_range(ScenarioAbout& about) {
 }
 
 bool accuracy_applies(const MeasureOptions& options) {
-    // Наведение — только у цели: у прочих стимулов normalized его снимает.
-    return normalized(options).action != Action::Hover;
+    // Наведение — только у цели: у прочих стимулов normalized его снимает;
+    // у стрейфа (D-103) выстрелов нет.
+    const MeasureOptions o = normalized(options);
+    return o.action != Action::Hover && o.strafe == Strafe::None;
 }
 
 bool has_condition(const Stage& stage) {

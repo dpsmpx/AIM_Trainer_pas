@@ -34,9 +34,19 @@ std::string_view dash_text(Dash d) {
     return "нет";
 }
 
+// Стрейф для игрока (D-103).
+std::string_view strafe_text(Strafe s) {
+    return s == Strafe::Walk ? "шагом" : "бегом";
+}
+
 // Противник на площадке для игрока — строка «Противник» конструктора:
-// выходит, волной (D-103) или перебегает (D-66).
+// выходит, волной, стрейфом (D-103) или перебегает (D-66).
 std::string_view yard_text(const MeasureOptions& o) {
+    switch (o.strafe) {
+        case Strafe::Walk: return "стрейф шагом";
+        case Strafe::Run: return "стрейф бегом";
+        case Strafe::None: break;
+    }
     switch (o.dash) {
         case Dash::Walk: return "перебегает шагом";
         case Dash::Run: return "перебегает бегом";
@@ -124,6 +134,15 @@ const std::array<Preset, kPresetCount> kPresets{{
      "Развернись и стреляй: реакция — с разворотом.",
      {.stimulus = Stimulus::Peek, .bombs = false, .arena = Arena::Ring},
      2.0},
+    {"Стрейф",
+     "3D: противник выбегает из-за ящика и бегает вправо-влево. Держи прицел на нём: мера — "
+     "доля удержания.",
+     {.stimulus = Stimulus::Peek,
+      .bombs = false,
+      .arena = Arena::Yard,
+      .range = Range::Near,
+      .strafe = Strafe::Run},
+     3.0},
 }};
 
 MeasureOptions normalized(const MeasureOptions& options) {
@@ -164,6 +183,16 @@ MeasureOptions normalized(const MeasureOptions& options) {
         // Волна (D-103) — на площадке, без перебежки; место выхода каждого
         // не отмечается и не выдаётся признаками.
         if (o.arena != Arena::Yard || o.dash != Dash::None) o.wave = defaults.wave;
+        // Стрейф (D-103) — на площадке, без перебежки и волны; один
+        // противник, бег задаёт он сам; стрелять не нужно — префайра и
+        // признаков нет.
+        if (o.arena != Arena::Yard || o.dash != Dash::None || o.wave) o.strafe = defaults.strafe;
+        if (o.strafe != Strafe::None) {
+            o.targets = defaults.targets;
+            o.moving = defaults.moving;
+            o.prefire = defaults.prefire;
+            o.cue = defaults.cue;
+        }
         // У круга (D-103) шаги перед выходом — всегда, место выхода — вне
         // поля зрения: префайра и признаков нет.
         if (o.wave || o.arena == Arena::Ring) {
@@ -187,6 +216,7 @@ MeasureOptions normalized(const MeasureOptions& options) {
         o.prefire = defaults.prefire;
         o.dash = defaults.dash;
         o.wave = defaults.wave;
+        o.strafe = defaults.strafe;
     }
     if (o.stimulus != Stimulus::Screen) {
         o.catch_trials = defaults.catch_trials;
@@ -226,6 +256,7 @@ std::string options_key(const MeasureOptions& options) {
     if (o.prefire) key += ";prefire";
     if (o.dash != Dash::None) key += std::format(";dash={}", dash_word(o.dash));
     if (o.wave) key += ";wave";
+    if (o.strafe != Strafe::None) key += std::format(";strafe={}", strafe_word(o.strafe));
     return key;
 }
 
@@ -247,6 +278,7 @@ std::vector<std::string> describe(const MeasureOptions& options) {
         if (o.arena == Arena::Yard) lines.push_back(trf("Дальность: {}", tr(range_text(o.range))));
         if (o.dash != Dash::None) lines.push_back(trf("Перебежка: {}", tr(dash_text(o.dash))));
         if (o.wave) lines.emplace_back(tr("Волной: да"));
+        if (o.strafe != Strafe::None) lines.push_back(trf("Стрейф: {}", tr(strafe_text(o.strafe))));
         if (o.targets > 1) lines.push_back(trf("Противников сразу: {}", o.targets));
         lines.emplace_back(tr(o.moving ? "Движение: да" : "Движение: нет"));
         lines.push_back(trf("На виду: {} мс", o.lifetime_ms));
@@ -293,6 +325,7 @@ std::string describe_short(const MeasureOptions& options) {
             text += trf(", {}", tr(range_text(o.range)));
         if (o.dash != Dash::None) text += trf(", перебежка {}", tr(dash_text(o.dash)));
         if (o.wave) text += tr(", волной");
+        if (o.strafe != Strafe::None) text += trf(", стрейф {}", tr(strafe_text(o.strafe)));
         if (o.moving) text += tr(", движение");
         if (o.prefire) text += tr(", префайр");
         if (o.cue) text += tr(", признаки");
@@ -357,6 +390,7 @@ void each_option(Visit&& visit) {
     visit(&MeasureOptions::cue);
     visit(&MeasureOptions::choice);
     visit(&MeasureOptions::wave);
+    visit(&MeasureOptions::strafe);
 }
 
 // Отличия заготовки index от основы её стимула — в опции to.
@@ -418,7 +452,7 @@ std::optional<int> preset_index(const MeasureOptions& options) {
             o.targets == p.targets && o.speedup == p.speedup && o.arena == p.arena &&
             o.range == p.range && o.walking == p.walking && o.catch_trials == p.catch_trials &&
             o.cue == p.cue && o.choice == p.choice && o.prefire == p.prefire && o.dash == p.dash &&
-            o.wave == p.wave)
+            o.wave == p.wave && o.strafe == p.strafe)
             return i;
     }
     return std::nullopt;
@@ -430,18 +464,29 @@ int preset_like(const MeasureOptions& options) {
     if (o.stimulus == Stimulus::Screen) return 0;
     if (o.stimulus == Stimulus::Sound) return 7;
     if (o.stimulus == Stimulus::Peek)
-        return o.prefire                 ? 9
-               : o.wave                  ? 11
-               : o.arena == Arena::Ring  ? 12
-               : o.dash != Dash::None    ? 10
-               : o.arena == Arena::Yard  ? 6
-               : o.arena == Arena::Doors ? 8
-                                         : 5;
+        return o.prefire                  ? 9
+               : o.wave                   ? 11
+               : o.strafe != Strafe::None ? 13
+               : o.arena == Arena::Ring   ? 12
+               : o.dash != Dash::None     ? 10
+               : o.arena == Arena::Yard   ? 6
+               : o.arena == Arena::Doors  ? 8
+                                          : 5;
     if (o.action == Action::Hover) return 3;
     if (o.buttons != Buttons::Left) return 2;
     if (!o.grows) return 4;
     return 1;
 }
+
+namespace {
+
+// 3D без префайра и признаков (D-103): волна, стрейф, круг.
+bool exit_hidden(const MeasureOptions& options) {
+    const MeasureOptions o = normalized(options);
+    return o.wave || o.strafe != Strafe::None || o.arena == Arena::Ring;
+}
+
+}  // namespace
 
 bool option_applies(const MeasureOptions& o, OptionRow row) {
     const bool target = o.stimulus == Stimulus::Target;
@@ -451,14 +496,17 @@ bool option_applies(const MeasureOptions& o, OptionRow row) {
         case OptionRow::Stimulus:
         case OptionRow::Ending:
         case OptionRow::Amount: return true;
-        // У перебежки бег сам задаёт, сколько противник на виду (D-66).
+        // У перебежки бег сам задаёт, сколько противник на виду (D-66); у
+        // стрейфа (D-103) — как ходит, и противник один.
         case OptionRow::Moving:
+            return target || (peek && o.dash == Dash::None && normalized(o).strafe == Strafe::None);
         case OptionRow::Lifetime: return target || (peek && o.dash == Dash::None);
-        case OptionRow::Targets: return target || peek;
+        case OptionRow::Targets: return target || (peek && normalized(o).strafe == Strafe::None);
         case OptionRow::Arena:
         case OptionRow::Walking: return peek;
-        // У волны и круга (D-103) места выхода не отмечаются и не выдаются.
-        case OptionRow::Prefire: return peek && !normalized(o).wave && o.arena != Arena::Ring;
+        // У волны, стрейфа и круга (D-103) места выхода не отмечаются и не
+        // выдаются.
+        case OptionRow::Prefire: return peek && !exit_hidden(o);
         case OptionRow::Range:
         case OptionRow::Dash: return peek && o.arena == Arena::Yard;
         case OptionRow::Action:
@@ -469,10 +517,8 @@ bool option_applies(const MeasureOptions& o, OptionRow row) {
         case OptionRow::Speedup: return (target || peek) && o.ending == Ending::Lives;
         case OptionRow::Catch: return o.stimulus == Stimulus::Screen;
         // Подсказка у смены цвета, признаки перед выходом — у 3D (D-86),
-        // кроме волны (D-103).
-        case OptionRow::Cue:
-            return o.stimulus == Stimulus::Screen ||
-                   (peek && !normalized(o).wave && o.arena != Arena::Ring);
+        // кроме волны, стрейфа и круга (D-103).
+        case OptionRow::Cue: return o.stimulus == Stimulus::Screen || (peek && !exit_hidden(o));
     }
     return false;
 }
@@ -538,16 +584,22 @@ void toggle_option(MeasureOptions& o, OptionRow row) {
                                                : Range::Any;
             break;
         case OptionRow::Dash:
-            // Противник на площадке по кругу: выходит, волной (D-103),
-            // перебегает шагом, бегом, с ножом (D-66).
-            if (o.dash == Dash::None && !o.wave) {
+            // Противник на площадке по кругу: выходит, волной, стрейф шагом и
+            // бегом (D-103), перебегает шагом, бегом, с ножом (D-66).
+            if (o.dash == Dash::None && !o.wave && o.strafe == Strafe::None) {
                 o.wave = true;
+            } else if (o.wave) {
+                o.wave = false;
+                o.strafe = Strafe::Walk;
+            } else if (o.strafe == Strafe::Walk) {
+                o.strafe = Strafe::Run;
             } else {
                 o.wave = false;
-                o.dash = o.dash == Dash::None   ? Dash::Walk
-                         : o.dash == Dash::Walk ? Dash::Run
-                         : o.dash == Dash::Run  ? Dash::Knife
-                                                : Dash::None;
+                o.dash = o.strafe == Strafe::Run ? Dash::Walk
+                         : o.dash == Dash::Walk  ? Dash::Run
+                         : o.dash == Dash::Run   ? Dash::Knife
+                                                 : Dash::None;
+                o.strafe = Strafe::None;
             }
             break;
         case OptionRow::Walking: o.walking = !o.walking; break;
@@ -789,6 +841,21 @@ std::string_view dash_word(Dash d) {
     return "none";
 }
 
+std::string_view strafe_word(Strafe s) {
+    switch (s) {
+        case Strafe::Walk: return "walk";
+        case Strafe::Run: return "run";
+        case Strafe::None: break;
+    }
+    return "none";
+}
+
+std::optional<Strafe> parse_strafe(std::string_view word) {
+    for (const Strafe s : {Strafe::None, Strafe::Walk, Strafe::Run})
+        if (strafe_word(s) == word) return s;
+    return std::nullopt;
+}
+
 std::optional<Dash> parse_dash(std::string_view word) {
     for (const Dash d : {Dash::None, Dash::Walk, Dash::Run, Dash::Knife})
         if (dash_word(d) == word) return d;
@@ -838,6 +905,7 @@ void write_option_lines(std::string& out, std::string_view prefix, const Measure
     line("prefire", o.prefire ? 1 : 0);
     line("choice", buttons_word(o.choice));
     line("wave", o.wave ? 1 : 0);
+    line("strafe", strafe_word(o.strafe));
 }
 
 std::optional<bool> apply_option(std::string_view key, std::string_view value, MeasureOptions& o) {
@@ -882,6 +950,7 @@ std::optional<bool> apply_option(std::string_view key, std::string_view value, M
     if (key == "prefire") return as_bool(o.prefire);
     if (key == "choice") return as(o.choice, parse_buttons);
     if (key == "wave") return as_bool(o.wave);
+    if (key == "strafe") return as(o.strafe, parse_strafe);
     return std::nullopt;
 }
 

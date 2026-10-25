@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "core/random.h"
+#include "core/rounding.h"
 #include "core/rules.h"
 #include "scripted_random.h"
 
@@ -1176,6 +1177,7 @@ constexpr int kPrefire = 9;
 constexpr int kDash = 10;
 constexpr int kWave = 11;
 constexpr int kFlank = 12;
+constexpr int kStrafe = 13;
 
 Vec2 look(View v) {
     return {v.yaw, v.pitch};
@@ -1701,6 +1703,91 @@ TEST(GameFlank, EveryNextExitIsOutOfTheViewAtItsPause) {
     EXPECT_EQ(g.hits(), 8);
     EXPECT_GE(checked, 6);
     EXPECT_EQ(g.misses(), 0);
+}
+
+// ---- Стрейф (D-103) ----
+
+// Прогон стрейфа кадрами по 5 мс до конца первого захода: взгляд — aim(t)
+// (пусто — в небо); щелчок каждые 100 мс — не в счёт.
+template <typename Aim>
+Nanoseconds play_first_strafe(Game& g, Aim aim) {
+    Nanoseconds t = kT0;
+    for (; t < kT0 + ms(20'000) && g.summary().tracked + g.summary().expired == 0; t += ms(5)) {
+        const std::optional<Vec2> view = aim(t);
+        g.update(t, view.value_or(Vec2{0.0, 80.0}));
+        g.frame_presented(t, t + ms(1));
+        if ((t - kT0) % ms(100) == 0) g.click(MouseButton::Left, view.value_or(Vec2{}), t);
+    }
+    return t;
+}
+
+TEST(GameStrafe, HeldAllTheTimeIsCountedWithFullShare) {
+    // Прицел на голове каждый кадр: заход засчитан, доля — 100 %; щелчки —
+    // ни выстрелов, ни промахов.
+    EngineRandom rng(20261025U);
+    Game g(preset(kStrafe), rng, kT0);
+    ASSERT_TRUE(g.strafe());
+    ASSERT_EQ(g.enemies().size(), 1U);
+    play_first_strafe(g, [&](Nanoseconds t) -> std::optional<Vec2> {
+        if (!g.enemies().front().peek.present(t)) return std::nullopt;
+        return at_head(g, 0, t);
+    });
+    const GameSummary s = g.summary();
+    EXPECT_EQ(s.tracked, 1);
+    EXPECT_EQ(s.expired, 0);
+    EXPECT_NEAR(s.hold_pct, 100.0, 1e-9);
+    EXPECT_EQ(s.shots, 0);
+    EXPECT_EQ(s.misses, 0);
+    EXPECT_EQ(s.score, round_half_even(kBasePoints * 2.0)) << "полное удержание — двойные очки";
+    EXPECT_EQ(g.lives_left(), kDefaults.lives);
+}
+
+TEST(GameStrafe, UnderHalfIsAMissedEnemy) {
+    // Прицел в небе: доля 0 — пропуск и минус жизнь, как ушедший.
+    EngineRandom rng(20261025U);
+    Game g(preset(kStrafe), rng, kT0);
+    play_first_strafe(g, [](Nanoseconds) { return std::optional<Vec2>{}; });
+    const GameSummary s = g.summary();
+    EXPECT_EQ(s.tracked, 0);
+    EXPECT_EQ(s.expired, 1);
+    EXPECT_DOUBLE_EQ(s.hold_pct, 0.0);
+    EXPECT_EQ(g.lives_left(), kDefaults.lives - 1);
+    EXPECT_FALSE(g.return_median_ms()) << "возвратов не было";
+}
+
+TEST(GameStrafe, ReturnAfterReversalIsCountedOnlyForAnEarlySlip) {
+    // Прицел на нём, после разворота — 100 мс мимо (сорвался сразу) и снова
+    // на нём: возврат ~100 мс; после следующего разворота — мимо через
+    // 0,4 с (позже kStrafeSlip): не в счёт.
+    EngineRandom rng(20261025U);
+    Game g(preset(kStrafe), rng, kT0);
+    const Game::Enemy3D& e = g.enemies().front();
+    const std::vector<Nanoseconds> turns = e.peek.turns();
+    // Разворот с запасом до следующего — для срыва и возврата.
+    std::optional<Nanoseconds> early;
+    std::optional<Nanoseconds> late;
+    for (std::size_t i = 0; i + 1 < turns.size(); ++i) {
+        const Nanoseconds gap = turns[i + 1] - turns[i];
+        if (!early && gap > ms(200)) {
+            early = turns[i];
+        } else if (early && gap > ms(550)) {
+            late = turns[i];
+            break;
+        }
+    }
+    ASSERT_TRUE(early && late) << "развороты захода";
+    play_first_strafe(g, [&](Nanoseconds t) -> std::optional<Vec2> {
+        if (!e.peek.present(t)) return std::nullopt;
+        if (t > *early && t <= *early + ms(100)) return std::nullopt;
+        if (t > *late + ms(400) && t <= *late + ms(450)) return std::nullopt;
+        return at_head(g, 0, t);
+    });
+    const std::optional<double> back = g.return_median_ms();
+    ASSERT_TRUE(back);
+    EXPECT_GE(*back, 100.0);
+    EXPECT_LE(*back, 106.0) << "один возврат: поздний срыв не в счёт";
+    EXPECT_NEAR(g.summary().return_ms, *back, 1e-9);
+    EXPECT_EQ(g.summary().tracked, 1);
 }
 
 TEST(GamePeek, NoExitWhilePlayerIsBehindTheWall) {

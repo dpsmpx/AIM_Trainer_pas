@@ -182,10 +182,13 @@ void drop_tail(std::string& text, int fields) {
     text.erase(cut, text.find('\n', from) - cut);
 }
 
+// Конец строки версии 9 (D-103): волна, стрейф, удержание и возврат.
+constexpr int kV9Tail = 4;
+
 // Строка замера без концов версий 9 (D-103), 7 (D-67), 6 (D-83, D-86, D-84,
 // D-89) и 5 (D-75) — как у версии 4.
 void drop_net_tail(std::string& text) {
-    drop_tail(text, 1 + 3 + 10 + 5);
+    drop_tail(text, kV9Tail + 3 + 10 + 5);
 }
 
 void expect_same(const GameSummary& a, const GameSummary& b) {
@@ -318,7 +321,8 @@ TEST_P(ReplayOfPreset, SameInputSameRun) {
     for (const Ending ending : {Ending::Lives, Ending::Time}) {
         const Played p = play(GetParam(), ending, 1500, 7U + static_cast<unsigned>(GetParam()));
         ASSERT_NE(p.replay, nullptr);
-        EXPECT_GT(p.summary.shots + p.summary.tracked, 3) << "бот сыграл";
+        // Стрейф (D-103) — заход за 3 с, без выстрелов.
+        EXPECT_GT(p.summary.shots + p.summary.tracked * 4, 3) << "бот сыграл";
         EXPECT_EQ(p.replay->run.summary.seed, p.summary.seed);
         // Другое начало на часах — тот же замер: логика считает разности.
         expect_same(replay_summary(p.replay, ms(77'777)), p.summary);
@@ -421,7 +425,7 @@ TEST(ReplayFile, RoundTrip) {
     std::string v5 = text;
     v5.replace(0, kReplayVersionLine.size() + 2 + kRunsHeader.size(),
                std::string(kReplayVersionLineV5) + "\r\n" + std::string(kRunsHeaderV5));
-    drop_tail(v5, 1 + 3 + 10);
+    drop_tail(v5, kV9Tail + 3 + 10);
     const std::optional<Replay> five = read_replay(v5);
     ASSERT_TRUE(five.has_value());
     EXPECT_EQ(five.value_or(Replay{}).displays, r.displays);
@@ -448,7 +452,7 @@ TEST(ReplayFile, VersionSixReadsAsSeven) {
     ASSERT_TRUE(text.starts_with(head));
     text.replace(0, head.size(),
                  std::string(kReplayVersionLineV6) + "\n" + std::string(kRunsHeaderV6) + "\n");
-    drop_tail(text, 1 + 3);
+    drop_tail(text, kV9Tail + 3);
     const std::optional<Replay> read = read_replay(text);
     ASSERT_TRUE(read.has_value());
     expect_same(replay_summary(std::make_shared<const Replay>(read.value_or(Replay{})), kT0),
@@ -456,8 +460,8 @@ TEST(ReplayFile, VersionSixReadsAsSeven) {
 }
 
 TEST(ReplayFile, VersionsSevenAndEightReadAsNine) {
-    // Версии 7 и 8 (D-86) — те же шаги, строка замера — без волны (D-103):
-    // файл читается, как был.
+    // Версии 7 и 8 (D-86) — те же шаги, строка замера — без волны и стрейфа
+    // (D-103): файл читается, как был.
     const Played p = play(9, Ending::Lives, 1500, 11U);
     ASSERT_NE(p.replay, nullptr);
     const std::string text = write_replay(*p.replay);
@@ -468,7 +472,7 @@ TEST(ReplayFile, VersionsSevenAndEightReadAsNine) {
         std::string old = text;
         old.replace(0, head.size(),
                     std::string(version) + "\n" + std::string(kRunsHeaderV8) + "\n");
-        drop_tail(old, 1);
+        drop_tail(old, kV9Tail);
         const std::optional<Replay> read = read_replay(old);
         ASSERT_TRUE(read.has_value()) << version;
         expect_same(replay_summary(std::make_shared<const Replay>(read.value_or(Replay{})), kT0),

@@ -375,6 +375,72 @@ TEST(PeekRing, FairFromAsideAndNotFromNextToTheBox) {
     EXPECT_FALSE(p.fair_from({p.x_at(kT0) + 0.2, p.z_at(kT0) - 0.6})) << "за ящиком, рядом";
 }
 
+// ---- Стрейф (D-103) ----
+
+// Стрейф из-за ящика crate площадки, справа или слева; turn — доля
+// разворотов между kStrafeMinTurn и kStrafeMaxTurn (все одинаковые).
+Peek strafe_peek(int crate, int side, Strafe speed, double turn, Nanoseconds exposure = ms(3000)) {
+    ScriptedRandom rng;
+    rng.ints({side > 0 ? 1 : 0, crate}).units({0.0});
+    for (int i = 0; i < 20; ++i)
+        rng.units({turn});
+    return Peek::strafe(Range::Any, speed, kT0, exposure, rng);
+}
+
+TEST(PeekStrafe, RunsInItsBandAtItsSpeedAndTurnsOnTime) {
+    // Шагом, развороты через 1 с: полоса 3 м проходится за 1,2 с — край не
+    // достигается; сначала — от ящика, дальше — туда и обратно.
+    for (const int side : {-1, 1}) {
+        const Peek p = strafe_peek(3, side, Strafe::Walk, 1.0);
+        const Nanoseconds out = p.out_at();
+        ASSERT_EQ(p.back_at(), out + ms(3000));
+        const double start = p.x_at(out);
+        EXPECT_NEAR(p.x_at(out + ms(400)), start + side * kStrafeWalkSpeed * 0.4, 1e-6);
+        EXPECT_EQ(p.turns(), (std::vector<Nanoseconds>{out + ms(1000), out + ms(2000)}));
+        EXPECT_NEAR(p.x_at(out + ms(1000)), start + side * kStrafeWalkSpeed, 1e-6);
+        EXPECT_NEAR(p.x_at(out + ms(2000)), start, 1e-6) << "обратно — к месту выхода";
+        for (Nanoseconds t = out; t <= p.back_at(); t += ms(20)) {
+            const double along = (p.x_at(t) - start) * side;
+            EXPECT_GE(along, -1e-6);
+            EXPECT_LE(along, kStrafeSpan + 1e-6);
+            EXPECT_DOUBLE_EQ(p.z_at(t), p.z());
+        }
+        EXPECT_FALSE(p.gone(p.back_at())) << "затем прячется";
+        EXPECT_TRUE(p.gone(p.back_at() + ms(3000)));
+    }
+}
+
+TEST(PeekStrafe, TurnsAtTheEdgeOfItsBand) {
+    // Бегом, развороты через 1 с: до края 3 м — 0,6 с, там — разворот сам,
+    // затем — по времени.
+    const Peek p = strafe_peek(3, 1, Strafe::Run, 1.0);
+    const Nanoseconds out = p.out_at();
+    const std::vector<Nanoseconds> turns = p.turns();
+    ASSERT_GE(turns.size(), 2U);
+    EXPECT_EQ(turns[0], out + ms(600)) << "край полосы";
+    EXPECT_EQ(turns[1], out + ms(1000)) << "по времени";
+    EXPECT_NEAR(p.x_at(turns[0]) - p.x_at(out), kStrafeSpan, 1e-6);
+    // Развороты по времени — в 0,3–1 с.
+    const Peek quick = strafe_peek(3, 1, Strafe::Walk, 0.0);
+    EXPECT_EQ(quick.turns().front(), quick.out_at() + kStrafeMinTurn);
+}
+
+TEST(PeekStrafe, FairOnlyWhenTheWholePathIsInSight) {
+    // Из начала замера: за ящиком скрыт, на всём пути голова на виду и
+    // других ящиков он не задевает; у каждой дальности такой выход есть.
+    int fair = 0;
+    for (int c = 0; c < static_cast<int>(kCrates.size()); ++c)
+        for (const int side : {-1, 1}) {
+            const Peek p = strafe_peek(c, side, Strafe::Run, 0.5);
+            if (!p.fair_from({})) continue;
+            ++fair;
+            for (Nanoseconds t = p.out_at(); t <= p.back_at(); t += ms(100))
+                EXPECT_TRUE(p.visible(t, view_at(head_center(p.enemy_at(t))), {}))
+                    << "ящик " << c << " сторона " << side;
+        }
+    EXPECT_GE(fair, 8);
+}
+
 // Перебежка (D-66): от ящика from к ящику to (номер среди остальных той
 // же дальности) со скоростью speed.
 Peek dash_peek(int from, int to, Dash speed = Dash::Run, Range range = Range::Any) {

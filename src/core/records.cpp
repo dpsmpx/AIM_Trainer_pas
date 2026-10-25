@@ -7,24 +7,46 @@
 
 namespace aim::core {
 
+Primary primary_of(const MeasureOptions& options) {
+    // Стрейф (D-103) — удержание прицела; выглядывание — замер реакции, как
+    // смена цвета (D-58).
+    if (options.stimulus == Stimulus::Peek && normalized(options).strafe != Strafe::None)
+        return Primary::Hold;
+    if (is_signal(options.stimulus) || options.stimulus == Stimulus::Peek) return Primary::Reaction;
+    return Primary::Score;
+}
+
 bool lower_is_better(const MeasureOptions& options) {
-    // Выглядывание — замер реакции, как смена цвета (D-58).
-    return is_signal(options.stimulus) || options.stimulus == Stimulus::Peek;
+    return primary_of(options) == Primary::Reaction;
 }
 
 double primary_value(const GameSummary& summary) {
     // Реакция — главным числом, чистая (D-75).
-    return lower_is_better(summary.options) ? summary.median_net_ms
-                                            : static_cast<double>(summary.score);
+    switch (primary_of(summary.options)) {
+        case Primary::Reaction: return summary.median_net_ms;
+        case Primary::Hold: return summary.hold_pct;
+        case Primary::Score: break;
+    }
+    return static_cast<double>(summary.score);
 }
 
 bool has_primary(const GameSummary& summary) {
-    return !lower_is_better(summary.options) || summary.hits > 0;
+    // Удержание — по оценённым заходам: засчитанным или ушедшим.
+    switch (primary_of(summary.options)) {
+        case Primary::Reaction: return summary.hits > 0;
+        case Primary::Hold: return summary.tracked + summary.expired > 0;
+        case Primary::Score: break;
+    }
+    return true;
 }
 
 bool counts_for_record(const GameSummary& summary) {
-    if (!lower_is_better(summary.options)) return summary.score > 0;
-    return summary.shots >= kRecordMinShots && summary.hits > 0;
+    switch (primary_of(summary.options)) {
+        case Primary::Reaction: return summary.shots >= kRecordMinShots && summary.hits > 0;
+        case Primary::Hold: return has_primary(summary);
+        case Primary::Score: break;
+    }
+    return summary.score > 0;
 }
 
 bool better(const GameSummary& a, const GameSummary& b) {

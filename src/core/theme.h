@@ -24,7 +24,7 @@ struct ThemeKey {
 };
 
 /// Все ключи по порядку Theme.
-extern const std::array<ThemeKey, 53> kThemeKeys;
+extern const std::array<ThemeKey, 54> kThemeKeys;
 
 /// Цвет роли key в теме.
 Rgba& theme_color(Theme& theme, const ThemeKey& key);

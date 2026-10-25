@@ -25,9 +25,11 @@ constexpr std::size_t kRunFieldsV4 = 34;
 constexpr std::size_t kRunFieldsV5 = 39;
 constexpr std::size_t kRunFieldsV6 = 49;
 constexpr std::size_t kRunFieldsV8 = 52;
-constexpr std::size_t kRunFields = 53;
+constexpr std::size_t kRunFields = 56;
 // Угол наводки префайра (D-67) — не больше полуоборота.
 constexpr double kMaxAimAngle = 180.0;
+// Возврат после разворота стрейфа (D-103) — не дольше захода.
+constexpr double kMaxReturnMs = kMaxLifetimeMs;
 // Вычет вывода кадра у реакции — не больше этого: дольше — испорченная
 // строка (D-75; вывод — несколько обновлений монитора).
 constexpr double kMaxDeductionMs = 1000.0;
@@ -95,7 +97,8 @@ std::string run_line(const RunRecord& run) {
     return std::format(
         "{:04}-{:02}-{:02},{:02}:{:02}:{:02},{},{},{},{},{},{},{},{},{},{},{},{},"
         "{},{},{},{},{},{},{},{:.2f},{:.2f},{:.2f},{:.2f},{},{},{},{},{},{},{},{},{},"
-        "{:.2f},{:.2f},{},{:.2f},{:.4f},{},{},{},{},{},{},{},{},{},{:.4f},{},{:.2f},{},{}",
+        "{:.2f},{:.2f},{},{:.2f},{:.4f},{},{},{},{},{},{},{},{},{},{:.4f},{},{:.2f},{},{},{},"
+        "{:.2f},{:.2f}",
         w.year, w.month, w.day, w.hour, w.minute, w.second, s.seed, stimulus_word(o.stimulus),
         action_word(o.action), buttons_word(o.buttons), o.moving ? 1 : 0, o.grows ? "grow" : "full",
         o.bombs ? 1 : 0, o.target_size, o.lifetime_ms, ending_word(o.ending), o.lives, o.duration_s,
@@ -106,7 +109,7 @@ std::string run_line(const RunRecord& run) {
         s.display_ms, s.input_ms, o.catch_trials ? 1 : 0, s.catch_trials, s.catch_clicks,
         o.cue ? 1 : 0, s.cue_false, s.cue_false_clicks, buttons_word(o.choice), s.choice_errors,
         s.hardware, s.correction_ms, o.prefire ? 1 : 0, s.aim_angle_deg, dash_word(o.dash),
-        o.wave ? 1 : 0);
+        o.wave ? 1 : 0, strafe_word(o.strafe), s.hold_pct, s.return_ms);
 }
 
 std::optional<RunRecord> parse_run_line(std::string_view line) {
@@ -174,12 +177,24 @@ std::optional<RunRecord> parse_run_line(std::string_view line) {
         aim_angle = *angle;
         dash = *dash_value;
     }
-    // Волна (D-103) — с версии 9.
+    // Волна и стрейф (D-103) — с версии 9: опции, доля удержания, %, и
+    // возврат после разворота, мс.
     bool wave = false;
+    Strafe strafe = Strafe::None;
+    double hold_pct = 0.0;
+    double return_ms = 0.0;
     if (f.size() >= kRunFields) {
         const auto flag = parse_flag(f[52], "1", "0");
-        if (!flag) return std::nullopt;
+        const auto strafe_value = parse_strafe(f[53]);
+        const auto hold = parse_real(f[54]);
+        const auto back = parse_real(f[55]);
+        if (!flag || !strafe_value || !hold || !back || *hold < 0.0 || *hold > 100.0 ||
+            *back < 0.0 || *back > kMaxReturnMs)
+            return std::nullopt;
         wave = *flag;
+        strafe = *strafe_value;
+        hold_pct = *hold;
+        return_ms = *back;
     }
     if (f.size() >= kRunFieldsV6) {
         const auto flag = parse_flag(f[39], "1", "0");
@@ -275,7 +290,8 @@ std::optional<RunRecord> parse_run_line(std::string_view line) {
                                  .catch_trials = catch_trials,
                                  .cue = cue,
                                  .choice = choice,
-                                 .wave = wave};
+                                 .wave = wave,
+                                 .strafe = strafe};
     // Опции вне границ конструктора — испорченная строка: зажатые в
     // границы, они попали бы в рекорды чужого набора (AUD-50); у 3D
     // противников — не больше kMaxEnemies (D-61).
@@ -300,6 +316,12 @@ std::optional<RunRecord> parse_run_line(std::string_view line) {
     if (wave && (!peek || written.arena != Arena::Yard || dash != Dash::None || prefire || cue))
         return std::nullopt;
     if (peek && written.arena == Arena::Ring && (prefire || cue)) return std::nullopt;
+    // Стрейф — на площадке без перебежки, волны, префайра и признаков, один
+    // противник; удержание и возврат — только у него (D-103).
+    if (strafe != Strafe::None && (!peek || written.arena != Arena::Yard || dash != Dash::None ||
+                                   wave || prefire || cue || written.targets != 1))
+        return std::nullopt;
+    if (strafe == Strafe::None && (hold_pct > 0.0 || return_ms > 0.0)) return std::nullopt;
     if (catch_count < 0 || catch_clicks < 0 || cue_false < 0 || cue_clicks < 0 ||
         choice_errors < 0 || catch_clicks + cue_clicks + choice_errors > *misses ||
         (!catch_trials && (catch_count > 0 || catch_clicks > 0)) ||
@@ -332,6 +354,8 @@ std::optional<RunRecord> parse_run_line(std::string_view line) {
     s.hardware = hardware;
     s.correction_ms = correction_ms;
     s.aim_angle_deg = aim_angle;
+    s.hold_pct = hold_pct;
+    s.return_ms = return_ms;
     if (f.size() >= kRunFieldsV5) {
         const auto net_avg = parse_real(f[34]);
         const auto net_med = parse_real(f[35]);

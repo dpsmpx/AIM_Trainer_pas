@@ -215,9 +215,9 @@ TEST(Constructor, PeekRowsAndShownOrder) {
     EXPECT_EQ(shown_row(o, OptionRow::Range), 2) << "сразу под сценой";
     EXPECT_EQ(shown_row(o, OptionRow::Dash), 3) << "противник — под дальностью (D-66)";
     EXPECT_EQ(shown_row(o, OptionRow::Walking), 7);
-    // «Противник» по кругу: выходит, волной (D-103), перебегает шагом,
-    // бегом, с ножом; у перебежки нет движения и «На виду» — бег сам
-    // задаёт, сколько противник на виду.
+    // «Противник» по кругу: выходит, волной, стрейф шагом и бегом (D-103),
+    // перебегает шагом, бегом, с ножом; у перебежки нет движения и «На
+    // виду» — бег сам задаёт, сколько противник на виду.
     EXPECT_EQ(option_label(o, OptionRow::Dash), "Противник");
     EXPECT_EQ(option_value(o, OptionRow::Dash), "выходит");
     toggle_option(o, OptionRow::Dash);
@@ -227,10 +227,30 @@ TEST(Constructor, PeekRowsAndShownOrder) {
     EXPECT_TRUE(shown_row(o, OptionRow::Lifetime));
     EXPECT_FALSE(shown_row(o, OptionRow::Prefire)) << "у волны нет префайра и признаков";
     EXPECT_FALSE(shown_row(o, OptionRow::Cue));
+    for (const Strafe st : {Strafe::Walk, Strafe::Run}) {
+        toggle_option(o, OptionRow::Dash);
+        EXPECT_EQ(o.strafe, st);
+        EXPECT_FALSE(o.wave);
+        EXPECT_EQ(o.dash, Dash::None);
+        EXPECT_TRUE(shown_row(o, OptionRow::Lifetime));
+        EXPECT_FALSE(shown_row(o, OptionRow::Moving)) << "стрейф — сам по себе движение";
+        EXPECT_FALSE(shown_row(o, OptionRow::Targets)) << "противник один";
+        EXPECT_FALSE(shown_row(o, OptionRow::Prefire));
+        EXPECT_FALSE(shown_row(o, OptionRow::Cue));
+    }
+    EXPECT_EQ(option_value(o, OptionRow::Dash), "стрейф бегом");
+    o.targets = 3;
+    o.prefire = true;
+    EXPECT_EQ(normalized(o).targets, 1);
+    EXPECT_FALSE(normalized(o).prefire);
+    EXPECT_EQ(options_key(o), "peek;still;life=1000;yard;lives=15;strafe=run");
+    o.targets = 1;
+    o.prefire = false;
     for (const Dash d : {Dash::Walk, Dash::Run, Dash::Knife}) {
         toggle_option(o, OptionRow::Dash);
         EXPECT_EQ(o.dash, d);
         EXPECT_FALSE(o.wave);
+        EXPECT_EQ(o.strafe, Strafe::None);
         EXPECT_FALSE(shown_row(o, OptionRow::Moving));
         EXPECT_FALSE(shown_row(o, OptionRow::Lifetime));
     }

@@ -71,6 +71,31 @@ TEST(Records, ScreenBestIsLowestMedianFromTwentyShots) {
     EXPECT_TRUE(lower_is_better(preset_options(7, {}))) << "звук — тоже по медиане (D-85)";
 }
 
+TEST(Records, StrafeBestIsHighestHoldWithoutShots) {
+    // Стрейф (D-103): главная мера — доля удержания, больше — лучше; в
+    // рекорд — с оценёнными заходами, без порога выстрелов.
+    const MeasureOptions strafe = preset_options(13, {});
+    ASSERT_EQ(primary_of(strafe), Primary::Hold);
+    EXPECT_FALSE(lower_is_better(strafe));
+    const auto held = [&](double pct, int tracked, int expired) {
+        RunRecord r;
+        r.summary.options = normalized(strafe);
+        r.summary.hold_pct = pct;
+        r.summary.tracked = tracked;
+        r.summary.expired = expired;
+        return r;
+    };
+    std::vector<RunRecord> runs{held(55.0, 2, 1), held(80.0, 3, 0), held(0.0, 0, 0),
+                                held(70.0, 2, 1)};
+    EXPECT_FALSE(counts_for_record(runs[2].summary)) << "заходов не было";
+    const ComboStats st = combo_stats(runs, strafe, 50);
+    ASSERT_TRUE(st.best);
+    EXPECT_EQ(st.best, 1U);
+    EXPECT_DOUBLE_EQ(st.average.primary.value_or(0), (55.0 + 80.0 + 70.0) / 3)
+        << "без заходов — не в среднем";
+    EXPECT_EQ(recent_primary(runs, strafe, 10), (std::vector<double>{55.0, 80.0, 70.0}));
+}
+
 TEST(Records, DecisionIsMedianMinusSimpleRecord) {
     // Выбор кнопки (D-84): решение — медиана замера минус рекорд замера на
     // цвет с теми же опциями, но кнопкой «любая».

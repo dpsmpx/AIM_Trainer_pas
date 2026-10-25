@@ -84,6 +84,12 @@ constexpr bool crates_by_depth() {
 }
 static_assert(crates_by_depth());
 
+// Тело противника e задевает коробку b в плане.
+bool body_touches(const Enemy& e, const Box& b) {
+    return e.body.max.x > b.min.x && e.body.min.x < b.max.x && e.body.max.z > b.min.z &&
+           e.body.min.z < b.max.z;
+}
+
 bool inside(const Box& b, Vec3 p) {
     return p.x >= b.min.x && p.x <= b.max.x && p.y >= b.min.y && p.y <= b.max.y && p.z >= b.min.z &&
            p.z <= b.max.z;
@@ -566,6 +572,59 @@ Peek Peek::dash(Range range, Dash speed, Nanoseconds start, Random& rng, Spot fr
     return p;
 }
 
+double strafe_speed(Strafe s) {
+    return s == Strafe::Walk ? kStrafeWalkSpeed : kStrafeRunSpeed;
+}
+
+Peek Peek::strafe(Range range, Strafe speed, Nanoseconds start, Nanoseconds exposure, Random& rng,
+                  Spot from) {
+    // Выход — как у площадки, стоя; на виду — путь изломами: сначала от
+    // ящика, разворот — по времени и у края полосы.
+    Peek p = Peek::start(Arena::Yard, range, start, exposure, false, rng, from);
+    const double v = strafe_speed(speed);
+    const double limit = scene_of(Arena::Yard).floor.max.x - kBodyHalfWidth - 0.2;
+    const double lo =
+        std::clamp(std::min(p.out_x_, p.out_x_ + p.side_ * kStrafeSpan), -limit, limit);
+    const double hi =
+        std::clamp(std::max(p.out_x_, p.out_x_ + p.side_ * kStrafeSpan), -limit, limit);
+    const auto next_turn = [&](Nanoseconds from_t) {
+        const double share = rng.unit();
+        return from_t + kStrafeMinTurn +
+               static_cast<Nanoseconds>(
+                   std::llround(share * static_cast<double>(kStrafeMaxTurn - kStrafeMinTurn)));
+    };
+    double x = p.out_x_;
+    double dir = p.side_;
+    Nanoseconds t = p.out_at_;
+    p.path_.push_back({t, x});
+    Nanoseconds turn = next_turn(t);
+    while (t < p.back_at_) {
+        const Nanoseconds until = std::min(turn, p.back_at_);
+        const double edge = dir > 0 ? hi : lo;
+        const double to_edge = (edge - x) * dir;
+        if (to_edge <= 0.0) {
+            dir = -dir;  // у края: дальше некуда
+            continue;
+        }
+        const Nanoseconds edge_at = t + after(to_edge / v);
+        if (edge_at < until) {
+            t = edge_at;
+            x = edge;
+            dir = -dir;
+            p.path_.push_back({t, x});
+            continue;
+        }
+        x += dir * v * seconds(until - t);
+        t = until;
+        p.path_.push_back({t, x});
+        if (t >= p.back_at_) break;
+        dir = -dir;
+        turn = next_turn(t);
+    }
+    p.gone_at_ = p.back_at_ + after(std::abs(p.hidden_x_ - x) / kPeekSpeed);
+    return p;
+}
+
 Peek Peek::idle(Arena arena, Nanoseconds until) {
     Peek p;
     p.arena_ = arena;
@@ -576,7 +635,27 @@ Peek Peek::idle(Arena arena, Nanoseconds until) {
     return p;
 }
 
+double Peek::strafe_x(Nanoseconds t) const {
+    if (t <= path_.front().at) return path_.front().x;
+    if (t >= path_.back().at) return path_.back().x;
+    const auto next = std::upper_bound(path_.begin(), path_.end(), t,
+                                       [](Nanoseconds v, const Knot& k) { return v < k.at; });
+    const Knot& b = *next;
+    const Knot& a = *(next - 1);
+    const double share = seconds(t - a.at) / seconds(b.at - a.at);
+    return a.x + (b.x - a.x) * share;
+}
+
+std::vector<Nanoseconds> Peek::turns() const {
+    // Изломы между первым и последним: первый — выход, последний — уход.
+    std::vector<Nanoseconds> out;
+    for (std::size_t i = 1; i + 1 < path_.size(); ++i)
+        out.push_back(path_[i].at);
+    return out;
+}
+
 double Peek::standing_x(Nanoseconds t) const {
+    if (!path_.empty()) return strafe_x(t);
     if (!moving_) return out_x_;
     // Туда и обратно между near_x_ и far_x_, от out_x_ к far_x_: путь «от
     // края к краю» развёрнут в прямую и сложен обратно.
@@ -694,8 +773,18 @@ bool Peek::in_sight(Nanoseconds t, Spot at) const {
 
 bool Peek::fair_from(Spot at) const {
     if (dash_to_ >= 0) return fair_dash_from(at);
-    return !in_sight(start_, at) &&
-           clear_line(scene_of(arena_), at, head_center(enemy_at(out_at_)));
+    const Scene& s = scene_of(arena_);
+    if (in_sight(start_, at) || !clear_line(s, at, head_center(enemy_at(out_at_)))) return false;
+    if (path_.empty()) return true;
+    // Стрейф (D-103): голова на виду на всём пути, другие ящики он не
+    // задевает.
+    for (Nanoseconds t = out_at_; t <= back_at_; t += ms(50)) {
+        const Enemy e = enemy_at(t);
+        if (!clear_line(s, at, head_center(e))) return false;
+        for (std::size_t c = 0; c < s.obstacles.size(); ++c)
+            if (static_cast<int>(c) != crate_ && body_touches(e, s.obstacles[c])) return false;
+    }
+    return true;
 }
 
 bool Peek::fair_dash_from(Spot at) const {
@@ -711,10 +800,7 @@ bool Peek::fair_dash_from(Spot at) const {
         const Enemy e = enemy_at(t);
         for (std::size_t c = 0; c < s.obstacles.size(); ++c) {
             if (static_cast<int>(c) == crate_ || static_cast<int>(c) == dash_to_) continue;
-            const Box& b = s.obstacles[c];
-            if (e.body.max.x > b.min.x && e.body.min.x < b.max.x && e.body.max.z > b.min.z &&
-                e.body.min.z < b.max.z)
-                return false;
+            if (body_touches(e, s.obstacles[c])) return false;
         }
         if (in_sight(t, at)) ++seen;
     }

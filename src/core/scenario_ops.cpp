@@ -64,6 +64,15 @@ constexpr std::array kOptionSpecs{
                .about = "yard without dash: all enemies (targets) come out at once from "
                         "different boxes; the measure is time per enemy - from the wave showing, "
                         "then from the previous hit; no prefire or cue"},
+    OptionSpec{.key = "strafe",
+               .row = OptionRow::Dash,
+               .type = ValueType::Word,
+               .words = {"none", "walk", "run"},
+               .about = "yard without dash or wave: walk (2.5 m/s) or run (5 m/s) - one enemy "
+                        "comes out and strafes left and right, reversing every 0.3-1 s; no "
+                        "shooting: the measure is the share of time the crosshair stays on him "
+                        "(higher is better) and the median time to get back on him after a "
+                        "reversal; under 50 % counts as a missed enemy"},
     OptionSpec{.key = "action",
                .row = OptionRow::Action,
                .type = ValueType::Word,

@@ -22,11 +22,25 @@ inline std::string one_decimal(double v) {
     return std::format("{:.1f}", v);
 }
 
-/// Главная мера замера (D-38): у замера на цвет — медиана реакции, мс; у
-/// остальных — очки.
+/// Главная мера замера (D-38): у замеров реакции — медиана, мс; у стрейфа
+/// (D-103) — доля удержания, %; у остальных — очки.
 inline std::string primary_text(const core::MeasureOptions& options, double value) {
-    return core::lower_is_better(options) ? core::trf("{:.0f} мс", value)
-                                          : std::format("{:.0f}", value);
+    switch (core::primary_of(options)) {
+        case core::Primary::Reaction: return core::trf("{:.0f} мс", value);
+        case core::Primary::Hold: return std::format("{} %", one_decimal(value));
+        case core::Primary::Score: break;
+    }
+    return std::format("{:.0f}", value);
+}
+
+/// Имя главной меры — в подписи рекорда.
+inline std::string_view primary_name(const core::MeasureOptions& options) {
+    switch (core::primary_of(options)) {
+        case core::Primary::Reaction: return core::tr("медиана");
+        case core::Primary::Hold: return core::tr("удержание");
+        case core::Primary::Score: break;
+    }
+    return core::tr("очки");
 }
 
 }  // namespace aim::app

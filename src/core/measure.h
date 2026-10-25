@@ -42,6 +42,10 @@ enum class Range : std::uint8_t { Any, Near, Mid, Far };
 /// Перебежка на площадке (D-66): нет — противник выходит из-за ящика;
 /// иначе перебегает от ящика к ящику шагом, бегом или с ножом.
 enum class Dash : std::uint8_t { None, Walk, Run, Knife };
+/// Стрейф на площадке (D-103): нет — противник выходит и стоит; иначе
+/// бегает поперёк взгляда шагом (2,5 м/с) или бегом (5 м/с), меняя
+/// направление; мера — доля удержания прицела на нём.
+enum class Strafe : std::uint8_t { None, Walk, Run };
 
 // Границы опций — конструктор и разбор файла.
 inline constexpr int kMinTargetSize = 20;
@@ -106,6 +110,9 @@ struct MeasureOptions {
     /// 3D на площадке: волной (D-103) — все противники выходят разом, мера —
     /// время на противника.
     bool wave = false;
+    /// 3D на площадке: стрейф (D-103) — противник бегает поперёк взгляда;
+    /// мера — доля удержания прицела на нём.
+    Strafe strafe = Strafe::None;
 
     friend bool operator==(const MeasureOptions&, const MeasureOptions&) = default;
 };
@@ -145,7 +152,7 @@ struct Preset {
     double lifetime_factor = 1.0;
 };
 
-inline constexpr int kPresetCount = 13;
+inline constexpr int kPresetCount = 14;
 /// Наборы по порядку списка: первым — замер на цвет (D-37).
 extern const std::array<Preset, kPresetCount> kPresets;
 
@@ -190,7 +197,7 @@ enum class OptionRow : std::uint8_t {
     Stimulus,  ///< цель, смена цвета окна или 3D
     Arena,     ///< 3D: проход или площадка (D-61)
     Range,     ///< 3D на площадке: дальность (D-61)
-    Dash,  ///< 3D на площадке: противник — выходит, волной (D-103) или перебегает (D-66)
+    Dash,  ///< 3D на площадке: противник — выходит, волной, стрейфом (D-103) или перебегает (D-66)
     Action,   ///< щелчок или наведение
     Buttons,  ///< ЛКМ или по цвету цели; у смены цвета — любая или по цвету (D-84)
     Moving,
@@ -258,6 +265,7 @@ std::string_view buttons_word(Buttons b);
 std::string_view arena_word(Arena a);
 std::string_view range_word(Range r);
 std::string_view dash_word(Dash d);
+std::string_view strafe_word(Strafe s);
 std::optional<Stimulus> parse_stimulus(std::string_view word);
 std::optional<Action> parse_action(std::string_view word);
 std::optional<Ending> parse_ending(std::string_view word);
@@ -265,6 +273,7 @@ std::optional<Buttons> parse_buttons(std::string_view word);
 std::optional<Arena> parse_arena(std::string_view word);
 std::optional<Range> parse_range(std::string_view word);
 std::optional<Dash> parse_dash(std::string_view word);
+std::optional<Strafe> parse_strafe(std::string_view word);
 
 /// Опции строками «ПРЕФИКС.ключ=слово» — в профиле и файле сценария
 /// (D-97); prefix пусто — «ключ=слово».
