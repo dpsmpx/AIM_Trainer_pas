@@ -738,6 +738,8 @@ TEST_F(MenuTest, LongListScrollsByWheelKeysAndBar) {
     menu_.click(click_at(center(menu_row(0, kLater))));
     EXPECT_EQ(menu_.selected(), 2);
     menu_.key({.key = Key::PageDown, .time = kLater});
+    EXPECT_EQ(menu_.list_scroll(), 2 + kMenuRows);
+    menu_.key({.key = Key::PageDown, .time = kLater});
     EXPECT_EQ(menu_.list_scroll(), max);
     menu_.key({.key = Key::Down, .time = kLater});
     EXPECT_EQ(menu_.list_scroll(), max);
@@ -834,10 +836,14 @@ TEST_F(MenuTest, CatalogFilterRowsAndScroll) {
     ASSERT_EQ(menu_.panel(), Panel::Catalog);
     const auto all = static_cast<int>(menu_.catalog_items().size());
     EXPECT_EQ(all, kCatalogSize);
-    menu_.wheel({.y = -2, .time = kLater});
-    EXPECT_EQ(menu_.catalog_scroll(), 2);
+    EXPECT_EQ(menu_.catalog_scroll(), kPresetCount - kCatalogRows + 1)
+        << "выбранная первая программа — на виду";
+    menu_.wheel({.y = 3, .time = kLater});
+    EXPECT_EQ(menu_.catalog_scroll(), 0);
+    menu_.wheel({.y = -1, .time = kLater});
+    EXPECT_EQ(menu_.catalog_scroll(), 1);
     menu_.click(click_at(center(catalog_row(0))));
-    EXPECT_EQ(menu_.catalog_entry(), 2);
+    EXPECT_EQ(menu_.catalog_entry(), 1);
     menu_.click(click_at({center(catalog_track()).x, static_cast<double>(catalog_track().y2)}));
     EXPECT_EQ(menu_.catalog_scroll(), all - kCatalogRows);
     menu_.key({.key = Key::PageUp, .time = kLater});
@@ -845,8 +851,11 @@ TEST_F(MenuTest, CatalogFilterRowsAndScroll) {
     EXPECT_EQ(menu_.catalog_scroll(), 0) << "выбранная — на виду";
     menu_.key({.key = Key::Up, .time = kLater});
     EXPECT_EQ(menu_.catalog_entry(), 0);
+    menu_.key({.key = Key::Down, .time = kLater});
+    menu_.key({.key = Key::Down, .time = kLater});
     menu_.click(click_at(center(catalog_filter_box())));
     EXPECT_EQ(menu_.catalog_filter().difficulty, Difficulty::Easy);
+    EXPECT_EQ(menu_.catalog_entry(), 0) << "«Две кнопки» не подходит — первая подходящая";
     EXPECT_EQ(menu_.catalog_items(), (std::vector<int>{0, 1, 7, kPresetCount, kPresetCount + 5}));
     menu_.click(click_at(center(catalog_row(3))));
     EXPECT_EQ(menu_.catalog_entry(), kPresetCount);
@@ -1553,20 +1562,25 @@ TEST_F(MenuTest, SettingsStepToggleResetAndClose) {
     EXPECT_EQ(menu_.panel(), Panel::None);
 }
 
-TEST_F(MenuTest, RestoreBuiltinsAddsMissingKeepsEdited) {
-    // Игрок удалил «Флик» и изменил «Классику» (D-65).
+TEST_F(MenuTest, CatalogFromSettingsAddsMissingKeepsEdited) {
+    // Игрок удалил «Флик» и изменил «Классику» (D-65); строка каталога в
+    // настройках (D-105) — каталог с «Фликом»: «Добавить» — в конец,
+    // исходным, изменённый — как есть.
     profile_.scenarios.erase(profile_.scenarios.begin() + 4);
     main_options(profile_.scenarios[1]).target_size = 30;
     menu_.click(click_at(center(mini_button(MiniButton::Settings))));
     menu_.take_requests();
     menu_.click(click_at(center(settings_toggle(kSettingsBuiltinsRow))));
+    ASSERT_EQ(menu_.panel(), Panel::Catalog);
+    EXPECT_EQ(menu_.catalog_entry(), 4);
+    menu_.click(click_at(center(catalog_button(CatalogButton::Add))));
     ASSERT_EQ(profile_.scenarios.size(), builtin_scenarios().size());
-    EXPECT_EQ(unnumbered(profile_.scenarios.back()), builtin_scenario(4)) << "в конец, исходным";
+    EXPECT_EQ(profile_.scenarios.back().builtin, 4);
+    EXPECT_EQ(profile_.scenarios.back().stages, builtin_scenario(4).stages) << "исходным";
     EXPECT_EQ(main_options(profile_.scenarios[1]).target_size, 30) << "изменённый — как есть";
     EXPECT_EQ(count<SaveProfile>(menu_.take_requests()), 1);
-    // Все на месте — писать нечего.
-    menu_.click(click_at(center(settings_toggle(kSettingsBuiltinsRow))));
-    EXPECT_TRUE(menu_.take_requests().empty());
+    EXPECT_EQ(missing_builtins(profile_.scenarios), 0);
+    menu_.key({.key = Key::Escape, .time = kLater});
     EXPECT_EQ(menu_.panel(), Panel::Settings);
 }
 

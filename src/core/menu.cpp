@@ -414,18 +414,22 @@ void Menu::add_entry(bool copy) {
 }
 
 void Menu::click_catalog(Vec2 p) {
-    // Фильтр (D-102) — следующий по кругу; список — с начала.
+    // Фильтр (D-102) — следующий по кругу; список — с начала; выбранная
+    // не подходит — первая подходящая.
     if (catalog_filter_box().contains(p)) {
         catalog_filter_ = next_filter(catalog_, catalog_filter_);
         catalog_scroll_ = 0;
-        select_entry(catalog_entry_);
+        const std::vector<int> shown = catalog_items();
+        const bool fits = std::ranges::find(shown, catalog_entry_) != shown.end();
+        select_entry(fits || shown.empty() ? catalog_entry_ : shown.front());
         return;
     }
     const std::vector<int> items = catalog_items();
     const int rows = std::min(kCatalogRows, static_cast<int>(items.size()) - catalog_scroll_);
     for (int r = 0; r < rows; ++r) {
         if (catalog_row(r).contains(p)) {
-            select_entry(items.at(static_cast<std::size_t>(catalog_scroll_ + r)));
+            const int row = catalog_scroll_ + r;
+            select_entry(items.at(static_cast<std::size_t>(row)));
             return;
         }
     }

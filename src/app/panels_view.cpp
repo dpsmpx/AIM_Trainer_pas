@@ -1240,7 +1240,8 @@ void render_catalog(Canvas& c, const core::Theme& th, const core::Profile& profi
     const int first = menu.catalog_scroll();
     const int rows = std::min(core::kCatalogRows, static_cast<int>(items.size()) - first);
     for (int r = 0; r < rows; ++r) {
-        const int i = items.at(static_cast<std::size_t>(first + r));
+        const int row = first + r;
+        const int i = items.at(static_cast<std::size_t>(row));
         const core::Scenario& s = entries.at(static_cast<std::size_t>(i));
         const Rect b = core::catalog_row(r);
         const bool on = i == menu.catalog_entry();
@@ -1267,7 +1268,7 @@ void render_catalog(Canvas& c, const core::Theme& th, const core::Profile& profi
     y += c.line_height(kTextBold) + 2;
     const int x = difficulty_mark(c, th, info.x1, y + c.line_height(kText) / 2, s.about.difficulty);
     std::string about(core::difficulty_name(s.about.difficulty));
-    if (!s.about.tags.empty()) about += core::trf(" · метки: {}", core::tags_text(s.about.tags));
+    if (!s.about.tags.empty()) about += " · " + core::tags_text(s.about.tags);
     c.text(x + 6, y, fit_text(c, about, info.x2 - x - 6), kText, th.text_dim);
     y += c.line_height(kText) + 6;
     // Описание и этапы — пока есть место; не влезло — «…».

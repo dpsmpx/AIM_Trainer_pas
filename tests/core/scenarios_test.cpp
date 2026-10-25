@@ -13,13 +13,6 @@
 namespace aim::core {
 namespace {
 
-// Сценарий без постоянного номера (D-87): номер выдаёт список, а не
-// встроенный сценарий сам по себе.
-Scenario unnumbered(Scenario s) {
-    s.id = 0;
-    return s;
-}
-
 TEST(Scenarios, BuiltinsArePresetsInOrderWithSettings) {
     const std::vector<Scenario> list = builtin_scenarios({.lives = 7, .ending = Ending::Time});
     ASSERT_EQ(static_cast<int>(list.size()), kPresetCount);
