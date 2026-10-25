@@ -150,7 +150,7 @@ TEST_F(PlayerFilesTest, OldProfileGivesItsScenariosToFiles) {
     const std::string text =
         std::string(core::kProfileVersionLine) + "\n" +
         "builtins=color,classic,dual,tracking,flick,peek,range,sound,doors,"
-        "prefire,dash\nscenarios=2\nselected=2\n"
+        "prefire,dash,wave,flank,strafe,vertical\nscenarios=2\nselected=2\n"
         "scenario.1.name=Разминка\nscenario.1.builtin=classic\nscenario.1.id=2\n"
         "scenario.1.lives=7\n"
         "scenario.2.name=Моя\nscenario.2.id=12\nscenario.2.stimulus=screen\n";
@@ -977,7 +977,8 @@ TEST_F(PlayerFilesTest, RunAfterCutLineStartsOnNewLine) {
     run.summary.score = 9;
     ASSERT_TRUE(f.log_run(run, error_)) << error_;
     std::string csv = disk_.read("profile1_runs.csv").value_or("");
-    csv.resize(csv.rfind(','));  // последнее поле и перевод строки
+    // Последнее поле, запятая и конец предпоследнего: на полуслове.
+    csv.resize(csv.rfind(',') - 2);
     ASSERT_TRUE(disk_.write("profile1_runs.csv", csv, error_)) << error_;
     ASSERT_TRUE(f.log_run(run, error_)) << error_;
     std::size_t skipped = 0;

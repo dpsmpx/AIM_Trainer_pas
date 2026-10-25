@@ -23,8 +23,8 @@ namespace {
 // Встроенный сценарий в профиле — словом, по порядку kPresets: номер
 // «Своего набора» сдвинулся, когда появилось «Выглядывание» (D-58).
 constexpr std::array<std::string_view, kPresetCount> kBuiltinWords{
-    "color", "classic", "dual",  "tracking", "flick", "peek",
-    "range", "sound",   "doors", "prefire",  "dash"};
+    "color", "classic", "dual", "tracking", "flick", "peek",   "range",   "sound",
+    "doors", "prefire", "dash", "wave",     "flank", "strafe", "vertical"};
 // Пункт меню прежних профилей (ключ preset): встроенный или «Свой набор».
 constexpr std::string_view kOldCustomWord = "custom";
 // Номер в профилях первых версий: 0–4 — наборы, 5 — «Свой набор».
@@ -73,6 +73,7 @@ std::string write_profile(const Profile& p, std::string_view newline) {
     line(std::format("sensitivity={:.2f}", s.sensitivity));
     line(std::format("sound={}", s.sound ? 1 : 0));
     line(std::format("menu_effects={}", s.menu_effects ? 1 : 0));
+    line(std::format("textures={}", texture_set_word(s.textures)));
     line(std::format("theme={}", s.theme));
     line(std::format("font={}", s.font == 1 ? "mono" : "condensed"));
     line(std::format("hud={}", s.hud ? 1 : 0));
@@ -192,6 +193,11 @@ bool apply(std::string_view key, std::string_view value, Profile& p, Reading& r)
     }
     if (key == "sound") return as_bool(s.sound);
     if (key == "menu_effects") return as_bool(s.menu_effects);
+    if (key == "textures") {
+        const std::optional<TextureSet> t = parse_texture_set(value);
+        if (t) s.textures = *t;
+        return t.has_value();
+    }
     if (key == "theme") {
         // Номер — профиль первых сборок v1: 0–2 — встроенные темы.
         if (const std::optional<int> n = parse_int(value)) {

@@ -159,6 +159,107 @@ void render_preview(Canvas& c, const core::Theme& theme, int kind, int ax, int a
             cross(ax, ay, theme.text);
             break;
         }
+        case 11: {  // 3D: волна — трое выходят разом и падают по одному (D-103)
+            c.fill_round_rect(ax - 110, ay - 60, ax + 110, ay + 60, 8, 8, theme.scene_far);
+            c.fill_rect(ax - 110, ay + 4, ax + 110, ay + 60, theme.scene_floor);
+            constexpr std::array<int, 3> kBoxes{-70, 0, 70};
+            const double cycle = timer_mod(3000) / 3000;
+            const double out = cycle < 0.15 ? cycle / 0.15 : 1.0;
+            for (std::size_t i = 0; i < kBoxes.size(); ++i) {
+                // Снят по очереди: каждый следующий — позже.
+                if (cycle > 0.35 + 0.15 * static_cast<double>(i)) continue;
+                const int ex = ax + kBoxes.at(i) + round_int(30 * out);
+                c.fill_rect(ex - 6, ay + 4, ex + 6, ay + 38, theme.enemy);
+                c.fill_circle(ex, ay - 2, 6, theme.enemy);
+            }
+            for (const int bx : kBoxes)
+                c.fill_rect(ax + bx - 18, ay - 4, ax + bx + 18, ay + 40, theme.scene_wall);
+            cross(ax, ay, theme.text);
+            break;
+        }
+        case 12: {  // 3D: круг сверху — шаги сбоку или сзади, выход и разворот
+                    // к нему (D-103)
+            c.fill_round_rect(ax - 110, ay - 60, ax + 110, ay + 60, 8, 8, theme.scene_floor);
+            // Каждый заход — на 135° дальше прежнего: взгляд — от прежнего
+            // противника к новому.
+            const long long round = timer / 3000;
+            const double cycle = timer_mod(3000) / 3000;
+            const double from = static_cast<double>(round % 8) * 135.0;
+            const double turn = cycle < 0.3 ? 0.0 : cycle < 0.6 ? (cycle - 0.3) / 0.3 : 1.0;
+            const double yaw = (from + 135.0 * turn) * std::numbers::pi / 180.0;
+            const double to = (from + 135.0) * std::numbers::pi / 180.0;
+            const auto at = [&](double a, double r) {
+                return IntPoint{ax + round_int(r * std::sin(a)), ay - round_int(r * std::cos(a))};
+            };
+            // Поле зрения — 90°.
+            const std::array<IntPoint, 3> cone{
+                {{ax, ay}, at(yaw - std::numbers::pi / 4, 56), at(yaw + std::numbers::pi / 4, 56)}};
+            c.fill_polygon(cone, with_alpha(theme.text, 40));
+            for (int i = 0; i < 8; ++i) {
+                const IntPoint b = at(i * std::numbers::pi / 4, 38);
+                c.fill_rect(b.x - 6, b.y - 6, b.x + 6, b.y + 6, theme.scene_wall);
+            }
+            // Шаги — до выхода; снят — когда взгляд на нём.
+            if (cycle < 0.2)
+                for (const double r : {50.0, 56.0}) {
+                    const IntPoint p = at(to + 0.12, r);
+                    c.fill_circle(p.x, p.y, 2, with_alpha(theme.cue, 200));
+                }
+            if (cycle >= 0.2 && cycle < 0.7) {
+                const IntPoint e = at(to + (cycle < 0.3 ? 0.4 * (cycle - 0.2) / 0.1 : 0.4), 46);
+                c.fill_circle(e.x, e.y, 5, theme.enemy);
+            }
+            c.fill_circle(ax, ay, 4, theme.text);
+            break;
+        }
+        case 13: {  // 3D: стрейф — бегает вправо-влево, прицел держится на нём
+                    // (D-103)
+            c.fill_round_rect(ax - 110, ay - 60, ax + 110, ay + 60, 8, 8, theme.scene_far);
+            c.fill_rect(ax - 110, ay + 4, ax + 110, ay + 60, theme.scene_floor);
+            // Изломами: развороты через неравные доли круга, прицел — с
+            // запаздыванием.
+            const auto run_x = [&](long long at) {
+                constexpr std::array<double, 6> kKnots{0.0, 0.8, 0.3, 1.0, 0.1, 0.6};
+                const double phase = static_cast<double>(at % 3600) / 600.0;
+                const auto i = static_cast<std::size_t>(phase);
+                const double a = kKnots.at(i);
+                const double b = kKnots.at((i + 1) % kKnots.size());
+                return ax - 30 + round_int(90 * (a + (b - a) * (phase - std::floor(phase))));
+            };
+            const int ex = run_x(timer);
+            c.fill_rect(ex - 6, ay + 4, ex + 6, ay + 38, theme.enemy);
+            c.fill_circle(ex, ay - 2, 6, theme.enemy);
+            c.fill_rect(ax - 92, ay - 14, ax - 48, ay + 40, theme.scene_wall);
+            cross(run_x(timer - 120), ay + 10, theme.text);
+            break;
+        }
+        case 14: {  // 3D: здание — противник выглядывает из окна то одного, то
+                    // другого этажа (D-103)
+            c.fill_round_rect(ax - 110, ay - 60, ax + 110, ay + 60, 8, 8, theme.scene_far);
+            c.fill_rect(ax - 110, ay - 60, ax + 110, ay + 60, theme.scene_wall);
+            const long long round = timer / 2400;
+            const auto level = static_cast<int>(round % 3);
+            const auto window = static_cast<int>((round * 2) % 3);
+            const double cycle = timer_mod(2400) / 2400;
+            const double out = cycle < 0.2   ? cycle / 0.2
+                               : cycle < 0.6 ? 1.0
+                               : cycle < 0.8 ? 1.0 - (cycle - 0.6) / 0.2
+                                             : 0.0;
+            // Окна: три этажа по три; противник — в своём, из-за левого края.
+            for (int f = 0; f < 3; ++f)
+                for (int w = 0; w < 3; ++w) {
+                    const int wx = ax - 70 + w * 70;
+                    const int wy = ay + 38 - f * 38;
+                    c.fill_rect(wx - 16, wy - 26, wx + 16, wy, theme.scene_far);
+                    if (f != level || w != window) continue;
+                    const int ex = wx - 22 + round_int(18 * out);
+                    c.fill_rect(ex - 5, wy - 16, ex + 5, wy, theme.enemy);
+                    c.fill_circle(ex, wy - 21, 5, theme.enemy);
+                    c.fill_rect(wx - 26, wy - 26, wx - 16, wy, theme.scene_wall);
+                }
+            cross(ax, ay, theme.text);
+            break;
+        }
         case 6: {  // 3D: противник выходит из-за ящика — по очереди ближнего,
                    // дальнего и среднего (D-61)
             c.fill_round_rect(ax - 110, ay - 60, ax + 110, ay + 60, 8, 8, theme.scene_far);
@@ -328,9 +429,10 @@ void render_graph(Canvas& c, const core::Theme& theme, const core::Profile& prof
     constexpr int kGraphY = core::kDescription.y2 + 8;  // под описанием сценария
     constexpr int kGraphW = kW - 100;
     constexpr int kGraphH = kH - 110 - kGraphY;
-    const bool by_reaction = core::lower_is_better(options);
-    double top = 1000.0;
-    if (!by_reaction) {
+    // Реакция — до 1000 мс, удержание (D-103) — до 100 %.
+    const core::Primary kind = core::primary_of(options);
+    double top = kind == core::Primary::Hold ? 100.0 : 1000.0;
+    if (kind == core::Primary::Score) {
         // Очки: шкала до ближайшего «круглого» числа над лучшим замером.
         const double most = recent.empty() ? 0.0 : *std::max_element(recent.begin(), recent.end());
         for (const double step : {100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0, 50000.0}) {
@@ -372,10 +474,9 @@ void render_bottom(Canvas& c, const core::Theme& theme, const core::Profile& pro
     // Рекорд и среднее за N выбранного сценария — по его параметрам (D-38).
     const int n = profile.settings.average_runs;
     const core::ComboStats st = core::combo_stats(profile.runs, options, n);
-    const bool by_reaction = core::lower_is_better(options);
     constexpr int kBottomY = kH - 50;
     constexpr int kCol = kW / 3;
-    const std::string_view measure = core::tr(by_reaction ? "медиана" : "очки");
+    const std::string_view measure = primary_name(options);
     const std::string best =
         st.best ? primary_text(options, core::primary_value(profile.runs.at(*st.best).summary))
                 : "—";

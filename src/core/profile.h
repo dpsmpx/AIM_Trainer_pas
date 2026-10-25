@@ -18,6 +18,7 @@
 #include "core/runs.h"
 #include "core/scenario_totals.h"
 #include "core/scenarios.h"
+#include "core/texture_art.h"
 
 namespace aim::core {
 
@@ -44,6 +45,8 @@ struct Settings {
     bool replays = true;  ///< писать вход замера и реплей рекорда (D-45)
     /// Чувствительность 3D-замера, как в CS2: × 0,022° на отсчёт (D-58).
     double sensitivity = kDefaultSensitivity;
+    /// Узоры 3D-сцен (D-104): показ, как тема, — в набор не входит.
+    TextureSet textures = TextureSet::Polygon;
     /// «Здоровье» (D-88, D-96): серия замеров — новая по кнопке «Новая
     /// серия»; опрос перед замером; год рождения для справки о возрасте —
     /// 0, не указан.

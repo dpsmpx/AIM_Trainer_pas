@@ -268,6 +268,251 @@ TEST(PeekEnemy, ExitCornerIsOnTheSideOfTheExit) {
     EXPECT_NEAR(angle_to({.yaw = 90.0}, ahead), 90.0, 1e-9);
 }
 
+// ---- Круг (D-103) ----
+
+// Направление на точку (x, z) с места from, градусы: 0 — вперёд, 90 —
+// вправо.
+double bearing(double x, double z, Spot from = {}) {
+    return std::atan2(x - from.x, z - from.z) * 180.0 / std::numbers::pi;
+}
+
+// Сколько градусов от взгляда yaw до направления b.
+double off_view(double b, double yaw) {
+    return std::abs(std::remainder(b - yaw, 360.0));
+}
+
+// Выход из-за ящика crate круга из середины, справа или слева, на шаге out
+// от края: взгляд — от ящика (yaw = его направление + 180°), выбор — ящики
+// crate − 2 … crate + 2, номер crate среди них — по порядку kRingCrates.
+Peek ring_peek(int crate, int side, double out, bool moving = false) {
+    int k = 0;
+    for (int d = -2; d <= 2; ++d)
+        if ((crate + d + 8) % 8 < crate) ++k;
+    const Crate& c = kRingCrates.at(static_cast<std::size_t>(crate));
+    ScriptedRandom rng;
+    rng.ints({side > 0 ? 1 : 0, k}).units({out});
+    return Peek::start(Arena::Ring, Range::Any, kT0, ms(1000), moving, rng, {},
+                       bearing(c.x, c.z) + 180.0);
+}
+
+TEST(PeekRing, ExitIsOutOfViewAtTheStartOfThePause) {
+    // Ящик выхода — в 60° от взгляда и дальше; вышел — на экране 4:3 его
+    // нет, но сцена его не закрывает: развернись — увидишь.
+    for (const double yaw : {0.0, 22.5, 90.0, -135.0, 180.0, 61.0})
+        for (int k = 0; k < 5; ++k)
+            for (const int side : {0, 1}) {
+                ScriptedRandom rng;
+                rng.ints({side, k}).units({0.5});
+                const Peek p =
+                    Peek::start(Arena::Ring, Range::Any, kT0, ms(1000), false, rng, {}, yaw);
+                EXPECT_GE(off_view(bearing(p.x_at(kT0), p.z_at(kT0)), yaw), kFlankMinAngle - 1e-9)
+                    << yaw << " " << k;
+                ASSERT_TRUE(p.fair_from({})) << yaw << " " << k << " " << side;
+                const Nanoseconds out = kT0 + ms(800);
+                EXPECT_TRUE(p.in_sight(out, {})) << yaw << " " << k << " " << side;
+                EXPECT_FALSE(p.visible(out, {.yaw = yaw}, {})) << yaw << " " << k << " " << side;
+                EXPECT_TRUE(p.visible(out, view_at(head_center(p.enemy_at(out))), {}));
+            }
+}
+
+TEST(PeekRing, EveryBoxHidesAndShowsFromTheMiddle) {
+    // У каждого ящика из середины круга честны обе стороны: за ящиком
+    // противник скрыт, вышел — виден; ни ящиков, ни краёв он не задевает.
+    const Scene& ring = scene_of(Arena::Ring);
+    for (int c = 0; c < static_cast<int>(kRingCrates.size()); ++c)
+        for (const int side : {-1, 1})
+            for (const double out : {0.0, 1.0})
+                for (const bool moving : {false, true}) {
+                    const Peek p = ring_peek(c, side, out, moving);
+                    EXPECT_EQ(p.side(), side);
+                    for (Nanoseconds t = kT0; t < kT0 + ms(3000); t += ms(50)) {
+                        const Enemy e = p.enemy_at(t);
+                        const auto apart = [&](const Box& b) {
+                            return e.body.max.x <= b.min.x || e.body.min.x >= b.max.x ||
+                                   e.body.max.z <= b.min.z || e.body.min.z >= b.max.z;
+                        };
+                        for (const Box& b : ring.obstacles)
+                            EXPECT_TRUE(apart(b)) << "ящик " << c << " задевает";
+                        for (const Box& b : ring.bounds)
+                            EXPECT_TRUE(apart(b)) << "ящик " << c << ": в краевой стене";
+                    }
+                    EXPECT_TRUE(p.fair_from({})) << "ящик " << c << " сторона " << side;
+                    const Crate& box = kRingCrates.at(static_cast<std::size_t>(c));
+                    EXPECT_GT(std::hypot(p.x_at(kT0), p.z_at(kT0)), std::hypot(box.x, box.z))
+                        << "за ящиком от середины";
+                }
+}
+
+TEST(PeekRing, ExitCornerAndPlaceInTheWorld) {
+    // Ящик справа (10, 0): «вправо» от луча из середины — к −z; угол выхода
+    // — ближний к середине. Ящик по диагонали — ромб: угол выхода — один.
+    const Peek east = ring_peek(2, 1, 0.0);
+    EXPECT_EQ(east.exit_corner(), (Vec3{10.0 - kPillarHalf, kBodyHeight, -kPillarHalf}));
+    const Nanoseconds out = kT0 + ms(800);
+    EXPECT_NEAR(east.z_at(kT0), 0.0, 1e-9) << "в тени из середины";
+    EXPECT_GT(east.x_at(kT0), 10.0 + kPillarHalf);
+    EXPECT_LT(east.z_at(out), -kPillarHalf - kBodyHalfWidth) << "вышел вправо от луча";
+    EXPECT_NEAR(east.x_at(out), east.x_at(kT0), 1e-9) << "поперёк луча";
+    const Crate& d = kRingCrates.at(1);
+    EXPECT_EQ(ring_peek(1, -1, 0.0).exit_corner(),
+              (Vec3{d.x - kPillarHalf, kBodyHeight, d.z + kPillarHalf}));
+}
+
+TEST(PeekRing, FairFromAsideAndNotFromNextToTheBox) {
+    // С места игрока в стороне от середины выход прячется в тени ящика с
+    // этого места; вплотную к ящику — нечестен.
+    const Spot aside{3.0, -2.0};
+    int fair = 0;
+    for (int k = 0; k < 5; ++k)
+        for (const int side : {0, 1}) {
+            ScriptedRandom rng;
+            rng.ints({side, k}).units({0.5});
+            fair += Peek::start(Arena::Ring, Range::Any, kT0, ms(1000), false, rng, aside, 0.0)
+                        .fair_from(aside);
+        }
+    EXPECT_GE(fair, 8);
+    const Peek p = ring_peek(0, 1, 0.5);
+    EXPECT_FALSE(p.fair_from({p.x_at(kT0) + 0.2, p.z_at(kT0) - 0.6})) << "за ящиком, рядом";
+}
+
+// ---- Здание (D-103) ----
+
+// Выход из окна window (−1, 0, 1) этажа level здания, справа или слева, на
+// середине глубины комнаты, на шаге out от края.
+Peek facade_peek(int level, int window, int side, double out = 0.5) {
+    ScriptedRandom rng;
+    rng.ints({side > 0 ? 1 : 0, level, window + 1}).units({0.5, out});
+    return Peek::start(Arena::Facade, Range::Any, kT0, ms(1000), false, rng);
+}
+
+TEST(PeekFacade, EnemyStandsOnItsFloorAndComesOutInItsWindow) {
+    for (int level = 0; level < kFloors; ++level)
+        for (const int window : {-1, 0, 1})
+            for (const int side : {-1, 1}) {
+                const Peek p = facade_peek(level, window, side);
+                const double ground = level * kFloorHeight;
+                EXPECT_DOUBLE_EQ(p.ground(), ground);
+                EXPECT_EQ(p.door(), window);
+                const Nanoseconds t = p.out_at() + ms(100);
+                const Enemy e = p.enemy_at(t);
+                EXPECT_DOUBLE_EQ(e.body.min.y, ground) << "на полу своего этажа";
+                EXPECT_DOUBLE_EQ(e.head.max.y, ground + kHeadTop);
+                EXPECT_GT(e.body.min.z, kFacadeFar) << "в комнате за фасадом";
+                EXPECT_LT(e.body.max.z, kFacadeBack);
+                // За простенком скрыт, вышел — в окне на виду (лучи из
+                // начала замера расходятся: полоса в комнате шире окна).
+                EXPECT_FALSE(p.in_sight(kT0, {})) << "за простенком";
+                EXPECT_TRUE(p.in_sight(t, {})) << "в окне";
+                const double center = window * kWindowSpacing;
+                EXPECT_EQ(p.exit_corner(),
+                          (Vec3{center + side * kWindowHalf, ground + kBodyHeight, kFacadeNear}));
+            }
+}
+
+TEST(PeekFacade, EveryWindowHasAFairExitFromTheStart) {
+    // Из начала замера у каждого окна каждого этажа честна хоть одна
+    // сторона: за простенком скрыт, вышел — голова на виду.
+    for (int level = 0; level < kFloors; ++level)
+        for (const int window : {-1, 0, 1}) {
+            int fair = 0;
+            for (const int side : {-1, 1}) {
+                const Peek p = facade_peek(level, window, side);
+                if (!p.fair_from({})) continue;
+                ++fair;
+                const Nanoseconds t = p.out_at() + ms(300);
+                EXPECT_TRUE(p.visible(t, view_at(head_center(p.enemy_at(t))), {}));
+            }
+            EXPECT_GE(fair, 1) << "этаж " << level << " окно " << window;
+        }
+}
+
+TEST(PeekFacade, SillHidesTheLegsHeadIsHit) {
+    // Верхний этаж: голова — попадание; ноги — за подоконником, луч ловит
+    // фасад.
+    const Peek p = facade_peek(2, 0, 1);
+    ASSERT_TRUE(p.fair_from({}));
+    const Nanoseconds t = p.out_at() + ms(300);
+    const Enemy e = p.enemy_at(t);
+    EXPECT_EQ(p.hit(t, view_at(head_center(e))), PeekHit::Head);
+    const Vec3 feet{(e.body.min.x + e.body.max.x) / 2, e.body.min.y + 0.2, e.body.min.z};
+    EXPECT_EQ(p.hit(t, view_at(feet)), PeekHit::None);
+    EXPECT_GT(view_at(head_center(e)).pitch, 20.0) << "вверх";
+}
+
+TEST(PeekFacade, WalkingStopsAtTheFacade) {
+    Spot at;
+    for (int i = 0; i < 100; ++i)
+        at = walked(at, kWalkForward, 0.0, ms(50), scene_of(Arena::Facade));
+    EXPECT_LE(at.z, kFacadeNear - kPlayerRadius + 1e-9);
+    EXPECT_GT(at.z, kFacadeNear - kPlayerRadius - 0.1);
+}
+
+// ---- Стрейф (D-103) ----
+
+// Стрейф из-за ящика crate площадки, справа или слева; turn — доля
+// разворотов между kStrafeMinTurn и kStrafeMaxTurn (все одинаковые).
+Peek strafe_peek(int crate, int side, Strafe speed, double turn, Nanoseconds exposure = ms(3000)) {
+    ScriptedRandom rng;
+    rng.ints({side > 0 ? 1 : 0, crate}).units({0.0});
+    for (int i = 0; i < 20; ++i)
+        rng.units({turn});
+    return Peek::strafe(Range::Any, speed, kT0, exposure, rng);
+}
+
+TEST(PeekStrafe, RunsInItsBandAtItsSpeedAndTurnsOnTime) {
+    // Шагом, развороты через 1 с: полоса 3 м проходится за 1,2 с — край не
+    // достигается; сначала — от ящика, дальше — туда и обратно.
+    for (const int side : {-1, 1}) {
+        const Peek p = strafe_peek(3, side, Strafe::Walk, 1.0);
+        const Nanoseconds out = p.out_at();
+        ASSERT_EQ(p.back_at(), out + ms(3000));
+        const double start = p.x_at(out);
+        EXPECT_NEAR(p.x_at(out + ms(400)), start + side * kStrafeWalkSpeed * 0.4, 1e-6);
+        EXPECT_EQ(p.turns(), (std::vector<Nanoseconds>{out + ms(1000), out + ms(2000)}));
+        EXPECT_NEAR(p.x_at(out + ms(1000)), start + side * kStrafeWalkSpeed, 1e-6);
+        EXPECT_NEAR(p.x_at(out + ms(2000)), start, 1e-6) << "обратно — к месту выхода";
+        for (Nanoseconds t = out; t <= p.back_at(); t += ms(20)) {
+            const double along = (p.x_at(t) - start) * side;
+            EXPECT_GE(along, -1e-6);
+            EXPECT_LE(along, kStrafeSpan + 1e-6);
+            EXPECT_DOUBLE_EQ(p.z_at(t), p.z());
+        }
+        EXPECT_FALSE(p.gone(p.back_at())) << "затем прячется";
+        EXPECT_TRUE(p.gone(p.back_at() + ms(3000)));
+    }
+}
+
+TEST(PeekStrafe, TurnsAtTheEdgeOfItsBand) {
+    // Бегом, развороты через 1 с: до края 3 м — 0,6 с, там — разворот сам,
+    // затем — по времени.
+    const Peek p = strafe_peek(3, 1, Strafe::Run, 1.0);
+    const Nanoseconds out = p.out_at();
+    const std::vector<Nanoseconds> turns = p.turns();
+    ASSERT_GE(turns.size(), 2U);
+    EXPECT_EQ(turns[0], out + ms(600)) << "край полосы";
+    EXPECT_EQ(turns[1], out + ms(1000)) << "по времени";
+    EXPECT_NEAR(p.x_at(turns[0]) - p.x_at(out), kStrafeSpan, 1e-6);
+    // Развороты по времени — в 0,3–1 с.
+    const Peek quick = strafe_peek(3, 1, Strafe::Walk, 0.0);
+    EXPECT_EQ(quick.turns().front(), quick.out_at() + kStrafeMinTurn);
+}
+
+TEST(PeekStrafe, FairOnlyWhenTheWholePathIsInSight) {
+    // Из начала замера: за ящиком скрыт, на всём пути голова на виду и
+    // других ящиков он не задевает; у каждой дальности такой выход есть.
+    int fair = 0;
+    for (int c = 0; c < static_cast<int>(kCrates.size()); ++c)
+        for (const int side : {-1, 1}) {
+            const Peek p = strafe_peek(c, side, Strafe::Run, 0.5);
+            if (!p.fair_from({})) continue;
+            ++fair;
+            for (Nanoseconds t = p.out_at(); t <= p.back_at(); t += ms(100))
+                EXPECT_TRUE(p.visible(t, view_at(head_center(p.enemy_at(t))), {}))
+                    << "ящик " << c << " сторона " << side;
+        }
+    EXPECT_GE(fair, 8);
+}
+
 // Перебежка (D-66): от ящика from к ящику to (номер среди остальных той
 // же дальности) со скоростью speed.
 Peek dash_peek(int from, int to, Dash speed = Dash::Run, Range range = Range::Any) {

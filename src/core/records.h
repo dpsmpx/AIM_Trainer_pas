@@ -5,6 +5,7 @@
 // (core/runs.h): рекорд из неё выводится, а не хранится отдельно.
 
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <vector>
@@ -19,8 +20,10 @@ inline constexpr int kMinAverageRuns = 5;
 inline constexpr int kMaxAverageRuns = 500;
 
 /// Главная мера замера: у замера на цвет и выглядывания (D-58) — медиана
-/// чистой реакции (D-75; меньше — лучше), у остальных — очки (больше —
-/// лучше).
+/// чистой реакции (D-75; меньше — лучше), у стрейфа (D-103) — средняя доля
+/// удержания, % (больше — лучше), у остальных — очки (больше — лучше).
+enum class Primary : std::uint8_t { Reaction, Hold, Score };
+[[nodiscard]] Primary primary_of(const MeasureOptions& options);
 [[nodiscard]] bool lower_is_better(const MeasureOptions& options);
 [[nodiscard]] double primary_value(const GameSummary& summary);
 /// Главная мера есть: у замера реакции — только с реакциями (D-59).

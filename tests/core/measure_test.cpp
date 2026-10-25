@@ -213,13 +213,44 @@ TEST(Constructor, PeekRowsAndShownOrder) {
     EXPECT_FALSE(shown_row(o, OptionRow::Range));
     o.arena = Arena::Yard;
     EXPECT_EQ(shown_row(o, OptionRow::Range), 2) << "сразу под сценой";
-    EXPECT_EQ(shown_row(o, OptionRow::Dash), 3) << "перебежка — под дальностью (D-66)";
+    EXPECT_EQ(shown_row(o, OptionRow::Dash), 3) << "противник — под дальностью (D-66)";
     EXPECT_EQ(shown_row(o, OptionRow::Walking), 7);
-    // Перебежка по кругу: нет, шагом, бегом, с ножом; у неё нет движения и
-    // «На виду» — бег сам задаёт, сколько противник на виду.
+    // «Противник» по кругу: выходит, волной, стрейф шагом и бегом (D-103),
+    // перебегает шагом, бегом, с ножом; у перебежки нет движения и «На
+    // виду» — бег сам задаёт, сколько противник на виду.
+    EXPECT_EQ(option_label(o, OptionRow::Dash), "Противник");
+    EXPECT_EQ(option_value(o, OptionRow::Dash), "выходит");
+    toggle_option(o, OptionRow::Dash);
+    EXPECT_TRUE(o.wave);
+    EXPECT_EQ(o.dash, Dash::None);
+    EXPECT_EQ(option_value(o, OptionRow::Dash), "волной");
+    EXPECT_TRUE(shown_row(o, OptionRow::Lifetime));
+    EXPECT_FALSE(shown_row(o, OptionRow::Prefire)) << "у волны нет префайра и признаков";
+    EXPECT_FALSE(shown_row(o, OptionRow::Cue));
+    for (const Strafe st : {Strafe::Walk, Strafe::Run}) {
+        toggle_option(o, OptionRow::Dash);
+        EXPECT_EQ(o.strafe, st);
+        EXPECT_FALSE(o.wave);
+        EXPECT_EQ(o.dash, Dash::None);
+        EXPECT_TRUE(shown_row(o, OptionRow::Lifetime));
+        EXPECT_FALSE(shown_row(o, OptionRow::Moving)) << "стрейф — сам по себе движение";
+        EXPECT_FALSE(shown_row(o, OptionRow::Targets)) << "противник один";
+        EXPECT_FALSE(shown_row(o, OptionRow::Prefire));
+        EXPECT_FALSE(shown_row(o, OptionRow::Cue));
+    }
+    EXPECT_EQ(option_value(o, OptionRow::Dash), "стрейф бегом");
+    o.targets = 3;
+    o.prefire = true;
+    EXPECT_EQ(normalized(o).targets, 1);
+    EXPECT_FALSE(normalized(o).prefire);
+    EXPECT_EQ(options_key(o), "peek;still;life=1000;yard;lives=15;strafe=run");
+    o.targets = 1;
+    o.prefire = false;
     for (const Dash d : {Dash::Walk, Dash::Run, Dash::Knife}) {
         toggle_option(o, OptionRow::Dash);
         EXPECT_EQ(o.dash, d);
+        EXPECT_FALSE(o.wave);
+        EXPECT_EQ(o.strafe, Strafe::None);
         EXPECT_FALSE(shown_row(o, OptionRow::Moving));
         EXPECT_FALSE(shown_row(o, OptionRow::Lifetime));
     }
@@ -230,10 +261,12 @@ TEST(Constructor, PeekRowsAndShownOrder) {
     EXPECT_EQ(options_key(o), "peek;still;life=1000;yard;lives=15;dash=knife");
     toggle_option(o, OptionRow::Dash);
     EXPECT_EQ(o.dash, Dash::None);
+    EXPECT_FALSE(o.wave);
     o.moving = false;
     o.lifetime_ms = MeasureOptions{}.lifetime_ms;
-    // Сцена по кругу: проход, площадка, два прохода (D-66); у двух проходов
-    // дальности нет.
+    // Сцена по кругу: проход, площадка, два прохода (D-66), круг и здание
+    // (D-103); у двух проходов дальности нет, у круга нет ещё префайра и
+    // признаков.
     o.dash = Dash::Run;
     toggle_option(o, OptionRow::Arena);
     EXPECT_EQ(o.arena, Arena::Doors);
@@ -243,6 +276,25 @@ TEST(Constructor, PeekRowsAndShownOrder) {
     o.dash = Dash::None;
     EXPECT_EQ(shown_rows(o), doorway);
     toggle_option(o, OptionRow::Arena);
+    EXPECT_EQ(o.arena, Arena::Ring);
+    EXPECT_EQ(option_value(o, OptionRow::Arena), "круг");
+    EXPECT_FALSE(shown_row(o, OptionRow::Range));
+    EXPECT_FALSE(shown_row(o, OptionRow::Prefire));
+    EXPECT_FALSE(shown_row(o, OptionRow::Cue));
+    o.prefire = true;
+    o.cue = true;
+    EXPECT_FALSE(normalized(o).prefire) << "у круга места выхода не отмечаются";
+    EXPECT_FALSE(normalized(o).cue) << "шаги у круга — всегда, без опции";
+    EXPECT_EQ(options_key(o), "peek;still;life=1000;ring;lives=15");
+    o.prefire = false;
+    o.cue = false;
+    toggle_option(o, OptionRow::Arena);
+    EXPECT_EQ(o.arena, Arena::Facade);
+    EXPECT_EQ(option_value(o, OptionRow::Arena), "здание");
+    EXPECT_FALSE(shown_row(o, OptionRow::Range));
+    EXPECT_TRUE(shown_row(o, OptionRow::Prefire)) << "окно выхода можно отметить";
+    EXPECT_EQ(options_key(o), "peek;still;life=1000;facade;lives=15");
+    toggle_option(o, OptionRow::Arena);
     EXPECT_EQ(o.arena, Arena::Doorway);
     o.arena = Arena::Yard;
     for (const Range r : {Range::Near, Range::Mid, Range::Far, Range::Any}) {
@@ -251,11 +303,11 @@ TEST(Constructor, PeekRowsAndShownOrder) {
     }
     toggle_option(o, OptionRow::Walking);
     EXPECT_FALSE(o.walking);
-    // Пять целей у цели — у 3D видно три: с ними пойдёт замер.
+    // Пять целей у цели — у 3D видно четыре (D-103): с ними пойдёт замер.
     o.targets = kMaxTargets;
-    EXPECT_EQ(option_value(o, OptionRow::Targets), "3");
+    EXPECT_EQ(option_value(o, OptionRow::Targets), "4");
     step_option(o, OptionRow::Targets, -1);
-    EXPECT_EQ(o.targets, 2) << "«−» — от того, что видно";
+    EXPECT_EQ(o.targets, 3) << "«−» — от того, что видно";
     // Не больше строк, чем помещается в конструктор.
     for (const Stimulus st : {Stimulus::Target, Stimulus::Screen, Stimulus::Peek})
         for (const Arena a : {Arena::Doorway, Arena::Yard, Arena::Doors}) {
@@ -278,7 +330,7 @@ TEST(Constructor, PeekOptionsNormalizedAndKeyed) {
     o.arena = Arena::Yard;
     o.walking = false;
     EXPECT_EQ(options_key(normalized(o)),
-              "peek;still;life=1000;yard;range=far;nowalk;lives=15;targets=3");
+              "peek;still;life=1000;yard;range=far;nowalk;lives=15;targets=4");
     MeasureOptions target = o;
     target.stimulus = Stimulus::Target;
     const MeasureOptions n = normalized(target);
@@ -301,6 +353,24 @@ TEST(Constructor, PeekOptionsNormalizedAndKeyed) {
     EXPECT_EQ(normalized(doors).range, Range::Any) << "у двух проходов — любая";
     EXPECT_EQ(parse_arena(arena_word(Arena::Doors)), Arena::Doors);
     EXPECT_EQ(preset_like(o), 6);
+    // Волна (D-103): «;wave» в конце ключа; только на площадке без
+    // перебежки; префайра и признаков у неё нет.
+    MeasureOptions wave = preset_options(11, {});
+    EXPECT_TRUE(wave.wave);
+    EXPECT_EQ(options_key(wave), "peek;still;life=2500;yard;range=mid;lives=15;targets=3;wave");
+    EXPECT_EQ(preset_index(wave), 11);
+    EXPECT_EQ(preset_like(wave), 11);
+    wave.prefire = true;
+    wave.cue = true;
+    EXPECT_FALSE(normalized(wave).prefire);
+    EXPECT_FALSE(normalized(wave).cue);
+    wave.dash = Dash::Run;
+    EXPECT_FALSE(normalized(wave).wave) << "перебежка — без волны";
+    wave.dash = Dash::None;
+    wave.arena = Arena::Doors;
+    EXPECT_FALSE(normalized(wave).wave) << "волна — только на площадке";
+    wave.stimulus = Stimulus::Target;
+    EXPECT_FALSE(normalized(wave).wave);
 }
 
 TEST(Constructor, TogglesFlipAndKeepTheRest) {

@@ -122,6 +122,7 @@ add_library(aim_core STATIC
     src/core/menu.cpp
     src/core/particles.cpp
     src/core/peek.cpp
+    src/core/texture_art.cpp
     src/core/profile.cpp
     src/core/profile_file.cpp
     src/core/random.cpp

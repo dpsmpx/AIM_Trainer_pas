@@ -106,6 +106,11 @@ struct GameSummary {
     /// Префайр (D-67): средний угол от прицела до головы противника в кадре
     /// его показа, градусы; показов не было или без префайра — 0.
     double aim_angle_deg = 0.0;
+    /// Стрейф (D-103): средняя за заходы доля удержания прицела на
+    /// противнике, %, и медиана возврата на него после разворота, мс;
+    /// заходов или возвратов не было, без стрейфа — 0.
+    double hold_pct = 0.0;
+    double return_ms = 0.0;
     int duration_ms = 0;  ///< от начала до конца замера
     EndReason end = EndReason::None;
     std::vector<double> reactions_ms;  ///< все реакции замера, по порядку
@@ -190,15 +195,28 @@ public:
     /// waiting — честного выхода с места игрока не нашлось, противник ждёт
     /// (Peek::idle) и пробует снова после новой паузы. Признаки (D-86): когда
     /// тень и шаги, выход, о котором они, ложный ли (тогда никто не выходит:
-    /// peek — ожидание до конца окна) и прозвучал ли.
+    /// peek — ожидание до конца окна) и прозвучал ли. Волна (D-103): снят
+    /// или ушёл в этой волне — done; показ снятого остаётся до новой волны.
     struct Enemy3D {
         Peek peek;
         std::optional<Nanoseconds> shown;
         bool waiting = false;
+        bool done = false;
         std::optional<Nanoseconds> cue_at;
         std::optional<Peek> cue_peek;
         bool false_cue = false;
         bool cue_sounded = false;
+        /// Стрейф (D-103): сколько был на виду и под прицелом в этом заходе;
+        /// прицел на нём в прошлом кадре; заход оценён; разворот, на котором
+        /// прицел был на нём (ждём срыва), и разворот, после которого
+        /// сорвался (ждём возврата); следующий разворот пути.
+        Nanoseconds seen = 0;
+        Nanoseconds held = 0;
+        bool on = false;
+        bool judged = false;
+        std::optional<Nanoseconds> armed;
+        std::optional<Nanoseconds> lost;
+        std::size_t next_turn = 0;
     };
     /// Признак (D-86) у противника e в момент t: тень у края укрытия — от
     /// признака до показа, у ложного — до конца его окна.
@@ -231,6 +249,14 @@ public:
     /// Префайр (D-67): средний угол наводки на голову в кадре показа;
     /// показов не было или без префайра — пусто.
     [[nodiscard]] std::optional<double> aim_angle() const;
+    /// Стрейф (D-103): доля удержания прицела на противнике в этом заходе
+    /// (до первого кадра на виду — в прошлом), 0…1; заходов не было — пусто.
+    [[nodiscard]] std::optional<double> hold_now() const;
+    /// Стрейф: средняя доля удержания за оценённые заходы, 0…1, и медиана
+    /// возврата после разворота, мс; не было — пусто.
+    [[nodiscard]] std::optional<double> hold_mean() const;
+    [[nodiscard]] std::optional<double> return_median_ms() const;
+    [[nodiscard]] bool strafe() const { return peek_stimulus() && options_.strafe != Strafe::None; }
     /// Выбор кнопки (D-84): цвет сигнала этой пробы (как у целей: 0 — ЛКМ,
     /// 1 — ПКМ, 2, 3 — кнопки 4 и 5) и ошибок выбора.
     [[nodiscard]] int signal_color() const { return signal_color_; }
@@ -240,6 +266,7 @@ public:
     [[nodiscard]] int hits() const { return hits_; }
     [[nodiscard]] int shots() const { return shots_; }
     [[nodiscard]] int misses() const { return misses_; }
+    [[nodiscard]] int expired() const { return expired_; }
     [[nodiscard]] int lives_left() const { return max_lives_ - lost_; }
     /// Окончание по времени: осталось на момент now.
     [[nodiscard]] Nanoseconds time_left(Nanoseconds now) const;
@@ -305,8 +332,17 @@ private:
     void click_peek(MouseButton button, View view, Nanoseconds t);
     /// 3D: следующий выход противника slot — после паузы от from.
     void next_peek(std::size_t slot, Nanoseconds from);
-    /// Попадание в момент t по стимулу, показанному в shown со строками rows.
-    void hit(Nanoseconds shown, Rows rows, Nanoseconds t);
+    /// Волна (D-103): все противники выходят разом после паузы от from.
+    void next_wave(Nanoseconds from);
+    /// Противник slot ушёл, не взятый: как истёкшая цель (D-14).
+    void enemy_expired(Nanoseconds now);
+    /// Стрейф (D-103): удержание противника e в кадре от from до to — по
+    /// взгляду кадра; заход кончился — оценка.
+    void track_strafe(Enemy3D& e, Nanoseconds from, Nanoseconds to);
+    /// Попадание в момент t по стимулу, показанному в shown со строками rows;
+    /// chained — время от предыдущего попадания волны (D-103): щелчок к
+    /// щелчку, вычета нет.
+    void hit(Nanoseconds shown, Rows rows, Nanoseconds t, bool chained = false);
     /// В кадре presented_at впервые показан стимул: ждёт вывода (D-75).
     void note_shown(Nanoseconds presented_at);
 
@@ -317,6 +353,7 @@ private:
         Rows rows{};
         Nanoseconds click = 0;
         std::optional<Nanoseconds> display;
+        bool chained = false;
     };
     [[nodiscard]] Nanoseconds net_of(const HitTiming& hit) const;
 
@@ -364,6 +401,7 @@ private:
     int aim_shows_ = 0;  // префайр (D-67): показов с углом наводки
     // 3D (D-58, D-60, D-61, D-68): противники, взгляд, место и тело игрока.
     std::vector<Enemy3D> enemies_;
+    std::optional<Nanoseconds> wave_kill_;  // волна (D-103): последнее попадание
     View view_;
     Spot spot_;
     Stance stance_;
@@ -386,6 +424,10 @@ private:
     Nanoseconds total_reaction_ = 0;
     double precision_sum_ = 0.0;
     double aim_angle_sum_ = 0.0;  // префайр (D-67): сумма углов наводки у показов
+    // Стрейф (D-103): доли удержания оценённых заходов и возвраты после
+    // разворотов.
+    std::vector<double> holds_;
+    std::vector<Nanoseconds> returns_;
     std::vector<Nanoseconds> reactions_;
     // Вычет (D-75): опрос мыши, попадания, кадры со стимулом без вывода и
     // вывод последних из них.

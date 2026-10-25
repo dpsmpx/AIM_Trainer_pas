@@ -51,14 +51,16 @@ Played play(int preset, Ending ending, Bot bot, Nanoseconds length) {
     Profile& profile = run.profile;
     profile.tutorial_seen = true;
     profile.scenarios = builtin_scenarios({.lives = 5, .ending = ending});
+    // Выбран — набор: его строка на виду и у списка длиннее экрана (D-103).
+    profile.selected = preset;
     EngineRandom seeds(20261017U + static_cast<unsigned>(preset));
     Menu menu(profile, 1, false);
     menu.enter(0);
     Flow flow(profile, seeds, menu, engine_random, [] { return LocalTime{.year = 2026}; });
 
-    // Щелчок выбирает строку, второй — замер (D-70); выбранная уже —
-    // замер с первого, второй щелчок — уже не меню.
-    const Vec2 row = center(menu_row(preset, ms(10'000)));
+    // Щелчок по выбранной строке — замер (D-70), второй щелчок — уже не
+    // меню.
+    const Vec2 row = center(menu_row(preset - menu.list_scroll(), ms(10'000)));
     const std::vector<Input> start{ClickInput{.position = row, .time = kT0},
                                    ClickInput{.position = row, .time = kT0}};
     flow.input(start, kT0);
@@ -171,7 +173,9 @@ class PresetRun : public ::testing::TestWithParam<int> {};
 TEST_P(PresetRun, AimedRunAddsUp) {
     const Played r = play(GetParam(), Ending::Lives, Bot::Aim, ms(8'000));
     expect_consistent(r);
-    EXPECT_GE(r.summary.hits + r.summary.tracked, 2) << "бот попадал";
+    // Заход стрейфа (D-103) — 3 с на виду: за 8 с — хотя бы один.
+    EXPECT_GE(r.summary.hits + r.summary.tracked, r.summary.options.strafe != Strafe::None ? 1 : 2)
+        << "бот попадал";
     if (r.summary.end != EndReason::Bomb && r.summary.end != EndReason::Lives) {
         EXPECT_EQ(r.summary.end, EndReason::GaveUp);
     }

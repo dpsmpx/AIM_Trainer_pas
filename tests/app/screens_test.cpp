@@ -404,9 +404,19 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         // Строки списка сценариев (D-65) — щелчком: он выбирает (D-70);
         // строки уже на месте; последняя — «Новый сценарий».
         const auto row_at = [](int i) { return center(core::menu_row(i, core::ms(10'000))); };
+        // Строка сценария i на виду: список — к началу, затем вниз до неё
+        // (D-65; встроенных с волной D-103 больше, чем строк сразу); видимый
+        // номер строки.
+        const auto shown_at = [&](int i) {
+            tour.key(core::Key::PageUp);
+            tour.key(core::Key::PageUp);
+            while (i - tour.menu().list_scroll() >= core::kMenuRows)
+                tour.key(core::Key::Down);
+            return i - tour.menu().list_scroll();
+        };
         const int rows = static_cast<int>(tour.profile().scenarios.size()) + 1;
         for (int i = 0; i < rows; ++i) {
-            tour.click(row_at(i));
+            tour.click(row_at(shown_at(i)));
             ASSERT_EQ(tour.menu().selected(), i);
             tour.shot(std::format("menu_item_{}", i));
         }
@@ -450,10 +460,11 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
             ASSERT_EQ(tour.menu().list_filter(), core::ListFilter{});
             flick.about = core::builtin_scenario(4).about;
         }
-        // Видимая строка i — замер: невыбранную щелчок сперва выбирает.
+        // Сценарий i — замер: невыбранный щелчок сперва выбирает.
         const auto start_row = [&](int i) {
-            if (tour.menu().selected() != tour.menu().list_scroll() + i) tour.click(row_at(i));
-            tour.click(row_at(i));
+            const int row = shown_at(i);
+            if (tour.menu().selected() != i) tour.click(row_at(row));
+            tour.click(row_at(row));
         };
         // Панели.
         const std::vector<std::pair<core::MiniButton, std::string>> panels{
@@ -481,11 +492,9 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
             EXPECT_TRUE(at.has_value()) << static_cast<int>(r);
             return at.value_or(0);
         };
-        // Строка «Новый сценарий» — видимая последняя строка списка; её
-        // редактор — щелчком по выбранной.
-        const auto new_row = [&] {
-            return static_cast<int>(tour.profile().scenarios.size()) - tour.menu().list_scroll();
-        };
+        // Строка «Новый сценарий» — последняя строка списка; её редактор —
+        // щелчком по выбранной.
+        const auto new_row = [&] { return static_cast<int>(tour.profile().scenarios.size()); };
         // Мастер упражнения (D-101): «Новый сценарий» — мастер; шаги с живым
         // предпросмотром — бот играет замер шага, у каждого вида свой.
         start_row(new_row());
@@ -609,7 +618,7 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         tour.key(core::Key::Escape);
         // «✎» у «Классики» — её редактор; «Удалить» — плашка, Esc — оставить.
         tour.wait(kMenuSettled);  // после замера меню въезжает заново
-        tour.click(center(core::menu_row_edit(1, core::ms(10'000))));
+        tour.click(center(core::menu_row_edit(shown_at(1), core::ms(10'000))));
         ASSERT_EQ(tour.menu().editing(), 1);
         tour.shot("editor_classic");
         // Этапы (D-97): «+» — второй этап, «Переход» — медиана ≤ 300 мс;
@@ -826,7 +835,7 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         tour.key(core::Key::Escape);
         ASSERT_EQ(tour.profile().scenarios[1].stages.size(), 1U) << "«Начать» — без записи";
         tour.wait(kMenuSettled);
-        tour.click(center(core::menu_row_edit(1, core::ms(10'000))));
+        tour.click(center(core::menu_row_edit(shown_at(1), core::ms(10'000))));
         ASSERT_EQ(tour.menu().editing(), 1);
         tour.click(center(core::editor_button(core::EditorButton::Delete)));
         ASSERT_TRUE(tour.menu().delete_asked());
@@ -868,7 +877,7 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         // рекорда с неё; рекорд на плашке — та же страница; «История» — «Все
         // наборы».
         tour.wait(kMenuSettled);  // кнопки меню на месте
-        tour.click(center(core::menu_row_page(1 - tour.menu().list_scroll(), core::ms(10'000))));
+        tour.click(center(core::menu_row_page(shown_at(1), core::ms(10'000))));
         ASSERT_EQ(tour.menu().panel(), core::Panel::Scenario);
         tour.shot("page_after");
         // Реплеи сценария (D-95): «☆» у свежего замера — «Избранные» с ним;
@@ -900,15 +909,13 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
                                    .best = 3,
                                    .rule = core::adapt_rule_key(classic.stages.front().adapt)});
             tour.key(core::Key::Escape);
-            tour.click(
-                center(core::menu_row_page(1 - tour.menu().list_scroll(), core::ms(10'000))));
+            tour.click(center(core::menu_row_page(shown_at(1), core::ms(10'000))));
             ASSERT_EQ(tour.menu().panel(), core::Panel::Scenario);
             tour.shot("page_adaptive");
             classic.stages = stages;
             classic.adapt.clear();
             tour.key(core::Key::Escape);
-            tour.click(
-                center(core::menu_row_page(1 - tour.menu().list_scroll(), core::ms(10'000))));
+            tour.click(center(core::menu_row_page(shown_at(1), core::ms(10'000))));
         }
         tour.click(center(core::page_replay()));
         ASSERT_EQ(tour.flow().screen(), core::Screen::Replay);
@@ -1260,7 +1267,7 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         // Удаление сценария с реплеями (D-87): первая видимая строка —
         // встроенный, сыгранный выше из списка; плашка считает реплеи; Esc —
         // оставить.
-        tour.click(center(core::menu_row_edit(0, core::ms(10'000))));
+        tour.click(center(core::menu_row_edit(shown_at(0), core::ms(10'000))));
         tour.click(center(core::editor_button(core::EditorButton::Delete)));
         ASSERT_TRUE(tour.menu().delete_asked());
         ASSERT_GT(

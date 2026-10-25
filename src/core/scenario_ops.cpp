@@ -22,7 +22,7 @@ struct OptionSpec {
     std::string_view key;
     OptionRow row;
     ValueType type;
-    std::array<std::string_view, 4> words{};
+    std::array<std::string_view, 5> words{};
     int min = 0;
     int max = 0;
     std::string_view about;
@@ -41,9 +41,13 @@ constexpr std::array kOptionSpecs{
     OptionSpec{.key = "arena",
                .row = OptionRow::Arena,
                .type = ValueType::Word,
-               .words = {"doorway", "yard", "doors"},
+               .words = {"doorway", "yard", "doors", "ring", "facade"},
                .about = "3D scene: doorway - a wall with a doorway, the enemy peeks out of it; "
-                        "yard - a yard with boxes at 5-50 m; doors - a wall with two doorways"},
+                        "yard - a yard with boxes at 5-50 m; doors - a wall with two doorways; "
+                        "ring - eight boxes around the player, the enemy comes out to the side "
+                        "or behind, out of view, and his steps are heard first (no prefire, no "
+                        "cue); facade - a three-storey building 12 m ahead, the enemy peeks out of "
+                        "a window on any floor"},
     OptionSpec{.key = "range",
                .row = OptionRow::Range,
                .type = ValueType::Word,
@@ -55,6 +59,21 @@ constexpr std::array kOptionSpecs{
                .words = {"none", "walk", "run", "knife"},
                .about = "yard: none - the enemy steps out from a box; walk, run, knife - runs "
                         "from box to box at 3, 5.5 or 6.4 m/s"},
+    OptionSpec{.key = "wave",
+               .row = OptionRow::Dash,
+               .type = ValueType::Flag,
+               .about = "yard without dash: all enemies (targets) come out at once from "
+                        "different boxes; the measure is time per enemy - from the wave showing, "
+                        "then from the previous hit; no prefire or cue"},
+    OptionSpec{.key = "strafe",
+               .row = OptionRow::Dash,
+               .type = ValueType::Word,
+               .words = {"none", "walk", "run"},
+               .about = "yard without dash or wave: walk (2.5 m/s) or run (5 m/s) - one enemy "
+                        "comes out and strafes left and right, reversing every 0.3-1 s; no "
+                        "shooting: the measure is the share of time the crosshair stays on him "
+                        "(higher is better) and the median time to get back on him after a "
+                        "reversal; under 50 % counts as a missed enemy"},
     OptionSpec{.key = "action",
                .row = OptionRow::Action,
                .type = ValueType::Word,
