@@ -1,6 +1,7 @@
 #include "core/scenarios.h"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <format>
 #include <utility>
@@ -17,6 +18,102 @@ bool starts_char(char c) {
 }
 
 }  // namespace
+
+std::string_view difficulty_word(Difficulty d) {
+    switch (d) {
+        case Difficulty::Easy: return "easy";
+        case Difficulty::Medium: return "medium";
+        case Difficulty::Hard: return "hard";
+        case Difficulty::Expert: return "expert";
+        case Difficulty::None: break;
+    }
+    return "none";
+}
+
+std::optional<Difficulty> parse_difficulty(std::string_view word) {
+    for (int i = 0; i < kDifficulties; ++i) {
+        const auto d = static_cast<Difficulty>(i);
+        if (difficulty_word(d) == word) return d;
+    }
+    return std::nullopt;
+}
+
+std::string_view difficulty_name(Difficulty d) {
+    switch (d) {
+        case Difficulty::Easy: return tr("лёгкая");
+        case Difficulty::Medium: return tr("средняя");
+        case Difficulty::Hard: return tr("трудная");
+        case Difficulty::Expert: return tr("эксперт");
+        case Difficulty::None: break;
+    }
+    return tr("нет");
+}
+
+Difficulty next_difficulty(Difficulty d) {
+    return static_cast<Difficulty>((static_cast<int>(d) + 1) % kDifficulties);
+}
+
+Difficulty builtin_difficulty(int preset) {
+    // По порядку kPresets: цвет, классика, две кнопки, слежение, флик,
+    // выглядывание, дальность, звук, два прохода, префайр, перебежка.
+    constexpr std::array<Difficulty, kPresetCount> kDefault{
+        Difficulty::Easy, Difficulty::Easy,   Difficulty::Medium, Difficulty::Medium,
+        Difficulty::Hard, Difficulty::Medium, Difficulty::Hard,   Difficulty::Easy,
+        Difficulty::Hard, Difficulty::Medium, Difficulty::Expert};
+    if (preset < 0 || preset >= kPresetCount) return Difficulty::None;
+    return kDefault.at(static_cast<std::size_t>(preset));
+}
+
+std::vector<std::string> parse_tags(std::string_view text) {
+    // Повтор — та же метка без учёта регистра латиницы.
+    const auto folded = [](std::string_view tag) {
+        std::string out(tag);
+        for (char& ch : out)
+            if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch - 'A' + 'a');
+        return out;
+    };
+    std::vector<std::string> tags;
+    std::size_t from = 0;
+    while (from <= text.size() && std::cmp_less(tags.size(), kMaxTags)) {
+        const std::size_t comma = std::min(text.find(',', from), text.size());
+        std::string tag = clean_text(text.substr(from, comma - from), kMaxTagChars);
+        from = comma + 1;
+        if (tag.empty()) continue;
+        if (std::ranges::any_of(tags,
+                                [&](const std::string& t) { return folded(t) == folded(tag); }))
+            continue;
+        tags.push_back(std::move(tag));
+    }
+    return tags;
+}
+
+std::string tags_text(const std::vector<std::string>& tags) {
+    std::string out;
+    for (const std::string& t : tags)
+        out += (out.empty() ? "" : ", ") + t;
+    return out;
+}
+
+int reset_out_of_range(ScenarioAbout& about) {
+    int reset = 0;
+    const auto fix = [&](std::string& field, std::string fixed) {
+        if (field == fixed) return;
+        field = std::move(fixed);
+        ++reset;
+    };
+    fix(about.description, clean_text(about.description, kMaxDescription));
+    fix(about.author, clean_text(about.author, kMaxAuthor));
+    std::vector<std::string> tags = parse_tags(tags_text(about.tags));
+    if (tags != about.tags) {
+        about.tags = std::move(tags);
+        ++reset;
+    }
+    if (about.version < 1) {
+        about.version = 1;
+        ++reset;
+    }
+    return reset;
+}
 
 bool accuracy_applies(const MeasureOptions& options) {
     // Наведение — только у цели: у прочих стимулов normalized его снимает.
@@ -274,10 +371,13 @@ std::optional<SetPlace> set_place(const Scenario& s, const MeasureOptions& optio
 
 Scenario builtin_scenario(int index, const PresetSettings& settings) {
     const int i = std::clamp(index, 0, kPresetCount - 1);
-    return {.name = std::string(kPresets.at(static_cast<std::size_t>(i)).name),
-            .stages = {stage_of(preset_options(i, settings))},
-            .builtin = i,
-            .adapt = {}};
+    Scenario s{.name = std::string(kPresets.at(static_cast<std::size_t>(i)).name),
+               .stages = {stage_of(preset_options(i, settings))},
+               .builtin = i,
+               .adapt = {},
+               .about = {}};
+    s.about.difficulty = builtin_difficulty(i);
+    return s;
 }
 
 std::vector<Scenario> builtin_scenarios(const PresetSettings& settings) {

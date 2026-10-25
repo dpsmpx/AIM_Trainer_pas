@@ -118,6 +118,47 @@ void cycle_adaptation(Stage& stage, const MeasureOptions& shown);
 /// ход этапов и итог сценария; иначе — простой: замер, как прежде (D-97).
 bool composite(std::span<const Stage> stages);
 
+// ---- Что сценарий говорит о себе (D-102) ----
+
+/// Сложность — метка игрока: нет или одна из четырёх.
+enum class Difficulty : std::uint8_t { None, Easy, Medium, Hard, Expert };
+inline constexpr int kDifficulties = 5;
+/// Описание, метка и автор — не длиннее, знаков; меток — не больше.
+inline constexpr int kMaxDescription = 200;
+inline constexpr int kMaxTags = 5;
+inline constexpr int kMaxTagChars = 20;
+inline constexpr int kMaxAuthor = 40;
+
+/// Описание игрока (пусто — описание из опций), сложность, метки, версия
+/// (растёт при записи новых этапов) и автор (пусто — не указан).
+struct ScenarioAbout {
+    std::string description;
+    Difficulty difficulty = Difficulty::None;
+    std::vector<std::string> tags;
+    int version = 1;
+    std::string author;
+
+    friend bool operator==(const ScenarioAbout&, const ScenarioAbout&) = default;
+};
+
+/// Сложность словом в файле («easy»…; нет — «none») и обратно.
+std::string_view difficulty_word(Difficulty d);
+std::optional<Difficulty> parse_difficulty(std::string_view word);
+/// Сложность для игрока: «лёгкая»…; нет — «нет».
+std::string_view difficulty_name(Difficulty d);
+/// Следующая по кругу: нет → лёгкая → … → эксперт → нет.
+Difficulty next_difficulty(Difficulty d);
+/// Сложность встроенного сценария preset по умолчанию (D-102).
+Difficulty builtin_difficulty(int preset);
+/// Метки из ввода через запятую: каждая — clean_text до kMaxTagChars, без
+/// пустых и повторов (без учёта регистра латиницы), не больше kMaxTags.
+std::vector<std::string> parse_tags(std::string_view text);
+/// Метки через запятую — для поля ввода и файла.
+std::string tags_text(const std::vector<std::string>& tags);
+/// Всё о сценарии в границах: тексты очищены и обрезаны, метки — как
+/// parse_tags, версия не меньше 1. Возвращает, сколько исправлено.
+int reset_out_of_range(ScenarioAbout& about);
+
 struct Scenario {
     /// Имя, как ввёл игрок; у встроенного, пока его не переименовали, —
     /// имя набора kPresets (показывается на языке интерфейса).
@@ -136,6 +177,8 @@ struct Scenario {
     /// Ступени игрока по этапам (D-100) — из профиля; у этапа без правила
     /// «Усложнять» и без записи — пусто.
     std::vector<AdaptState> adapt;
+    /// Описание, сложность, метки, версия и автор (D-102) — из его файла.
+    ScenarioAbout about;
 
     friend bool operator==(const Scenario&, const Scenario&) = default;
 };

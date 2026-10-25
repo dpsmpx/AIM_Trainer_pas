@@ -515,7 +515,7 @@ bool PlayerFiles::save(const core::Profile& profile, std::string& error) {
 bool PlayerFiles::write_scenarios(const core::Profile& profile, std::string& error) {
     for (const core::Scenario& s : profile.scenarios) {
         if (s.id <= 0 || scenario_locked_.contains(s.id)) continue;
-        std::string text = core::write_scenario_file(s.name, s.stages, platform::kNewline);
+        std::string text = core::write_scenario_file(s.name, s.stages, s.about, platform::kNewline);
         if (const auto it = scenario_texts_.find(s.id);
             it != scenario_texts_.end() && it->second == text)
             continue;
@@ -786,10 +786,11 @@ bool PlayerFiles::export_scenario(const core::Scenario& scenario, const core::Lo
         return false;
     }
     file_name = core::scenario_export_name(scenario.id, when);
-    return storage_->write(file_name,
-                           core::write_scenario_file(core::scenario_title(scenario),
-                                                     scenario.stages, platform::kNewline),
-                           error);
+    return storage_->write(
+        file_name,
+        core::write_scenario_file(core::scenario_title(scenario), scenario.stages, scenario.about,
+                                  platform::kNewline),
+        error);
 }
 
 std::optional<core::ScenarioFile> PlayerFiles::read_import(const std::string& path,

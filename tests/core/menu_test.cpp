@@ -398,6 +398,31 @@ TEST_F(MenuTest, NewRowOpensEditorNameIsTypedEmptyCannotSave) {
     EXPECT_FALSE(menu_.wants_text());
 }
 
+TEST_F(MenuTest, VersionGrowsOnlyWhenStagesChange) {
+    // Версия сценария (D-102): «Сохранить» без правки этапов — та же,
+    // с правкой — на 1 больше; копия — новый сценарий, версия 1.
+    const auto edit_and_save = [&](bool change) {
+        menu_.click(click_at(center(menu_row_edit(1, kLater))));
+        ASSERT_EQ(menu_.panel(), Panel::Constructor);
+        if (change) {
+            const int size = shown_row(menu_.draft(), OptionRow::Size).value_or(-1);
+            menu_.click(click_at(center(constructor_plus(size))));
+        }
+        menu_.click(click_at(center(editor_button(EditorButton::Save))));
+        ASSERT_EQ(menu_.panel(), Panel::None);
+    };
+    EXPECT_EQ(profile_.scenarios[1].about.version, 1);
+    edit_and_save(false);
+    EXPECT_EQ(profile_.scenarios[1].about.version, 1);
+    edit_and_save(true);
+    EXPECT_EQ(profile_.scenarios[1].about.version, 2);
+    edit_and_save(true);
+    EXPECT_EQ(profile_.scenarios[1].about.version, 3);
+    menu_.click(click_at(center(menu_row_edit(1, kLater))));
+    menu_.click(click_at(center(editor_button(EditorButton::SaveNew))));
+    EXPECT_EQ(profile_.scenarios.back().about.version, 1);
+}
+
 TEST_F(MenuTest, NameIsCutAtMaxLength) {
     menu_.click(click_at(center(menu_row(new_row(profile_), kLater))));
     menu_.click(click_at(center(menu_row(new_row(profile_), kLater))));
@@ -833,8 +858,11 @@ TEST_F(MenuTest, ExportFromPageImportFromSettings) {
     menu_.click(click_at(center(settings_import())));
     EXPECT_EQ(count<ImportScenario>(menu_.take_requests()), 1);
     const std::size_t size = profile_.scenarios.size();
-    Scenario s{
-        .name = "Чужой", .stages = {stage_of(preset_options(4, {}))}, .builtin = 4, .adapt = {}};
+    Scenario s{.name = "Чужой",
+               .stages = {stage_of(preset_options(4, {}))},
+               .builtin = 4,
+               .adapt = {},
+               .about = {}};
     s.id = 3;
     ASSERT_TRUE(menu_.import_scenario(s));
     ASSERT_EQ(profile_.scenarios.size(), size + 1);

@@ -8,6 +8,11 @@
 //   # DP AIM Trainer scenario v1
 //   [scenario]
 //   name=Разминка
+//   version=3
+//   difficulty=medium
+//   description=Перед матчем: щелчок и флик
+//   tags=разминка, CS2
+//   author=dpsmpx
 //
 //   [stage.1]
 //   pass_accuracy=80
@@ -17,6 +22,10 @@
 //   [stage.1.variant.1]
 //   stimulus=target
 //   …
+//
+// Версия сценария, сложность, описание, метки и автор (D-102) — в разделе
+// сценария; описание, метки и автор — только заданные. Версия формата от
+// них не меняется: прежние программы незнакомые ключи пропускают.
 //
 // Этап с правилом «Усложнять» (D-100) — версия 2: в разделе этапа ещё
 // adapt (ключ опции), adapt_easy, adapt_hard (значения словами опции) и
@@ -47,6 +56,10 @@ struct ScenarioFile {
     bool ok = false;
     /// Имя — clean_name; нет — пусто: имя даёт тот, кто читает.
     std::string name;
+    /// Описание, сложность, метки, версия и автор — в границах (D-102);
+    /// сложность задана в файле — difficulty_set.
+    ScenarioAbout about;
+    bool difficulty_set = false;
     /// Этапы по номерам разделов, не больше kMaxStages, в границах.
     std::vector<Stage> stages;
     /// Что сброшено к умолчанию или отброшено: ключи и разделы.
@@ -56,7 +69,7 @@ struct ScenarioFile {
 /// Текст файла сценария: имя и этапы как есть; с правилом «Усложнять» —
 /// версия 2.
 std::string write_scenario_file(std::string_view name, std::span<const Stage> stages,
-                                std::string_view newline = "\n");
+                                const ScenarioAbout& about = {}, std::string_view newline = "\n");
 /// Файл сценария из текста. Повтор ключа — последний; незнакомые ключи и
 /// разделы — мимо; этап без вариантов, лишние этапы и варианты — в
 /// сторону, в reset.
@@ -85,9 +98,9 @@ ScenarioSource settle_scenario(Scenario& s, std::optional<std::string_view> text
 std::string scenario_export_name(int id, const LocalTime& when);
 /// Файл экспорта сценария — файл игрока: копируется при смене папки.
 bool is_scenario_export(std::string_view name);
-/// Сценарий из прочитанного файла импорта f (D-97): этапы — из файла, имя —
-/// без повтора в list (нет — «Свой сценарий»), не встроенный, без номера
-/// (его даёт number_scenarios).
+/// Сценарий из прочитанного файла импорта f (D-97): этапы и всё о нём
+/// (D-102) — из файла, имя — без повтора в list (нет — «Свой сценарий»), не
+/// встроенный, без номера (его даёт number_scenarios).
 Scenario imported_scenario(const ScenarioFile& f, const std::vector<Scenario>& list);
 
 /// Ключ сценария (D-97): 16 шестнадцатеричных знаков от этапов к сути

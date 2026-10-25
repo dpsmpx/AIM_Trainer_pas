@@ -469,7 +469,10 @@ void Menu::save_draft(bool as_new) {
         if (name != scenario_title(s)) s.name = unique_name(list, name, *editing_);
         // Все наборы — и на ступенях «Усложнять» (D-100).
         const std::vector<MeasureOptions> old = played_sets(s);
-        s.stages = draft_stages();
+        const std::vector<Stage> stages = draft_stages();
+        // Этапы по сути другие — версия сценария растёт (D-102).
+        if (scenario_key(stages) != scenario_key(s.stages)) ++s.about.version;
+        s.stages = stages;
         // Наборов, которых сценарий больше не играет, реплей рекорда — не
         // его (D-95, D-97).
         std::vector<MeasureOptions> gone;
@@ -482,7 +485,8 @@ void Menu::save_draft(bool as_new) {
         list.push_back({.name = unique_name(list, name),
                         .stages = draft_stages(),
                         .builtin = {},
-                        .adapt = {}});
+                        .adapt = {},
+                        .about = {}});
         number_scenarios(list);
         selected_ = static_cast<int>(list.size()) - 1;
     }

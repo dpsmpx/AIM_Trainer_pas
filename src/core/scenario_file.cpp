@@ -12,7 +12,7 @@
 namespace aim::core {
 
 std::string write_scenario_file(std::string_view name, std::span<const Stage> stages,
-                                std::string_view newline) {
+                                const ScenarioAbout& about, std::string_view newline) {
     std::string out;
     const auto line = [&](std::string_view text) {
         out += text;
@@ -23,6 +23,13 @@ std::string write_scenario_file(std::string_view name, std::span<const Stage> st
     line(adaptive ? kScenarioVersionLine2 : kScenarioVersionLine);
     line("[scenario]");
     line(std::format("name={}", clean_name(name)));
+    ScenarioAbout a = about;
+    (void)reset_out_of_range(a);
+    line(std::format("version={}", a.version));
+    line(std::format("difficulty={}", difficulty_word(a.difficulty)));
+    if (!a.description.empty()) line(std::format("description={}", a.description));
+    if (!a.tags.empty()) line(std::format("tags={}", tags_text(a.tags)));
+    if (!a.author.empty()) line(std::format("author={}", a.author));
     for (std::size_t i = 0; i < stages.size(); ++i) {
         const Stage& s = stages[i];
         line("");
@@ -145,9 +152,25 @@ ScenarioFile read_scenario_file(std::string_view text) {
         const std::string_view value = raw.substr(eq + 1);
         switch (section.kind) {
             case Section::Kind::None: break;
-            case Section::Kind::Scenario:
+            case Section::Kind::Scenario: {
+                ScenarioAbout& a = f.about;
                 if (key == "name") name = clean_name(value);
+                if (key == "description") a.description = clean_text(value, kMaxDescription);
+                if (key == "tags") a.tags = parse_tags(value);
+                if (key == "author") a.author = clean_text(value, kMaxAuthor);
+                if (key == "difficulty") {
+                    const std::optional<Difficulty> d = parse_difficulty(trim(value));
+                    f.difficulty_set = d.has_value();
+                    a.difficulty = d.value_or(Difficulty::None);
+                    if (!d) f.reset.emplace_back("difficulty");
+                }
+                if (key == "version") {
+                    const std::optional<int> v = parse_int(value);
+                    a.version = v && *v >= 1 ? *v : 1;
+                    if (!v || *v < 1) f.reset.emplace_back("version");
+                }
                 break;
+            }
             case Section::Kind::Stage: {
                 StageReading& r = stages[section.stage];
                 if (key == "adapt") r.adapt = std::string(value);
@@ -206,18 +229,28 @@ ScenarioSource settle_scenario(Scenario& s, std::optional<std::string_view> text
         if (!from_profile && !s.builtin) s.name.clear();
         preset_name();
     };
+    // Встроенный без записанного о себе — сложность по умолчанию (D-102).
+    const auto builtin_about = [&] {
+        if (s.builtin && s.about == ScenarioAbout{})
+            s.about.difficulty = builtin_difficulty(*s.builtin);
+    };
     if (text) {
         ScenarioFile f = read_scenario_file(*text);
         if (!f.ok) {
             defaults();
+            builtin_about();
             return ScenarioSource::Broken;
         }
         s.name = std::move(f.name);
         s.stages = std::move(f.stages);
+        s.about = std::move(f.about);
+        // Файл прежней версии без сложности — у встроенного своя (D-102).
+        if (!f.difficulty_set && s.builtin) s.about.difficulty = builtin_difficulty(*s.builtin);
         reset = std::move(f.reset);
         preset_name();
         return ScenarioSource::File;
     }
+    builtin_about();
     if (from_profile) return ScenarioSource::Profile;
     if (!s.builtin) return ScenarioSource::Missing;
     defaults();
@@ -246,6 +279,7 @@ bool is_scenario_export(std::string_view name) {
 Scenario imported_scenario(const ScenarioFile& f, const std::vector<Scenario>& list) {
     Scenario s;
     s.stages = f.stages;
+    s.about = f.about;
     s.name = unique_name(list, f.name.empty() ? std::string(kCustomScenarioName) : f.name);
     return s;
 }
