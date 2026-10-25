@@ -968,10 +968,10 @@ constexpr auto kEnglish = std::to_array<Translation>({
     {"Волной: да", "Wave: yes"},
     {", волной", ", wave"},
     {"строки вида «Волна»", "rows of the “Wave” kind"},
-    {"Время на противника (медиана): {:.0f} мс", "Time per enemy (median): {:.0f} ms"},
-    {"Время на противника (среднее): {:.0f} мс", "Time per enemy (mean): {:.0f} ms"},
+    {"На противника (медиана): {:.0f} мс", "Per enemy (median): {:.0f} ms"},
+    {"На противника (среднее): {:.0f} мс", "Per enemy (mean): {:.0f} ms"},
     {"«Волна» — 3D: противники выходят разом; мера — время",
-     "“Wave” — 3D: enemies come out at once; the measure is time"},
+     "“Wave” — 3D: enemies come out at once; measure: time"},
     {"на противника, у следующих — от прошлого попадания",
      "per enemy, for the next ones — from the previous hit"},
     {"3D: метка на краю прохода — оттуда выйдет противник. Наведись заранее: в итоге — реакция и "

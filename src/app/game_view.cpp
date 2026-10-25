@@ -590,8 +590,8 @@ void render_measures(Canvas& c, const core::Theme& theme, const core::Game& game
         // Волна (D-103): время на противника — у первого от показа волны, у
         // следующих — от предыдущего попадания.
         if (o.wave) {
-            row(core::trf("Время на противника (медиана): {:.0f} мс", s.median_net_ms));
-            row(core::trf("Время на противника (среднее): {:.0f} мс", s.avg_net_ms));
+            row(core::trf("На противника (медиана): {:.0f} мс", s.median_net_ms));
+            row(core::trf("На противника (среднее): {:.0f} мс", s.avg_net_ms));
         } else {
             row(core::trf("Медиана реакции: {:.0f} мс", s.median_net_ms));
             row(core::trf("Средняя реакция: {:.0f} мс", s.avg_net_ms));
