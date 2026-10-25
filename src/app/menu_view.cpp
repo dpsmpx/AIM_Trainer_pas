@@ -260,7 +260,8 @@ void render_description(Canvas& c, const core::Theme& theme, const core::Menu& m
     const std::string description =
         i < static_cast<int>(profile.scenarios.size())
             ? core::scenario_description(profile.scenarios.at(static_cast<std::size_t>(i)))
-            : std::string(core::tr("Свой сценарий: имя и любые опции замера. Щелчок — редактор."));
+            : std::string(core::tr(
+                  "Свой сценарий: мастер — шесть вопросов и замер справа. Щелчок — мастер."));
     // Перенос — по мере строк шрифта (D-43): у Condensed знаки разной ширины.
     c.text_left(d.x1 + 12, d.y1 + 6, d.x2 - 10, d.y2 - 6, description, kText, theme.text);
 }
