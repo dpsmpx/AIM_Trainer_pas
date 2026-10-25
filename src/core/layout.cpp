@@ -660,21 +660,44 @@ Rect page_panel() {
     return {x, y, x + kPageW, y + kPageH};
 }
 
+namespace {
+
+// Страница сверху вниз: имя и параметры; «О сценарии» — строка сведений и
+// три строки описания (D-102); рекорд и среднее; подписи списков; списки.
+constexpr int kPageAboutTop = 88;
+constexpr int kPageAboutH = 78;
+constexpr int kPageStatsTop = kPageAboutTop + kPageAboutH + 4;
+constexpr int kPageListsTop = kPageStatsTop + 80;
+constexpr int kPageBestStep = 26;
+constexpr int kPageRunStep = 23;
+
+}  // namespace
+
+Rect page_about() {
+    const Rect p = page_panel();
+    return {p.x1 + 24, p.y1 + kPageAboutTop, p.x2 - 24, p.y1 + kPageAboutTop + kPageAboutH};
+}
+
+Rect page_stats() {
+    const Rect p = page_panel();
+    return {p.x1 + 24, p.y1 + kPageStatsTop, p.x2 - 216, p.y1 + kPageStatsTop + 44};
+}
+
 Rect page_replay() {
     const Rect p = page_panel();
-    return {p.x2 - 200, p.y1 + 98, p.x2 - 20, p.y1 + 128};
+    return {p.x2 - 200, p.y1 + kPageStatsTop + 2, p.x2 - 20, p.y1 + kPageStatsTop + 32};
 }
 
 Rect page_best_row(int i) {
     const Rect p = page_panel();
-    const int y = p.y1 + 176 + i * 30;
-    return {p.x1 + 16, y, p.x1 + 256, y + 26};
+    const int y = p.y1 + kPageListsTop + i * kPageBestStep;
+    return {p.x1 + 16, y, p.x1 + 256, y + kPageBestStep - 3};
 }
 
 Rect page_run_row(int i) {
     const Rect p = page_panel();
-    const int y = p.y1 + 176 + i * 25;
-    return {p.x1 + 272, y, p.x2 - 24, y + 23};
+    const int y = p.y1 + kPageListsTop + i * kPageRunStep;
+    return {p.x1 + 272, y, p.x2 - 24, y + kPageRunStep - 2};
 }
 
 Rect page_track() {

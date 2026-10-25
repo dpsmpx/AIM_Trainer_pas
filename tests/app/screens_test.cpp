@@ -440,6 +440,11 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
             tour.click(row_at(0));
             ASSERT_EQ(tour.menu().selected(), 4);
             tour.shot("menu_filter_tag");
+            // Страница — описание целиком, сложность, метки, версия, автор.
+            tour.click(center(core::menu_row_page(0, core::ms(10'000))));
+            ASSERT_EQ(tour.menu().panel(), core::Panel::Scenario);
+            tour.shot("page_about");
+            tour.key(core::Key::Escape);
             for (int i = 0; i < 2; ++i)
                 tour.click(center(core::kMenuFilter));
             ASSERT_EQ(tour.menu().list_filter(), core::ListFilter{});

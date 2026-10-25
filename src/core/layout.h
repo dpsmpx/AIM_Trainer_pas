@@ -333,10 +333,15 @@ Rect theme_editor_cancel();
 
 // ---- Страница сценария (D-90) ----
 inline constexpr int kPageW = 760;
-inline constexpr int kPageH = 540;
+inline constexpr int kPageH = 590;  ///< с «О сценарии» (D-102) — почти во всё окно
 inline constexpr int kPageBest = 10;  ///< лучших замеров на странице
 inline constexpr int kPageRows = 12;  ///< замеров сценария сразу; больше — листаются
 Rect page_panel();
+/// «О сценарии» (D-102) под параметрами: строка сложности, меток, версии и
+/// автора, ниже — описание игрока до трёх строк.
+Rect page_about();
+/// Рекорд и среднее за N — две строки под «О сценарии».
+Rect page_stats();
 /// «▶ Реплей рекорда» — правее рекорда.
 Rect page_replay();
 /// Лучший замер i (0…kPageBest − 1) — левый столбец.

@@ -1346,6 +1346,33 @@ std::string page_steps(const core::Scenario& sc, const core::MeasureOptions& o) 
 
 }  // namespace
 
+namespace {
+
+/// «О сценарии» на странице (D-102): сложность меткой и словом, метки,
+/// версия и автор — что задано; ниже — описание игрока целиком.
+void render_page_about(Canvas& c, const core::Theme& th, const core::ScenarioAbout& about) {
+    const Rect r = core::page_about();
+    int x = r.x1;
+    const int cy = r.y1 + c.line_height(kText) / 2;
+    std::vector<std::string> parts;
+    if (about.difficulty != core::Difficulty::None) {
+        x = difficulty_mark(c, th, x, cy, about.difficulty) + 4;
+        parts.push_back(core::trf("сложность: {}", core::difficulty_name(about.difficulty)));
+    }
+    if (!about.tags.empty()) parts.push_back(core::trf("метки: {}", core::tags_text(about.tags)));
+    parts.push_back(core::trf("версия {}", about.version));
+    if (!about.author.empty()) parts.push_back(core::trf("автор: {}", about.author));
+    std::string line;
+    for (const std::string& part : parts)
+        line += (line.empty() ? "" : " · ") + part;
+    c.text(x, r.y1, fit_text(c, line, r.x2 - x), kText, th.label);
+    if (about.description.empty()) return;
+    c.text_left(r.x1, r.y1 + c.line_height(kText) + 2, r.x2, r.y2, about.description, kText,
+                th.text);
+}
+
+}  // namespace
+
 // Страница сценария (D-90): параметры, рекорд с датой и «▶», среднее за N,
 // лучшие замеры слева, все его замеры справа — листаются; у замеров с
 // реплеем — «▶» и «☆/★», «Все / Избранные», «Хранить последних» (D-95).
@@ -1383,6 +1410,7 @@ void render_page(Canvas& c, const core::Theme& th, const core::Profile& profile,
         }
     }
     c.text_centered(p.x1 + margin, p.y1 + 46, p.x2 - margin, p.y1 + 86, params, kText, th.text_dim);
+    render_page_about(c, th, sc.about);
     // Итог составного сценария — под лучшими замерами: рекорд и сколько
     // пройдено (D-97).
     if (staged) {
@@ -1411,8 +1439,9 @@ void render_page(Canvas& c, const core::Theme& th, const core::Profile& profile,
         record = core::trf("Рекорд ({}): {} · {}", measure,
                            primary_text(o, core::primary_value(best.summary)), run_when(best));
     }
-    c.text(p.x1 + 24, p.y1 + 96, record, kText, th.gold);
-    c.text(p.x1 + 24, p.y1 + 118,
+    const Rect stats = core::page_stats();
+    c.text(stats.x1, stats.y1, record, kText, th.gold);
+    c.text(stats.x1, stats.y1 + 22,
            core::trf("Среднее за {}: {} · замеров: {}", st.average.runs > 0 ? st.average.runs : n,
                      st.average.primary ? primary_text(o, *st.average.primary) : std::string("—"),
                      st.runs),
