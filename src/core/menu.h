@@ -236,12 +236,17 @@ public:
     /// Выбранная строка списка: сценарий profile.scenarios или, равная их
     /// числу, — «Новый сценарий».
     [[nodiscard]] int selected() const;
-    /// Строка под курсором; нет — пусто.
+    /// Сценарий под курсором (или «Новый сценарий»); нет — пусто.
     [[nodiscard]] std::optional<int> hovered() const { return hovered_; }
     /// Опции выбранной строки: сценария или нового — по умолчанию.
     [[nodiscard]] MeasureOptions selected_options() const;
     /// Первая видимая строка списка (D-65).
     [[nodiscard]] int list_scroll() const { return list_scroll_; }
+    /// Фильтр списка (D-102), который действует (live_filter), и строки
+    /// списка по порядку: подходящие сценарии и последней — «Новый
+    /// сценарий» (номер, равный числу сценариев).
+    [[nodiscard]] ListFilter list_filter() const;
+    [[nodiscard]] std::vector<int> list_items() const;
     /// Редактор сценария: какой правится — номер в списке; новый — пусто.
     [[nodiscard]] std::optional<int> editing() const { return editing_; }
     /// Опции и имя в редакторе — до записи: опции — правимого варианта
@@ -432,6 +437,7 @@ private:
     int selected_ = 0;
     std::optional<int> hovered_;
     int list_scroll_ = 0;
+    ListFilter filter_;  // фильтр списка (D-102): до выхода или смены профиля
     std::optional<int> editing_;
     std::vector<Stage> draft_stages_{Stage{}};  // этапы редактора (D-97)
     int draft_stage_ = 0;                       // правимый этап

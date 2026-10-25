@@ -264,6 +264,10 @@ constexpr auto kEnglish = std::to_array<Translation>({
     {"растёт, когда «Сохранить» меняет этапы", "grows when “Save” changes the stages"},
     {"Сложность и метки — фильтр списка в меню", "Difficulty and tags filter the menu list"},
     {"Описание: {}", "Description: {}"},
+    {"Фильтр: ", "Filter: "},
+    {"все сценарии", "all scenarios"},
+    {"метка «{}»", "tag “{}”"},
+    {"{} из {}", "{} of {}"},
     {"Описание: из опций", "Description: from the options"},
     // План правок нейросети (D-98).
     {"Имя: {}", "Name: {}"},

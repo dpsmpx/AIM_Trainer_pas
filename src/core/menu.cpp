@@ -25,13 +25,29 @@ void Menu::enter(Nanoseconds now) {
     quit_asked_ = false;
 }
 
+ListFilter Menu::list_filter() const {
+    return live_filter(profile_.scenarios, filter_);
+}
+
+std::vector<int> Menu::list_items() const {
+    const ListFilter filter = list_filter();
+    const auto scenarios = static_cast<int>(profile_.scenarios.size());
+    std::vector<int> items;
+    for (int i = 0; i < scenarios; ++i)
+        if (fits_filter(profile_.scenarios.at(static_cast<std::size_t>(i)), filter))
+            items.push_back(i);
+    items.push_back(scenarios);
+    return items;
+}
+
 int Menu::list_rows() const {
-    // Сценарии и строка «Новый сценарий».
-    return static_cast<int>(profile_.scenarios.size()) + 1;
+    // Подходящие фильтру сценарии и строка «Новый сценарий».
+    return static_cast<int>(list_items().size());
 }
 
 int Menu::selected() const {
-    return std::clamp(selected_, 0, list_rows() - 1);
+    // Выбранный может быть и скрыт фильтром: плашка — его.
+    return std::clamp(selected_, 0, static_cast<int>(profile_.scenarios.size()));
 }
 
 MeasureOptions Menu::selected_options() const {
@@ -163,8 +179,14 @@ void Menu::scroll_menu(int rows) {
 }
 
 void Menu::show_row(int index) {
-    if (index < list_scroll_) list_scroll_ = index;
-    if (index >= list_scroll_ + kMenuRows) list_scroll_ = index - kMenuRows + 1;
+    // Строка сценария index в списке с фильтром; скрыт фильтром — прокрутка
+    // как была.
+    const std::vector<int> items = list_items();
+    if (const auto at = std::ranges::find(items, index); at != items.end()) {
+        const auto row = static_cast<int>(at - items.begin());
+        if (row < list_scroll_) list_scroll_ = row;
+        if (row >= list_scroll_ + kMenuRows) list_scroll_ = row - kMenuRows + 1;
+    }
     scroll_menu(0);
 }
 
@@ -172,10 +194,11 @@ void Menu::hover(Vec2 cursor, Nanoseconds now) {
     // Наведение только подсвечивает строку: выбирает щелчок (D-70).
     hovered_.reset();
     if (tutorial_ || panel_ != Panel::None || quit_asked_) return;
-    const int rows = std::min(kMenuRows, list_rows() - list_scroll_);
+    const std::vector<int> items = list_items();
+    const int rows = std::min(kMenuRows, static_cast<int>(items.size()) - list_scroll_);
     for (int i = 0; i < rows; ++i) {
         if (menu_row(i, since_entered(now)).contains(cursor)) {
-            hovered_ = list_scroll_ + i;
+            hovered_ = items.at(static_cast<std::size_t>(list_scroll_ + i));
             return;
         }
     }
@@ -202,7 +225,8 @@ void Menu::set_profile_number(int number) {
     profile_number_ = number;
     // Другой профиль — другие сессии здоровья: оценка — заново.
     health_cached_ = false;
-    selected_ = std::clamp(profile_.selected, 0, list_rows() - 1);
+    filter_ = {};
+    selected_ = std::clamp(profile_.selected, 0, static_cast<int>(profile_.scenarios.size()));
     show_row(selected_);
 }
 
@@ -721,10 +745,19 @@ std::optional<std::optional<RunPlan>> Menu::click_list(const ClickInput& click) 
     const Vec2 p = click.position;
     const Nanoseconds since = since_entered(click.time);
     const auto scenarios = static_cast<int>(profile_.scenarios.size());
-    const int rows = std::min(kMenuRows, list_rows() - list_scroll_);
+    // Фильтр (D-102): следующий по кругу, список — с начала, выбранный —
+    // на виду, если подходит.
+    if (kMenuFilter.contains(p)) {
+        filter_ = next_filter(profile_.scenarios, filter_);
+        list_scroll_ = 0;
+        show_row(selected());
+        return std::optional<RunPlan>{};
+    }
+    const std::vector<int> items = list_items();
+    const int rows = std::min(kMenuRows, static_cast<int>(items.size()) - list_scroll_);
     for (int i = 0; i < rows; ++i) {
         if (!menu_row(i, since).contains(p)) continue;
-        const int at = list_scroll_ + i;
+        const int at = items.at(static_cast<std::size_t>(list_scroll_ + i));
         // «✎» — редактор сценария сразу (D-65), «★» — его страница (D-90);
         // строка: невыбранная — выбрать, выбранная — замер, у «Нового
         // сценария» — его редактор (D-70).

@@ -203,19 +203,52 @@ void render_preview(Canvas& c, const core::Theme& theme, int kind, int ax, int a
     }
 }
 
+// Фильтр над списком (D-102): «Все», сложность с меткой или метка
+// игрока; справа — сколько сценариев подходит.
+void render_filter(Canvas& c, const core::Theme& theme, const core::Menu& menu,
+                   const core::Profile& profile) {
+    const Rect& r = core::kMenuFilter;
+    c.fill_round_rect(r, 6, 6, theme.row);
+    const core::ListFilter f = menu.list_filter();
+    const int ty = r.y1 + (r.y2 - r.y1 - c.line_height(kText)) / 2;
+    const std::string_view label = core::tr("Фильтр: ");
+    int x = r.x1 + 10;
+    c.text(x, ty, label, kText, theme.label);
+    x += c.text_width(label, kText);
+    std::string value;
+    switch (f.kind) {
+        case core::ListFilter::Kind::All: value = core::tr("все сценарии"); break;
+        case core::ListFilter::Kind::Difficulty:
+            x = difficulty_mark(c, theme, x, (r.y1 + r.y2) / 2, f.difficulty) + 4;
+            value = core::difficulty_name(f.difficulty);
+            break;
+        case core::ListFilter::Kind::Tag: value = core::trf("метка «{}»", f.tag); break;
+    }
+    const auto shown = static_cast<int>(menu.list_items().size()) - 1;
+    const std::string count = f.kind == core::ListFilter::Kind::All
+                                  ? std::string{}
+                                  : core::trf("{} из {}", shown, profile.scenarios.size());
+    const int count_w = count.empty() ? 0 : c.text_width(count, kText) + 10;
+    c.text(x, ty, fit_text(c, value, r.x2 - 10 - count_w - x), kText, theme.text);
+    if (!count.empty())
+        c.text(r.x2 - 10 - c.text_width(count, kText), ty, count, kText, theme.text_dim);
+}
+
 // Список сценариев (D-65): строки появляются каскадом; выбранная — плотнее
 // и в рамке, под курсором — чуть светлее, ни одна не сдвигается (D-70);
-// цвет — по виду замера (preset_like), у «Нового сценария» — свой; «✎» —
-// редактор сценария.
+// цвет — по виду замера (preset_like), у «Нового сценария» — свой; слева —
+// метка сложности (D-102), справа «★» — страница, «✎» — редактор
+// сценария. Строки — подходящие фильтру (Menu::list_items).
 void render_list(Canvas& c, const core::Theme& theme, const core::Menu& menu,
                  const core::Profile& profile, core::Nanoseconds since) {
     const auto& list = profile.scenarios;
     const auto scenarios = static_cast<int>(list.size());
+    const std::vector<int> items = menu.list_items();
     const int first = menu.list_scroll();
     const int selected = menu.selected();
-    const int rows = std::min(core::kMenuRows, scenarios + 1 - first);
+    const int rows = std::min(core::kMenuRows, static_cast<int>(items.size()) - first);
     for (int i = 0; i < rows; ++i) {
-        const int at = first + i;
+        const int at = items.at(static_cast<std::size_t>(first + i));
         const bool add = at == scenarios;
         const core::Scenario* s = add ? nullptr : &list.at(static_cast<std::size_t>(at));
         const int entry = round_int(255 * core::menu_row_entry(i, since));
@@ -241,14 +274,16 @@ void render_list(Canvas& c, const core::Theme& theme, const core::Menu& menu,
         c.text(b.x1 + (core::kButtonW - tw) / 2, b.y1 + (core::kButtonH - 16) / 2, name, kTextBold,
                with_alpha(theme.text, entry));
         if (!add) {
-            // Значок выше строки в 18 px: рамка надписи — на строку шрифта.
+            difficulty_mark(c, theme, b.x1 + 6, (b.y1 + b.y2) / 2, s->about.difficulty, entry);
+            // Значок выше строки в 17 px: рамка надписи — на строку шрифта.
             const auto icon_box = [](Rect r) { return Rect{r.x1, r.y1 - 2, r.x2, r.y2 + 2}; };
             const core::Rgba icon = with_alpha(theme.text, chosen ? entry : entry / 2);
             c.text_centered(icon_box(core::menu_row_page(i, since)), "★", kText, icon);
             c.text_centered(icon_box(core::menu_row_edit(i, since)), "✎", kText, icon);
         }
     }
-    list_bar(c, theme, core::menu_track(), first, core::kMenuRows, scenarios + 1);
+    list_bar(c, theme, core::menu_track(), first, core::kMenuRows, static_cast<int>(items.size()));
+    render_filter(c, theme, menu, profile);
 }
 
 // Описание выбранного: сценария или «Нового сценария».
@@ -257,13 +292,30 @@ void render_description(Canvas& c, const core::Theme& theme, const core::Menu& m
     const Rect& d = core::kDescription;
     c.fill_round_rect(d, 8, 8, theme.row);
     const int i = menu.selected();
+    const core::Scenario* s = i < static_cast<int>(profile.scenarios.size())
+                                  ? &profile.scenarios.at(static_cast<std::size_t>(i))
+                                  : nullptr;
+    // Описание игрока (D-102) — вместо описания из опций; пустое — оно.
     const std::string description =
-        i < static_cast<int>(profile.scenarios.size())
-            ? core::scenario_description(profile.scenarios.at(static_cast<std::size_t>(i)))
-            : std::string(core::tr(
-                  "Свой сценарий: мастер — шесть вопросов и замер справа. Щелчок — мастер."));
+        s == nullptr ? std::string(core::tr("Свой сценарий: мастер — шесть вопросов и замер "
+                                            "справа. Щелчок — мастер."))
+        : s->about.description.empty() ? core::scenario_description(*s)
+                                       : s->about.description;
     // Перенос — по мере строк шрифта (D-43): у Condensed знаки разной ширины.
-    c.text_left(d.x1 + 12, d.y1 + 6, d.x2 - 10, d.y2 - 6, description, kText, theme.text);
+    // Длинное описание игрока не влезает — последняя строка с «…»: целиком
+    // оно на странице сценария.
+    const int width = d.x2 - 10 - (d.x1 + 12);
+    std::vector<std::string> lines = c.wrap(description, kText, width);
+    const auto fit = static_cast<std::size_t>((d.y2 - d.y1 - 12) / c.line_height(kText));
+    if (lines.size() <= fit) {
+        c.text_left(d.x1 + 12, d.y1 + 6, d.x2 - 10, d.y2 - 6, description, kText, theme.text);
+        return;
+    }
+    lines.resize(fit);
+    lines.back() = fit_text(c, lines.back() + " …", width);
+    for (std::size_t n = 0; n < lines.size(); ++n)
+        c.text(d.x1 + 12, d.y1 + 6 + static_cast<int>(n) * c.line_height(kText), lines[n], kText,
+               theme.text);
 }
 
 void render_graph(Canvas& c, const core::Theme& theme, const core::Profile& profile,

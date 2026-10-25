@@ -183,6 +183,27 @@ struct Scenario {
     friend bool operator==(const Scenario&, const Scenario&) = default;
 };
 
+/// Фильтр списка меню (D-102): все сценарии, одна сложность или одна метка.
+struct ListFilter {
+    enum class Kind : std::uint8_t { All, Difficulty, Tag };
+    Kind kind = Kind::All;
+    Difficulty difficulty = Difficulty::None;
+    std::string tag;
+
+    friend bool operator==(const ListFilter&, const ListFilter&) = default;
+};
+/// Фильтры по кругу: «Все», затем сложности, что есть в списке (лёгкая …
+/// эксперт), затем метки в порядке первой встречи — без повторов без учёта
+/// регистра латиницы.
+std::vector<ListFilter> list_filters(const std::vector<Scenario>& list);
+/// Сценарий подходит фильтру: его сложность или одна из его меток.
+bool fits_filter(const Scenario& s, const ListFilter& filter);
+/// Фильтр, который действует: есть среди list_filters — он, нет (метку
+/// убрали, сценарий удалили) — «Все».
+ListFilter live_filter(const std::vector<Scenario>& list, const ListFilter& filter);
+/// Следующий за действующим по кругу; после последнего — «Все».
+ListFilter next_filter(const std::vector<Scenario>& list, const ListFilter& filter);
+
 /// У этапов есть правило «Усложнять» (D-100): рекорда сценария нет —
 /// прохождения на разных ступенях не сравнить.
 bool has_adaptation(std::span<const Stage> stages);

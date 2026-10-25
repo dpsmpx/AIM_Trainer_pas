@@ -17,6 +17,14 @@ bool starts_char(char c) {
     return (static_cast<unsigned char>(c) & 0xC0U) != 0x80U;
 }
 
+// Метка для сравнения: латиница — строчными; та же метка — повтор.
+std::string folded(std::string_view tag) {
+    std::string out(tag);
+    for (char& ch : out)
+        if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch - 'A' + 'a');
+    return out;
+}
+
 }  // namespace
 
 std::string_view difficulty_word(Difficulty d) {
@@ -66,12 +74,6 @@ Difficulty builtin_difficulty(int preset) {
 
 std::vector<std::string> parse_tags(std::string_view text) {
     // Повтор — та же метка без учёта регистра латиницы.
-    const auto folded = [](std::string_view tag) {
-        std::string out(tag);
-        for (char& ch : out)
-            if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch - 'A' + 'a');
-        return out;
-    };
     std::vector<std::string> tags;
     std::size_t from = 0;
     while (from <= text.size() && std::cmp_less(tags.size(), kMaxTags)) {
@@ -92,6 +94,55 @@ std::string tags_text(const std::vector<std::string>& tags) {
     for (const std::string& t : tags)
         out += (out.empty() ? "" : ", ") + t;
     return out;
+}
+
+std::vector<ListFilter> list_filters(const std::vector<Scenario>& list) {
+    std::vector<ListFilter> out{ListFilter{}};
+    for (int i = 1; i < kDifficulties; ++i) {
+        const auto d = static_cast<Difficulty>(i);
+        if (std::ranges::any_of(list, [&](const Scenario& s) { return s.about.difficulty == d; }))
+            out.push_back({.kind = ListFilter::Kind::Difficulty, .difficulty = d, .tag = {}});
+    }
+    for (const Scenario& s : list) {
+        for (const std::string& tag : s.about.tags) {
+            const bool seen = std::ranges::any_of(out, [&](const ListFilter& f) {
+                return f.kind == ListFilter::Kind::Tag && folded(f.tag) == folded(tag);
+            });
+            if (!seen)
+                out.push_back(
+                    {.kind = ListFilter::Kind::Tag, .difficulty = Difficulty::None, .tag = tag});
+        }
+    }
+    return out;
+}
+
+bool fits_filter(const Scenario& s, const ListFilter& filter) {
+    switch (filter.kind) {
+        case ListFilter::Kind::All: return true;
+        case ListFilter::Kind::Difficulty: return s.about.difficulty == filter.difficulty;
+        case ListFilter::Kind::Tag:
+            return std::ranges::any_of(s.about.tags, [&](const std::string& t) {
+                return folded(t) == folded(filter.tag);
+            });
+    }
+    return true;
+}
+
+ListFilter live_filter(const std::vector<Scenario>& list, const ListFilter& filter) {
+    const std::vector<ListFilter> all = list_filters(list);
+    const auto at = std::ranges::find_if(all, [&](const ListFilter& f) {
+        return f.kind == filter.kind && f.difficulty == filter.difficulty &&
+               folded(f.tag) == folded(filter.tag);
+    });
+    return at == all.end() ? ListFilter{} : *at;
+}
+
+ListFilter next_filter(const std::vector<Scenario>& list, const ListFilter& filter) {
+    const std::vector<ListFilter> all = list_filters(list);
+    const ListFilter now = live_filter(list, filter);
+    const auto at = std::ranges::find(all, now);
+    const auto next = static_cast<std::size_t>(at - all.begin()) + 1;
+    return next < all.size() ? all.at(next) : all.front();
 }
 
 int reset_out_of_range(ScenarioAbout& about) {

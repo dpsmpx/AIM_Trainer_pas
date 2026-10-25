@@ -31,14 +31,16 @@ inline constexpr int kH = kWindowHeight;
 // ---- Меню ----
 inline constexpr Rect kPlate{50, 40, 50 + 330, 40 + 240};  ///< плашка-превью сценария
 // Список сценариев (D-65): kMenuRows строк сразу — сценарии и последней
-// «Новый сценарий»; длиннее — листается. Двенадцать строк по 18 px от
-// верха окна — все встроенные с «Перебежкой» (D-66) и «Новый сценарий» над
-// описанием.
+// «Новый сценарий»; длиннее — листается. Двенадцать строк по 17 px под
+// фильтром (D-102) — все встроенные с «Перебежкой» (D-66) и «Новый
+// сценарий» над описанием.
 inline constexpr int kButtonsX = 420;
-inline constexpr int kButtonsY = 12;
+inline constexpr int kButtonsY = 23;
 inline constexpr int kButtonW = 330;
-inline constexpr int kButtonH = 18;
+inline constexpr int kButtonH = 17;
 inline constexpr int kButtonGap = 2;
+/// Фильтр списка (D-102) — над строками: щелчок — следующий по кругу.
+inline constexpr Rect kMenuFilter{kButtonsX, 4, kButtonsX + kButtonW, kButtonsY - 3};
 inline constexpr int kMenuRows = 12;
 inline constexpr Rect kDescription{420, 252, 420 + 330, 252 + 90};  ///< график — ниже
 // Список — над описанием.

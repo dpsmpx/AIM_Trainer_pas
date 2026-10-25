@@ -301,5 +301,44 @@ TEST(ScenarioAbout, TagsFromInput) {
     EXPECT_EQ(reset_out_of_range(about), 0);
 }
 
+TEST(ScenarioAbout, ListFiltersCycleDifficultiesThenTags) {
+    // Фильтр списка (D-102): «Все», сложности, что есть, по порядку, затем
+    // метки по первой встрече без учёта регистра латиницы.
+    std::vector<Scenario> list = builtin_scenarios();
+    list.at(1).about.difficulty = Difficulty::Medium;
+    list.at(0).about.tags = {"CS2", "разминка"};
+    list.at(4).about.tags = {"cs2", "флик"};
+    std::vector<Scenario> easy_hard;
+    for (const Scenario& s : list)
+        if (s.about.difficulty != Difficulty::Expert && s.about.difficulty != Difficulty::Medium)
+            easy_hard.push_back(s);
+    const std::vector<ListFilter> filters = list_filters(easy_hard);
+    ASSERT_EQ(filters.size(), 6U);
+    EXPECT_EQ(filters[0], ListFilter{});
+    EXPECT_EQ(filters[1].difficulty, Difficulty::Easy);
+    EXPECT_EQ(filters[2].difficulty, Difficulty::Hard);
+    EXPECT_EQ(filters[3].tag, "CS2");
+    EXPECT_EQ(filters[4].tag, "разминка");
+    EXPECT_EQ(filters[5].tag, "флик");
+    const ListFilter cs2{.kind = ListFilter::Kind::Tag, .difficulty = {}, .tag = "cs2"};
+    EXPECT_TRUE(fits_filter(list.at(0), cs2));
+    EXPECT_TRUE(fits_filter(list.at(4), cs2));
+    EXPECT_FALSE(fits_filter(list.at(2), cs2));
+    EXPECT_TRUE(fits_filter(list.at(2), ListFilter{}));
+    const ListFilter medium{
+        .kind = ListFilter::Kind::Difficulty, .difficulty = Difficulty::Medium, .tag = {}};
+    EXPECT_TRUE(fits_filter(list.at(1), medium));
+    EXPECT_FALSE(fits_filter(list.at(0), medium));
+    // По кругу: после последней метки — «Все»; фильтра, которого в списке
+    // нет, — «Все», а следующий — первый после «Все».
+    EXPECT_EQ(live_filter(easy_hard, cs2).tag, "CS2");
+    EXPECT_EQ(next_filter(easy_hard, filters[2]), filters[3]);
+    EXPECT_EQ(next_filter(easy_hard, filters[5]), ListFilter{});
+    EXPECT_EQ(live_filter(easy_hard, medium), ListFilter{});
+    EXPECT_EQ(next_filter(easy_hard, medium), filters[1]);
+    EXPECT_EQ(list_filters({}), std::vector<ListFilter>{ListFilter{}});
+    EXPECT_EQ(next_filter({}, ListFilter{}), ListFilter{});
+}
+
 }  // namespace
 }  // namespace aim::core

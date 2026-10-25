@@ -414,6 +414,37 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         tour.move(row_at(3));
         ASSERT_EQ(tour.menu().selected(), rows - 1);
         tour.shot("menu_hover");
+        // Фильтр списка (D-102): по сложности — подходящие сценарии с меткой
+        // сложности; по метке игрока — его описание под списком вместо
+        // описания из опций, длинное — с «…»; «Все» — как было.
+        {
+            const bool en = language == core::Lang::En;
+            core::Scenario& flick = tour.profile().scenarios.at(4);
+            flick.about.tags = {en ? "flick" : "флик", "CS2"};
+            flick.about.author = "DP";
+            flick.about.version = 3;
+            flick.about.description =
+                en ? "Flicks to small targets far from the crosshair: aim first, then speed. "
+                     "Warm-up before ranked games; play it after the classic one and before "
+                     "the duels, three times in a row, then rest for a minute or two."
+                   : "Флики к мелким целям далеко от прицела: сперва точность, потом скорость. "
+                     "Разминка перед рейтинговыми играми; играть после классики и перед "
+                     "дуэлями, три раза подряд, потом отдых на минуту-другую.";
+            tour.click(center(core::kMenuFilter));
+            tour.click(center(core::kMenuFilter));
+            ASSERT_EQ(tour.menu().list_filter().difficulty, core::Difficulty::Medium);
+            tour.shot("menu_filter_medium");
+            for (int i = 0; i < 3; ++i)
+                tour.click(center(core::kMenuFilter));
+            ASSERT_EQ(tour.menu().list_filter().kind, core::ListFilter::Kind::Tag);
+            tour.click(row_at(0));
+            ASSERT_EQ(tour.menu().selected(), 4);
+            tour.shot("menu_filter_tag");
+            for (int i = 0; i < 2; ++i)
+                tour.click(center(core::kMenuFilter));
+            ASSERT_EQ(tour.menu().list_filter(), core::ListFilter{});
+            flick.about = core::builtin_scenario(4).about;
+        }
         // Видимая строка i — замер: невыбранную щелчок сперва выбирает.
         const auto start_row = [&](int i) {
             if (tour.menu().selected() != tour.menu().list_scroll() + i) tour.click(row_at(i));
