@@ -198,7 +198,8 @@ void Menu::hover(Vec2 cursor, Nanoseconds now) {
     const int rows = std::min(kMenuRows, static_cast<int>(items.size()) - list_scroll_);
     for (int i = 0; i < rows; ++i) {
         if (menu_row(i, since_entered(now)).contains(cursor)) {
-            hovered_ = items.at(static_cast<std::size_t>(list_scroll_ + i));
+            const int index = list_scroll_ + i;
+            hovered_ = items.at(static_cast<std::size_t>(index));
             return;
         }
     }
@@ -757,7 +758,8 @@ std::optional<std::optional<RunPlan>> Menu::click_list(const ClickInput& click) 
     const int rows = std::min(kMenuRows, static_cast<int>(items.size()) - list_scroll_);
     for (int i = 0; i < rows; ++i) {
         if (!menu_row(i, since).contains(p)) continue;
-        const int at = items.at(static_cast<std::size_t>(list_scroll_ + i));
+        const int index = list_scroll_ + i;
+        const int at = items.at(static_cast<std::size_t>(index));
         // «✎» — редактор сценария сразу (D-65), «★» — его страница (D-90);
         // строка: невыбранная — выбрать, выбранная — замер, у «Нового
         // сценария» — его редактор (D-70).

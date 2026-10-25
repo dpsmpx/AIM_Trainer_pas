@@ -266,7 +266,8 @@ void render_list(Canvas& c, const core::Theme& theme, const core::Menu& menu,
     const int selected = menu.selected();
     const int rows = std::min(core::kMenuRows, static_cast<int>(items.size()) - first);
     for (int i = 0; i < rows; ++i) {
-        const int at = items.at(static_cast<std::size_t>(first + i));
+        const int index = first + i;
+        const int at = items.at(static_cast<std::size_t>(index));
         const bool add = at == scenarios;
         const core::Scenario* s = add ? nullptr : &list.at(static_cast<std::size_t>(at));
         const int entry = round_int(255 * core::menu_row_entry(i, since));
