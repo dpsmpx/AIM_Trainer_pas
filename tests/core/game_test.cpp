@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <numbers>
 #include <optional>
 #include <vector>
 
@@ -1174,6 +1175,7 @@ constexpr int kDoors = 8;
 constexpr int kPrefire = 9;
 constexpr int kDash = 10;
 constexpr int kWave = 11;
+constexpr int kFlank = 12;
 
 Vec2 look(View v) {
     return {v.yaw, v.pitch};
@@ -1611,6 +1613,94 @@ TEST(GameWave, GoneUnhitAreExpiredNextWaveAfterAll) {
     EXPECT_EQ(g.lives_left(), kDefaults.lives - 3);
     for (const Game::Enemy3D& e : g.enemies())
         EXPECT_FALSE(e.done) << "новая волна";
+}
+
+// ---- Сбоку и сзади (D-103) ----
+
+// Направление на противника в укрытии с места игрока, градусы от взгляда.
+double off_view(const Game& g, const Game::Enemy3D& e, Nanoseconds t) {
+    const double x = e.peek.x_at(t) - g.spot().x;
+    const double z = e.peek.z_at(t) - g.spot().z;
+    const double bearing = std::atan2(x, z) * 180.0 / std::numbers::pi;
+    return std::abs(std::remainder(bearing - g.view().yaw, 360.0));
+}
+
+TEST(GameFlank, StepsBeforeExitAlwaysFromItsSide) {
+    // Пауза 1 с; взгляд вперёд — ящики на 90–270°: первый — справа (90°),
+    // пятый — слева (−90°). Шаги — за 0,7 с до выхода, всегда и без
+    // ложных, без опции «Признаки»; тени нет.
+    for (const int k : {0, 4}) {
+        ScriptedRandom rng;
+        rng.ints({1000, 1, k, 700});
+        Game g(preset(kFlank), rng, kT0);
+        ASSERT_EQ(g.options().arena, Arena::Ring);
+        EXPECT_FALSE(g.options().cue);
+        const Game::Enemy3D& e = g.enemies().front();
+        ASSERT_FALSE(e.waiting);
+        ASSERT_EQ(e.cue_at, kT0 + ms(300));
+        EXPECT_FALSE(e.false_cue);
+        EXPECT_NEAR(off_view(g, e, kT0), 90.0, 1e-6);
+        g.update(kT0 + ms(299), {});
+        EXPECT_TRUE(g.take_events().empty());
+        g.update(kT0 + ms(300), {});
+        const std::vector<GameEvent> events = g.take_events();
+        ASSERT_EQ(events.size(), 1U) << k;
+        EXPECT_EQ(events.front().kind, GameEventKind::Cue);
+        EXPECT_GT(events.front().pan * (k == 0 ? 1.0 : -1.0), 0.9) << "шаги — с его стороны";
+        EXPECT_EQ(g.summary().cue_false, 0);
+    }
+}
+
+TEST(GameFlank, ReactionFromTheFirstFrameInSightWithTheTurn) {
+    // Противник справа, игрок смотрит вперёд: на экране его нет, но сцена
+    // его не закрывает — показ с этого кадра; реакция — с разворотом.
+    ScriptedRandom rng;
+    rng.ints({1000, 1, 0, 700});
+    Game g(preset(kFlank), rng, kT0);
+    const Game::Enemy3D& e = g.enemies().front();
+    Nanoseconds t = kT0;
+    while (!e.peek.in_sight(t, g.spot()) && t < kT0 + ms(3000)) {
+        g.update(t, {});
+        g.frame_presented(t, t + ms(2));
+        t += ms(5);
+    }
+    ASSERT_FALSE(e.shown) << "в укрытии — не показан";
+    g.update(t, {});
+    EXPECT_FALSE(e.peek.visible(t, g.view(), g.field(), g.spot())) << "вне поля зрения";
+    g.frame_presented(t, t + ms(2));
+    ASSERT_EQ(e.shown, t + ms(2));
+    const Nanoseconds shot = t + ms(400);
+    g.update(shot, at_head(g, 0, shot));
+    g.click(MouseButton::Left, at_head(g, 0, shot), shot);
+    const std::vector<GameEvent> events = g.take_events();
+    ASSERT_FALSE(events.empty());
+    EXPECT_EQ(events.back().kind, GameEventKind::Hit);
+    EXPECT_EQ(events.back().reaction, ms(398));
+    EXPECT_FALSE(g.aim_angle()) << "угла наводки у круга нет";
+}
+
+TEST(GameFlank, EveryNextExitIsOutOfTheViewAtItsPause) {
+    // Взгляд — за противником; новый выход — из-за ящика в 60° от взгляда
+    // в начале паузы и дальше, шаги — перед каждым.
+    EngineRandom rng(20261025U);
+    Game g(preset(kFlank), rng, kT0);
+    int checked = 0;
+    Nanoseconds t = kT0;
+    for (; t < kT0 + ms(60'000) && g.hits() < 8; t += ms(5)) {
+        const Game::Enemy3D& e = g.enemies().front();
+        g.update(t, e.peek.present(t) ? at_head(g, 0, t) : look(g.view()));
+        g.frame_presented(t, t + ms(1));
+        if (!e.shown || t < *e.shown + ms(250)) continue;
+        g.click(MouseButton::Left, at_head(g, 0, t), t);
+        ASSERT_EQ(g.take_events().back().kind, GameEventKind::Hit);
+        if (e.waiting) continue;
+        EXPECT_GE(off_view(g, e, t), kFlankMinAngle - 1e-6);
+        EXPECT_TRUE(e.cue_at && !e.false_cue);
+        ++checked;
+    }
+    EXPECT_EQ(g.hits(), 8);
+    EXPECT_GE(checked, 6);
+    EXPECT_EQ(g.misses(), 0);
 }
 
 TEST(GamePeek, NoExitWhilePlayerIsBehindTheWall) {

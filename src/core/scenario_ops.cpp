@@ -41,9 +41,12 @@ constexpr std::array kOptionSpecs{
     OptionSpec{.key = "arena",
                .row = OptionRow::Arena,
                .type = ValueType::Word,
-               .words = {"doorway", "yard", "doors"},
+               .words = {"doorway", "yard", "doors", "ring"},
                .about = "3D scene: doorway - a wall with a doorway, the enemy peeks out of it; "
-                        "yard - a yard with boxes at 5-50 m; doors - a wall with two doorways"},
+                        "yard - a yard with boxes at 5-50 m; doors - a wall with two doorways; "
+                        "ring - eight boxes around the player, the enemy comes out to the side "
+                        "or behind, out of view, and his steps are heard first (no prefire, no "
+                        "cue)"},
     OptionSpec{.key = "range",
                .row = OptionRow::Range,
                .type = ValueType::Word,

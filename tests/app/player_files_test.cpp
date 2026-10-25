@@ -150,7 +150,7 @@ TEST_F(PlayerFilesTest, OldProfileGivesItsScenariosToFiles) {
     const std::string text =
         std::string(core::kProfileVersionLine) + "\n" +
         "builtins=color,classic,dual,tracking,flick,peek,range,sound,doors,"
-        "prefire,dash,wave\nscenarios=2\nselected=2\n"
+        "prefire,dash,wave,flank\nscenarios=2\nselected=2\n"
         "scenario.1.name=Разминка\nscenario.1.builtin=classic\nscenario.1.id=2\n"
         "scenario.1.lives=7\n"
         "scenario.2.name=Моя\nscenario.2.id=12\nscenario.2.stimulus=screen\n";

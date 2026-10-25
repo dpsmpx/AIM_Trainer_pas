@@ -974,6 +974,19 @@ constexpr auto kEnglish = std::to_array<Translation>({
      "“Wave” — 3D: enemies come out at once; measure: time"},
     {"на противника, у следующих — от прошлого попадания",
      "per enemy, for the next ones — from the previous hit"},
+    // Сбоку и сзади (D-103).
+    {"Сбоку и сзади", "Side and rear"},
+    {"3D: противник выходит сбоку или сзади, вне поля зрения; шаги — с его стороны. "
+     "Развернись и стреляй: реакция — с разворотом.",
+     "3D: the enemy comes out to the side or behind, out of view; his steps come from his side. "
+     "Turn and shoot: the reaction includes the turn."},
+    {"круг", "ring"},
+    {"3D, круг", "3D, ring"},
+    {"строки вида «Сбоку и сзади»", "rows of the “Side and rear” kind"},
+    {"«Сбоку и сзади» — 3D: выходит вне поля зрения; шаги —",
+     "“Side and rear” — 3D: comes out of view; his steps —"},
+    {"с его стороны; реакция — с разворотом к нему",
+     "from his side; the reaction includes the turn"},
     {"3D: метка на краю прохода — оттуда выйдет противник. Наведись заранее: в итоге — реакция и "
      "угол наводки.",
      "3D: a mark on the doorway edge — the enemy comes out there. Aim in advance: the result has "

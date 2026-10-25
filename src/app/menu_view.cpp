@@ -177,6 +177,41 @@ void render_preview(Canvas& c, const core::Theme& theme, int kind, int ax, int a
             cross(ax, ay, theme.text);
             break;
         }
+        case 12: {  // 3D: круг сверху — шаги сбоку или сзади, выход и разворот
+                    // к нему (D-103)
+            c.fill_round_rect(ax - 110, ay - 60, ax + 110, ay + 60, 8, 8, theme.scene_floor);
+            // Каждый заход — на 135° дальше прежнего: взгляд — от прежнего
+            // противника к новому.
+            const long long round = timer / 3000;
+            const double cycle = timer_mod(3000) / 3000;
+            const double from = static_cast<double>(round % 8) * 135.0;
+            const double turn = cycle < 0.3 ? 0.0 : cycle < 0.6 ? (cycle - 0.3) / 0.3 : 1.0;
+            const double yaw = (from + 135.0 * turn) * std::numbers::pi / 180.0;
+            const double to = (from + 135.0) * std::numbers::pi / 180.0;
+            const auto at = [&](double a, double r) {
+                return IntPoint{ax + round_int(r * std::sin(a)), ay - round_int(r * std::cos(a))};
+            };
+            // Поле зрения — 90°.
+            const std::array<IntPoint, 3> cone{
+                {{ax, ay}, at(yaw - std::numbers::pi / 4, 56), at(yaw + std::numbers::pi / 4, 56)}};
+            c.fill_polygon(cone, with_alpha(theme.text, 40));
+            for (int i = 0; i < 8; ++i) {
+                const IntPoint b = at(i * std::numbers::pi / 4, 38);
+                c.fill_rect(b.x - 6, b.y - 6, b.x + 6, b.y + 6, theme.scene_wall);
+            }
+            // Шаги — до выхода; снят — когда взгляд на нём.
+            if (cycle < 0.2)
+                for (const double r : {50.0, 56.0}) {
+                    const IntPoint p = at(to + 0.12, r);
+                    c.fill_circle(p.x, p.y, 2, with_alpha(theme.cue, 200));
+                }
+            if (cycle >= 0.2 && cycle < 0.7) {
+                const IntPoint e = at(to + (cycle < 0.3 ? 0.4 * (cycle - 0.2) / 0.1 : 0.4), 46);
+                c.fill_circle(e.x, e.y, 5, theme.enemy);
+            }
+            c.fill_circle(ax, ay, 4, theme.text);
+            break;
+        }
         case 6: {  // 3D: противник выходит из-за ящика — по очереди ближнего,
                    // дальнего и среднего (D-61)
             c.fill_round_rect(ax - 110, ay - 60, ax + 110, ay + 60, 8, 8, theme.scene_far);

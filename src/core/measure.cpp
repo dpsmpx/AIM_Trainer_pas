@@ -17,6 +17,7 @@ std::string_view arena_text(Arena a) {
     switch (a) {
         case Arena::Yard: return "площадка с ящиками";
         case Arena::Doors: return "два прохода";
+        case Arena::Ring: return "круг";
         case Arena::Doorway: break;
     }
     return "проход";
@@ -118,6 +119,11 @@ const std::array<Preset, kPresetCount> kPresets{{
       .range = Range::Mid,
       .wave = true},
      2.5},
+    {"Сбоку и сзади",
+     "3D: противник выходит сбоку или сзади, вне поля зрения; шаги — с его стороны. "
+     "Развернись и стреляй: реакция — с разворотом.",
+     {.stimulus = Stimulus::Peek, .bombs = false, .arena = Arena::Ring},
+     2.0},
 }};
 
 MeasureOptions normalized(const MeasureOptions& options) {
@@ -158,7 +164,9 @@ MeasureOptions normalized(const MeasureOptions& options) {
         // Волна (D-103) — на площадке, без перебежки; место выхода каждого
         // не отмечается и не выдаётся признаками.
         if (o.arena != Arena::Yard || o.dash != Dash::None) o.wave = defaults.wave;
-        if (o.wave) {
+        // У круга (D-103) шаги перед выходом — всегда, место выхода — вне
+        // поля зрения: префайра и признаков нет.
+        if (o.wave || o.arena == Arena::Ring) {
             o.prefire = defaults.prefire;
             o.cue = defaults.cue;
         }
@@ -279,6 +287,7 @@ std::string describe_short(const MeasureOptions& options) {
     } else if (o.stimulus == Stimulus::Peek) {
         text = tr(o.arena == Arena::Yard    ? "3D, площадка"
                   : o.arena == Arena::Doors ? "3D, два прохода"
+                  : o.arena == Arena::Ring  ? "3D, круг"
                                             : "3D, проход");
         if (o.arena == Arena::Yard && o.range != Range::Any)
             text += trf(", {}", tr(range_text(o.range)));
@@ -423,6 +432,7 @@ int preset_like(const MeasureOptions& options) {
     if (o.stimulus == Stimulus::Peek)
         return o.prefire                 ? 9
                : o.wave                  ? 11
+               : o.arena == Arena::Ring  ? 12
                : o.dash != Dash::None    ? 10
                : o.arena == Arena::Yard  ? 6
                : o.arena == Arena::Doors ? 8
@@ -447,8 +457,8 @@ bool option_applies(const MeasureOptions& o, OptionRow row) {
         case OptionRow::Targets: return target || peek;
         case OptionRow::Arena:
         case OptionRow::Walking: return peek;
-        // У волны (D-103) места выхода не отмечаются и не выдаются.
-        case OptionRow::Prefire: return peek && !normalized(o).wave;
+        // У волны и круга (D-103) места выхода не отмечаются и не выдаются.
+        case OptionRow::Prefire: return peek && !normalized(o).wave && o.arena != Arena::Ring;
         case OptionRow::Range:
         case OptionRow::Dash: return peek && o.arena == Arena::Yard;
         case OptionRow::Action:
@@ -460,7 +470,9 @@ bool option_applies(const MeasureOptions& o, OptionRow row) {
         case OptionRow::Catch: return o.stimulus == Stimulus::Screen;
         // Подсказка у смены цвета, признаки перед выходом — у 3D (D-86),
         // кроме волны (D-103).
-        case OptionRow::Cue: return o.stimulus == Stimulus::Screen || (peek && !normalized(o).wave);
+        case OptionRow::Cue:
+            return o.stimulus == Stimulus::Screen ||
+                   (peek && !normalized(o).wave && o.arena != Arena::Ring);
     }
     return false;
 }
@@ -513,9 +525,10 @@ void toggle_option(MeasureOptions& o, OptionRow row) {
             break;
         case OptionRow::Speedup: o.speedup = !o.speedup; break;
         case OptionRow::Arena:
-            // По кругу: проход, площадка, два прохода (D-66).
+            // По кругу: проход, площадка, два прохода (D-66), круг (D-103).
             o.arena = o.arena == Arena::Doorway ? Arena::Yard
                       : o.arena == Arena::Yard  ? Arena::Doors
+                      : o.arena == Arena::Doors ? Arena::Ring
                                                 : Arena::Doorway;
             break;
         case OptionRow::Range:
@@ -742,6 +755,7 @@ std::string_view arena_word(Arena a) {
     switch (a) {
         case Arena::Yard: return "yard";
         case Arena::Doors: return "doors";
+        case Arena::Ring: return "ring";
         case Arena::Doorway: break;
     }
     return "doorway";
@@ -761,6 +775,7 @@ std::optional<Arena> parse_arena(std::string_view word) {
     if (word == "doorway") return Arena::Doorway;
     if (word == "yard") return Arena::Yard;
     if (word == "doors") return Arena::Doors;
+    if (word == "ring") return Arena::Ring;
     return std::nullopt;
 }
 

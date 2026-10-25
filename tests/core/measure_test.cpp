@@ -244,8 +244,8 @@ TEST(Constructor, PeekRowsAndShownOrder) {
     EXPECT_FALSE(o.wave);
     o.moving = false;
     o.lifetime_ms = MeasureOptions{}.lifetime_ms;
-    // Сцена по кругу: проход, площадка, два прохода (D-66); у двух проходов
-    // дальности нет.
+    // Сцена по кругу: проход, площадка, два прохода (D-66), круг (D-103); у
+    // двух проходов дальности нет, у круга нет ещё префайра и признаков.
     o.dash = Dash::Run;
     toggle_option(o, OptionRow::Arena);
     EXPECT_EQ(o.arena, Arena::Doors);
@@ -254,6 +254,19 @@ TEST(Constructor, PeekRowsAndShownOrder) {
     EXPECT_EQ(normalized(o).dash, Dash::None) << "перебежка — только на площадке";
     o.dash = Dash::None;
     EXPECT_EQ(shown_rows(o), doorway);
+    toggle_option(o, OptionRow::Arena);
+    EXPECT_EQ(o.arena, Arena::Ring);
+    EXPECT_EQ(option_value(o, OptionRow::Arena), "круг");
+    EXPECT_FALSE(shown_row(o, OptionRow::Range));
+    EXPECT_FALSE(shown_row(o, OptionRow::Prefire));
+    EXPECT_FALSE(shown_row(o, OptionRow::Cue));
+    o.prefire = true;
+    o.cue = true;
+    EXPECT_FALSE(normalized(o).prefire) << "у круга места выхода не отмечаются";
+    EXPECT_FALSE(normalized(o).cue) << "шаги у круга — всегда, без опции";
+    EXPECT_EQ(options_key(o), "peek;still;life=1000;ring;lives=15");
+    o.prefire = false;
+    o.cue = false;
     toggle_option(o, OptionRow::Arena);
     EXPECT_EQ(o.arena, Arena::Doorway);
     o.arena = Arena::Yard;

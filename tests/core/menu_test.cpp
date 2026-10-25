@@ -699,13 +699,13 @@ TEST_F(MenuTest, DeleteAsksPlateEnterDeletesEscAndClickKeep) {
 }
 
 TEST_F(MenuTest, DeletingLastSelectsPrevious) {
-    const int last = new_row(profile_) - 1;  // «Волна»
+    const int last = new_row(profile_) - 1;  // «Сбоку и сзади»
     menu_.click(click_at(center(menu_row_edit(to_row(menu_, last), kLater))));
     menu_.click(click_at(center(editor_button(EditorButton::Delete))));
     menu_.key({.key = Key::Enter, .time = kLater});
     EXPECT_EQ(menu_.selected(), last - 1) << "не «Новый сценарий», а сценарий перед ним";
     EXPECT_EQ(profile_.selected, last - 1);
-    EXPECT_EQ(profile_.scenarios.back().name, "Перебежка");
+    EXPECT_EQ(profile_.scenarios.back().name, "Волна");
 }
 
 TEST_F(MenuTest, EmptyListShowsOnlyNewRow) {

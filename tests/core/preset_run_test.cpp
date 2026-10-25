@@ -51,14 +51,16 @@ Played play(int preset, Ending ending, Bot bot, Nanoseconds length) {
     Profile& profile = run.profile;
     profile.tutorial_seen = true;
     profile.scenarios = builtin_scenarios({.lives = 5, .ending = ending});
+    // Выбран — набор: его строка на виду и у списка длиннее экрана (D-103).
+    profile.selected = preset;
     EngineRandom seeds(20261017U + static_cast<unsigned>(preset));
     Menu menu(profile, 1, false);
     menu.enter(0);
     Flow flow(profile, seeds, menu, engine_random, [] { return LocalTime{.year = 2026}; });
 
-    // Щелчок выбирает строку, второй — замер (D-70); выбранная уже —
-    // замер с первого, второй щелчок — уже не меню.
-    const Vec2 row = center(menu_row(preset, ms(10'000)));
+    // Щелчок по выбранной строке — замер (D-70), второй щелчок — уже не
+    // меню.
+    const Vec2 row = center(menu_row(preset - menu.list_scroll(), ms(10'000)));
     const std::vector<Input> start{ClickInput{.position = row, .time = kT0},
                                    ClickInput{.position = row, .time = kT0}};
     flow.input(start, kT0);

@@ -43,21 +43,37 @@ double gap_edge(int side, double z, Spot from, double center = 0.0) {
     return side > 0 ? std::min(front, back) : std::max(front, back);
 }
 
-// Тень ящика c из from на глубине противника z (его тело — от
-// z − kBodyHalfDepth до z + kBodyHalfDepth): левый и правый край.
+// Тень укрытия с углами corners из from на глубине противника z (его тело
+// — от z − half до z + half): левый и правый край; углы — дальше from.
 struct Shade {
     double left = 0.0;
     double right = 0.0;
 };
-Shade crate_shade(const Crate& c, double z, Spot from) {
+Shade corners_shade(const std::array<Crate, 4>& corners, double z, double half, Spot from) {
     Shade shade{std::numeric_limits<double>::infinity(), -std::numeric_limits<double>::infinity()};
-    for (const double cx : {c.x - kCrateHalfWidth, c.x + kCrateHalfWidth})
-        for (const double cz : {c.z - kCrateHalfDepth, c.z + kCrateHalfDepth})
-            for (const double ez : {z - kBodyHalfDepth, z + kBodyHalfDepth}) {
-                shade.left = std::min(shade.left, past_corner(from, cx, cz, ez));
-                shade.right = std::max(shade.right, past_corner(from, cx, cz, ez));
-            }
+    for (const Crate& corner : corners)
+        for (const double ez : {z - half, z + half}) {
+            shade.left = std::min(shade.left, past_corner(from, corner.x, corner.z, ez));
+            shade.right = std::max(shade.right, past_corner(from, corner.x, corner.z, ez));
+        }
     return shade;
+}
+
+// Тень ящика площадки c из from на глубине противника z.
+Shade crate_shade(const Crate& c, double z, Spot from) {
+    return corners_shade({{{c.x - kCrateHalfWidth, c.z - kCrateHalfDepth},
+                           {c.x - kCrateHalfWidth, c.z + kCrateHalfDepth},
+                           {c.x + kCrateHalfWidth, c.z - kCrateHalfDepth},
+                           {c.x + kCrateHalfWidth, c.z + kCrateHalfDepth}}},
+                         z, kBodyHalfDepth, from);
+}
+
+// Углы ящика круга c (D-103) в мире.
+std::array<Crate, 4> pillar_corners(const Crate& c) {
+    return {{{c.x - kPillarHalf, c.z - kPillarHalf},
+             {c.x - kPillarHalf, c.z + kPillarHalf},
+             {c.x + kPillarHalf, c.z - kPillarHalf},
+             {c.x + kPillarHalf, c.z + kPillarHalf}}};
 }
 
 // Ящики — от ближних к дальним: ящики одной дальности идут подряд.
@@ -76,6 +92,10 @@ bool inside(const Box& b, Vec3 p) {
 Box crate_box(const Crate& c) {
     return {{c.x - kCrateHalfWidth, 0.0, c.z - kCrateHalfDepth},
             {c.x + kCrateHalfWidth, kCrateHeight, c.z + kCrateHalfDepth}};
+}
+
+double degrees(double radians) {
+    return radians * 180.0 / std::numbers::pi;
 }
 
 // Стены вокруг сцены: слева, справа, спереди и сзади, толщиной 1 м.
@@ -125,6 +145,18 @@ Scene yard_scene() {
     s.bounds = walls_around(kHalf, kBack, kFar, 4.0);
     for (const Crate& c : kCrates)
         s.obstacles.push_back(crate_box(c));
+    return s;
+}
+
+// Круг (D-103): ящики kRingCrates вокруг начала замера, края — квадрат
+// kRingHalf.
+Scene ring_scene() {
+    Scene s;
+    s.floor = {{-kRingHalf, -0.1, -kRingHalf}, {kRingHalf, 0.0, kRingHalf}};
+    s.bounds = walls_around(kRingHalf, -kRingHalf, kRingHalf, 4.0);
+    for (const Crate& c : kRingCrates)
+        s.obstacles.push_back({{c.x - kPillarHalf, 0.0, c.z - kPillarHalf},
+                               {c.x + kPillarHalf, kCrateHeight, c.z + kPillarHalf}});
     return s;
 }
 
@@ -275,9 +307,11 @@ const Scene& scene_of(Arena a) {
     static const Scene doorway = doorway_scene();
     static const Scene yard = yard_scene();
     static const Scene doors = doors_scene();
+    static const Scene ring = ring_scene();
     switch (a) {
         case Arena::Yard: return yard;
         case Arena::Doors: return doors;
+        case Arena::Ring: return ring;
         case Arena::Doorway: break;
     }
     return doorway;
@@ -377,12 +411,14 @@ Vec3 head_center(const Enemy& e) {
 }
 
 Peek Peek::start(Arena arena, Range range, Nanoseconds start, Nanoseconds exposure, bool moving,
-                 Random& rng, Spot from) {
+                 Random& rng, Spot from, double yaw) {
     Peek p;
     p.arena_ = arena;
     p.side_ = rng.between(0, 1) == 0 ? -1 : 1;
     const double side = p.side_;
-    if (arena != Arena::Yard) {
+    if (arena == Arena::Ring) {
+        p.ring_start(side, rng, from, yaw);
+    } else if (arena != Arena::Yard) {
         // Два прохода (D-66): выход — у края левого или правого; у прохода
         // посередине обращений к rng столько же, сколько было.
         if (arena == Arena::Doors) p.door_ = rng.between(0, 1) == 0 ? -1 : 1;
@@ -426,16 +462,69 @@ Peek Peek::start(Arena arena, Range range, Nanoseconds start, Nanoseconds exposu
         p.near_x_ = p.out_x_;
         p.far_x_ = p.out_x_ + side * 1.5;
     }
-    // Противник — внутри сцены: в краевую стену не заходит.
+    // Противник — внутри сцены: в краевую стену не заходит. У круга места —
+    // поперёк луча от середины, до краёв далеко.
     const double limit = scene_of(arena).floor.max.x - kBodyHalfWidth - 0.2;
-    for (double* x : {&p.hidden_x_, &p.out_x_, &p.near_x_, &p.far_x_})
-        *x = std::clamp(*x, -limit, limit);
+    if (arena != Arena::Ring)
+        for (double* x : {&p.hidden_x_, &p.out_x_, &p.near_x_, &p.far_x_})
+            *x = std::clamp(*x, -limit, limit);
     p.moving_ = moving;
     p.start_ = start;
     p.out_at_ = start + after(std::abs(p.hidden_x_ - p.out_x_) / kPeekSpeed);
     p.back_at_ = p.out_at_ + exposure;
     p.gone_at_ = p.back_at_ + after(std::abs(p.hidden_x_ - p.standing_x(p.back_at_)) / kPeekSpeed);
     return p;
+}
+
+void Peek::ring_start(double side, Random& rng, Spot from, double yaw) {
+    // Ящик — вне взгляда: в kFlankMinAngle от него и дальше с места игрока;
+    // такого нет (не бывает: ящики — через 45°) — любой.
+    std::array<int, kRingCrates.size()> away{};
+    int count = 0;
+    for (int i = 0; i < static_cast<int>(kRingCrates.size()); ++i) {
+        const Crate& c = kRingCrates.at(static_cast<std::size_t>(i));
+        const double bearing = degrees(std::atan2(c.x - from.x, c.z - from.z));
+        if (std::abs(std::remainder(bearing - yaw, 360.0)) >= kFlankMinAngle)
+            away.at(static_cast<std::size_t>(count++)) = i;
+    }
+    if (count == 0) {
+        for (int i = 0; i < static_cast<int>(away.size()); ++i)
+            away.at(static_cast<std::size_t>(i)) = i;
+        count = static_cast<int>(away.size());
+    }
+    crate_ = away.at(static_cast<std::size_t>(rng.between(0, count - 1)));
+    const Crate& crate = kRingCrates.at(static_cast<std::size_t>(crate_));
+    // Своя система: глубина — по лучу из середины круга через ящик, поперёк
+    // — вправо от него; ящик в ней — ромб или квадрат.
+    const double r = std::hypot(crate.x, crate.z);
+    ux_ = crate.x / r;
+    uz_ = crate.z / r;
+    const auto local = [&](double x, double z) {
+        return Crate{x * uz_ - z * ux_, x * ux_ + z * uz_};
+    };
+    std::array<Crate, 4> corners = pillar_corners(crate);
+    double nearest = std::numeric_limits<double>::infinity();
+    double farthest = -nearest;
+    for (Crate& c : corners) {
+        c = local(c.x, c.z);
+        nearest = std::min(nearest, c.z);
+        farthest = std::max(farthest, c.z);
+    }
+    // Тело — коробка вдоль осей мира: в своей системе его полуширина и
+    // полутолщина — проекции.
+    const double half_across = kBodyHalfWidth * std::abs(uz_) + kBodyHalfDepth * std::abs(ux_);
+    const double half_along = kBodyHalfWidth * std::abs(ux_) + kBodyHalfDepth * std::abs(uz_);
+    z_ = farthest + half_along + 0.15;
+    // Тень — с места игрока перед ящиком; рядом с ним или за ним — из
+    // середины круга (честный выход Game проверит с места игрока).
+    const Crate me = local(from.x, from.z);
+    const Spot at = me.z < nearest - kPlayerRadius ? Spot{me.x, me.z, from.eye} : Spot{};
+    const Shade shade = corners_shade(corners, z_, half_along, at);
+    hidden_x_ = (shade.left + shade.right) / 2;
+    const double edge = side < 0 ? shade.left : shade.right;
+    out_x_ = edge + side * (half_across + 0.1 + rng.unit() * 0.5);
+    near_x_ = out_x_;
+    far_x_ = out_x_ + side * 1.5;
 }
 
 double dash_speed(Dash d) {
@@ -500,14 +589,14 @@ double Peek::standing_x(Nanoseconds t) const {
     return near_x_ + toward * along;
 }
 
-double Peek::z_at(Nanoseconds t) const {
+double Peek::depth_at(Nanoseconds t) const {
     if (dash_to_ < 0 || t <= start_) return z_;
     if (t >= gone_at_) return dash_to_z_;
     const double share = seconds(t - start_) / seconds(gone_at_ - start_);
     return z_ + (dash_to_z_ - z_) * share;
 }
 
-double Peek::x_at(Nanoseconds t) const {
+double Peek::lateral_at(Nanoseconds t) const {
     // Перебежка (D-66): по прямой от тени к тени, не останавливаясь.
     if (dash_to_ >= 0) {
         if (t <= start_) return hidden_x_;
@@ -526,7 +615,36 @@ double Peek::x_at(Nanoseconds t) const {
     return from + (hidden_x_ - from) * share;
 }
 
+// Своя система — в мир: у прохода и площадки (ux_ = 0, uz_ = 1) — как
+// есть.
+double Peek::x_at(Nanoseconds t) const {
+    return lateral_at(t) * uz_ + depth_at(t) * ux_;
+}
+
+double Peek::z_at(Nanoseconds t) const {
+    return depth_at(t) * uz_ - lateral_at(t) * ux_;
+}
+
 Vec3 Peek::exit_corner() const {
+    if (arena_ == Arena::Ring) {
+        // Угол ящика, дальний в сторону выхода; из двух таких — ближний к
+        // середине круга.
+        const Crate& crate = kRingCrates.at(static_cast<std::size_t>(std::max(crate_, 0)));
+        Crate best = crate;
+        double best_across = -std::numeric_limits<double>::infinity();
+        double best_along = 0.0;
+        for (const Crate& c : pillar_corners(crate)) {
+            const double across = side_ * (c.x * uz_ - c.z * ux_);
+            const double along = c.x * ux_ + c.z * uz_;
+            if (across > best_across + 1e-9 ||
+                (std::abs(across - best_across) <= 1e-9 && along < best_along)) {
+                best = c;
+                best_across = across;
+                best_along = along;
+            }
+        }
+        return {best.x, kBodyHeight, best.z};
+    }
     if (arena_ == Arena::Yard) {
         const Crate& c = kCrates.at(static_cast<std::size_t>(std::max(crate_, 0)));
         return {c.x + side_ * kCrateHalfWidth, kBodyHeight, c.z - kCrateHalfDepth};
@@ -539,8 +657,9 @@ Box Peek::shadow() const {
     // kShadowOut, от kShadowFront перед углом до спины противника. Тень
     // только за укрытием на полу почти не видна: пол — под скользящим
     // углом. Перебежка — со стороны второго ящика.
-    const double toward = out_x_ >= hidden_x_ ? 1.0 : -1.0;
     const Vec3 corner = exit_corner();
+    if (arena_ == Arena::Ring) return {{corner.x, 0.0, corner.z}, {corner.x, 0.0, corner.z}};
+    const double toward = out_x_ >= hidden_x_ ? 1.0 : -1.0;
     const double out = corner.x + toward * kShadowOut;
     return {{std::min(corner.x, out), 0.0, corner.z - kShadowFront},
             {std::max(corner.x, out), kShadowHeight, z_ + kBodyHalfDepth}};
@@ -549,7 +668,7 @@ Box Peek::shadow() const {
 bool Peek::overlaps(const Peek& other) const {
     if (start_ >= other.gone_at_ || other.start_ >= gone_at_) return false;
     if (arena_ != other.arena_) return false;
-    if (arena_ == Arena::Yard) {
+    if (arena_ == Arena::Yard || arena_ == Arena::Ring) {
         // Перебежка занимает оба своих ящика (D-66).
         const auto uses = [](const Peek& p, int crate) {
             return p.crate_ == crate || p.dash_to_ == crate;

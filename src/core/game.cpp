@@ -197,10 +197,11 @@ void Game::next_peek(std::size_t slot, Nanoseconds from) {
     std::optional<Peek> found;
     for (int i = 0; i < kPeekTries && !found; ++i) {
         // Перебежка (D-66) — от ящика к ящику; иначе выход из-за укрытия.
-        const Peek peek = options_.dash != Dash::None
-                              ? Peek::dash(options_.range, options_.dash, start, rng_, spot_)
-                              : Peek::start(options_.arena, options_.range, start,
-                                            rules_now().lifetime, rules_.moves, rng_, spot_);
+        const Peek peek =
+            options_.dash != Dash::None
+                ? Peek::dash(options_.range, options_.dash, start, rng_, spot_)
+                : Peek::start(options_.arena, options_.range, start, rules_now().lifetime,
+                              rules_.moves, rng_, spot_, view_.yaw);
         if (fits(peek)) found = peek;
     }
     Enemy3D& enemy = enemies_.at(slot);
@@ -212,13 +213,15 @@ void Game::next_peek(std::size_t slot, Nanoseconds from) {
     enemy.false_cue = false;
     enemy.cue_sounded = false;
     // Признаки (D-86): шаги генератора — только с опцией и найденным
-    // выходом, после него: без опции прежние реплеи идут прежними шагами.
-    if (options_.cue && found) {
+    // выходом, после него: без опции прежние реплеи идут прежними шагами. У
+    // круга (D-103) шаги — всегда и без ложных.
+    const bool ring = options_.arena == Arena::Ring;
+    if ((options_.cue || ring) && found) {
         const int lead = rng_.between(static_cast<int>(kCueMinLead / ms(1)),
                                       static_cast<int>(kCueMaxLead / ms(1)));
         enemy.cue_at = start - ms(static_cast<std::uint64_t>(lead));
         enemy.cue_peek = found;
-        enemy.false_cue = rng_.unit() < kCueFalseShare;
+        enemy.false_cue = !ring && rng_.unit() < kCueFalseShare;
         // Ложный — никто не выходит: противник ждёт конца окна без штрафа.
         if (enemy.false_cue) {
             enemy.peek = Peek::idle(options_.arena, start + kCatchWindow);
@@ -236,8 +239,9 @@ void Game::next_wave(Nanoseconds from) {
     for (std::size_t slot = 0; slot < enemies_.size(); ++slot) {
         std::optional<Peek> found;
         for (int i = 0; i < kPeekTries && !found; ++i) {
-            const Peek peek = Peek::start(options_.arena, options_.range, start,
-                                          rules_now().lifetime, rules_.moves, rng_, spot_);
+            const Peek peek =
+                Peek::start(options_.arena, options_.range, start, rules_now().lifetime,
+                            rules_.moves, rng_, spot_, view_.yaw);
             bool fits = peek.fair_from(spot_);
             for (std::size_t j = 0; j < slot && fits; ++j)
                 if (!enemies_[j].waiting && peek.overlaps(enemies_[j].peek)) fits = false;
@@ -754,9 +758,13 @@ void Game::frame_presented(Nanoseconds frame_time, Nanoseconds presented_at) {
         return;
     }
     if (peek_stimulus()) {
-        // Реакция — от первого кадра, где противник виден (D-12, D-58).
+        // Реакция — от первого кадра, где противник виден (D-12, D-58); у
+        // круга (D-103) — где его не закрывает сцена, куда бы игрок ни
+        // смотрел: в реакцию входит разворот.
+        const bool ring = options_.arena == Arena::Ring;
         for (Enemy3D& e : enemies_)
-            if (!e.shown && e.peek.visible(frame_time, view_, rules_.field, spot_)) {
+            if (!e.shown && (ring ? e.peek.in_sight(frame_time, spot_)
+                                  : e.peek.visible(frame_time, view_, rules_.field, spot_))) {
                 e.shown = presented_at;
                 note_shown(presented_at);
                 // Префайр (D-67) и признаки (D-86): насколько прицел был на

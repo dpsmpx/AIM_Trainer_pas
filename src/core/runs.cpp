@@ -295,9 +295,11 @@ std::optional<RunRecord> parse_run_line(std::string_view line) {
     if (aim_angle > 0.0 && !prefire && !(cue && peek)) return std::nullopt;
     if (dash != Dash::None && (written.stimulus != Stimulus::Peek || written.arena != Arena::Yard))
         return std::nullopt;
-    // Волна — на площадке без перебежки, префайра и признаков (D-103).
+    // Волна — на площадке без перебежки, префайра и признаков; у круга нет
+    // префайра и признаков (D-103).
     if (wave && (!peek || written.arena != Arena::Yard || dash != Dash::None || prefire || cue))
         return std::nullopt;
+    if (peek && written.arena == Arena::Ring && (prefire || cue)) return std::nullopt;
     if (catch_count < 0 || catch_clicks < 0 || cue_false < 0 || cue_clicks < 0 ||
         choice_errors < 0 || catch_clicks + cue_clicks + choice_errors > *misses ||
         (!catch_trials && (catch_count > 0 || catch_clicks > 0)) ||
