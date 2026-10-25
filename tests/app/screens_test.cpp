@@ -873,6 +873,29 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
                 core::result_button(core::ResultButton::Menu, tour.flow().replay_offered())));
             ASSERT_EQ(tour.flow().screen(), core::Screen::Menu) << i;
         }
+        // Узоры 3D (D-104): каждый набор в каждой сцене — проход, площадка,
+        // два прохода, круг, здание; «Полигон» — в наборах выше. Сцены от
+        // шрифта и языка не зависят — один прогон обхода.
+        if (font == 0 && width == core::kWindowWidth && language == core::Lang::Ru) {
+            for (const core::TextureSet set :
+                 {core::TextureSet::Neon, core::TextureSet::Minimal, core::TextureSet::None}) {
+                tour.profile().settings.textures = set;
+                for (const int preset : {5, 6, 8, 12, 14}) {
+                    tour.wait(kMenuSettled);
+                    start_row(preset);
+                    tour.wait(core::kCountdown + core::ms(500));
+                    ASSERT_EQ(tour.flow().screen(), core::Screen::Game) << preset;
+                    tour.play(core::ms(1'500));
+                    tour.shot(std::format("textures_{}_{}", core::texture_set_word(set), preset));
+                    tour.key(core::Key::Escape);
+                    tour.wait(core::kResultButtonsDelay);
+                    tour.click(center(core::result_button(core::ResultButton::Menu,
+                                                          tour.flow().replay_offered())));
+                    ASSERT_EQ(tour.flow().screen(), core::Screen::Menu) << preset;
+                }
+            }
+            tour.profile().settings.textures = core::TextureSet::Polygon;
+        }
         // Страница «Классики» после замеров (D-90): «★» в её строке, реплей
         // рекорда с неё; рекорд на плашке — та же страница; «История» — «Все
         // наборы».
