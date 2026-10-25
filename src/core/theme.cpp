@@ -12,7 +12,7 @@
 
 namespace aim::core {
 
-const std::array<ThemeKey, 54> kThemeKeys{{
+const std::array<ThemeKey, 55> kThemeKeys{{
     {"background", &Theme::background, -1, "фон окна"},
     {"accent", &Theme::accent, -1, "акцент: разделы справки, полоса прокрутки, график, рамки"},
     {"text", &Theme::text, -1, "основной текст"},
@@ -66,6 +66,7 @@ const std::array<ThemeKey, 54> kThemeKeys{{
     {"preset_wave", nullptr, 11, "строки вида «Волна»"},
     {"preset_flank", nullptr, 12, "строки вида «Сбоку и сзади»"},
     {"preset_strafe", nullptr, 13, "строки вида «Стрейф»"},
+    {"preset_vertical", nullptr, 14, "строки вида «Вертикаль»"},
     {"preset_custom", &Theme::custom, -1, "строка «Новый сценарий»"},
 }};
 

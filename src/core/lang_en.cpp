@@ -1016,6 +1016,16 @@ constexpr auto kEnglish = std::to_array<Translation>({
      "“Strafe” — 3D: strafes left and right; keep aim —"},
     {"мера — доля удержания, ниже 50 % — пропуск",
      "the measure is the share held, under 50 % is a miss"},
+    // Вертикаль (D-103).
+    {"Вертикаль", "Vertical"},
+    {"3D: противник выглядывает из окна здания — на любом из трёх этажей. Наводи по высоте.",
+     "3D: the enemy peeks out of a building window — on any of three floors. Aim by height."},
+    {"здание", "building"},
+    {"3D, здание", "3D, building"},
+    {"строки вида «Вертикаль»", "rows of the “Vertical” kind"},
+    {"«Вертикаль» — 3D: выглядывает из окна здания",
+     "“Vertical” — 3D: peeks out of a building window"},
+    {"на любом из трёх этажей — наводи по высоте", "on any of three floors — aim by height"},
     {"3D: метка на краю прохода — оттуда выйдет противник. Наведись заранее: в итоге — реакция и "
      "угол наводки.",
      "3D: a mark on the doorway edge — the enemy comes out there. Aim in advance: the result has "

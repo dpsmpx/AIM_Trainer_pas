@@ -264,8 +264,9 @@ TEST(Constructor, PeekRowsAndShownOrder) {
     EXPECT_FALSE(o.wave);
     o.moving = false;
     o.lifetime_ms = MeasureOptions{}.lifetime_ms;
-    // Сцена по кругу: проход, площадка, два прохода (D-66), круг (D-103); у
-    // двух проходов дальности нет, у круга нет ещё префайра и признаков.
+    // Сцена по кругу: проход, площадка, два прохода (D-66), круг и здание
+    // (D-103); у двух проходов дальности нет, у круга нет ещё префайра и
+    // признаков.
     o.dash = Dash::Run;
     toggle_option(o, OptionRow::Arena);
     EXPECT_EQ(o.arena, Arena::Doors);
@@ -287,6 +288,12 @@ TEST(Constructor, PeekRowsAndShownOrder) {
     EXPECT_EQ(options_key(o), "peek;still;life=1000;ring;lives=15");
     o.prefire = false;
     o.cue = false;
+    toggle_option(o, OptionRow::Arena);
+    EXPECT_EQ(o.arena, Arena::Facade);
+    EXPECT_EQ(option_value(o, OptionRow::Arena), "здание");
+    EXPECT_FALSE(shown_row(o, OptionRow::Range));
+    EXPECT_TRUE(shown_row(o, OptionRow::Prefire)) << "окно выхода можно отметить";
+    EXPECT_EQ(options_key(o), "peek;still;life=1000;facade;lives=15");
     toggle_option(o, OptionRow::Arena);
     EXPECT_EQ(o.arena, Arena::Doorway);
     o.arena = Arena::Yard;

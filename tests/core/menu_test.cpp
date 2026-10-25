@@ -174,14 +174,14 @@ TEST_F(MenuTest, FilterShowsMatchingScenariosAndNewRow) {
     EXPECT_TRUE(menu_.take_requests().empty()) << "фильтр — не запись профиля";
     menu_.click(click_at(center(kMenuFilter)));
     EXPECT_EQ(menu_.list_filter().difficulty, Difficulty::Medium);
-    EXPECT_EQ(menu_.list_items(), (std::vector<int>{2, 3, 5, 9, 13, new_item}));
+    EXPECT_EQ(menu_.list_items(), (std::vector<int>{2, 3, 5, 9, 13, 14, new_item}));
     menu_.hover(center(menu_row(1, kLater)), kLater);
     EXPECT_EQ(menu_.hovered(), 3);
     EXPECT_EQ(menu_.selected(), 1) << "«Классика» выбрана, хоть и скрыта";
     menu_.click(click_at(center(menu_row(2, kLater))));
     EXPECT_EQ(menu_.selected(), 5);
     EXPECT_EQ(profile_.selected, 5);
-    menu_.click(click_at(center(menu_row(5, kLater))));
+    menu_.click(click_at(center(menu_row(6, kLater))));
     EXPECT_EQ(menu_.selected(), new_item) << "«Новый сценарий» — последней строкой";
     // Метка игрока — после сложностей; убрана — фильтр снова «Все».
     profile_.scenarios[4].about.tags = {"флик"};
@@ -699,13 +699,13 @@ TEST_F(MenuTest, DeleteAsksPlateEnterDeletesEscAndClickKeep) {
 }
 
 TEST_F(MenuTest, DeletingLastSelectsPrevious) {
-    const int last = new_row(profile_) - 1;  // «Стрейф»
+    const int last = new_row(profile_) - 1;  // «Вертикаль»
     menu_.click(click_at(center(menu_row_edit(to_row(menu_, last), kLater))));
     menu_.click(click_at(center(editor_button(EditorButton::Delete))));
     menu_.key({.key = Key::Enter, .time = kLater});
     EXPECT_EQ(menu_.selected(), last - 1) << "не «Новый сценарий», а сценарий перед ним";
     EXPECT_EQ(profile_.selected, last - 1);
-    EXPECT_EQ(profile_.scenarios.back().name, "Сбоку и сзади");
+    EXPECT_EQ(profile_.scenarios.back().name, "Стрейф");
 }
 
 TEST_F(MenuTest, EmptyListShowsOnlyNewRow) {

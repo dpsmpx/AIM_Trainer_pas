@@ -233,6 +233,33 @@ void render_preview(Canvas& c, const core::Theme& theme, int kind, int ax, int a
             cross(run_x(timer - 120), ay + 10, theme.text);
             break;
         }
+        case 14: {  // 3D: здание — противник выглядывает из окна то одного, то
+                    // другого этажа (D-103)
+            c.fill_round_rect(ax - 110, ay - 60, ax + 110, ay + 60, 8, 8, theme.scene_far);
+            c.fill_rect(ax - 110, ay - 60, ax + 110, ay + 60, theme.scene_wall);
+            const long long round = timer / 2400;
+            const auto level = static_cast<int>(round % 3);
+            const auto window = static_cast<int>((round * 2) % 3);
+            const double cycle = timer_mod(2400) / 2400;
+            const double out = cycle < 0.2   ? cycle / 0.2
+                               : cycle < 0.6 ? 1.0
+                               : cycle < 0.8 ? 1.0 - (cycle - 0.6) / 0.2
+                                             : 0.0;
+            // Окна: три этажа по три; противник — в своём, из-за левого края.
+            for (int f = 0; f < 3; ++f)
+                for (int w = 0; w < 3; ++w) {
+                    const int wx = ax - 70 + w * 70;
+                    const int wy = ay + 38 - f * 38;
+                    c.fill_rect(wx - 16, wy - 26, wx + 16, wy, theme.scene_far);
+                    if (f != level || w != window) continue;
+                    const int ex = wx - 22 + round_int(18 * out);
+                    c.fill_rect(ex - 5, wy - 16, ex + 5, wy, theme.enemy);
+                    c.fill_circle(ex, wy - 21, 5, theme.enemy);
+                    c.fill_rect(wx - 26, wy - 26, wx - 16, wy, theme.scene_wall);
+                }
+            cross(ax, ay, theme.text);
+            break;
+        }
         case 6: {  // 3D: противник выходит из-за ящика — по очереди ближнего,
                    // дальнего и среднего (D-61)
             c.fill_round_rect(ax - 110, ay - 60, ax + 110, ay + 60, 8, 8, theme.scene_far);

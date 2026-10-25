@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <optional>
 #include <vector>
 
@@ -68,10 +69,16 @@ std::vector<Vec3> clipped(const std::array<Vec3, 4>& poly) {
     return out;
 }
 
+// Какие грани коробки рисовать: все, только лицевые (к игроку, −z) или
+// остальные.
+enum class Faces : std::uint8_t { All, Front, Rest };
+
 void draw_box(Canvas& c, const Box& b, core::Rgba color, core::View view, core::Field field,
-              core::Spot at) {
+              core::Spot at, Faces which = Faces::All) {
     const Vec3 eye = core::eye(at);
     for (const Face& f : faces(b)) {
+        const bool front = f.normal.z < 0;
+        if ((which == Faces::Front && !front) || (which == Faces::Rest && front)) continue;
         // Только грани к игроку: глаз — с наружной стороны грани.
         const Vec3& p = f.corners.at(0);
         const double side =
@@ -121,10 +128,16 @@ void render_peek(Canvas& c, const core::Theme& theme, const core::Game& game,
         std::optional<Box> head;
     };
     const Vec3 eye = core::eye(at);
+    // Здание (D-103): игрок всегда перед фасадом, противники — за ним, лицевые
+    // грани кусков фасада — в одной плоскости: сперва противники, затем
+    // откосы и подоконники всех кусков, затем лицевые грани — они закрывают
+    // внутренние грани соседей (порядок по ближней точке их путает).
+    const bool facade = game.options().arena == core::Arena::Facade;
     std::vector<Item> items;
     items.reserve(scene.obstacles.size() + game.enemies().size());
-    for (const Box& b : scene.obstacles)
-        items.push_back({distance_to(b, eye), b, theme.scene_wall, std::nullopt});
+    if (!facade)
+        for (const Box& b : scene.obstacles)
+            items.push_back({distance_to(b, eye), b, theme.scene_wall, std::nullopt});
     for (const core::Game::Enemy3D& e : game.enemies()) {
         if (!e.peek.present(now)) continue;
         const core::Enemy body = e.peek.enemy_at(now);
@@ -136,15 +149,21 @@ void render_peek(Canvas& c, const core::Theme& theme, const core::Game& game,
         draw_box(c, item.box, item.color, view, f, at);
         if (item.head) draw_box(c, *item.head, shaded(theme.enemy, {0, -1, 0}), view, f, at);
     }
+    if (facade) {
+        for (const Faces which : {Faces::Rest, Faces::Front})
+            for (const Box& b : scene.obstacles)
+                draw_box(c, b, theme.scene_wall, view, f, at, which);
+    }
     // Префайр (D-67): метка на углу укрытия, из-за которого выйдет
-    // противник, — на высоте головы; у ждущего выхода нет.
+    // противник, — на высоте головы (у здания — над полом его этажа, D-103);
+    // у ждущего выхода нет.
     if (game.options().prefire) {
         for (const core::Game::Enemy3D& e : game.enemies()) {
             if (e.waiting) continue;
             const Vec3 corner = e.peek.exit_corner();
             const std::optional<core::Vec2> low = core::project(corner, view, f, at);
-            const std::optional<core::Vec2> high =
-                core::project({corner.x, core::kHeadTop, corner.z}, view, f, at);
+            const std::optional<core::Vec2> high = core::project(
+                {corner.x, corner.y + core::kHeadTop - core::kBodyHeight, corner.z}, view, f, at);
             if (!low || !high) continue;
             c.line(round_int(low->x), round_int(low->y), round_int(high->x), round_int(high->y),
                    {.color = theme.prefire, .width = 4});

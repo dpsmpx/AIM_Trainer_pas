@@ -22,7 +22,7 @@ struct OptionSpec {
     std::string_view key;
     OptionRow row;
     ValueType type;
-    std::array<std::string_view, 4> words{};
+    std::array<std::string_view, 5> words{};
     int min = 0;
     int max = 0;
     std::string_view about;
@@ -41,12 +41,13 @@ constexpr std::array kOptionSpecs{
     OptionSpec{.key = "arena",
                .row = OptionRow::Arena,
                .type = ValueType::Word,
-               .words = {"doorway", "yard", "doors", "ring"},
+               .words = {"doorway", "yard", "doors", "ring", "facade"},
                .about = "3D scene: doorway - a wall with a doorway, the enemy peeks out of it; "
                         "yard - a yard with boxes at 5-50 m; doors - a wall with two doorways; "
                         "ring - eight boxes around the player, the enemy comes out to the side "
                         "or behind, out of view, and his steps are heard first (no prefire, no "
-                        "cue)"},
+                        "cue); facade - a three-storey building 12 m ahead, the enemy peeks out of "
+                        "a window on any floor"},
     OptionSpec{.key = "range",
                .row = OptionRow::Range,
                .type = ValueType::Word,

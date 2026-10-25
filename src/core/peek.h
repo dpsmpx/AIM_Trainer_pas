@@ -110,9 +110,10 @@ std::optional<double> ray_box(Vec3 origin, Vec3 dir, const Box& b);
 
 // ---- Сцены ----
 
-/// Сцена: пол (рисуется первым), края (стены вокруг — сразу после пола) и
-/// препятствия (стена с проходом, ящики). Края и препятствия закрывают
-/// обзор, ловят выстрел и не пускают игрока.
+/// Сцена: пол (рисуется первым), края (стены вокруг и что всегда за
+/// препятствиями — перекрытия здания, D-103; сразу после пола) и
+/// препятствия (стена с проходом, ящики, фасад). Края и препятствия
+/// закрывают обзор, ловят выстрел и не пускают игрока.
 struct Scene {
     Box floor;
     std::vector<Box> bounds;
@@ -192,6 +193,24 @@ inline constexpr double kPillarHalf = 1.0;
 /// Выход — из-за ящика, который в начале паузы не ближе этого угла к
 /// взгляду, градусы: вне поля зрения (90° по горизонтали).
 inline constexpr double kFlankMinAngle = 60.0;
+
+/// Здание (D-103): фасад от kFacadeNear до kFacadeFar перед игроком, шириной
+/// 2 × kFacadeHalf, в kFloors этажей по kFloorHeight; на каждом этаже три
+/// окна — серединами на 0 и ±kWindowSpacing, полушириной kWindowHalf, от
+/// kSillHeight до kLintelHeight над полом этажа. За фасадом — комнаты до
+/// kFacadeBack с перекрытиями толщиной kSlabThickness; противник — на полу
+/// своего этажа, в комнате за окном.
+inline constexpr double kFacadeNear = 12.0;
+inline constexpr double kFacadeFar = 12.4;
+inline constexpr double kFacadeBack = 16.4;
+inline constexpr double kFacadeHalf = 10.0;
+inline constexpr int kFloors = 3;
+inline constexpr double kFloorHeight = 3.0;
+inline constexpr double kWindowSpacing = 5.0;
+inline constexpr double kWindowHalf = 1.0;
+inline constexpr double kSillHeight = 0.7;
+inline constexpr double kLintelHeight = 2.5;
+inline constexpr double kSlabThickness = 0.2;
 
 // ---- Ходьба (D-60) ----
 
@@ -298,8 +317,8 @@ struct Enemy {
     Box body;
     Box head;
 };
-/// Противник с центром ног (x, 0, z).
-Enemy enemy_at(double x, double z);
+/// Противник с центром ног (x, ground, z): ground — пол его этажа (D-103).
+Enemy enemy_at(double x, double z, double ground = 0.0);
 /// Середина головы.
 Vec3 head_center(const Enemy& e);
 
@@ -325,7 +344,9 @@ public:
     /// 1) — сторона; between — ящик дальности; unit — насколько выйдет.
     /// Круг (D-103): ящик — из тех, что не ближе kFlankMinAngle к взгляду
     /// yaw с места игрока; прячется за ним от середины круга и выходит
-    /// поперёк луча от неё; обращения к rng — как у площадки.
+    /// поперёк луча от неё; обращения к rng — как у площадки. Здание
+    /// (D-103): between(0, 1) — сторона; between(0, kFloors − 1) — этаж;
+    /// between(0, 2) — окно; дальше — как у прохода, у края окна.
     static Peek start(Arena arena, Range range, Nanoseconds start, Nanoseconds exposure,
                       bool moving, Random& rng, Spot from = {}, double yaw = 0.0);
     /// Перебежка на площадке (D-66), которая начнётся в start: из тени
@@ -356,7 +377,11 @@ public:
     /// Глубина укрытия: у прохода и площадки — z мира, у круга — от
     /// середины круга (у перебежки — в начале).
     [[nodiscard]] double z() const { return z_; }
-    [[nodiscard]] Enemy enemy_at(Nanoseconds t) const { return core::enemy_at(x_at(t), z_at(t)); }
+    [[nodiscard]] Enemy enemy_at(Nanoseconds t) const {
+        return core::enemy_at(x_at(t), z_at(t), ground_);
+    }
+    /// Пол этажа противника, м: у здания (D-103) — 0, 3 или 6; у прочих — 0.
+    [[nodiscard]] double ground() const { return ground_; }
     /// Вышел из укрытия целиком и пошёл обратно: на виду — между ними.
     [[nodiscard]] Nanoseconds out_at() const { return out_at_; }
     [[nodiscard]] Nanoseconds back_at() const { return back_at_; }
@@ -382,8 +407,8 @@ public:
         return s ? s->where : PeekHit::None;
     }
     [[nodiscard]] int side() const { return side_; }
-    /// Проход выхода у двух проходов: −1 — левый, +1 — правый; у прохода и
-    /// площадки — 0.
+    /// Проход выхода у двух проходов: −1 — левый, +1 — правый; окно у
+    /// здания (D-103): −1, 0, +1 слева направо; у прочих — 0.
     [[nodiscard]] int door() const { return door_; }
     /// Префайр (D-67): угол укрытия, из-за которого выйдет противник, — край
     /// стены прохода или ящика со стороны выхода, ближний к игроку (у круга
@@ -405,7 +430,8 @@ public:
     [[nodiscard]] bool fair_from(Spot at) const;
     /// Выход other мешает этому: оба на виду в одно время и в одном месте —
     /// у прохода (того же из двух) на близкой глубине (ходят от края до
-    /// края), на площадке и у круга — у одного ящика.
+    /// края), у окна здания — на том же этаже, на площадке и у круга — у
+    /// одного ящика.
     [[nodiscard]] bool overlaps(const Peek& other) const;
 
 private:
@@ -426,13 +452,14 @@ private:
 
     Arena arena_ = Arena::Doorway;
     int side_ = 1;  // −1 — слева, +1 — справа
-    int door_ = 0;  // два прохода: −1 — левый, +1 — правый; иначе 0
+    int door_ = 0;  // два прохода: −1 — левый, +1 — правый; окно здания; иначе 0
     int crate_ = -1;   // ящик площадки или круга (kRingCrates); иначе −1
     double ux_ = 0.0;  // своя система: глубина — вдоль (ux_, uz_),
     double uz_ = 1.0;  // поперёк — вдоль (uz_, −ux_)
     int dash_to_ = -1;        // перебежка: ящик конца; иначе −1
     double dash_to_z_ = 0.0;  // перебежка: глубина в конце
     double z_ = kEnemyNearZ;
+    double ground_ = 0.0;    // пол этажа противника (D-103)
     double hidden_x_ = 0.0;  // в укрытии
     double out_x_ = 0.0;     // на виду
     // Ходит на виду между near_x_ и far_x_, начиная от out_x_ к far_x_.

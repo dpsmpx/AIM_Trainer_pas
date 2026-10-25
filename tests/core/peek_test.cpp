@@ -375,6 +375,78 @@ TEST(PeekRing, FairFromAsideAndNotFromNextToTheBox) {
     EXPECT_FALSE(p.fair_from({p.x_at(kT0) + 0.2, p.z_at(kT0) - 0.6})) << "за ящиком, рядом";
 }
 
+// ---- Здание (D-103) ----
+
+// Выход из окна window (−1, 0, 1) этажа level здания, справа или слева, на
+// середине глубины комнаты, на шаге out от края.
+Peek facade_peek(int level, int window, int side, double out = 0.5) {
+    ScriptedRandom rng;
+    rng.ints({side > 0 ? 1 : 0, level, window + 1}).units({0.5, out});
+    return Peek::start(Arena::Facade, Range::Any, kT0, ms(1000), false, rng);
+}
+
+TEST(PeekFacade, EnemyStandsOnItsFloorAndComesOutInItsWindow) {
+    for (int level = 0; level < kFloors; ++level)
+        for (const int window : {-1, 0, 1})
+            for (const int side : {-1, 1}) {
+                const Peek p = facade_peek(level, window, side);
+                const double ground = level * kFloorHeight;
+                EXPECT_DOUBLE_EQ(p.ground(), ground);
+                EXPECT_EQ(p.door(), window);
+                const Nanoseconds t = p.out_at() + ms(100);
+                const Enemy e = p.enemy_at(t);
+                EXPECT_DOUBLE_EQ(e.body.min.y, ground) << "на полу своего этажа";
+                EXPECT_DOUBLE_EQ(e.head.max.y, ground + kHeadTop);
+                EXPECT_GT(e.body.min.z, kFacadeFar) << "в комнате за фасадом";
+                EXPECT_LT(e.body.max.z, kFacadeBack);
+                // За простенком скрыт, вышел — в окне на виду (лучи из
+                // начала замера расходятся: полоса в комнате шире окна).
+                EXPECT_FALSE(p.in_sight(kT0, {})) << "за простенком";
+                EXPECT_TRUE(p.in_sight(t, {})) << "в окне";
+                const double center = window * kWindowSpacing;
+                EXPECT_EQ(p.exit_corner(),
+                          (Vec3{center + side * kWindowHalf, ground + kBodyHeight, kFacadeNear}));
+            }
+}
+
+TEST(PeekFacade, EveryWindowHasAFairExitFromTheStart) {
+    // Из начала замера у каждого окна каждого этажа честна хоть одна
+    // сторона: за простенком скрыт, вышел — голова на виду.
+    for (int level = 0; level < kFloors; ++level)
+        for (const int window : {-1, 0, 1}) {
+            int fair = 0;
+            for (const int side : {-1, 1}) {
+                const Peek p = facade_peek(level, window, side);
+                if (!p.fair_from({})) continue;
+                ++fair;
+                const Nanoseconds t = p.out_at() + ms(300);
+                EXPECT_TRUE(p.visible(t, view_at(head_center(p.enemy_at(t))), {}));
+            }
+            EXPECT_GE(fair, 1) << "этаж " << level << " окно " << window;
+        }
+}
+
+TEST(PeekFacade, SillHidesTheLegsHeadIsHit) {
+    // Верхний этаж: голова — попадание; ноги — за подоконником, луч ловит
+    // фасад.
+    const Peek p = facade_peek(2, 0, 1);
+    ASSERT_TRUE(p.fair_from({}));
+    const Nanoseconds t = p.out_at() + ms(300);
+    const Enemy e = p.enemy_at(t);
+    EXPECT_EQ(p.hit(t, view_at(head_center(e))), PeekHit::Head);
+    const Vec3 feet{(e.body.min.x + e.body.max.x) / 2, e.body.min.y + 0.2, e.body.min.z};
+    EXPECT_EQ(p.hit(t, view_at(feet)), PeekHit::None);
+    EXPECT_GT(view_at(head_center(e)).pitch, 20.0) << "вверх";
+}
+
+TEST(PeekFacade, WalkingStopsAtTheFacade) {
+    Spot at;
+    for (int i = 0; i < 100; ++i)
+        at = walked(at, kWalkForward, 0.0, ms(50), scene_of(Arena::Facade));
+    EXPECT_LE(at.z, kFacadeNear - kPlayerRadius + 1e-9);
+    EXPECT_GT(at.z, kFacadeNear - kPlayerRadius - 0.1);
+}
+
 // ---- Стрейф (D-103) ----
 
 // Стрейф из-за ящика crate площадки, справа или слева; turn — доля

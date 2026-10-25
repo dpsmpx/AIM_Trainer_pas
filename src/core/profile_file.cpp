@@ -23,8 +23,8 @@ namespace {
 // Встроенный сценарий в профиле — словом, по порядку kPresets: номер
 // «Своего набора» сдвинулся, когда появилось «Выглядывание» (D-58).
 constexpr std::array<std::string_view, kPresetCount> kBuiltinWords{
-    "color", "classic", "dual",    "tracking", "flick", "peek",  "range",
-    "sound", "doors",   "prefire", "dash",     "wave",  "flank", "strafe"};
+    "color", "classic", "dual", "tracking", "flick", "peek",   "range",   "sound",
+    "doors", "prefire", "dash", "wave",     "flank", "strafe", "vertical"};
 // Пункт меню прежних профилей (ключ preset): встроенный или «Свой набор».
 constexpr std::string_view kOldCustomWord = "custom";
 // Номер в профилях первых версий: 0–4 — наборы, 5 — «Свой набор».

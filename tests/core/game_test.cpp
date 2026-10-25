@@ -7,6 +7,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <numbers>
@@ -1178,6 +1179,7 @@ constexpr int kDash = 10;
 constexpr int kWave = 11;
 constexpr int kFlank = 12;
 constexpr int kStrafe = 13;
+constexpr int kVertical = 14;
 
 Vec2 look(View v) {
     return {v.yaw, v.pitch};
@@ -1703,6 +1705,52 @@ TEST(GameFlank, EveryNextExitIsOutOfTheViewAtItsPause) {
     EXPECT_EQ(g.hits(), 8);
     EXPECT_GE(checked, 6);
     EXPECT_EQ(g.misses(), 0);
+}
+
+// ---- Вертикаль (D-103) ----
+
+TEST(GameVertical, TopFloorHitReactionFromShownFrame) {
+    // Пауза 1 с, выход справа из среднего окна верхнего этажа: показ — по
+    // кадру, выстрел в голову вверх — попадание с реакцией от показа.
+    ScriptedRandom rng;
+    rng.ints({1000, 1, 2, 1}).units({0.5, 0.5});
+    Game g(preset(kVertical), rng, kT0);
+    ASSERT_EQ(g.options().arena, Arena::Facade);
+    const Game::Enemy3D& e = g.enemies().front();
+    ASSERT_FALSE(e.waiting);
+    EXPECT_DOUBLE_EQ(e.peek.ground(), 2 * kFloorHeight);
+    const Nanoseconds t = e.peek.out_at() + ms(100);
+    g.update(t, at_head(g, 0, t));
+    EXPECT_GT(g.view().pitch, 20.0);
+    g.frame_presented(t, t + ms(2));
+    ASSERT_EQ(e.shown, t + ms(2));
+    g.click(MouseButton::Left, at_head(g, 0, t + ms(200)), t + ms(200));
+    const std::vector<GameEvent> events = g.take_events();
+    ASSERT_EQ(events.size(), 1U);
+    EXPECT_EQ(events.front().kind, GameEventKind::Hit);
+    EXPECT_EQ(events.front().reaction, ms(198));
+    EXPECT_EQ(events.front().points, 2 * kBasePoints);
+}
+
+TEST(GameVertical, ExitsOnEveryFloor) {
+    // Выходы — на всех трёх этажах, каждый честный.
+    EngineRandom rng(20261025U);
+    Game g(preset(kVertical), rng, kT0);
+    std::array<int, kFloors> seen{};
+    Nanoseconds t = kT0;
+    for (; t < kT0 + ms(120'000) && g.hits() < 30; t += ms(5)) {
+        const Game::Enemy3D& e = g.enemies().front();
+        g.update(t, e.peek.present(t) ? at_head(g, 0, t) : look(g.view()));
+        g.frame_presented(t, t + ms(1));
+        if (!e.shown || t < *e.shown + ms(150)) continue;
+        const auto level = static_cast<std::size_t>(std::lround(e.peek.ground() / kFloorHeight));
+        g.click(MouseButton::Left, at_head(g, 0, t), t);
+        ASSERT_EQ(g.take_events().back().kind, GameEventKind::Hit);
+        ++seen.at(level);
+    }
+    EXPECT_EQ(g.hits(), 30);
+    for (const int n : seen)
+        EXPECT_GT(n, 0);
 }
 
 // ---- Стрейф (D-103) ----

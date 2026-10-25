@@ -33,9 +33,9 @@ enum class Ending : std::uint8_t { Lives, Time };
 enum class Buttons : std::uint8_t { Left, Two, Four };
 /// Сцена 3D-замера (D-61): стена с проходом (выглядывание, D-58),
 /// площадка с ящиками на разной дальности, стена с двумя проходами (D-66)
-/// или круг — ящики вокруг игрока, противник выходит вне поля зрения
-/// (D-103).
-enum class Arena : std::uint8_t { Doorway, Yard, Doors, Ring };
+/// круг — ящики вокруг игрока, противник выходит вне поля зрения, или
+/// здание — противник выглядывает из окна любого из трёх этажей (D-103).
+enum class Arena : std::uint8_t { Doorway, Yard, Doors, Ring, Facade };
 /// Дальность противника на площадке (D-61): любая, близко 5–15 м, средне
 /// 15–30 м, далеко 30–50 м.
 enum class Range : std::uint8_t { Any, Near, Mid, Far };
@@ -152,7 +152,7 @@ struct Preset {
     double lifetime_factor = 1.0;
 };
 
-inline constexpr int kPresetCount = 14;
+inline constexpr int kPresetCount = 15;
 /// Наборы по порядку списка: первым — замер на цвет (D-37).
 extern const std::array<Preset, kPresetCount> kPresets;
 
