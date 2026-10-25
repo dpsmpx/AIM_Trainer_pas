@@ -93,7 +93,7 @@ inline constexpr Nanoseconds kResultButtonsDelay = ms(500);
 
 // ---- Настройки ----
 inline constexpr int kSettingsW = 480;
-inline constexpr int kSettingsH = 520;
+inline constexpr int kSettingsH = 550;
 inline constexpr int kSettingsRowH = 30;
 inline constexpr int kSettingsButton = 28;
 // Ряды настроек по порядку.
@@ -104,13 +104,14 @@ inline constexpr int kSettingsThemeRow = 3;
 inline constexpr int kSettingsFontRow = 4;         ///< шрифт (D-43)
 inline constexpr int kSettingsLanguageRow = 5;     ///< язык интерфейса (D-54)
 inline constexpr int kSettingsMenuEffectsRow = 6;  ///< эффекты меню (D-47)
-inline constexpr int kSettingsHudRow = 7;          ///< интерфейс замера (D-45)
-inline constexpr int kSettingsReplaysRow = 8;      ///< запись реплеев (D-45)
-inline constexpr int kSettingsOpenFolderRow = 9;  ///< открыть папку сохранений (D-33)
-inline constexpr int kSettingsChooseFolderRow = 10;  ///< выбрать её (D-33)
-inline constexpr int kSettingsBuiltinsRow = 11;  ///< «Вернуть встроенные» сценарии (D-65)
-inline constexpr int kSettingsHardwareRow = 12;  ///< набор оборудования и калибровка (D-89)
-inline constexpr int kSettingsResetRow = 13;
+inline constexpr int kSettingsTexturesRow = 7;  ///< узоры 3D-сцен по кругу (D-104)
+inline constexpr int kSettingsHudRow = 8;       ///< интерфейс замера (D-45)
+inline constexpr int kSettingsReplaysRow = 9;   ///< запись реплеев (D-45)
+inline constexpr int kSettingsOpenFolderRow = 10;  ///< открыть папку сохранений (D-33)
+inline constexpr int kSettingsChooseFolderRow = 11;  ///< выбрать её (D-33)
+inline constexpr int kSettingsBuiltinsRow = 12;  ///< «Вернуть встроенные» сценарии (D-65)
+inline constexpr int kSettingsHardwareRow = 13;  ///< набор оборудования и калибровка (D-89)
+inline constexpr int kSettingsResetRow = 14;
 Rect settings_panel();
 int settings_row_y(int row);
 Rect settings_minus(int row);

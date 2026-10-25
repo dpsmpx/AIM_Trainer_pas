@@ -288,6 +288,9 @@ Canvas::~Canvas() {
 }
 
 void Canvas::forget_textures() {
+    for (const auto& [key, texture] : images_)
+        if (texture != nullptr) SDL_DestroyTexture(texture);
+    images_.clear();
     if (picture_ != nullptr) SDL_DestroyTexture(picture_);
     picture_ = nullptr;
     picture_id_ = 0;
@@ -321,6 +324,54 @@ void Canvas::end_field(const core::Rect& r) {
     const SDL_FRect dst{static_cast<float>(r.x1), static_cast<float>(r.y1),
                         static_cast<float>(r.x2 - r.x1), static_cast<float>(r.y2 - r.y1)};
     SDL_RenderTexture(renderer_, field_, nullptr, &dst);
+}
+
+SDL_Texture* Canvas::image(std::uint64_t key, const std::function<core::Pixmap()>& make) {
+    if (const auto it = images_.find(key); it != images_.end()) return it->second;
+    if (images_.size() >= kMaxImages) {
+        for (const auto& [k, texture] : images_)
+            if (texture != nullptr) SDL_DestroyTexture(texture);
+        images_.clear();
+    }
+    const core::Pixmap p = make();
+    SDL_Texture* texture = nullptr;
+    if (p.w > 0 && p.h > 0) {
+        // Rgba — байты r, g, b, a подряд: формат RGBA32 (§10).
+        texture = SDL_CreateTexture(renderer_, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC,
+                                    p.w, p.h);
+        if (texture != nullptr) {
+            SDL_UpdateTexture(texture, nullptr, p.pixels.data(), p.w * 4);
+            // Узор непрозрачен; угасание вдали — непрозрачностью вершин.
+            SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
+            SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_LINEAR);
+        }
+    }
+    images_[key] = texture;
+    return texture;
+}
+
+void Canvas::textured(std::span<const TexVertex> vertices, std::span<const int> indices,
+                      SDL_Texture* texture, core::Rgba tint) {
+    if (texture == nullptr || vertices.empty() || indices.empty()) return;
+    // Фигуры, накопленные до узора, — под ним.
+    Mesh::flush(renderer_);
+    std::vector<SDL_Vertex>& v = scratch().vertices;
+    v.clear();
+    SDL_FColor color = to_fcolor(tint);
+    for (const TexVertex& p : vertices) {
+        color.a = p.a;
+        v.push_back({{p.x, p.y}, color, {p.u, p.v}});
+    }
+    // Повтор узора — только на этот вызов: надписи SDL_ttf — тоже геометрия
+    // с текстурой, им повтор не нужен (§10).
+    SDL_TextureAddressMode u_mode = SDL_TEXTURE_ADDRESS_AUTO;
+    SDL_TextureAddressMode v_mode = SDL_TEXTURE_ADDRESS_AUTO;
+    SDL_GetRenderTextureAddressMode(renderer_, &u_mode, &v_mode);
+    SDL_SetRenderTextureAddressMode(renderer_, SDL_TEXTURE_ADDRESS_WRAP, SDL_TEXTURE_ADDRESS_WRAP);
+    SDL_RenderGeometry(renderer_, texture, v.data(), static_cast<int>(v.size()), indices.data(),
+                       static_cast<int>(indices.size()));
+    SDL_SetRenderTextureAddressMode(renderer_, u_mode, v_mode);
+    v.clear();
 }
 
 bool Canvas::picture(const core::Rect& r, std::string_view bmp, std::uint64_t id) {

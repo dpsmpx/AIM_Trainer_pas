@@ -456,7 +456,8 @@ void show_event(Effects& effects, const core::GameEvent& g, core::Stimulus stimu
 }
 
 void render_game(Canvas& c, const core::Theme& theme, const core::Game& game, Effects& effects,
-                 const CursorTrail& trail, int fps, core::Nanoseconds now, bool hud) {
+                 const CursorTrail& trail, int fps, core::Nanoseconds now, bool hud,
+                 core::TextureSet textures) {
     if (game.health()) {
         // Замер здоровья (D-88, D-96): только поле своих цветов и, первую
         // секунду паузы, — чистая реакция ответа, «рано» или «нет ответа».
@@ -474,7 +475,7 @@ void render_game(Canvas& c, const core::Theme& theme, const core::Game& game, Ef
     const bool screen = game.screen_stimulus();
     if (game.peek_stimulus()) {
         // 3D-сцена и прицел (D-58).
-        render_peek(c, theme, game, now);
+        render_peek(c, theme, game, now, textures);
     } else {
         // Замер на цвет: окно целиком — фон или сигнал (D-37); у выбора
         // кнопки (D-84) — цветом цели нужной кнопки и с её меткой стороны
@@ -876,9 +877,10 @@ void render_scenario_over(Canvas& c, const core::Theme& theme, const core::Scena
 
 void render_replay(Canvas& c, const core::Theme& theme, const core::ReplayPlayer& replay,
                    std::string_view title, core::Screen back, Effects& effects,
-                   const CursorTrail& trail, int fps, core::Nanoseconds now) {
+                   const CursorTrail& trail, int fps, core::Nanoseconds now,
+                   core::TextureSet textures) {
     const core::Game& game = replay.game();
-    render_game(c, theme, game, effects, trail, fps, now);
+    render_game(c, theme, game, effects, trail, fps, now, true, textures);
     // Курсор игрока из записи: кольцо с крестом — свой курсор зрителя другой.
     // У 3D курсора нет: «курсор» записи — взгляд, сцена уже в нём (D-58).
     if (!game.peek_stimulus()) {

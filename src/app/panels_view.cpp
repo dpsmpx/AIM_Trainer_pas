@@ -204,6 +204,8 @@ void render_settings(Canvas& c, const core::Theme& th, const core::Profile& prof
     // Название языка — на нём самом (D-54).
     toggle(core::kSettingsLanguageRow, core::trf("Язык: {}", core::lang_name(core::lang())));
     toggle(core::kSettingsMenuEffectsRow, core::trf("Эффекты меню: {}", on_off(s.menu_effects)));
+    toggle(core::kSettingsTexturesRow,
+           core::trf("Текстуры 3D: {}", core::tr(core::texture_set_name(s.textures))));
     toggle(core::kSettingsHudRow, core::trf("Интерфейс замера: {}", on_off(s.hud)));
     toggle(core::kSettingsReplaysRow, core::trf("Запись реплеев: {}", on_off(s.replays)));
     toggle(core::kSettingsOpenFolderRow, std::string(core::tr("Открыть папку сохранений")));

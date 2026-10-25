@@ -1016,6 +1016,13 @@ constexpr auto kEnglish = std::to_array<Translation>({
      "“Strafe” — 3D: strafes left and right; keep aim —"},
     {"мера — доля удержания, ниже 50 % — пропуск",
      "the measure is the share held, under 50 % is a miss"},
+    // Узоры 3D (D-104).
+    {"Текстуры 3D: {}", "3D textures: {}"},
+    {"Полигон", "Polygon"},
+    {"Без текстур", "No textures"},
+    {"«Текстуры 3D» — узоры сцен: полигон, неон, минимализм",
+     "“3D textures” — scene patterns: polygon, neon, minimal"},
+    {"или без текстур; цвета — из темы", "or none; colors come from the theme"},
     // Вертикаль (D-103).
     {"Вертикаль", "Vertical"},
     {"3D: противник выглядывает из окна здания — на любом из трёх этажей. Наводи по высоте.",

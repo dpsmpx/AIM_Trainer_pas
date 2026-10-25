@@ -24,6 +24,7 @@ add_executable(aim_core_tests
     core/ai_provider_test.cpp
     core/click_time_test.cpp
     core/demo_test.cpp
+    core/faces_test.cpp
     core/flow_test.cpp
     core/frame_budget_test.cpp
     core/game_test.cpp
@@ -40,7 +41,6 @@ add_executable(aim_core_tests
     core/parse_fuzz_test.cpp
     core/particles_test.cpp
     core/peek_test.cpp
-    core/texture_art_test.cpp
     core/preset_run_test.cpp
     core/profile_file_test.cpp
     core/profile_test.cpp
@@ -56,6 +56,7 @@ add_executable(aim_core_tests
     core/scenario_totals_test.cpp
     core/scenarios_test.cpp
     core/target_test.cpp
+    core/texture_art_test.cpp
     core/theme_editor_test.cpp
     core/theme_test.cpp
     core/tone_test.cpp
