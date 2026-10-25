@@ -326,7 +326,9 @@ std::vector<HudCell> hud_cells(const core::Game& game, int fps, core::Nanosecond
         const double last = net.empty() ? 0.0 : core::to_ms(net.back());
         std::vector<HudCell> cells{
             {"FPS", std::to_string(fps), "9999"},
-            {std::string(core::tr("Реакция")), ms_text(last), core::tr("9999 мс")},
+            // У волны (D-103) — время на противника.
+            {std::string(core::tr(o.wave ? "Время" : "Реакция")), ms_text(last),
+             core::tr("9999 мс")},
             {std::string(core::tr("Медиана")), ms_text(game.median_net_ms()), core::tr("9999 мс")},
             // У 3D и выбора кнопки (D-84) промахи — не только фальстарты.
             {std::string(core::tr(game.peek_stimulus() || o.choice != core::Buttons::Left
@@ -585,8 +587,15 @@ void render_measures(Canvas& c, const core::Theme& theme, const core::Game& game
         row(core::trf("Засчитано целей: {}", s.tracked));
         row(core::trf("Пропущено целей: {}", s.expired));
     } else if (game.peek_stimulus()) {
-        row(core::trf("Медиана реакции: {:.0f} мс", s.median_net_ms));
-        row(core::trf("Средняя реакция: {:.0f} мс", s.avg_net_ms));
+        // Волна (D-103): время на противника — у первого от показа волны, у
+        // следующих — от предыдущего попадания.
+        if (o.wave) {
+            row(core::trf("Время на противника (медиана): {:.0f} мс", s.median_net_ms));
+            row(core::trf("Время на противника (среднее): {:.0f} мс", s.avg_net_ms));
+        } else {
+            row(core::trf("Медиана реакции: {:.0f} мс", s.median_net_ms));
+            row(core::trf("Средняя реакция: {:.0f} мс", s.avg_net_ms));
+        }
         deduction(true);
         row(core::trf("Попаданий: {}, промахов: {}", s.hits, s.misses));
         row(core::trf("Точность: {}%", one_decimal(s.accuracy)));

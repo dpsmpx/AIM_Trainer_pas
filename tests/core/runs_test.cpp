@@ -15,6 +15,8 @@
 namespace aim::core {
 namespace {
 
+// Конец строки версии 9 у sample(): волны нет (D-103).
+constexpr std::string_view kWaveTail = ",0";
 // Конец строки версии 7 у sample(): префайра и перебежки нет (D-67, D-66).
 constexpr std::string_view kPrefireTail = ",0,0.00,none";
 // Конец строки версии 6 у sample(): пустых проб, подсказки, выбора кнопки и
@@ -23,9 +25,15 @@ constexpr std::string_view kCatchTail = ",0,0,0,0,0,0,left,0,,0.0000";
 // Конец строки версии 5 у sample(): чистая реакция и вычет (D-75).
 constexpr std::string_view kNetTail = ",400.25,386.50,28,9.75,0.5000";
 
-// Строка без конца версии 7 — строка версии 6.
+// Строка без конца версии 9 — строка версий 7 и 8.
+std::string v8_of(const std::string& line) {
+    return line.substr(0, line.size() - kWaveTail.size());
+}
+
+// Строка без концов версий 9 и 7 — строка версии 6.
 std::string v6_of(const std::string& line) {
-    return line.substr(0, line.size() - kPrefireTail.size());
+    const std::string v8 = v8_of(line);
+    return v8.substr(0, v8.size() - kPrefireTail.size());
 }
 
 // Строка без концов версий 7 и 6 — строка версии 5.
@@ -74,7 +82,7 @@ TEST(Runs, LineRoundTrip) {
     EXPECT_EQ(line,
               "2026-10-16,09:05:07,1234567890123,target,click,color,0,grow,1,36,1200,lives,9,60,"
               "345,30,33,3,4,0,12,90.91,71.25,412.50,398.75,54321,lives,800,600,1,0,doorway,any,1,"
-              "400.25,386.50,28,9.75,0.5000,0,0,0,0,0,0,left,0,,0.0000,0,0.00,none");
+              "400.25,386.50,28,9.75,0.5000,0,0,0,0,0,0,left,0,,0.0000,0,0.00,none,0");
     const auto parsed = parse_run_line(line);
     ASSERT_TRUE(parsed.has_value());
     const RunRecord back = parsed.value_or(RunRecord{});
@@ -172,7 +180,7 @@ TEST(Runs, PeekCueRoundTripWithAimAngle) {
     r.summary.cue_false_clicks = 1;
     r.summary.aim_angle_deg = 4.5;
     const std::string line = run_line(r);
-    EXPECT_TRUE(line.ends_with(",0,0,0,1,2,1,left,0,,0.0000,0,4.50,none")) << line;
+    EXPECT_TRUE(v8_of(line).ends_with(",0,0,0,1,2,1,left,0,,0.0000,0,4.50,none")) << line;
     const GameSummary back = parse_run_line(line).value_or(RunRecord{}).summary;
     EXPECT_TRUE(back.options.cue);
     EXPECT_FALSE(back.options.prefire);
@@ -239,7 +247,7 @@ TEST(Runs, PrefireRoundTripOldLinesAreWithout) {
     r.summary.options = preset_options(9, {});
     r.summary.aim_angle_deg = 3.25;
     const std::string line = run_line(r);
-    EXPECT_TRUE(line.ends_with(",1,3.25,none")) << line;
+    EXPECT_TRUE(v8_of(line).ends_with(",1,3.25,none")) << line;
     const GameSummary back = parse_run_line(line).value_or(RunRecord{}).summary;
     EXPECT_TRUE(back.options.prefire);
     EXPECT_DOUBLE_EQ(back.aim_angle_deg, 3.25);
@@ -261,7 +269,7 @@ TEST(Runs, DashRoundTripOnlyInTheYard) {
     RunRecord r = sample();
     r.summary.options = preset_options(10, {});
     const std::string line = run_line(r);
-    EXPECT_TRUE(line.ends_with(",0,0.00,run")) << line;
+    EXPECT_TRUE(v8_of(line).ends_with(",0,0.00,run")) << line;
     EXPECT_NE(line.find(",yard,any,1,"), std::string::npos) << line;
     EXPECT_EQ(parse_run_line(line).value_or(RunRecord{}).summary.options.dash, Dash::Run);
     for (const std::string_view bad : {",0,0.00,sprint", ",0,0.00,"})
@@ -269,6 +277,29 @@ TEST(Runs, DashRoundTripOnlyInTheYard) {
     std::string doorway = line;
     doorway.replace(doorway.find(",yard,"), 6, ",doorway,");
     EXPECT_FALSE(parse_run_line(doorway)) << "у прохода перебежки нет";
+}
+
+TEST(Runs, WaveRoundTripOnlyInTheYardWithoutDash) {
+    // Волна (D-103) — флаг в конце строки версии 9; только на площадке без
+    // перебежки, префайра и признаков; строки версий 7 и 8 — без волны.
+    RunRecord r = sample();
+    r.summary.options = preset_options(11, {});
+    const std::string line = run_line(r);
+    EXPECT_TRUE(line.ends_with(",0,0.00,none,1")) << line;
+    const GameSummary back = parse_run_line(line).value_or(RunRecord{}).summary;
+    EXPECT_TRUE(back.options.wave);
+    EXPECT_EQ(back.options.targets, 3);
+    EXPECT_FALSE(parse_run_line(v8_of(line)).value_or(RunRecord{}).summary.options.wave);
+    EXPECT_FALSE(parse_run_line(v8_of(line) + ",2")) << "флаг — 0 или 1";
+    std::string dash = line;
+    dash.replace(dash.find(",none,1"), 7, ",run,1");
+    EXPECT_FALSE(parse_run_line(dash)) << "у перебежки волны нет";
+    std::string doorway = line;
+    doorway.replace(doorway.find(",yard,"), 6, ",doorway,");
+    EXPECT_FALSE(parse_run_line(doorway)) << "у прохода волны нет";
+    std::string prefire = line;
+    prefire.replace(prefire.find(",0,0.00,none,1"), 14, ",1,0.00,none,1");
+    EXPECT_FALSE(parse_run_line(prefire)) << "у волны префайра нет";
 }
 
 TEST(Runs, FourButtonsWordRoundTrip) {
@@ -325,11 +356,11 @@ TEST(Runs, PeekOptionsRoundTripOldLinesAreDoorwayWithWalking) {
     EXPECT_TRUE(old.walking);
     for (const std::string_view bad : {",room,mid,0", ",yard,close,0", ",yard,mid,2", ",yard,mid,"})
         EXPECT_FALSE(parse_run_line(v3 + std::string(bad))) << bad;
-    // Противников больше трёх у 3D не бывает: зажатая строка попала бы в
-    // чужой набор (AUD-50).
-    std::string four = line;
-    four.replace(four.find(",2,0,yard"), 9, ",4,0,yard");
-    EXPECT_FALSE(parse_run_line(four)) << four;
+    // Противников больше четырёх у 3D не бывает (D-103): зажатая строка
+    // попала бы в чужой набор (AUD-50).
+    std::string five = line;
+    five.replace(five.find(",2,0,yard"), 9, ",5,0,yard");
+    EXPECT_FALSE(parse_run_line(five)) << five;
     // Два прохода (D-66) — слово doors, версия 7.
     o = preset_options(8, {});
     const std::string doors = run_line(r);
@@ -405,14 +436,18 @@ TEST(Runs, OldHeaderIsUpgradedLinesKept) {
     EXPECT_EQ(up6.value_or(""), std::string(kRunsVersionLine) + "\n" + std::string(kRunsHeader) +
                                     "\n" + v6_of(run_line(sample())) + "\n");
     EXPECT_EQ(read_runs(up6.value_or("")).size(), 1U);
-    // Версия 7 — те же столбцы: меняется только строка версии.
-    const std::string v7 = std::string(kRunsVersionLineV7) + "\n" + std::string(kRunsHeader) +
-                           "\n" + run_line(sample()) + "\n";
-    const std::optional<std::string> up7 = upgrade_runs_header(v7, "\n");
-    ASSERT_TRUE(up7.has_value());
-    EXPECT_EQ(up7.value_or(""), std::string(kRunsVersionLine) + "\n" + std::string(kRunsHeader) +
-                                    "\n" + run_line(sample()) + "\n");
-    EXPECT_FALSE(upgrade_runs_header(runs_file_header("\n"), "\n")) << "уже версия 8";
+    // Версии 7 и 8 — одни столбцы, строки — без волны (D-103).
+    for (const std::string_view version : {kRunsVersionLineV7, kRunsVersionLineV8}) {
+        const std::string old = std::string(version) + "\n" + std::string(kRunsHeaderV8) + "\n" +
+                                v8_of(run_line(sample())) + "\n";
+        const std::optional<std::string> upgraded = upgrade_runs_header(old, "\n");
+        ASSERT_TRUE(upgraded.has_value()) << version;
+        EXPECT_EQ(upgraded.value_or(""), std::string(kRunsVersionLine) + "\n" +
+                                             std::string(kRunsHeader) + "\n" +
+                                             v8_of(run_line(sample())) + "\n");
+        EXPECT_EQ(read_runs(upgraded.value_or("")).size(), 1U) << version;
+    }
+    EXPECT_FALSE(upgrade_runs_header(runs_file_header("\n"), "\n")) << "уже версия 9";
     EXPECT_FALSE(upgrade_runs_header("", "\n"));
 }
 

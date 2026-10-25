@@ -6,8 +6,10 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <optional>
 #include <vector>
 
 #include "core/random.h"
@@ -1171,6 +1173,7 @@ constexpr int kRange = 6;
 constexpr int kDoors = 8;
 constexpr int kPrefire = 9;
 constexpr int kDash = 10;
+constexpr int kWave = 11;
 
 Vec2 look(View v) {
     return {v.yaw, v.pitch};
@@ -1499,6 +1502,115 @@ TEST(GamePeek, ThreeEnemiesEachCountsFromItsOwnShow) {
     for (const int n : hit_slots)
         EXPECT_GT(n, 0) << "каждый противник засчитывается";
     EXPECT_EQ(g.misses(), 0);
+}
+
+// ---- Волна (D-103) ----
+
+// Первый в волне противник, который вышел и ещё не снят; нет — kNobody.
+constexpr std::size_t kNobody = 99;
+std::size_t first_out(const Game& g, Nanoseconds t) {
+    for (std::size_t i = 0; i < g.enemies().size(); ++i)
+        if (!g.enemies()[i].done && g.enemies()[i].peek.present(t)) return i;
+    return kNobody;
+}
+
+TEST(GameWave, AllComeOutAtOnceFromDifferentCrates) {
+    // Волна: одна пауза на всех, выходы — из-за разных ящиков дальности.
+    EngineRandom rng(20261025U);
+    Game g(preset(kWave), rng, kT0);
+    ASSERT_TRUE(g.options().wave);
+    ASSERT_EQ(g.enemies().size(), 3U);
+    Nanoseconds t = kT0;
+    while (first_out(g, t) == kNobody && t < kT0 + ms(5000))
+        t += ms(5);
+    for (const Game::Enemy3D& e : g.enemies()) {
+        ASSERT_FALSE(e.waiting);
+        EXPECT_TRUE(e.peek.present(t)) << "все — в одно время";
+    }
+    for (std::size_t i = 0; i < 3; ++i)
+        for (std::size_t j = i + 1; j < 3; ++j)
+            EXPECT_FALSE(g.enemies()[i].peek.overlaps(g.enemies()[j].peek)) << i << j;
+}
+
+TEST(GameWave, TimePerEnemyFromWaveShowThenFromPreviousHit) {
+    // Время на противника: у первого — от показа волны, у следующих — от
+    // предыдущего попадания, без вычета опроса мыши; сняты все — новая
+    // волна после паузы.
+    EngineRandom rng(20261025U);
+    Game g(preset(kWave), rng, kT0);
+    g.set_input_delay(ms(1));
+    std::optional<Nanoseconds> wave_shown;
+    std::optional<Nanoseconds> last_hit;
+    std::vector<Nanoseconds> expected;
+    Nanoseconds t = kT0;
+    for (; t < kT0 + ms(20'000) && g.hits() < 3; t += ms(5)) {
+        const std::size_t aim = first_out(g, t);
+        g.update(t, aim != kNobody ? at_head(g, aim, t) : look(g.view()));
+        g.frame_presented(t, t + ms(1));
+        for (const Game::Enemy3D& e : g.enemies())
+            if (e.shown && !wave_shown) wave_shown = e.shown;
+        if (aim == kNobody || !g.enemies().at(aim).shown || !wave_shown) continue;
+        const Nanoseconds from = last_hit.value_or(*wave_shown);
+        if (t < from + ms(150)) continue;
+        g.click(MouseButton::Left, at_head(g, aim, t), t);
+        ASSERT_EQ(g.take_events().back().kind, GameEventKind::Hit);
+        expected.push_back(t - from);
+        last_hit = t;
+    }
+    ASSERT_EQ(g.hits(), 3);
+    EXPECT_EQ(g.reactions(), expected);
+    const std::vector<Nanoseconds> net = g.net_reactions();
+    ASSERT_EQ(net.size(), 3U);
+    EXPECT_EQ(net[0], expected[0] - ms(1)) << "у первого — вычет, как у реакции";
+    EXPECT_EQ(net[1], expected[1]) << "щелчок к щелчку — без вычета";
+    EXPECT_EQ(net[2], expected[2]);
+    // Новая волна — заново, после паузы: никого нет, показов нет.
+    for (const Game::Enemy3D& e : g.enemies()) {
+        EXPECT_FALSE(e.done);
+        EXPECT_FALSE(e.shown);
+        EXPECT_FALSE(e.peek.present(t));
+    }
+}
+
+TEST(GameWave, FalseStartOnlyBeforeTheWaveShows) {
+    // До показа волны выстрел — фальстарт и волна заново; после первого
+    // попадания выстрел мимо — промах, а не фальстарт.
+    EngineRandom rng(20261025U);
+    Game g(preset(kWave), rng, kT0);
+    g.update(kT0 + ms(100), {});
+    g.click(MouseButton::Left, {}, kT0 + ms(110));
+    EXPECT_EQ(g.take_events().back().kind, GameEventKind::FalseStart);
+    Nanoseconds t = kT0 + ms(110);
+    for (; t < kT0 + ms(20'000) && g.hits() == 0; t += ms(5)) {
+        const std::size_t aim = first_out(g, t);
+        g.update(t, aim != kNobody ? at_head(g, aim, t) : look(g.view()));
+        g.frame_presented(t, t + ms(1));
+        if (aim == kNobody || !g.enemies().at(aim).shown) continue;
+        if (t < *g.enemies().at(aim).shown + ms(150)) continue;
+        g.click(MouseButton::Left, at_head(g, aim, t), t);
+    }
+    ASSERT_EQ(g.hits(), 1);
+    g.take_events();
+    g.click(MouseButton::Left, {0.0, 80.0}, t);  // в небо
+    EXPECT_EQ(g.take_events().back().kind, GameEventKind::Miss);
+    EXPECT_EQ(std::ranges::count_if(g.enemies(), &Game::Enemy3D::done), 1)
+        << "волна та же: снятый остаётся снятым";
+}
+
+TEST(GameWave, GoneUnhitAreExpiredNextWaveAfterAll) {
+    // Не тронутые — уходят: каждый — пропуск и минус жизнь; новая волна —
+    // когда ушли все.
+    EngineRandom rng(20261025U);
+    Game g(preset(kWave), rng, kT0);
+    Nanoseconds t = kT0;
+    for (; t < kT0 + ms(15'000) && g.summary().expired < 3; t += ms(5)) {
+        g.update(t, {0.0, 80.0});
+        g.frame_presented(t, t + ms(1));
+    }
+    EXPECT_EQ(g.summary().expired, 3);
+    EXPECT_EQ(g.lives_left(), kDefaults.lives - 3);
+    for (const Game::Enemy3D& e : g.enemies())
+        EXPECT_FALSE(e.done) << "новая волна";
 }
 
 TEST(GamePeek, NoExitWhilePlayerIsBehindTheWall) {

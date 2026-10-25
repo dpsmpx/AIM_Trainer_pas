@@ -33,6 +33,18 @@ std::string_view dash_text(Dash d) {
     return "нет";
 }
 
+// Противник на площадке для игрока — строка «Противник» конструктора:
+// выходит, волной (D-103) или перебегает (D-66).
+std::string_view yard_text(const MeasureOptions& o) {
+    switch (o.dash) {
+        case Dash::Walk: return "перебегает шагом";
+        case Dash::Run: return "перебегает бегом";
+        case Dash::Knife: return "перебегает с ножом";
+        case Dash::None: break;
+    }
+    return o.wave ? "волной" : "выходит";
+}
+
 // Дальность для игрока.
 std::string_view range_text(Range r) {
     switch (r) {
@@ -96,6 +108,16 @@ const std::array<Preset, kPresetCount> kPresets{{
      "месте.",
      {.stimulus = Stimulus::Peek, .bombs = false, .arena = Arena::Yard, .dash = Dash::Run},
      1.0},
+    {"Волна",
+     "3D: противники выходят разом из-за разных ящиков. Снимай всех: мера — время на "
+     "противника.",
+     {.stimulus = Stimulus::Peek,
+      .bombs = false,
+      .targets = 3,
+      .arena = Arena::Yard,
+      .range = Range::Mid,
+      .wave = true},
+     2.5},
 }};
 
 MeasureOptions normalized(const MeasureOptions& options) {
@@ -133,6 +155,13 @@ MeasureOptions normalized(const MeasureOptions& options) {
             o.moving = defaults.moving;
             o.lifetime_ms = defaults.lifetime_ms;
         }
+        // Волна (D-103) — на площадке, без перебежки; место выхода каждого
+        // не отмечается и не выдаётся признаками.
+        if (o.arena != Arena::Yard || o.dash != Dash::None) o.wave = defaults.wave;
+        if (o.wave) {
+            o.prefire = defaults.prefire;
+            o.cue = defaults.cue;
+        }
     } else if (o.action == Action::Hover) {
         o.buttons = Buttons::Left;
         o.bombs = false;
@@ -149,6 +178,7 @@ MeasureOptions normalized(const MeasureOptions& options) {
         o.walking = defaults.walking;
         o.prefire = defaults.prefire;
         o.dash = defaults.dash;
+        o.wave = defaults.wave;
     }
     if (o.stimulus != Stimulus::Screen) {
         o.catch_trials = defaults.catch_trials;
@@ -187,6 +217,7 @@ std::string options_key(const MeasureOptions& options) {
     if (o.choice != Buttons::Left) key += std::format(";choice={}", buttons_word(o.choice));
     if (o.prefire) key += ";prefire";
     if (o.dash != Dash::None) key += std::format(";dash={}", dash_word(o.dash));
+    if (o.wave) key += ";wave";
     return key;
 }
 
@@ -207,6 +238,7 @@ std::vector<std::string> describe(const MeasureOptions& options) {
         lines.push_back(trf("Сцена: {}", tr(arena_text(o.arena))));
         if (o.arena == Arena::Yard) lines.push_back(trf("Дальность: {}", tr(range_text(o.range))));
         if (o.dash != Dash::None) lines.push_back(trf("Перебежка: {}", tr(dash_text(o.dash))));
+        if (o.wave) lines.emplace_back(tr("Волной: да"));
         if (o.targets > 1) lines.push_back(trf("Противников сразу: {}", o.targets));
         lines.emplace_back(tr(o.moving ? "Движение: да" : "Движение: нет"));
         lines.push_back(trf("На виду: {} мс", o.lifetime_ms));
@@ -251,6 +283,7 @@ std::string describe_short(const MeasureOptions& options) {
         if (o.arena == Arena::Yard && o.range != Range::Any)
             text += trf(", {}", tr(range_text(o.range)));
         if (o.dash != Dash::None) text += trf(", перебежка {}", tr(dash_text(o.dash)));
+        if (o.wave) text += tr(", волной");
         if (o.moving) text += tr(", движение");
         if (o.prefire) text += tr(", префайр");
         if (o.cue) text += tr(", признаки");
@@ -314,6 +347,7 @@ void each_option(Visit&& visit) {
     visit(&MeasureOptions::catch_trials);
     visit(&MeasureOptions::cue);
     visit(&MeasureOptions::choice);
+    visit(&MeasureOptions::wave);
 }
 
 // Отличия заготовки index от основы её стимула — в опции to.
@@ -374,7 +408,8 @@ std::optional<int> preset_index(const MeasureOptions& options) {
             o.moving == p.moving && o.grows == p.grows && o.bombs == p.bombs &&
             o.targets == p.targets && o.speedup == p.speedup && o.arena == p.arena &&
             o.range == p.range && o.walking == p.walking && o.catch_trials == p.catch_trials &&
-            o.cue == p.cue && o.choice == p.choice && o.prefire == p.prefire && o.dash == p.dash)
+            o.cue == p.cue && o.choice == p.choice && o.prefire == p.prefire && o.dash == p.dash &&
+            o.wave == p.wave)
             return i;
     }
     return std::nullopt;
@@ -387,6 +422,7 @@ int preset_like(const MeasureOptions& options) {
     if (o.stimulus == Stimulus::Sound) return 7;
     if (o.stimulus == Stimulus::Peek)
         return o.prefire                 ? 9
+               : o.wave                  ? 11
                : o.dash != Dash::None    ? 10
                : o.arena == Arena::Yard  ? 6
                : o.arena == Arena::Doors ? 8
@@ -410,8 +446,9 @@ bool option_applies(const MeasureOptions& o, OptionRow row) {
         case OptionRow::Lifetime: return target || (peek && o.dash == Dash::None);
         case OptionRow::Targets: return target || peek;
         case OptionRow::Arena:
-        case OptionRow::Walking:
-        case OptionRow::Prefire: return peek;
+        case OptionRow::Walking: return peek;
+        // У волны (D-103) места выхода не отмечаются и не выдаются.
+        case OptionRow::Prefire: return peek && !normalized(o).wave;
         case OptionRow::Range:
         case OptionRow::Dash: return peek && o.arena == Arena::Yard;
         case OptionRow::Action:
@@ -421,8 +458,9 @@ bool option_applies(const MeasureOptions& o, OptionRow row) {
         case OptionRow::Bombs: return click;
         case OptionRow::Speedup: return (target || peek) && o.ending == Ending::Lives;
         case OptionRow::Catch: return o.stimulus == Stimulus::Screen;
-        // Подсказка у смены цвета, признаки перед выходом — у 3D (D-86).
-        case OptionRow::Cue: return o.stimulus == Stimulus::Screen || peek;
+        // Подсказка у смены цвета, признаки перед выходом — у 3D (D-86),
+        // кроме волны (D-103).
+        case OptionRow::Cue: return o.stimulus == Stimulus::Screen || (peek && !normalized(o).wave);
     }
     return false;
 }
@@ -487,11 +525,17 @@ void toggle_option(MeasureOptions& o, OptionRow row) {
                                                : Range::Any;
             break;
         case OptionRow::Dash:
-            // По кругу: нет, шагом, бегом, с ножом (D-66).
-            o.dash = o.dash == Dash::None   ? Dash::Walk
-                     : o.dash == Dash::Walk ? Dash::Run
-                     : o.dash == Dash::Run  ? Dash::Knife
-                                            : Dash::None;
+            // Противник на площадке по кругу: выходит, волной (D-103),
+            // перебегает шагом, бегом, с ножом (D-66).
+            if (o.dash == Dash::None && !o.wave) {
+                o.wave = true;
+            } else {
+                o.wave = false;
+                o.dash = o.dash == Dash::None   ? Dash::Walk
+                         : o.dash == Dash::Walk ? Dash::Run
+                         : o.dash == Dash::Run  ? Dash::Knife
+                                                : Dash::None;
+            }
             break;
         case OptionRow::Walking: o.walking = !o.walking; break;
         case OptionRow::Prefire: o.prefire = !o.prefire; break;
@@ -561,7 +605,7 @@ std::string_view option_label(const MeasureOptions& o, OptionRow row) {
             return tr(o.stimulus == Stimulus::Peek ? "Противников сразу" : "Целей сразу");
         case OptionRow::Arena: return tr("Сцена");
         case OptionRow::Range: return tr("Дальность");
-        case OptionRow::Dash: return tr("Перебежка");
+        case OptionRow::Dash: return tr("Противник");
         case OptionRow::Walking: return tr("Ходьба");
         case OptionRow::Prefire: return tr("Префайр");
         case OptionRow::Catch: return tr("Пустые пробы");
@@ -582,7 +626,7 @@ std::string option_value(const MeasureOptions& o, OptionRow row) {
                                                                   : "цель"));
         case OptionRow::Arena: return std::string(tr(arena_text(o.arena)));
         case OptionRow::Range: return std::string(tr(range_text(o.range)));
-        case OptionRow::Dash: return std::string(tr(dash_text(o.dash)));
+        case OptionRow::Dash: return std::string(tr(yard_text(o)));
         case OptionRow::Walking: return std::string(tr(o.walking ? "да" : "нет"));
         case OptionRow::Prefire: return std::string(tr(o.prefire ? "да" : "нет"));
         case OptionRow::Catch: return std::string(tr(o.catch_trials ? "да" : "нет"));
@@ -602,8 +646,8 @@ std::string option_value(const MeasureOptions& o, OptionRow row) {
         case OptionRow::Bombs: return std::string(tr(o.bombs ? "да" : "нет"));
         case OptionRow::Size: return std::format("{} px", o.target_size);
         case OptionRow::Lifetime: return trf("{} мс", o.lifetime_ms);
-        // У 3D противников не больше трёх (D-61): видно то, с чем пойдёт
-        // замер.
+        // У 3D противников не больше четырёх (D-61, D-103): видно то, с чем
+        // пойдёт замер.
         case OptionRow::Targets: return std::format("{}", normalized(o).targets);
         case OptionRow::Ending:
             return std::string(tr(o.ending == Ending::Lives ? "по жизням" : "по времени"));
@@ -778,6 +822,7 @@ void write_option_lines(std::string& out, std::string_view prefix, const Measure
     line("cue", o.cue ? 1 : 0);
     line("prefire", o.prefire ? 1 : 0);
     line("choice", buttons_word(o.choice));
+    line("wave", o.wave ? 1 : 0);
 }
 
 std::optional<bool> apply_option(std::string_view key, std::string_view value, MeasureOptions& o) {
@@ -821,6 +866,7 @@ std::optional<bool> apply_option(std::string_view key, std::string_view value, M
     if (key == "cue") return as_bool(o.cue);
     if (key == "prefire") return as_bool(o.prefire);
     if (key == "choice") return as(o.choice, parse_buttons);
+    if (key == "wave") return as_bool(o.wave);
     return std::nullopt;
 }
 

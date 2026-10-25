@@ -57,8 +57,8 @@ inline constexpr int kDurationStepS = 10;
 /// Целей на поле сразу (D-56).
 inline constexpr int kMinTargets = 1;
 inline constexpr int kMaxTargets = 5;
-/// Противников 3D сразу — не больше (D-61).
-inline constexpr int kMaxEnemies = 3;
+/// Противников 3D сразу — не больше (D-61; с волной D-103 — четыре).
+inline constexpr int kMaxEnemies = 4;
 
 /// Замер на цвет: пауза до смены цвета — случайная, в этих границах.
 inline constexpr Nanoseconds kScreenMinDelay = ms(1000);
@@ -87,7 +87,7 @@ struct MeasureOptions {
     Ending ending = Ending::Lives;
     int lives = 15;
     int duration_s = 60;
-    int targets = 1;  ///< целей на поле сразу (D-56); у 3D — противников, до 3 (D-61)
+    int targets = 1;  ///< целей на поле сразу (D-56); у 3D — противников, до 4 (D-61, D-103)
     bool speedup = false;  ///< ускорение по попаданиям, только по жизням (D-57)
     Arena arena = Arena::Doorway;  ///< сцена 3D (D-61)
     Range range = Range::Any;      ///< дальность на площадке (D-61)
@@ -102,6 +102,9 @@ struct MeasureOptions {
     /// у целей. Своё поле, а не buttons: у сценариев игрока со сменой цвета
     /// в buttons может лежать скрытое прежнее значение.
     Buttons choice = Buttons::Left;
+    /// 3D на площадке: волной (D-103) — все противники выходят разом, мера —
+    /// время на противника.
+    bool wave = false;
 
     friend bool operator==(const MeasureOptions&, const MeasureOptions&) = default;
 };
@@ -114,14 +117,15 @@ struct MeasureOptions {
 /// выбор кнопки — только у смены цвета, подсказка — у смены цвета, у 3D —
 /// признаки перед выходом (D-86), префайр — только у 3D,
 /// перебежка — только на площадке, у неё нет движения и жизни цели: бег
-/// сам задаёт, сколько противник на виду.
+/// сам задаёт, сколько противник на виду; волна (D-103) — на площадке без
+/// перебежки, без префайра и признаков.
 MeasureOptions normalized(const MeasureOptions& options);
 
 /// Ключ набора: одна строка из нормализованных опций — рекорд и среднее
 /// считаются по ней (D-38). Число целей больше одной и ускорение — в конце
 /// ключа, только когда заданы: ключи прежних наборов не меняются (D-56,
 /// D-57); так же пустые пробы (D-83), подсказка (D-86), выбор кнопки (D-84),
-/// префайр (D-67) и перебежка (D-66).
+/// префайр (D-67), перебежка (D-66) и волна (D-103).
 std::string options_key(const MeasureOptions& options);
 
 /// Параметры замера для игрока, по одному на строку: «Стимул: цель», …
@@ -139,7 +143,7 @@ struct Preset {
     double lifetime_factor = 1.0;
 };
 
-inline constexpr int kPresetCount = 11;
+inline constexpr int kPresetCount = 12;
 /// Наборы по порядку списка: первым — замер на цвет (D-37).
 extern const std::array<Preset, kPresetCount> kPresets;
 
@@ -184,8 +188,8 @@ enum class OptionRow : std::uint8_t {
     Stimulus,  ///< цель, смена цвета окна или 3D
     Arena,     ///< 3D: проход или площадка (D-61)
     Range,     ///< 3D на площадке: дальность (D-61)
-    Dash,      ///< 3D на площадке: перебежка и её скорость (D-66)
-    Action,    ///< щелчок или наведение
+    Dash,  ///< 3D на площадке: противник — выходит, волной (D-103) или перебегает (D-66)
+    Action,   ///< щелчок или наведение
     Buttons,  ///< ЛКМ или по цвету цели; у смены цвета — любая или по цвету (D-84)
     Moving,
     Appear,  ///< рост и сжатие или сразу полная

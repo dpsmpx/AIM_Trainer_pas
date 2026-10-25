@@ -73,9 +73,9 @@ TEST(ScenarioOps, OptionsSchemaListsEveryOption) {
     // Каждая опция файла сценария — в схеме, и наоборот.
     std::size_t keys = 0;
     for (const std::string_view line :
-         {"stimulus",    "action", "buttons", "moving",     "appear",  "bombs",   "size",
-          "lifetime_ms", "ending", "lives",   "duration_s", "targets", "speedup", "arena",
-          "range",       "dash",   "walking", "catch",      "cue",     "prefire", "choice"}) {
+         {"stimulus", "action", "buttons",    "moving",  "appear",  "bombs", "size",  "lifetime_ms",
+          "ending",   "lives",  "duration_s", "targets", "speedup", "arena", "range", "dash",
+          "walking",  "catch",  "cue",        "prefire", "choice",  "wave"}) {
         EXPECT_NE(written.find(std::string(line) + "="), std::string::npos) << line;
         EXPECT_NE(props->find(line), nullptr) << line;
         ++keys;

@@ -953,6 +953,27 @@ constexpr auto kEnglish = std::to_array<Translation>({
     {"бегом", "running"},
     {"с ножом", "with a knife"},
     {"строки вида «Перебежка»", "rows of the “Dash” kind"},
+    // Волна (D-103).
+    {"Волна", "Wave"},
+    {"3D: противники выходят разом из-за разных ящиков. Снимай всех: мера — время на "
+     "противника.",
+     "3D: enemies come out at once from different crates. Take them all: the measure is time "
+     "per enemy."},
+    {"Противник", "Enemy"},
+    {"выходит", "steps out"},
+    {"волной", "in a wave"},
+    {"перебегает шагом", "dashes walking"},
+    {"перебегает бегом", "dashes running"},
+    {"перебегает с ножом", "dashes with a knife"},
+    {"Волной: да", "Wave: yes"},
+    {", волной", ", wave"},
+    {"строки вида «Волна»", "rows of the “Wave” kind"},
+    {"Время на противника (медиана): {:.0f} мс", "Time per enemy (median): {:.0f} ms"},
+    {"Время на противника (среднее): {:.0f} мс", "Time per enemy (mean): {:.0f} ms"},
+    {"«Волна» — 3D: противники выходят разом; мера — время",
+     "“Wave” — 3D: enemies come out at once; the measure is time"},
+    {"на противника, у следующих — от прошлого попадания",
+     "per enemy, for the next ones — from the previous hit"},
     {"3D: метка на краю прохода — оттуда выйдет противник. Наведись заранее: в итоге — реакция и "
      "угол наводки.",
      "3D: a mark on the doorway edge — the enemy comes out there. Aim in advance: the result has "

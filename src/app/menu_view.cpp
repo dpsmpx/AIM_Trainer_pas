@@ -159,6 +159,24 @@ void render_preview(Canvas& c, const core::Theme& theme, int kind, int ax, int a
             cross(ax, ay, theme.text);
             break;
         }
+        case 11: {  // 3D: волна — трое выходят разом и падают по одному (D-103)
+            c.fill_round_rect(ax - 110, ay - 60, ax + 110, ay + 60, 8, 8, theme.scene_far);
+            c.fill_rect(ax - 110, ay + 4, ax + 110, ay + 60, theme.scene_floor);
+            constexpr std::array<int, 3> kBoxes{-70, 0, 70};
+            const double cycle = timer_mod(3000) / 3000;
+            const double out = cycle < 0.15 ? cycle / 0.15 : 1.0;
+            for (std::size_t i = 0; i < kBoxes.size(); ++i) {
+                // Снят по очереди: каждый следующий — позже.
+                if (cycle > 0.35 + 0.15 * static_cast<double>(i)) continue;
+                const int ex = ax + kBoxes.at(i) + round_int(30 * out);
+                c.fill_rect(ex - 6, ay + 4, ex + 6, ay + 38, theme.enemy);
+                c.fill_circle(ex, ay - 2, 6, theme.enemy);
+            }
+            for (const int bx : kBoxes)
+                c.fill_rect(ax + bx - 18, ay - 4, ax + bx + 18, ay + 40, theme.scene_wall);
+            cross(ax, ay, theme.text);
+            break;
+        }
         case 6: {  // 3D: противник выходит из-за ящика — по очереди ближнего,
                    // дальнего и среднего (D-61)
             c.fill_round_rect(ax - 110, ay - 60, ax + 110, ay + 60, 8, 8, theme.scene_far);

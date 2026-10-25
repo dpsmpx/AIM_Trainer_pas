@@ -182,10 +182,10 @@ void drop_tail(std::string& text, int fields) {
     text.erase(cut, text.find('\n', from) - cut);
 }
 
-// Строка замера без концов версий 7 (D-67), 6 (D-83, D-86, D-84, D-89) и 5
-// (D-75) — как у версии 4.
+// Строка замера без концов версий 9 (D-103), 7 (D-67), 6 (D-83, D-86, D-84,
+// D-89) и 5 (D-75) — как у версии 4.
 void drop_net_tail(std::string& text) {
-    drop_tail(text, 3 + 10 + 5);
+    drop_tail(text, 1 + 3 + 10 + 5);
 }
 
 void expect_same(const GameSummary& a, const GameSummary& b) {
@@ -421,7 +421,7 @@ TEST(ReplayFile, RoundTrip) {
     std::string v5 = text;
     v5.replace(0, kReplayVersionLine.size() + 2 + kRunsHeader.size(),
                std::string(kReplayVersionLineV5) + "\r\n" + std::string(kRunsHeaderV5));
-    drop_tail(v5, 3 + 10);
+    drop_tail(v5, 1 + 3 + 10);
     const std::optional<Replay> five = read_replay(v5);
     ASSERT_TRUE(five.has_value());
     EXPECT_EQ(five.value_or(Replay{}).displays, r.displays);
@@ -448,24 +448,32 @@ TEST(ReplayFile, VersionSixReadsAsSeven) {
     ASSERT_TRUE(text.starts_with(head));
     text.replace(0, head.size(),
                  std::string(kReplayVersionLineV6) + "\n" + std::string(kRunsHeaderV6) + "\n");
-    drop_tail(text, 3);
+    drop_tail(text, 1 + 3);
     const std::optional<Replay> read = read_replay(text);
     ASSERT_TRUE(read.has_value());
     expect_same(replay_summary(std::make_shared<const Replay>(read.value_or(Replay{})), kT0),
                 p.summary);
 }
 
-TEST(ReplayFile, VersionSevenReadsAsEight) {
-    // Версия 8 (D-86) — те же шаги и столбцы: файл версии 7 читается, как был.
+TEST(ReplayFile, VersionsSevenAndEightReadAsNine) {
+    // Версии 7 и 8 (D-86) — те же шаги, строка замера — без волны (D-103):
+    // файл читается, как был.
     const Played p = play(9, Ending::Lives, 1500, 11U);
     ASSERT_NE(p.replay, nullptr);
-    std::string text = write_replay(*p.replay);
-    ASSERT_TRUE(text.starts_with(kReplayVersionLine));
-    text.replace(0, kReplayVersionLine.size(), kReplayVersionLineV7);
-    const std::optional<Replay> read = read_replay(text);
-    ASSERT_TRUE(read.has_value());
-    expect_same(replay_summary(std::make_shared<const Replay>(read.value_or(Replay{})), kT0),
-                p.summary);
+    const std::string text = write_replay(*p.replay);
+    const std::string head =
+        std::string(kReplayVersionLine) + "\n" + std::string(kRunsHeader) + "\n";
+    ASSERT_TRUE(text.starts_with(head));
+    for (const std::string_view version : {kReplayVersionLineV7, kReplayVersionLineV8}) {
+        std::string old = text;
+        old.replace(0, head.size(),
+                    std::string(version) + "\n" + std::string(kRunsHeaderV8) + "\n");
+        drop_tail(old, 1);
+        const std::optional<Replay> read = read_replay(old);
+        ASSERT_TRUE(read.has_value()) << version;
+        expect_same(replay_summary(std::make_shared<const Replay>(read.value_or(Replay{})), kT0),
+                    p.summary);
+    }
 }
 
 TEST(ReplayCue, PeekCuesReplaySame) {
@@ -481,6 +489,19 @@ TEST(ReplayCue, PeekCuesReplaySame) {
     EXPECT_EQ(back.cue_false, p.summary.cue_false);
     EXPECT_EQ(back.cue_false_clicks, p.summary.cue_false_clicks);
     EXPECT_DOUBLE_EQ(back.aim_angle_deg, p.summary.aim_angle_deg);
+    const std::optional<Replay> file = read_replay(write_replay(*p.replay));
+    ASSERT_TRUE(file.has_value());
+    EXPECT_EQ(file.value_or(Replay{}).run.summary.options, p.summary.options);
+}
+
+TEST(ReplayWave, WavesReplaySame) {
+    // Волна (D-103): выходы разом и время на противника — в реплее те же.
+    const Played p = play(11, Ending::Time, 6000, 19U, {}, 3);
+    ASSERT_NE(p.replay, nullptr);
+    EXPECT_TRUE(p.summary.options.wave);
+    EXPECT_EQ(p.summary.options.targets, 3);
+    EXPECT_GT(p.summary.hits, 0);
+    expect_same(replay_summary(p.replay, ms(90'000)), p.summary);
     const std::optional<Replay> file = read_replay(write_replay(*p.replay));
     ASSERT_TRUE(file.has_value());
     EXPECT_EQ(file.value_or(Replay{}).run.summary.options, p.summary.options);

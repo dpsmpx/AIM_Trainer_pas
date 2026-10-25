@@ -240,6 +240,16 @@ int new_row(const Profile& p) {
     return static_cast<int>(p.scenarios.size());
 }
 
+// Строка index списка на виду (встроенных с волной D-103 больше, чем строк
+// сразу): список — к началу, затем вниз до неё; видимый номер строки.
+int to_row(Menu& menu, int index) {
+    menu.key({.key = Key::PageUp, .time = kLater});
+    menu.key({.key = Key::PageUp, .time = kLater});
+    for (int i = kMenuRows; i <= index; ++i)
+        menu.key({.key = Key::Down, .time = kLater});
+    return index - menu.list_scroll();
+}
+
 TEST_F(MenuTest, TickedPresetsAddUpUnfitAreSkipped) {
     // Заготовки — списком с отметками (D-92): «Два прохода» + «Префайр» —
     // два прохода с меткой; «Дальность» (другая сцена) и «Классика»
@@ -270,8 +280,9 @@ TEST_F(MenuTest, TickedPresetsAddUpUnfitAreSkipped) {
     menu_.key({.key = Key::Escape, .time = kLater});
     EXPECT_EQ(menu_.panel(), Panel::None);
     // Новый сценарий — по умолчанию «Классика»: она и отмечена.
-    menu_.click(click_at(center(menu_row(new_row(profile_), kLater))));
-    menu_.click(click_at(center(menu_row(new_row(profile_), kLater))));
+    const int add = to_row(menu_, new_row(profile_));
+    menu_.click(click_at(center(menu_row(add, kLater))));
+    menu_.click(click_at(center(menu_row(add, kLater))));
     ASSERT_EQ(menu_.panel(), Panel::Wizard);
     menu_.click(click_at(center(wizard_button(WizardButton::Back))));
     ASSERT_EQ(menu_.panel(), Panel::Constructor);
@@ -399,7 +410,7 @@ TEST_F(MenuTest, NewRowOpensEditorNameIsTypedEmptyCannotSave) {
     const int add = new_row(profile_);
     // Плашка при выбранном «Новом сценарии» — тоже мастер (D-101), не
     // замер; на его первом шаге — «Пустой редактор».
-    menu_.click(click_at(center(menu_row(add, kLater))));
+    menu_.click(click_at(center(menu_row(to_row(menu_, add), kLater))));
     EXPECT_EQ(menu_.selected(), add);
     EXPECT_EQ(profile_.selected, 1) << "«Новый сценарий» — не сценарий профиля";
     EXPECT_EQ(menu_.panel(), Panel::None) << "первый щелчок только выбирает";
@@ -523,8 +534,9 @@ TEST_F(MenuTest, AboutFieldsAreCutAndEscapeKeepsScenario) {
     menu_.key({.key = Key::Escape, .time = kLater});
     EXPECT_EQ(profile_.scenarios[1].about, before) << "Esc — без записи";
     // Новый сценарий — без описания, сложности, меток и автора, версия 1.
-    menu_.click(click_at(center(menu_row(new_row(profile_), kLater))));
-    menu_.click(click_at(center(menu_row(new_row(profile_), kLater))));
+    const int add = to_row(menu_, new_row(profile_));
+    menu_.click(click_at(center(menu_row(add, kLater))));
+    menu_.click(click_at(center(menu_row(add, kLater))));
     ASSERT_EQ(menu_.panel(), Panel::Wizard);
     menu_.click(click_at(center(wizard_button(WizardButton::Editor))));
     ASSERT_EQ(menu_.panel(), Panel::Constructor);
@@ -533,8 +545,9 @@ TEST_F(MenuTest, AboutFieldsAreCutAndEscapeKeepsScenario) {
 }
 
 TEST_F(MenuTest, NameIsCutAtMaxLength) {
-    menu_.click(click_at(center(menu_row(new_row(profile_), kLater))));
-    menu_.click(click_at(center(menu_row(new_row(profile_), kLater))));
+    const int add = to_row(menu_, new_row(profile_));
+    menu_.click(click_at(center(menu_row(add, kLater))));
+    menu_.click(click_at(center(menu_row(add, kLater))));
     menu_.click(click_at(center(wizard_button(WizardButton::Back))));
     menu_.text({.text = std::string(100, 'x'), .time = kLater});
     menu_.text({.text = "ёж", .time = kLater});
@@ -686,13 +699,13 @@ TEST_F(MenuTest, DeleteAsksPlateEnterDeletesEscAndClickKeep) {
 }
 
 TEST_F(MenuTest, DeletingLastSelectsPrevious) {
-    const int last = new_row(profile_) - 1;  // «Перебежка»
-    menu_.click(click_at(center(menu_row_edit(last, kLater))));
+    const int last = new_row(profile_) - 1;  // «Волна»
+    menu_.click(click_at(center(menu_row_edit(to_row(menu_, last), kLater))));
     menu_.click(click_at(center(editor_button(EditorButton::Delete))));
     menu_.key({.key = Key::Enter, .time = kLater});
     EXPECT_EQ(menu_.selected(), last - 1) << "не «Новый сценарий», а сценарий перед ним";
     EXPECT_EQ(profile_.selected, last - 1);
-    EXPECT_EQ(profile_.scenarios.back().name, "Префайр");
+    EXPECT_EQ(profile_.scenarios.back().name, "Перебежка");
 }
 
 TEST_F(MenuTest, EmptyListShowsOnlyNewRow) {
@@ -1133,7 +1146,7 @@ TEST_F(MenuTest, ChangedParamsAndDeletionReachTheReplays) {
     menu_.click(click_at(center(editor_button(EditorButton::SaveNew))));
     EXPECT_GT(profile_.scenarios.back().id, kPresetCount);
     // Удаление — с каталогом.
-    menu_.click(click_at(center(menu_row_edit(1, kLater))));
+    menu_.click(click_at(center(menu_row_edit(to_row(menu_, 1), kLater))));
     menu_.click(click_at(center(editor_button(EditorButton::Delete))));
     menu_.take_requests();
     menu_.key({.key = Key::Enter, .time = kLater});

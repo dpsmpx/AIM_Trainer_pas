@@ -76,7 +76,8 @@ struct Replay {
 };
 
 /// Первая строка файла — версия формата; вторая и третья — заголовок и
-/// строка замера, как в истории (core/runs.h); дальше — шаги. Версия 8 —
+/// строка замера, как в истории (core/runs.h); дальше — шаги. Версия 9 —
+/// как 8, в строке замера — волна (D-103). Версия 8 —
 /// как 7, в строке замера — признаки у 3D (D-86). Версия 7 —
 /// шаги версии 6, в строке замера — префайр (D-67) и новые значения опций
 /// 3D (D-66). Версия 6 — с
@@ -87,7 +88,8 @@ struct Replay {
 /// опциями 3D в строке замера и клавишами хода в шаге кадра (D-60, D-61),
 /// версия 3 — с числом целей и ускорением (D-56, D-57), версия 2 — с полем
 /// замера (D-52); реплей версии 1 — на поле 800×600.
-inline constexpr std::string_view kReplayVersionLine = "# DP AIM Trainer replay v8";
+inline constexpr std::string_view kReplayVersionLine = "# DP AIM Trainer replay v9";
+inline constexpr std::string_view kReplayVersionLineV8 = "# DP AIM Trainer replay v8";
 inline constexpr std::string_view kReplayVersionLineV7 = "# DP AIM Trainer replay v7";
 inline constexpr std::string_view kReplayVersionLineV6 = "# DP AIM Trainer replay v6";
 inline constexpr std::string_view kReplayVersionLineV5 = "# DP AIM Trainer replay v5";

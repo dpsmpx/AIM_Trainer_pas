@@ -24,7 +24,8 @@ constexpr std::size_t kRunFieldsV3 = 31;
 constexpr std::size_t kRunFieldsV4 = 34;
 constexpr std::size_t kRunFieldsV5 = 39;
 constexpr std::size_t kRunFieldsV6 = 49;
-constexpr std::size_t kRunFields = 52;
+constexpr std::size_t kRunFieldsV8 = 52;
+constexpr std::size_t kRunFields = 53;
 // Угол наводки префайра (D-67) — не больше полуоборота.
 constexpr double kMaxAimAngle = 180.0;
 // Вычет вывода кадра у реакции — не больше этого: дольше — испорченная
@@ -94,7 +95,7 @@ std::string run_line(const RunRecord& run) {
     return std::format(
         "{:04}-{:02}-{:02},{:02}:{:02}:{:02},{},{},{},{},{},{},{},{},{},{},{},{},"
         "{},{},{},{},{},{},{},{:.2f},{:.2f},{:.2f},{:.2f},{},{},{},{},{},{},{},{},{},"
-        "{:.2f},{:.2f},{},{:.2f},{:.4f},{},{},{},{},{},{},{},{},{},{:.4f},{},{:.2f},{}",
+        "{:.2f},{:.2f},{},{:.2f},{:.4f},{},{},{},{},{},{},{},{},{},{:.4f},{},{:.2f},{},{}",
         w.year, w.month, w.day, w.hour, w.minute, w.second, s.seed, stimulus_word(o.stimulus),
         action_word(o.action), buttons_word(o.buttons), o.moving ? 1 : 0, o.grows ? "grow" : "full",
         o.bombs ? 1 : 0, o.target_size, o.lifetime_ms, ending_word(o.ending), o.lives, o.duration_s,
@@ -104,14 +105,15 @@ std::string run_line(const RunRecord& run) {
         range_word(o.range), o.walking ? 1 : 0, s.avg_net_ms, s.median_net_ms, s.display_hits,
         s.display_ms, s.input_ms, o.catch_trials ? 1 : 0, s.catch_trials, s.catch_clicks,
         o.cue ? 1 : 0, s.cue_false, s.cue_false_clicks, buttons_word(o.choice), s.choice_errors,
-        s.hardware, s.correction_ms, o.prefire ? 1 : 0, s.aim_angle_deg, dash_word(o.dash));
+        s.hardware, s.correction_ms, o.prefire ? 1 : 0, s.aim_angle_deg, dash_word(o.dash),
+        o.wave ? 1 : 0);
 }
 
 std::optional<RunRecord> parse_run_line(std::string_view line) {
     const std::vector<std::string_view> f = split(line, ',');
-    if (f.size() != kRunFields && f.size() != kRunFieldsV6 && f.size() != kRunFieldsV5 &&
-        f.size() != kRunFieldsV4 && f.size() != kRunFieldsV3 && f.size() != kRunFieldsV2 &&
-        f.size() != kRunFieldsV1)
+    if (f.size() != kRunFields && f.size() != kRunFieldsV8 && f.size() != kRunFieldsV6 &&
+        f.size() != kRunFieldsV5 && f.size() != kRunFieldsV4 && f.size() != kRunFieldsV3 &&
+        f.size() != kRunFieldsV2 && f.size() != kRunFieldsV1)
         return std::nullopt;
     Field field;
     if (f.size() >= kRunFieldsV2) {
@@ -162,7 +164,7 @@ std::optional<RunRecord> parse_run_line(std::string_view line) {
     bool prefire = false;
     double aim_angle = 0.0;
     Dash dash = Dash::None;
-    if (f.size() >= kRunFields) {
+    if (f.size() >= kRunFieldsV8) {
         const auto flag = parse_flag(f[49], "1", "0");
         const auto angle = parse_real(f[50]);
         const auto dash_value = parse_dash(f[51]);
@@ -171,6 +173,13 @@ std::optional<RunRecord> parse_run_line(std::string_view line) {
         prefire = *flag;
         aim_angle = *angle;
         dash = *dash_value;
+    }
+    // Волна (D-103) — с версии 9.
+    bool wave = false;
+    if (f.size() >= kRunFields) {
+        const auto flag = parse_flag(f[52], "1", "0");
+        if (!flag) return std::nullopt;
+        wave = *flag;
     }
     if (f.size() >= kRunFieldsV6) {
         const auto flag = parse_flag(f[39], "1", "0");
@@ -265,7 +274,8 @@ std::optional<RunRecord> parse_run_line(std::string_view line) {
                                  .prefire = prefire,
                                  .catch_trials = catch_trials,
                                  .cue = cue,
-                                 .choice = choice};
+                                 .choice = choice,
+                                 .wave = wave};
     // Опции вне границ конструктора — испорченная строка: зажатые в
     // границы, они попали бы в рекорды чужого набора (AUD-50); у 3D
     // противников — не больше kMaxEnemies (D-61).
@@ -284,6 +294,9 @@ std::optional<RunRecord> parse_run_line(std::string_view line) {
     if (prefire && !peek) return std::nullopt;
     if (aim_angle > 0.0 && !prefire && !(cue && peek)) return std::nullopt;
     if (dash != Dash::None && (written.stimulus != Stimulus::Peek || written.arena != Arena::Yard))
+        return std::nullopt;
+    // Волна — на площадке без перебежки, префайра и признаков (D-103).
+    if (wave && (!peek || written.arena != Arena::Yard || dash != Dash::None || prefire || cue))
         return std::nullopt;
     if (catch_count < 0 || catch_clicks < 0 || cue_false < 0 || cue_clicks < 0 ||
         choice_errors < 0 || catch_clicks + cue_clicks + choice_errors > *misses ||
@@ -342,9 +355,9 @@ std::vector<RunRecord> read_runs(std::string_view csv, std::size_t* skipped) {
     std::vector<RunRecord> runs;
     std::size_t bad = 0;
     for (const std::string_view line : split_lines(csv)) {
-        if (line.empty() || line.starts_with('#') || line == kRunsHeader || line == kRunsHeaderV6 ||
-            line == kRunsHeaderV5 || line == kRunsHeaderV4 || line == kRunsHeaderV3 ||
-            line == kRunsHeaderV2 || line == kRunsHeaderV1)
+        if (line.empty() || line.starts_with('#') || line == kRunsHeader || line == kRunsHeaderV8 ||
+            line == kRunsHeaderV6 || line == kRunsHeaderV5 || line == kRunsHeaderV4 ||
+            line == kRunsHeaderV3 || line == kRunsHeaderV2 || line == kRunsHeaderV1)
             continue;
         if (auto run = parse_run_line(line)) {
             runs.push_back(std::move(*run));
@@ -375,7 +388,8 @@ std::optional<std::string> upgrade_runs_header(std::string_view csv, std::string
     const bool v4 = first == kRunsVersionLineV4 && second == kRunsHeaderV4;
     const bool v5 = first == kRunsVersionLineV5 && second == kRunsHeaderV5;
     const bool v6 = first == kRunsVersionLineV6 && second == kRunsHeaderV6;
-    const bool v7 = first == kRunsVersionLineV7 && second == kRunsHeader;
+    const bool v7 =
+        (first == kRunsVersionLineV7 || first == kRunsVersionLineV8) && second == kRunsHeaderV8;
     if (!v1 && !v2 && !v3 && !v4 && !v5 && !v6 && !v7) return std::nullopt;
     return std::format("{}{}{}{}{}", kRunsVersionLine, newline, kRunsHeader, newline, rest);
 }

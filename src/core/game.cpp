@@ -26,6 +26,9 @@ int heatmap_cell(double coord, int cells, int size) {
 // (D-75): вывод приходит через несколько кадров, а щелчок — позже.
 constexpr std::size_t kKeptFrames = 64;
 
+// Попыток найти честный выход противника, прежде чем он подождёт (Game).
+constexpr int kPeekTries = 16;
+
 double mean_ms(const std::vector<Nanoseconds>& values) {
     if (values.empty()) return 0.0;
     double sum = 0.0;
@@ -79,8 +82,12 @@ Game::Game(const MeasureOptions& options, Random& rng, Nanoseconds start, Field 
         next_signal(start);
     } else if (peek_stimulus()) {
         enemies_.resize(static_cast<std::size_t>(options_.targets));
-        for (std::size_t i = 0; i < enemies_.size(); ++i)
-            next_peek(i, start);
+        if (options_.wave) {
+            next_wave(start);
+        } else {
+            for (std::size_t i = 0; i < enemies_.size(); ++i)
+                next_peek(i, start);
+        }
     } else {
         // Цели — вразнобой: иначе все растут и истекают вместе (D-56).
         const std::size_t n = targets_.size();
@@ -187,7 +194,6 @@ void Game::next_peek(std::size_t slot, Nanoseconds from) {
             if (i != slot && p.overlaps(enemies_[i].peek)) return false;
         return true;
     };
-    constexpr int kPeekTries = 16;
     std::optional<Peek> found;
     for (int i = 0; i < kPeekTries && !found; ++i) {
         // Перебежка (D-66) — от ящика к ящику; иначе выход из-за укрытия.
@@ -221,6 +227,44 @@ void Game::next_peek(std::size_t slot, Nanoseconds from) {
     }
 }
 
+void Game::next_wave(Nanoseconds from) {
+    // Волна (D-103): одна пауза на всех, выходы — разом из-за разных ящиков
+    // (overlaps: не у одного ящика), каждый честный с места игрока; кому
+    // выхода не нашлось — ждёт до следующей волны.
+    const Nanoseconds start = after_pause(from);
+    wave_kill_.reset();
+    for (std::size_t slot = 0; slot < enemies_.size(); ++slot) {
+        std::optional<Peek> found;
+        for (int i = 0; i < kPeekTries && !found; ++i) {
+            const Peek peek = Peek::start(options_.arena, options_.range, start,
+                                          rules_now().lifetime, rules_.moves, rng_, spot_);
+            bool fits = peek.fair_from(spot_);
+            for (std::size_t j = 0; j < slot && fits; ++j)
+                if (!enemies_[j].waiting && peek.overlaps(enemies_[j].peek)) fits = false;
+            if (fits) found = peek;
+        }
+        Enemy3D& enemy = enemies_[slot];
+        enemy = Enemy3D{.peek = found.value_or(Peek::idle(options_.arena, start)),
+                        .shown = std::nullopt,
+                        .waiting = !found,
+                        .done = false,
+                        .cue_at = std::nullopt,
+                        .cue_peek = std::nullopt,
+                        .false_cue = false,
+                        .cue_sounded = false};
+    }
+}
+
+void Game::enemy_expired(Nanoseconds now) {
+    combo_ = 0;
+    ++expired_;
+    events_.push_back({.kind = GameEventKind::Expired,
+                       .position = {rules_.field.w / 2.0, rules_.field.h / 2.0},
+                       .combo = combo_,
+                       .score = score_});
+    lose_life(now);
+}
+
 bool Game::cue_shown(const Enemy3D& e, Nanoseconds t) const {
     if (!e.cue_at || t < *e.cue_at) return false;
     return e.false_cue ? !e.peek.gone(t) : !e.shown;
@@ -244,21 +288,24 @@ void Game::record_miss(Vec2 point) {
     ++heatmap_[static_cast<std::size_t>(col)][static_cast<std::size_t>(row)];
 }
 
-void Game::hit(Nanoseconds shown, Rows rows, Nanoseconds t) {
+void Game::hit(Nanoseconds shown, Rows rows, Nanoseconds t, bool chained) {
     const Nanoseconds reaction = t > shown ? t - shown : 0;
     ++combo_;
     max_combo_ = std::max(max_combo_, combo_);
     ++hits_;
     total_reaction_ += reaction;
     reactions_.push_back(reaction);
-    HitTiming timing{.presented = shown, .rows = rows, .click = t, .display = std::nullopt};
+    HitTiming timing{
+        .presented = shown, .rows = rows, .click = t, .display = std::nullopt, .chained = chained};
     for (const FrameDisplay& d : displays_)
-        if (d.presented_at == shown) timing.display = display_delay(d, rows);
+        if (!chained && d.presented_at == shown) timing.display = display_delay(d, rows);
     hit_timing_.push_back(timing);
 }
 
 Nanoseconds Game::net_of(const HitTiming& hit) const {
     const Nanoseconds measured = hit.click > hit.presented ? hit.click - hit.presented : 0;
+    // Щелчок к щелчку (волна, D-103): опрос мыши и поправка у обоих одни.
+    if (hit.chained) return measured;
     const Nanoseconds cut = hit.display.value_or(0) + input_delay_ + correction_;
     return measured > cut ? measured - cut : 0;
 }
@@ -278,7 +325,7 @@ bool Game::frame_displayed(const FrameDisplay& display) {
     displays_.push_back(display);
     // Щелчок раньше вывода (угадал момент) — вычет задним числом.
     for (HitTiming& h : hit_timing_)
-        if (!h.display && h.presented == display.presented_at)
+        if (!h.display && !h.chained && h.presented == display.presented_at)
             h.display = display_delay(display, h.rows);
     return true;
 }
@@ -375,6 +422,10 @@ void Game::click_peek(MouseButton button, View view, Nanoseconds t) {
                            .combo = combo_,
                            .score = score_});
         lose_life(t);
+        if (options_.wave && !over()) {
+            next_wave(t);
+            return;
+        }
         for (std::size_t i = 0; i < enemies_.size() && !over(); ++i)
             next_peek(i, t);
         return;
@@ -402,9 +453,19 @@ void Game::click_peek(MouseButton button, View view, Nanoseconds t) {
     const bool head = best.where == PeekHit::Head;
     const std::size_t taken = slot.value_or(0);
     // Строки противника на экране не считаются: всё поле — самый ранний
-    // свет (D-75).
-    hit(enemies_.at(taken).shown.value_or(t),
-        {.top = 0, .bottom = static_cast<double>(rules_.field.h)}, t);
+    // свет (D-75). Волна (D-103): время на противника — у первого от показа
+    // волны, у следующих — от предыдущего попадания.
+    const Rows field_rows{.top = 0, .bottom = static_cast<double>(rules_.field.h)};
+    if (options_.wave && wave_kill_) {
+        hit(*wave_kill_, field_rows, t, true);
+    } else if (options_.wave) {
+        Nanoseconds first = t;
+        for (const Enemy3D& e : enemies_)
+            if (shown(e)) first = std::min(first, *e.shown);
+        hit(first, field_rows, t);
+    } else {
+        hit(enemies_.at(taken).shown.value_or(t), field_rows, t);
+    }
     const int points = round_half_even(kBasePoints * (head ? 2.0 : 1.0) * combo_multiplier(combo_));
     const double accuracy = head ? 1.0 : 0.5;
     score_ += points;
@@ -417,7 +478,16 @@ void Game::click_peek(MouseButton button, View view, Nanoseconds t) {
                        .net = net_of(hit_timing_.back()),
                        .combo = combo_,
                        .score = score_});
-    next_peek(taken, t);
+    if (!options_.wave) {
+        next_peek(taken, t);
+        return;
+    }
+    // Снятый — прочь со сцены до новой волны; сняты или ушли все — новая.
+    Enemy3D& enemy = enemies_.at(taken);
+    enemy.peek = Peek::idle(options_.arena, t);
+    enemy.done = true;
+    wave_kill_ = t;
+    if (std::ranges::all_of(enemies_, &Enemy3D::done)) next_wave(t);
 }
 
 void Game::click_screen(MouseButton button, Vec2 point, Nanoseconds t) {
@@ -612,21 +682,24 @@ void Game::update(Nanoseconds now, Vec2 cursor, std::uint8_t walk) {
                                    .pan = across > 0.0 ? c.x / across : 0.0});
             }
             if (!enemies_[i].peek.gone(now)) continue;
+            // Волна (D-103): ушедший или ждавший — в счёт волны, новая —
+            // когда кончатся все.
+            if (options_.wave) {
+                if (e.done) continue;
+                e.done = true;
+                if (!e.waiting) enemy_expired(now);
+                continue;
+            }
             if (enemies_[i].waiting) {
                 // Ждал честного выхода — пробует снова, без штрафа.
                 next_peek(i, now);
                 continue;
             }
-            // Противник ушёл, не взятый: как истёкшая цель (D-14).
-            combo_ = 0;
-            ++expired_;
-            events_.push_back({.kind = GameEventKind::Expired,
-                               .position = {rules_.field.w / 2.0, rules_.field.h / 2.0},
-                               .combo = combo_,
-                               .score = score_});
-            lose_life(now);
+            enemy_expired(now);
             if (!over()) next_peek(i, now);
         }
+        if (options_.wave && !over() && std::ranges::all_of(enemies_, &Enemy3D::done))
+            next_wave(now);
         return;
     }
 

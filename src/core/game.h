@@ -190,11 +190,13 @@ public:
     /// waiting — честного выхода с места игрока не нашлось, противник ждёт
     /// (Peek::idle) и пробует снова после новой паузы. Признаки (D-86): когда
     /// тень и шаги, выход, о котором они, ложный ли (тогда никто не выходит:
-    /// peek — ожидание до конца окна) и прозвучал ли.
+    /// peek — ожидание до конца окна) и прозвучал ли. Волна (D-103): снят
+    /// или ушёл в этой волне — done; показ снятого остаётся до новой волны.
     struct Enemy3D {
         Peek peek;
         std::optional<Nanoseconds> shown;
         bool waiting = false;
+        bool done = false;
         std::optional<Nanoseconds> cue_at;
         std::optional<Peek> cue_peek;
         bool false_cue = false;
@@ -305,8 +307,14 @@ private:
     void click_peek(MouseButton button, View view, Nanoseconds t);
     /// 3D: следующий выход противника slot — после паузы от from.
     void next_peek(std::size_t slot, Nanoseconds from);
-    /// Попадание в момент t по стимулу, показанному в shown со строками rows.
-    void hit(Nanoseconds shown, Rows rows, Nanoseconds t);
+    /// Волна (D-103): все противники выходят разом после паузы от from.
+    void next_wave(Nanoseconds from);
+    /// Противник slot ушёл, не взятый: как истёкшая цель (D-14).
+    void enemy_expired(Nanoseconds now);
+    /// Попадание в момент t по стимулу, показанному в shown со строками rows;
+    /// chained — время от предыдущего попадания волны (D-103): щелчок к
+    /// щелчку, вычета нет.
+    void hit(Nanoseconds shown, Rows rows, Nanoseconds t, bool chained = false);
     /// В кадре presented_at впервые показан стимул: ждёт вывода (D-75).
     void note_shown(Nanoseconds presented_at);
 
@@ -317,6 +325,7 @@ private:
         Rows rows{};
         Nanoseconds click = 0;
         std::optional<Nanoseconds> display;
+        bool chained = false;
     };
     [[nodiscard]] Nanoseconds net_of(const HitTiming& hit) const;
 
@@ -364,6 +373,7 @@ private:
     int aim_shows_ = 0;  // префайр (D-67): показов с углом наводки
     // 3D (D-58, D-60, D-61, D-68): противники, взгляд, место и тело игрока.
     std::vector<Enemy3D> enemies_;
+    std::optional<Nanoseconds> wave_kill_;  // волна (D-103): последнее попадание
     View view_;
     Spot spot_;
     Stance stance_;
