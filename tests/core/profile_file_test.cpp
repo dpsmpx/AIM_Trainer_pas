@@ -13,6 +13,8 @@
 #include <tuple>
 #include <vector>
 
+#include "core/catalog.h"
+
 namespace aim::core {
 namespace {
 
@@ -201,6 +203,31 @@ TEST(ProfileFile, BuiltinsUnknownToWriterAreAppended) {
     EXPECT_EQ(main_options(list[0]), MeasureOptions{}) << "опции — из файла: тут их нет";
     for (int i = 2; i < kPresetCount; ++i)
         EXPECT_EQ(unnumbered(list.at(static_cast<std::size_t>(i - 1))), builtin_scenario(i));
+}
+
+TEST(ProfileFile, CatalogProgramKeepsItsWord) {
+    // Программа каталога (D-105) — своим словом; в builtins её нет, и сама
+    // в список она не идёт; имени нет — её имя.
+    Profile p;
+    ASSERT_TRUE(add_from_catalog(p.scenarios, kPresetCount + 1, false));
+    const std::string written = write_profile(p, "\n");
+    EXPECT_NE(written.find("builtin=flick_ramp\n"), std::string::npos);
+    EXPECT_EQ(written.find("builtins=color,classic,dual,tracking,flick,peek,range,sound,doors,"
+                           "prefire,dash,wave,flank,strafe,vertical\n"),
+              written.find("builtins="))
+        << "builtins — только встроенные";
+    const LoadedProfile loaded = read_profile(written);
+    EXPECT_EQ(list_of(loaded.profile.scenarios), list_of(p.scenarios));
+    EXPECT_TRUE(loaded.reset_fields.empty());
+    const std::string old = std::string(kProfileVersionLine) +
+                            "\nbuiltins=color\nscenarios=2\nselected=1\n"
+                            "scenario.1.name=\nscenario.1.builtin=warmup5\n"
+                            "scenario.2.name=Своё\nscenario.2.builtin=nothing\n";
+    const std::vector<Scenario> list = read_profile(old).profile.scenarios;
+    ASSERT_EQ(static_cast<int>(list.size()), 2 + kPresetCount - 1) << "программ не прибавилось";
+    EXPECT_EQ(list[0].builtin, kPresetCount);
+    EXPECT_EQ(list[0].name, "Разминка 5 минут");
+    EXPECT_EQ(list[1].builtin, std::nullopt);
 }
 
 TEST(ProfileFile, BadScenarioValuesAreReset) {

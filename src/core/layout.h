@@ -249,6 +249,23 @@ Rect wizard_plus(int r);
 enum class WizardButton : unsigned char { Back, Editor, Next };
 Rect wizard_button(WizardButton b);
 
+// ---- Каталог встроенных упражнений (D-105): на месте редактора ----
+/// Фильтр над списком — как у меню: щелчок — следующий по кругу.
+Rect catalog_filter_box();
+/// Видимая строка r списка (0…kCatalogRows − 1); справа — полоса
+/// прокрутки.
+inline constexpr int kCatalogRows = 14;
+Rect catalog_row(int r);
+Rect catalog_track();
+/// Справа — живой предпросмотр первого этапа (4:3, как у мастера), под
+/// ним — имя, сложность и метки, описание и этапы словами.
+Rect catalog_preview();
+Rect catalog_info();
+/// Кнопки внизу: «Добавить» (уже есть — «В списке»), «Добавить копию»,
+/// «Закрыть».
+enum class CatalogButton : unsigned char { Add, AddCopy, Close };
+Rect catalog_button(CatalogButton b);
+
 // ---- Нейросеть в редакторе сценария (D-98): на месте строк опций ----
 /// Вид запроса: поле запроса, «Отправить» (или «Прервать»), переход к
 /// настройкам нейросети и обратно — справа; ответ модели и план — ниже;

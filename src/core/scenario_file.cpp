@@ -7,6 +7,7 @@
 #include <optional>
 #include <utility>
 
+#include "core/catalog.h"
 #include "core/text.h"
 
 namespace aim::core {
@@ -220,19 +221,23 @@ ScenarioFile read_scenario_file(std::string_view text) {
 ScenarioSource settle_scenario(Scenario& s, std::optional<std::string_view> text, bool from_profile,
                                std::vector<std::string>& reset) {
     const auto preset_name = [&] {
-        if (s.name.empty() && s.builtin)
-            s.name = std::string(kPresets.at(static_cast<std::size_t>(*s.builtin)).name);
+        if (s.name.empty() && s.builtin) s.name = std::string(catalog_name(*s.builtin));
     };
-    // По умолчанию: встроенный — его набор, свой — «Классика».
+    // По умолчанию: встроенный и программа — из каталога (D-105), свой —
+    // «Классика».
     const auto defaults = [&] {
-        s.stages = builtin_scenario(s.builtin.value_or(1)).stages;
+        s.stages = s.builtin ? catalog_scenario(*s.builtin).stages : builtin_scenario(1).stages;
         if (!from_profile && !s.builtin) s.name.clear();
         preset_name();
     };
-    // Встроенный без записанного о себе — сложность по умолчанию (D-102).
+    // Встроенный без записанного о себе — сложность по умолчанию (D-102),
+    // программа — всё о ней из каталога (D-105).
     const auto builtin_about = [&] {
-        if (s.builtin && s.about == ScenarioAbout{})
+        if (!s.builtin || s.about != ScenarioAbout{}) return;
+        if (*s.builtin < kPresetCount)
             s.about.difficulty = builtin_difficulty(*s.builtin);
+        else
+            s.about = catalog_scenario(*s.builtin).about;
     };
     if (text) {
         ScenarioFile f = read_scenario_file(*text);
@@ -245,7 +250,7 @@ ScenarioSource settle_scenario(Scenario& s, std::optional<std::string_view> text
         s.stages = std::move(f.stages);
         s.about = std::move(f.about);
         // Файл прежней версии без сложности — у встроенного своя (D-102).
-        if (!f.difficulty_set && s.builtin) s.about.difficulty = builtin_difficulty(*s.builtin);
+        if (!f.difficulty_set && s.builtin) s.about.difficulty = catalog_difficulty(*s.builtin);
         reset = std::move(f.reset);
         preset_name();
         return ScenarioSource::File;

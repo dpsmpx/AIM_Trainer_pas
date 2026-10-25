@@ -33,6 +33,11 @@ void render_editor(Canvas& c, const core::Theme& th, const core::Menu& menu);
 /// Мастер упражнения (D-101): вкладки шагов, вопрос, ответы плитками,
 /// пояснение, строки шага и кнопки; предпросмотр — app/wizard_preview.h.
 void render_wizard(Canvas& c, const core::Theme& th, const core::Menu& menu);
+/// Каталог встроенных упражнений (D-105): фильтр и список слева, справа —
+/// имя, сложность и метки, описание, этапы словами, кнопки; предпросмотр —
+/// app/wizard_preview.h.
+void render_catalog(Canvas& c, const core::Theme& th, const core::Profile& profile,
+                    const core::Menu& menu);
 /// Редактор темы (D-51): роли с образцами, цвет выбранной — ползунками;
 /// th — тема из редактора: правки видны сразу.
 void render_theme_editor(Canvas& c, const core::Theme& th, const core::ThemeEditor& e);
@@ -68,6 +73,10 @@ void render_survey(Canvas& c, const core::Theme& th, const core::Menu& menu);
 /// Плашка «Начать новую серию?» (D-88): Enter — новая, Esc — прежняя.
 void render_series_plate(Canvas& c, const core::Theme& th);
 
+/// Фильтр над списком (D-102) в r: «Фильтр: » и all, сложность с меткой
+/// или метка игрока; не «все» — справа, сколько подходит, shown из total.
+void filter_bar(Canvas& c, const core::Theme& th, const core::Rect& r, const core::ListFilter& f,
+                std::string_view all, int shown, int total);
 /// Полоса прокрутки списка в track: first — первый видимый из total,
 /// visible — сколько видно. Всё видно — полосы нет.
 void list_bar(Canvas& c, const core::Theme& th, const core::Rect& track, int first, int visible,

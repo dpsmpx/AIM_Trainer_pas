@@ -11,6 +11,7 @@
 #include <variant>
 #include <vector>
 
+#include "core/catalog.h"
 #include "core/help.h"
 #include "core/layout.h"
 #include "core/theme_editor.h"
@@ -163,18 +164,20 @@ TEST_F(MenuTest, HoverHighlightsButDoesNotSelect) {
 
 TEST_F(MenuTest, FilterShowsMatchingScenariosAndNewRow) {
     // Фильтр над списком (D-102): щелчок — следующий по кругу; строки —
-    // подходящие сценарии и «Новый сценарий»; выбор и наведение — по
-    // сценарию строки; выбранный, скрытый фильтром, — на плашке.
+    // подходящие сценарии, «Новый сценарий» и «+ Из каталога» (D-105);
+    // выбор и наведение — по сценарию строки; выбранный, скрытый
+    // фильтром, — на плашке.
     const auto new_item = static_cast<int>(profile_.scenarios.size());
+    const int catalog_item = new_item + 1;
     EXPECT_EQ(menu_.list_filter(), ListFilter{});
-    EXPECT_EQ(static_cast<int>(menu_.list_items().size()), new_item + 1);
+    EXPECT_EQ(static_cast<int>(menu_.list_items().size()), new_item + 2);
     menu_.click(click_at(center(kMenuFilter)));
     EXPECT_EQ(menu_.list_filter().difficulty, Difficulty::Easy);
-    EXPECT_EQ(menu_.list_items(), (std::vector<int>{0, 1, 7, new_item}));
+    EXPECT_EQ(menu_.list_items(), (std::vector<int>{0, 1, 7, new_item, catalog_item}));
     EXPECT_TRUE(menu_.take_requests().empty()) << "фильтр — не запись профиля";
     menu_.click(click_at(center(kMenuFilter)));
     EXPECT_EQ(menu_.list_filter().difficulty, Difficulty::Medium);
-    EXPECT_EQ(menu_.list_items(), (std::vector<int>{2, 3, 5, 9, 13, 14, new_item}));
+    EXPECT_EQ(menu_.list_items(), (std::vector<int>{2, 3, 5, 9, 13, 14, new_item, catalog_item}));
     menu_.hover(center(menu_row(1, kLater)), kLater);
     EXPECT_EQ(menu_.hovered(), 3);
     EXPECT_EQ(menu_.selected(), 1) << "«Классика» выбрана, хоть и скрыта";
@@ -182,17 +185,17 @@ TEST_F(MenuTest, FilterShowsMatchingScenariosAndNewRow) {
     EXPECT_EQ(menu_.selected(), 5);
     EXPECT_EQ(profile_.selected, 5);
     menu_.click(click_at(center(menu_row(6, kLater))));
-    EXPECT_EQ(menu_.selected(), new_item) << "«Новый сценарий» — последней строкой";
+    EXPECT_EQ(menu_.selected(), new_item) << "«Новый сценарий» — за сценариями";
     // Метка игрока — после сложностей; убрана — фильтр снова «Все».
     profile_.scenarios[4].about.tags = {"флик"};
     menu_.click(click_at(center(kMenuFilter)));
     menu_.click(click_at(center(kMenuFilter)));
     menu_.click(click_at(center(kMenuFilter)));
     EXPECT_EQ(menu_.list_filter().tag, "флик");
-    EXPECT_EQ(menu_.list_items(), (std::vector<int>{4, new_item}));
+    EXPECT_EQ(menu_.list_items(), (std::vector<int>{4, new_item, catalog_item}));
     profile_.scenarios[4].about.tags.clear();
     EXPECT_EQ(menu_.list_filter(), ListFilter{});
-    EXPECT_EQ(static_cast<int>(menu_.list_items().size()), new_item + 1);
+    EXPECT_EQ(static_cast<int>(menu_.list_items().size()), new_item + 2);
 }
 
 TEST_F(MenuTest, PlateStartsSelectedFirstIsScreen) {
@@ -235,7 +238,8 @@ TEST_F(MenuTest, InformationPanelsCloseOnAnyClick) {
     EXPECT_EQ(menu_.panel(), Panel::None);
 }
 
-// Строка «Новый сценарий» — последняя в списке (D-65).
+// Строка «Новый сценарий» — за сценариями (D-65), за ней — «+ Из
+// каталога» (D-105).
 int new_row(const Profile& p) {
     return static_cast<int>(p.scenarios.size());
 }
@@ -715,13 +719,16 @@ TEST_F(MenuTest, EmptyListShowsOnlyNewRow) {
     EXPECT_EQ(menu_.selected(), 0);
     EXPECT_EQ(menu_.selected_options(), MeasureOptions{});
     EXPECT_EQ(menu_.click(click_at(center(menu_row(0, kLater)))), std::nullopt);
-    EXPECT_EQ(menu_.panel(), Panel::Wizard) << "единственная строка — «Новый сценарий»";
+    EXPECT_EQ(menu_.panel(), Panel::Wizard) << "первая строка — «Новый сценарий»";
+    menu_.key({.key = Key::Escape, .time = kLater});
+    menu_.click(click_at(center(menu_row(1, kLater))));
+    EXPECT_EQ(menu_.panel(), Panel::Catalog) << "вторая — «+ Из каталога»";
 }
 
 TEST_F(MenuTest, LongListScrollsByWheelKeysAndBar) {
     for (int i = 0; i < 10; ++i)
         profile_.scenarios.push_back(builtin_scenario(1));
-    const int rows = new_row(profile_) + 1;  // 19
+    const int rows = new_row(profile_) + 2;  // 27: и «Новый сценарий», «+ Из каталога»
     const int max = rows - kMenuRows;
     menu_.wheel({.y = -2, .time = kLater});
     EXPECT_EQ(menu_.list_scroll(), 2);
@@ -743,13 +750,109 @@ TEST_F(MenuTest, LongListScrollsByWheelKeysAndBar) {
     EXPECT_EQ(menu_.list_scroll(), 0);
     menu_.click(click_at({center(track).x, static_cast<double>(track.y2)}));
     EXPECT_EQ(menu_.list_scroll(), max);
-    // Последняя видимая строка — «Новый сценарий»: выбрать, затем мастер
-    // (D-101).
-    menu_.click(click_at(center(menu_row(kMenuRows - 1, kLater))));
-    EXPECT_EQ(menu_.selected(), rows - 1);
-    menu_.click(click_at(center(menu_row(kMenuRows - 1, kLater))));
+    // Предпоследняя видимая строка — «Новый сценарий»: выбрать, затем
+    // мастер (D-101).
+    menu_.click(click_at(center(menu_row(kMenuRows - 2, kLater))));
+    EXPECT_EQ(menu_.selected(), rows - 2);
+    menu_.click(click_at(center(menu_row(kMenuRows - 2, kLater))));
     EXPECT_EQ(menu_.panel(), Panel::Wizard);
     EXPECT_EQ(menu_.editing(), std::nullopt);
+}
+
+TEST_F(MenuTest, CatalogOpensFromListRowAndSettings) {
+    // Каталог (D-105): «+ Из каталога» — последняя строка списка, щелчок
+    // — каталог сразу; выбрана первая запись, которой нет в списке, — тут
+    // первая программа. «Закрыть» и Esc — туда, откуда открыт.
+    menu_.click(click_at(center(menu_row(to_row(menu_, new_row(profile_) + 1), kLater))));
+    ASSERT_EQ(menu_.panel(), Panel::Catalog);
+    EXPECT_EQ(static_cast<int>(menu_.catalog().size()), kCatalogSize);
+    EXPECT_EQ(menu_.catalog_entry(), kPresetCount);
+    EXPECT_FALSE(menu_.catalog_listed());
+    EXPECT_EQ(menu_.selected(), 1) << "строка каталога не выбирается";
+    menu_.key({.key = Key::Escape, .time = kLater});
+    EXPECT_EQ(menu_.panel(), Panel::None);
+    // Из настроек — удалённый встроенный выбран первым.
+    profile_.scenarios.erase(profile_.scenarios.begin() + 3);
+    menu_.click(click_at(center(mini_button(MiniButton::Settings))));
+    menu_.click(click_at(center(settings_builtins())));
+    ASSERT_EQ(menu_.panel(), Panel::Catalog);
+    EXPECT_EQ(menu_.catalog_entry(), 3);
+    EXPECT_TRUE(menu_.take_requests().empty()) << "открыть — не запись профиля";
+    menu_.click(click_at(center(catalog_button(CatalogButton::Close))));
+    EXPECT_EQ(menu_.panel(), Panel::Settings);
+}
+
+TEST_F(MenuTest, CatalogAddsEntryOrCopy) {
+    // «Добавить» — запись в конец списка, она и выбрана; уже в списке —
+    // «В списке», щелчок и Enter — ничего; «Добавить копию» — свой
+    // сценарий с именем без повтора.
+    profile_.scenarios.erase(profile_.scenarios.begin() + 3);
+    menu_.click(click_at(center(mini_button(MiniButton::Settings))));
+    menu_.click(click_at(center(settings_builtins())));
+    const auto size = profile_.scenarios.size();
+    menu_.click(click_at(center(catalog_button(CatalogButton::Add))));
+    ASSERT_EQ(profile_.scenarios.size(), size + 1);
+    EXPECT_EQ(profile_.scenarios.back().builtin, 3);
+    EXPECT_EQ(main_options(profile_.scenarios.back()), main_options(builtin_scenario(3)));
+    EXPECT_EQ(menu_.selected(), static_cast<int>(size));
+    EXPECT_EQ(profile_.selected, static_cast<int>(size));
+    EXPECT_EQ(count<SaveProfile>(menu_.take_requests()), 1);
+    EXPECT_TRUE(menu_.catalog_listed());
+    EXPECT_EQ(menu_.panel(), Panel::Catalog) << "каталог открыт: можно ещё";
+    menu_.click(click_at(center(catalog_button(CatalogButton::Add))));
+    menu_.key({.key = Key::Enter, .time = kLater});
+    EXPECT_EQ(profile_.scenarios.size(), size + 1);
+    EXPECT_TRUE(menu_.take_requests().empty());
+    menu_.click(click_at(center(catalog_button(CatalogButton::AddCopy))));
+    ASSERT_EQ(profile_.scenarios.size(), size + 2);
+    EXPECT_EQ(profile_.scenarios.back().name, "Слежение 2");
+    EXPECT_EQ(profile_.scenarios.back().builtin, std::nullopt);
+    // Программа — Enter: в списке с этапами, номер — новый.
+    menu_.key({.key = Key::Down, .time = kLater});
+    EXPECT_EQ(menu_.catalog_entry(), 4);
+    while (menu_.catalog_entry() < kPresetCount)
+        menu_.key({.key = Key::Down, .time = kLater});
+    menu_.key({.key = Key::Enter, .time = kLater});
+    ASSERT_EQ(profile_.scenarios.size(), size + 3);
+    EXPECT_EQ(profile_.scenarios.back().builtin, kPresetCount);
+    EXPECT_EQ(profile_.scenarios.back().stages.size(), 4U);
+    EXPECT_GT(profile_.scenarios.back().id, profile_.scenarios.at(size + 1).id);
+    // Список полон — не добавляется.
+    while (static_cast<int>(profile_.scenarios.size()) < kMaxScenarios)
+        profile_.scenarios.push_back(builtin_scenario(1));
+    EXPECT_FALSE(menu_.catalog_has_room());
+    menu_.key({.key = Key::Down, .time = kLater});
+    menu_.click(click_at(center(catalog_button(CatalogButton::Add))));
+    menu_.click(click_at(center(catalog_button(CatalogButton::AddCopy))));
+    EXPECT_EQ(static_cast<int>(profile_.scenarios.size()), kMaxScenarios);
+}
+
+TEST_F(MenuTest, CatalogFilterRowsAndScroll) {
+    // Фильтр — как у меню, по сложностям и меткам каталога; строка —
+    // выбрать запись; колёсико, клавиши и полоса листают.
+    menu_.click(click_at(center(menu_row(to_row(menu_, new_row(profile_) + 1), kLater))));
+    ASSERT_EQ(menu_.panel(), Panel::Catalog);
+    const auto all = static_cast<int>(menu_.catalog_items().size());
+    EXPECT_EQ(all, kCatalogSize);
+    menu_.wheel({.y = -2, .time = kLater});
+    EXPECT_EQ(menu_.catalog_scroll(), 2);
+    menu_.click(click_at(center(catalog_row(0))));
+    EXPECT_EQ(menu_.catalog_entry(), 2);
+    menu_.click(click_at({center(catalog_track()).x, static_cast<double>(catalog_track().y2)}));
+    EXPECT_EQ(menu_.catalog_scroll(), all - kCatalogRows);
+    menu_.key({.key = Key::PageUp, .time = kLater});
+    EXPECT_EQ(menu_.catalog_entry(), 0);
+    EXPECT_EQ(menu_.catalog_scroll(), 0) << "выбранная — на виду";
+    menu_.key({.key = Key::Up, .time = kLater});
+    EXPECT_EQ(menu_.catalog_entry(), 0);
+    menu_.click(click_at(center(catalog_filter_box())));
+    EXPECT_EQ(menu_.catalog_filter().difficulty, Difficulty::Easy);
+    EXPECT_EQ(menu_.catalog_items(), (std::vector<int>{0, 1, 7, kPresetCount, kPresetCount + 5}));
+    menu_.click(click_at(center(catalog_row(3))));
+    EXPECT_EQ(menu_.catalog_entry(), kPresetCount);
+    menu_.key({.key = Key::Down, .time = kLater});
+    EXPECT_EQ(menu_.catalog_entry(), kPresetCount + 5) << "↓ — по фильтру";
+    EXPECT_TRUE(menu_.take_requests().empty());
 }
 
 TEST_F(MenuTest, SelectedScenarioIsScrolledIntoView) {

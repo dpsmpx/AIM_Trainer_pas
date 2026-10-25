@@ -9,6 +9,8 @@
 #include <string>
 #include <vector>
 
+#include "core/catalog.h"
+
 namespace aim::core {
 namespace {
 
@@ -349,6 +351,34 @@ TEST(ScenarioFile, BuiltinWithoutDifficultyGetsItsOwn) {
     f.stages = s.stages;
     f.about.author = "кто-то";
     EXPECT_EQ(imported_scenario(f, {}).about.author, "кто-то");
+}
+
+TEST(ScenarioFile, CatalogProgramSettles) {
+    // Программа каталога (D-105): файл — как у всех; файла нет или он не
+    // прочитан — этапы, имя и всё о ней из каталога.
+    const int warmup = kPresetCount;
+    std::vector<std::string> reset;
+    Scenario missing{.name = "", .builtin = warmup, .adapt = {}, .about = {}};
+    EXPECT_EQ(settle_scenario(missing, std::nullopt, false, reset), ScenarioSource::Builtin);
+    EXPECT_EQ(missing.stages, catalog_scenario(warmup).stages);
+    EXPECT_EQ(missing.name, "Разминка 5 минут");
+    EXPECT_EQ(missing.about, catalog_scenario(warmup).about);
+    Scenario broken{.name = "", .builtin = warmup + 1, .adapt = {}, .about = {}};
+    EXPECT_EQ(settle_scenario(broken, "мусор", false, reset), ScenarioSource::Broken);
+    EXPECT_EQ(broken.stages, catalog_scenario(warmup + 1).stages);
+    EXPECT_EQ(broken.about.difficulty, Difficulty::Hard);
+    // Файл — свой: изменённые игроком этапы и описание остаются.
+    Scenario own = catalog_scenario(warmup);
+    own.about.description = "моё";
+    own.stages.pop_back();
+    Scenario read = own;
+    read.stages = {};
+    read.about = {};
+    ASSERT_EQ(
+        settle_scenario(read, write_scenario_file(own.name, own.stages, own.about), false, reset),
+        ScenarioSource::File);
+    EXPECT_EQ(read.stages, own.stages);
+    EXPECT_EQ(read.about.description, "моё");
 }
 
 }  // namespace

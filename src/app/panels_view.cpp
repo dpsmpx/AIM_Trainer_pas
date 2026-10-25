@@ -13,6 +13,7 @@
 
 #include "app/draw_util.h"
 #include "app/version.h"
+#include "core/catalog.h"
 #include "core/help.h"
 #include "core/lang.h"
 #include "core/layout.h"
@@ -210,14 +211,14 @@ void render_settings(Canvas& c, const core::Theme& th, const core::Profile& prof
     const Rect folder_row = core::settings_toggle(core::kSettingsChooseFolderRow);
     toggle(core::kSettingsChooseFolderRow,
            fit_path(c, core::tr("Папка: "), folder, folder_row.x2 - folder_row.x1 - 16));
-    // Каких встроенных в списке нет — их и вернёт щелчок (D-65); справа —
-    // «Импорт» сценария из файла (D-97).
+    // Каталог упражнений (D-105): каких встроенных в списке нет — их
+    // добавит он; справа — «Импорт» сценария из файла (D-97).
     const int missing = core::missing_builtins(profile.scenarios);
     const Rect builtins = core::settings_builtins();
     c.fill_round_rect(builtins, 8, 8, th.row);
     c.pair_centered(builtins,
-                    missing > 0 ? core::trf("Вернуть встроенные: нет {}", missing)
-                                : std::string(core::tr("Встроенные: все в списке")),
+                    missing > 0 ? core::trf("Каталог: нет встроенных {}", missing)
+                                : std::string(core::tr("Каталог упражнений")),
                     kText, th.label, th.text);
     const Rect import = core::settings_import();
     c.fill_round_rect(import, 8, 8, th.control);
@@ -1223,6 +1224,109 @@ void render_wizard(Canvas& c, const core::Theme& th, const core::Menu& menu) {
                  w.last() && !menu.wizard_can_start()
                      ? "Список сценариев полон — удали лишний"
                      : "Enter — дальше · Backspace — назад · Esc — закрыть");
+}
+
+void render_catalog(Canvas& c, const core::Theme& th, const core::Profile& profile,
+                    const core::Menu& menu) {
+    const Rect p = core::constructor_panel();
+    panel_back(c, th, p);
+    panel_title(c, th, p, 8, "Каталог упражнений");
+    const std::vector<core::Scenario>& entries = menu.catalog();
+    const std::vector<int> items = menu.catalog_items();
+    filter_bar(c, th, core::catalog_filter_box(), menu.catalog_filter(), "все упражнения",
+               static_cast<int>(items.size()), static_cast<int>(entries.size()));
+    // Строки — как список меню: цвет по виду замера, выбранная — плотнее и
+    // в рамке; слева — метка сложности, справа «✓» — уже в списке игрока.
+    const int first = menu.catalog_scroll();
+    const int rows = std::min(core::kCatalogRows, static_cast<int>(items.size()) - first);
+    for (int r = 0; r < rows; ++r) {
+        const int i = items.at(static_cast<std::size_t>(first + r));
+        const core::Scenario& s = entries.at(static_cast<std::size_t>(i));
+        const Rect b = core::catalog_row(r);
+        const bool on = i == menu.catalog_entry();
+        const core::Rgba color =
+            th.presets.at(static_cast<std::size_t>(core::preset_like(core::main_options(s))));
+        c.fill_round_rect(b, 8, 8, with_alpha(color, on ? 255 : 120));
+        if (on) c.stroke_round_rect(b, 8, 8, {.color = th.text, .width = 2});
+        const int x = difficulty_mark(c, th, b.x1 + 6, (b.y1 + b.y2) / 2, s.about.difficulty) + 6;
+        const int ty = b.y1 + (b.y2 - b.y1 - c.line_height(kText)) / 2;
+        constexpr int kMarkW = 22;
+        c.text(x, ty, fit_text(c, core::scenario_title(s), b.x2 - kMarkW - x), kText, th.text);
+        if (core::catalog_in_list(profile.scenarios, i))
+            c.text_centered(b.x2 - kMarkW, b.y1, b.x2 - 4, b.y2, "✓", kText, th.text);
+    }
+    list_bar(c, th, core::catalog_track(), first, core::kCatalogRows,
+             static_cast<int>(items.size()));
+    // Выбранное: имя, сложность и метки, описание, этапы словами.
+    const int entry = menu.catalog_entry();
+    const core::Scenario& s = entries.at(static_cast<std::size_t>(entry));
+    const Rect info = core::catalog_info();
+    const int width = info.x2 - info.x1;
+    int y = info.y1;
+    c.text(info.x1, y, fit_text(c, core::scenario_title(s), width, kTextBold), kTextBold, th.text);
+    y += c.line_height(kTextBold) + 2;
+    const int x = difficulty_mark(c, th, info.x1, y + c.line_height(kText) / 2, s.about.difficulty);
+    std::string about(core::difficulty_name(s.about.difficulty));
+    if (!s.about.tags.empty()) about += core::trf(" · метки: {}", core::tags_text(s.about.tags));
+    c.text(x + 6, y, fit_text(c, about, info.x2 - x - 6), kText, th.text_dim);
+    y += c.line_height(kText) + 6;
+    // Описание и этапы — пока есть место; не влезло — «…».
+    std::vector<std::pair<std::string, core::Rgba>> lines;
+    for (std::string& line : c.wrap(core::catalog_description(entry), kText, width))
+        lines.emplace_back(std::move(line), th.text);
+    lines.emplace_back(core::tr("Этапы:"), th.label);
+    for (const std::string& stage : core::stages_in_words(s))
+        for (std::string& line : c.wrap(stage, kText, width))
+            lines.emplace_back(std::move(line), th.text_dim);
+    const int line_h = c.line_height(kText);
+    const auto fit = static_cast<std::size_t>(std::max(0, (info.y2 - y) / line_h));
+    if (lines.size() > fit && fit > 0) {
+        lines.resize(fit);
+        lines.back().first = fit_text(c, lines.back().first + " …", width);
+    }
+    for (const auto& [line, color] : lines) {
+        c.text(info.x1, y, line, kText, color);
+        y += line_h;
+    }
+    const auto button = [&](core::CatalogButton b, std::string_view text, core::Rgba color,
+                            bool active) {
+        const Rect r = core::catalog_button(b);
+        c.fill_round_rect(r, 10, 10, active ? color : faded(color, 0.4));
+        c.text_centered(r, core::tr(text), kTextBold, th.text);
+    };
+    const bool listed = menu.catalog_listed();
+    const bool room = menu.catalog_has_room();
+    button(core::CatalogButton::Add, listed ? "В списке" : "Добавить", th.good, !listed && room);
+    button(core::CatalogButton::AddCopy, "Добавить копию", th.control, room);
+    button(core::CatalogButton::Close, "Закрыть", th.control, true);
+    panel_footer(c, th, p,
+                 room ? "↑ ↓ — выбор · Enter — добавить · Esc — закрыть"
+                      : "Список сценариев полон — удали лишний");
+}
+
+void filter_bar(Canvas& c, const core::Theme& th, const Rect& r, const core::ListFilter& f,
+                std::string_view all, int shown, int total) {
+    c.fill_round_rect(r, 6, 6, th.row);
+    const int ty = r.y1 + (r.y2 - r.y1 - c.line_height(kText)) / 2;
+    const std::string_view label = core::tr("Фильтр: ");
+    int x = r.x1 + 10;
+    c.text(x, ty, label, kText, th.label);
+    x += c.text_width(label, kText);
+    std::string value;
+    switch (f.kind) {
+        case core::ListFilter::Kind::All: value = core::tr(all); break;
+        case core::ListFilter::Kind::Difficulty:
+            x = difficulty_mark(c, th, x, (r.y1 + r.y2) / 2, f.difficulty) + 4;
+            value = core::difficulty_name(f.difficulty);
+            break;
+        case core::ListFilter::Kind::Tag: value = core::trf("метка «{}»", f.tag); break;
+    }
+    const std::string count =
+        f.kind == core::ListFilter::Kind::All ? std::string{} : core::trf("{} из {}", shown, total);
+    const int count_w = count.empty() ? 0 : c.text_width(count, kText) + 10;
+    c.text(x, ty, fit_text(c, value, r.x2 - 10 - count_w - x), kText, th.text);
+    if (!count.empty())
+        c.text(r.x2 - 10 - c.text_width(count, kText), ty, count, kText, th.text_dim);
 }
 
 namespace {
