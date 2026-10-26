@@ -1,16 +1,19 @@
 #pragma once
 
-// Профиль игрока в памяти: настройки, список сценариев и выбранный,
-// достижения и история замеров (D-37, D-38, D-65). Рекорды и средние
-// выводятся из истории (core/records.h). Текст файла профиля —
-// core/profile_file.h, истории — core/runs.h.
+// Профиль игрока в памяти: настройки, свои и предустановленные сценарии,
+// закреплённые на главном экране и выбранный, достижения и история
+// замеров (D-37, D-38, D-65, D-109). Рекорды и средние выводятся из
+// истории (core/records.h). Текст файла профиля — core/profile_file.h,
+// истории — core/runs.h.
 
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "core/catalog.h"
 #include "core/game.h"
 #include "core/health.h"
 #include "core/measure.h"
@@ -86,11 +89,21 @@ inline constexpr double kFastReactionMs = 150.0;
 
 // ---- Профиль ----
 
+/// Закреплённые нового профиля (D-109): «Реакция на цвет», «Классика»,
+/// «Выглядывание».
+std::vector<int> default_pinned();
+
 struct Profile {
     Settings settings;
-    /// Сценарии меню по порядку (D-65); новый профиль — встроенные.
-    std::vector<Scenario> scenarios = builtin_scenarios();
-    int selected = 1;  ///< выбранный сценарий; список пуст — 0
+    /// Свои сценарии игрока по порядку (D-65, D-109): номера с 1; новый
+    /// профиль — без них.
+    std::vector<Scenario> scenarios;
+    /// Предустановленные — все записи каталога (D-109), номера
+    /// preset_id; в профиле от них — только «Хранить последних» и ступени.
+    std::vector<Scenario> presets = preset_scenarios();
+    /// Закреплённые на главном экране — номера по порядку игрока.
+    std::vector<int> pinned = default_pinned();
+    int selected = 1;  ///< выбранный закреплённый; закреплённых нет — 0
     bool tutorial_seen = false;
     std::array<bool, kAchievementCount> achievements{};
     std::vector<RunRecord> runs;  ///< история замеров, по порядку
@@ -100,9 +113,38 @@ struct Profile {
     std::vector<ScenarioTotal> scenario_runs;
 };
 
-/// Опции сценария index; нет такого (список пуст) — встроенная «Классика».
-MeasureOptions scenario_options(const Profile& profile, int index);
-/// Опции выбранного сценария.
+/// Сценарий с номером id — свой или предустановленный; нет — nullptr.
+const Scenario* find_scenario(const Profile& profile, int id);
+Scenario* find_scenario(Profile& profile, int id);
+/// Все сценарии без копий — предустановленные, затем свои (D-109): где
+/// искать сценарий набора параметров (run_title, реплеи рекорда).
+std::vector<const Scenario*> every_scenario(const Profile& profile);
+/// Имя для замера с опциями options: первого сценария (every_scenario),
+/// который его играет (plays_set, D-97); не нашёлся — «Свой сценарий».
+std::string run_title(const Profile& profile, const MeasureOptions& options);
+/// Закреплённые по порядку — сами сценарии; номер без сценария
+/// пропускается.
+std::vector<Scenario> pinned_scenarios(const Profile& profile);
+/// Закрепить сценарий id в конец (уже закреплён или нет такого —
+/// ничего), открепить, сдвинуть на delta мест; выбранный остаётся тем же
+/// сценарием, пока он закреплён.
+bool is_pinned(const Profile& profile, int id);
+void pin(Profile& profile, int id);
+void unpin(Profile& profile, int id);
+void move_pinned(Profile& profile, int id, int delta);
+/// Имя своего сценария без повтора среди своих и предустановленных (D-65,
+/// D-109); имя своего с номером skip — не в счёт.
+std::string free_name(const Profile& profile, std::string_view base, int skip = 0);
+/// Копия предустановленного записи entry — свой сценарий (D-109): те же
+/// этапы и о сценарии, имя без повтора (free_name), новый номер. Список
+/// своих полон или записи нет — 0, иначе номер копии.
+int copy_preset(Profile& profile, int entry);
+/// Удалить свой сценарий id: он и открепляется (D-109); выбранный — тот
+/// же, удалён он сам — следующий.
+void delete_own(Profile& profile, int id);
+/// Опции закреплённого index; нет такого — встроенная «Классика».
+MeasureOptions pinned_options(const Profile& profile, int index);
+/// Опции выбранного закреплённого.
 MeasureOptions selected_options(const Profile& profile);
 
 /// Открыть достижение; true — открыто сейчас, а не раньше.

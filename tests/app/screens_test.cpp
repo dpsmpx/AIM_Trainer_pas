@@ -393,6 +393,22 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         Tour tour(sdl, *text, dir, run);
         tour.profile().settings.font = font;
         if (width == kBigWindow) tour.flow().set_field(core::field_of(width, width * 3 / 4, 1.0));
+        // Список, как у прежних встроенных, до «Конструктора» (D-109): свои
+        // копии встроенных («Копировать к себе») закреплены по порядку, за
+        // ними — предустановленная «Классика», без «✎»; выбрана копия
+        // «Классики». Метки копий сняты: фильтр по метке ниже — только у
+        // «Флика».
+        {
+            core::Profile& p = tour.profile();
+            p.pinned.clear();
+            for (int i = 0; i < core::kPresetCount; ++i) {
+                core::pin(p, core::copy_preset(p, i));
+                p.scenarios.back().about.tags.clear();
+            }
+            core::pin(p, core::preset_id(1));
+            p.selected = 1;
+            tour.menu().set_profile_number(tour.files().profile_number());
+        }
 
         // Туториал первого запуска: четыре шага щелчком.
         for (int step = 1; step <= core::kTutorialSteps; ++step) {
@@ -414,7 +430,7 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
                 tour.key(core::Key::Down);
             return i - tour.menu().list_scroll();
         };
-        const int rows = static_cast<int>(tour.profile().scenarios.size()) + 1;
+        const int rows = tour.menu().pins() + 1;
         for (int i = 0; i < rows; ++i) {
             tour.click(row_at(shown_at(i)));
             ASSERT_EQ(tour.menu().selected(), i);
@@ -430,6 +446,7 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         {
             const bool en = language == core::Lang::En;
             core::Scenario& flick = tour.profile().scenarios.at(4);
+            const core::ScenarioAbout about = flick.about;
             flick.about.tags = {en ? "flick" : "флик", "CS2"};
             flick.about.author = "DP";
             flick.about.version = 3;
@@ -455,10 +472,11 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
             ASSERT_EQ(tour.menu().panel(), core::Panel::Scenario);
             tour.shot("page_about");
             tour.key(core::Key::Escape);
-            for (int i = 0; i < 2; ++i)
+            // По кругу — к «Все»: метки и у закреплённой «Классики».
+            for (int i = 0; i < 20 && tour.menu().list_filter() != core::ListFilter{}; ++i)
                 tour.click(center(core::kMenuFilter));
             ASSERT_EQ(tour.menu().list_filter(), core::ListFilter{});
-            flick.about = core::builtin_scenario(4).about;
+            flick.about = about;
         }
         // Сценарий i — замер: невыбранный щелчок сперва выбирает.
         const auto start_row = [&](int i) {
@@ -494,13 +512,15 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         };
         // Строка «Новый сценарий» — за сценариями, за ней — «+ Из каталога»
         // (D-105); мастер — щелчком по выбранной.
-        const auto new_row = [&] { return static_cast<int>(tour.profile().scenarios.size()); };
+        const auto new_row = [&] { return tour.menu().pins(); };
         // Каталог (D-105): «+ Из каталога» — последняя строка; выбрана
-        // первая программа — предпросмотр первого этапа ботом; ↑ — к
-        // встроенным; фильтр по сложности.
+        // первая незакреплённая (D-109); первая программа — предпросмотр
+        // первого этапа ботом; ↑ — к встроенным; фильтр по сложности.
         tour.click(row_at(shown_at(new_row() + 1)));
         ASSERT_EQ(tour.menu().panel(), core::Panel::Catalog);
-        ASSERT_EQ(tour.menu().catalog_entry(), core::kPresetCount);
+        ASSERT_EQ(tour.menu().catalog_entry(), 0);
+        while (tour.menu().catalog_entry() < core::kPresetCount)
+            tour.key(core::Key::Down);
         tour.wait(core::ms(1500));
         tour.shot("catalog");
         tour.key(core::Key::Down);  // «Флики с усложнением»
@@ -639,7 +659,7 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         // «✎» у «Классики» — её редактор; «Удалить» — плашка, Esc — оставить.
         tour.wait(kMenuSettled);  // после замера меню въезжает заново
         tour.click(center(core::menu_row_edit(shown_at(1), core::ms(10'000))));
-        ASSERT_EQ(tour.menu().editing(), 1);
+        ASSERT_EQ(tour.menu().editing(), tour.profile().scenarios[1].id);
         tour.shot("editor_classic");
         // Этапы (D-97): «+» — второй этап, «Переход» — медиана ≤ 300 мс;
         // «Начать» — оба этапа без записи: отсчёт с этапом, итог этапа,
@@ -856,7 +876,7 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         ASSERT_EQ(tour.profile().scenarios[1].stages.size(), 1U) << "«Начать» — без записи";
         tour.wait(kMenuSettled);
         tour.click(center(core::menu_row_edit(shown_at(1), core::ms(10'000))));
-        ASSERT_EQ(tour.menu().editing(), 1);
+        ASSERT_EQ(tour.menu().editing(), tour.profile().scenarios[1].id);
         tour.click(center(core::editor_button(core::EditorButton::Delete)));
         ASSERT_TRUE(tour.menu().delete_asked());
         tour.shot("delete_plate");
@@ -941,7 +961,7 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         // профиль, страница — заново.
         {
             core::Scenario& classic =
-                tour.profile().scenarios.at(static_cast<std::size_t>(tour.menu().page_scenario()));
+                *core::find_scenario(tour.profile(), tour.menu().page_scenario());
             const std::vector<core::Stage> stages = classic.stages;
             classic.stages.front().adapt =
                 core::default_adaptation(core::AdaptOption::Lifetime, core::main_options(classic));
@@ -1252,10 +1272,10 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         // 3D на площадке: далеко, три противника, без ходьбы (D-61) — опций
         // 3D больше всего; бот всё равно жмёт W.
         tour.wait(kMenuSettled);  // кнопки меню на месте
-        const int saved = static_cast<int>(tour.profile().scenarios.size()) - 1;
+        const int saved = tour.menu().pins() - 1;
         tour.click(
             center(core::menu_row_edit(saved - tour.menu().list_scroll(), core::ms(10'000))));
-        ASSERT_EQ(tour.menu().editing(), saved);
+        ASSERT_EQ(tour.menu().editing(), tour.profile().pinned.back());
         tour.click(center(core::constructor_row(row(core::OptionRow::Stimulus))));
         tour.click(center(core::constructor_row(row(core::OptionRow::Stimulus))));
         ASSERT_EQ(tour.menu().draft().stimulus, core::Stimulus::Peek);
@@ -1313,14 +1333,7 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         tour.click(center(core::menu_row_edit(shown_at(0), core::ms(10'000))));
         tour.click(center(core::editor_button(core::EditorButton::Delete)));
         ASSERT_TRUE(tour.menu().delete_asked());
-        ASSERT_GT(
-            tour.files()
-                .replays_of(
-                    tour.profile()
-                        .scenarios.at(static_cast<std::size_t>(tour.menu().editing().value_or(0)))
-                        .id)
-                .total(),
-            0);
+        ASSERT_GT(tour.files().replays_of(tour.menu().editing().value_or(0)).total(), 0);
         tour.shot("delete_plate_replays");
         tour.key(core::Key::Escape);
         tour.key(core::Key::Escape);

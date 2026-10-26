@@ -460,6 +460,7 @@ TEST(Flow, AdaptiveStepsComeFromProfileAndGoBack) {
     Stage stage = stage_of(preset_options(1, {}));
     stage.pass_accuracy = 80;
     stage.adapt = {.option = AdaptOption::Lifetime, .easy = 1000, .hard = 400, .steps = 4};
+    f.profile.scenarios.emplace_back();
     Scenario& sc = f.profile.scenarios.front();
     sc.id = 7;
     sc.stages = {stage};
@@ -478,10 +479,18 @@ TEST(Flow, AdaptiveStepsComeFromProfileAndGoBack) {
     EXPECT_EQ(adapt_state(f.profile.scenarios.front(), 0).best, 2);
     // Не сценарий профиля — ступени не пишутся.
     Fixture other;
+    other.profile.scenarios.emplace_back();
     other.menu.plan = RunPlan{stage};
     other.send({click_at(500, 50, kT0)}, kT0);
     play_stage(other, kT0);
     EXPECT_TRUE(other.profile.scenarios.front().adapt.empty());
+    // Предустановленный — ступени в профиле, по его номеру (D-109).
+    Fixture preset;
+    preset.menu.plan = RunPlan{stage};
+    preset.menu.scenario = preset_id(1);
+    preset.send({click_at(500, 50, kT0)}, kT0);
+    play_stage(preset, kT0);
+    EXPECT_EQ(find_scenario(preset.profile, preset_id(1))->adapt.size(), 1U);
 }
 
 TEST(Flow, ScenarioWithSoundStageNeedsOutputDevice) {

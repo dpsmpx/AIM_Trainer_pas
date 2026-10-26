@@ -1,6 +1,7 @@
 #pragma once
 
 // Реплеи сценария в его каталоге (D-87, D-95): scenarios/profileN/<номер>/
+// у своего, scenarios/profileN/preset_<слово>/ у предустановленного (D-109)
 // — последние замеры (last_…), избранные (fav_…) и реплеи рекорда по
 // наборам (record_<ключ набора>.replay, D-97); там же файл сценария
 // (core/scenario_file.h). Здесь — имена файлов и что из них следует: какие
@@ -24,8 +25,11 @@ inline constexpr std::string_view kScenarioFolder = "scenarios";
 /// Каталог каталогов сценариев профиля profile — путь от папки сохранений
 /// через «/»: scenarios/profileN.
 std::string scenarios_folder(int profile);
-/// Каталог реплеев сценария id профиля profile: scenarios/profileN/<номер>.
+/// Каталог реплеев сценария id профиля profile: scenarios/profileN/<номер>,
+/// у предустановленного — scenarios/profileN/preset_<слово> (D-109).
 std::string scenario_folder(int profile, int id);
+/// Сценарий по имени его каталога в scenarios/profileN; иное — пусто.
+std::optional<int> parse_scenario_folder(std::string_view name);
 /// Реплей рекорда набора options в каталоге сценария — всегда отдельно
 /// (D-87): record_<ключ набора, «;» — «_»>.replay (D-97).
 std::string record_replay_name(const MeasureOptions& options);

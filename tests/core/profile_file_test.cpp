@@ -1,6 +1,7 @@
 // Файлы игрока — свой формат с версией (D-38): профиль profileN.ini со
-// списком сценариев (D-65), aim_trainer.ini (D-30, D-33), имена файлов
-// игрока для смены папки (D-35).
+// списком своих сценариев (D-65), закреплёнными и предустановленными
+// (D-109), aim_trainer.ini (D-30, D-33), имена файлов игрока для смены
+// папки (D-35).
 
 #include "core/profile_file.h"
 
@@ -18,21 +19,13 @@
 namespace aim::core {
 namespace {
 
-// Список профиля без имён и этапов (D-97): номер, встроенный, «Хранить
-// последних».
-std::vector<std::tuple<int, std::optional<int>, int>> list_of(const std::vector<Scenario>& list) {
-    std::vector<std::tuple<int, std::optional<int>, int>> out;
+// Список своих без имён и этапов (D-97): номер и «Хранить последних».
+std::vector<std::tuple<int, int>> list_of(const std::vector<Scenario>& list) {
+    std::vector<std::tuple<int, int>> out;
     out.reserve(list.size());
     for (const Scenario& s : list)
-        out.emplace_back(s.id, s.builtin, s.keep);
+        out.emplace_back(s.id, s.keep);
     return out;
-}
-
-// Сценарий без постоянного номера (D-87): номер выдаёт список, а не
-// встроенный сценарий сам по себе.
-Scenario unnumbered(Scenario s) {
-    s.id = 0;
-    return s;
 }
 
 TEST(ProfileFile, WriteThenReadKeepsEverything) {
@@ -47,11 +40,11 @@ TEST(ProfileFile, WriteThenReadKeepsEverything) {
     p.settings.font = 1;
     p.achievements[1] = true;
     p.achievements[7] = true;
-    // Список игрока (D-65): «Классика» переименована и изменена, «Флик»
-    // удалён, в конце — свой сценарий со всеми опциями.
-    p.scenarios[1].name = "Разминка = 1";
-    main_options(p.scenarios[1]).target_size = 32;
-    p.scenarios.erase(p.scenarios.begin() + 4);
+    // Свои (D-65, D-109): копия «Классики» изменена, второй — со всеми
+    // опциями; закреплены вперемешку с предустановленными.
+    ASSERT_EQ(copy_preset(p, 1), 1);
+    p.scenarios[0].name = "Разминка = 1";
+    main_options(p.scenarios[0]).target_size = 32;
     p.scenarios.push_back({.name = "Мой замер",
                            .stages = {stage_of({.stimulus = Stimulus::Screen,
                                                 .action = Action::Hover,
@@ -75,24 +68,34 @@ TEST(ProfileFile, WriteThenReadKeepsEverything) {
                            .builtin = {},
                            .adapt = {},
                            .about = {}});
-    p.selected = 6;
     p.scenarios.back().keep = 0;
     number_scenarios(p.scenarios);
-    ASSERT_EQ(p.scenarios.back().id, kPresetCount + 1) << "следующий после наибольшего";
+    ASSERT_EQ(p.scenarios.back().id, 2) << "следующий после наибольшего";
+    p.pinned = {preset_id(1), 2, preset_id(kPresetCount), 1};
+    p.selected = 1;
+    p.presets[1].keep = 5;
     const std::string text = write_profile(p, "\r\n");
     EXPECT_TRUE(text.starts_with(kProfileVersionLine));
-    EXPECT_NE(text.find("scenario.2.builtin=classic\r\n"), std::string::npos);
-    EXPECT_NE(text.find("selected=7\r\n"), std::string::npos) << "номер в файле — с 1";
+    EXPECT_NE(text.find("pinned=classic,2,warmup5,1\r\n"), std::string::npos) << text;
+    EXPECT_NE(text.find("selected=2\r\n"), std::string::npos) << "номер в файле — с 1";
+    EXPECT_NE(text.find("scenario.2.id=2\r\nscenario.2.keep=0\r\n"), std::string::npos);
+    EXPECT_NE(text.find("preset.classic.keep=5\r\n"), std::string::npos);
+    EXPECT_EQ(text.find("preset.color."), std::string::npos) << "как по умолчанию — строк нет";
     // Имя и опции — в файле сценария (D-97): в профиле — только список.
     EXPECT_EQ(text.find("name="), std::string::npos);
     EXPECT_EQ(text.find("stimulus="), std::string::npos);
+    EXPECT_EQ(text.find("builtin"), std::string::npos);
     const LoadedProfile loaded = read_profile(text);
     EXPECT_FALSE(loaded.corrupt);
     EXPECT_TRUE(loaded.reset_fields.empty());
     EXPECT_EQ(write_profile(loaded.profile, "\r\n"), text);
     EXPECT_EQ(list_of(loaded.profile.scenarios), list_of(p.scenarios));
     EXPECT_TRUE(loaded.profile.scenarios.back().name.empty()) << "имя — из файла сценария";
-    EXPECT_EQ(loaded.profile.selected, 6);
+    EXPECT_EQ(loaded.profile.pinned, p.pinned);
+    EXPECT_EQ(loaded.profile.selected, 1);
+    EXPECT_EQ(loaded.profile.presets[1].keep, 5);
+    EXPECT_EQ(loaded.profile.presets[1].stages, p.presets[1].stages)
+        << "предустановленный — из программы";
     EXPECT_TRUE(loaded.profile.achievements[7]);
     EXPECT_FALSE(loaded.profile.achievements[0]);
     EXPECT_EQ(loaded.profile.settings.font, 1) << "Mono (D-43)";
@@ -104,14 +107,12 @@ TEST(ProfileFile, ScenarioNumbersAndReplayKeep) {
     // Постоянный номер сценария и «Хранить последних» (D-87, D-95): номер
     // — из файла, нет его или повтор — следующий после наибольшего;
     // последних — 0…100, иное — по умолчанию и в сброшенных.
-    const std::string text =
-        std::string(kProfileVersionLine) +
-        "\nbuiltins=color,classic,dual,tracking,flick,peek,range,sound,"
-        "doors,prefire,dash,wave,flank,strafe,vertical\nscenarios=4\nselected=1\n"
-        "scenario.1.id=7\nscenario.1.keep=0\n"
-        "scenario.2.id=7\nscenario.2.keep=101\n"
-        "scenario.3.id=x\n"
-        "scenario.4.id=3\nscenario.4.keep=100\n";
+    const std::string text = std::string(kProfileVersionLine) +
+                             "\nscenarios=4\nselected=1\n"
+                             "scenario.1.id=7\nscenario.1.keep=0\n"
+                             "scenario.2.id=7\nscenario.2.keep=101\n"
+                             "scenario.3.id=x\n"
+                             "scenario.4.id=3\nscenario.4.keep=100\n";
     const LoadedProfile loaded = read_profile(text);
     const std::vector<Scenario>& list = loaded.profile.scenarios;
     ASSERT_EQ(list.size(), 4U);
@@ -130,73 +131,61 @@ TEST(ProfileFile, ScenarioNumbersAndReplayKeep) {
 
 TEST(ProfileFile, EmptyListStaysEmpty) {
     Profile p;
-    p.scenarios.clear();
+    p.pinned.clear();
     const LoadedProfile loaded = read_profile(write_profile(p, "\n"));
-    EXPECT_TRUE(loaded.profile.scenarios.empty()) << "удалённые встроенные не возвращаются";
+    EXPECT_TRUE(loaded.profile.scenarios.empty());
+    EXPECT_TRUE(loaded.profile.pinned.empty()) << "открепили всё — так и остаётся";
     EXPECT_EQ(loaded.profile.selected, 0);
     EXPECT_TRUE(loaded.reset_fields.empty());
 }
 
-TEST(ProfileFile, BuiltinsUnknownToWriterAreAppended) {
-    // Файл программы, знавшей два встроенных: остальные — новые, в конец;
-    // «Реакцию на цвет» игрок удалил — она не возвращается.
+TEST(ProfileFile, PinnedAreWordsAndNumbers) {
+    // Закреплённые (D-109): слово предустановленного, номер своего; нет
+    // такого и повтор — в сторону и в сброшенных; без ключа — по
+    // умолчанию.
     const std::string text = std::string(kProfileVersionLine) +
-                             "\nbuiltins=color,classic\nscenarios=1\nselected=1\n"
-                             "scenario.1.builtin=classic\n";
+                             "\nscenarios=1\nscenario.1.id=2\n"
+                             "pinned=warmup5, 2,nothing,2,classic,7,-1\nselected=3\n";
     const LoadedProfile loaded = read_profile(text);
-    EXPECT_TRUE(loaded.reset_fields.empty());
-    const std::vector<Scenario>& list = loaded.profile.scenarios;
-    ASSERT_EQ(static_cast<int>(list.size()), kPresetCount - 1);
-    EXPECT_EQ(list[0].builtin, 1);
-    EXPECT_EQ(main_options(list[0]), MeasureOptions{}) << "опции — из файла: тут их нет";
-    for (int i = 2; i < kPresetCount; ++i)
-        EXPECT_EQ(unnumbered(list.at(static_cast<std::size_t>(i - 1))), builtin_scenario(i));
+    EXPECT_EQ(loaded.profile.pinned, (std::vector<int>{preset_id(kPresetCount), 2, preset_id(1)}));
+    EXPECT_EQ(loaded.profile.selected, 2);
+    EXPECT_EQ(loaded.reset_fields, std::vector<std::string>{"pinned"});
+    const LoadedProfile plain = read_profile(std::string(kProfileVersionLine) + "\nselected=3\n");
+    EXPECT_EQ(plain.profile.pinned, default_pinned());
+    EXPECT_EQ(plain.profile.selected, 2);
 }
 
-TEST(ProfileFile, CatalogProgramKeepsItsWord) {
-    // Программа каталога (D-105) — своим словом; в builtins её нет, и сама
-    // в список она не идёт; имени нет — её имя.
-    Profile p;
-    ASSERT_TRUE(add_from_catalog(p.scenarios, kPresetCount + 1, false));
-    const std::string written = write_profile(p, "\n");
-    EXPECT_NE(written.find("builtin=flick_ramp\n"), std::string::npos);
-    EXPECT_EQ(written.find("builtins=color,classic,dual,tracking,flick,peek,range,sound,doors,"
-                           "prefire,dash,wave,flank,strafe,vertical\n"),
-              written.find("builtins="))
-        << "builtins — только встроенные";
-    const LoadedProfile loaded = read_profile(written);
-    EXPECT_EQ(list_of(loaded.profile.scenarios), list_of(p.scenarios));
-    EXPECT_TRUE(loaded.reset_fields.empty());
-    const std::string old = std::string(kProfileVersionLine) +
-                            "\nbuiltins=color\nscenarios=2\nselected=1\n"
-                            "scenario.1.builtin=warmup5\n"
-                            "scenario.2.builtin=nothing\n";
-    const std::vector<Scenario> list = read_profile(old).profile.scenarios;
-    ASSERT_EQ(static_cast<int>(list.size()), 2 + kPresetCount - 1) << "программ не прибавилось";
-    EXPECT_EQ(list[0].builtin, kPresetCount);
-    EXPECT_EQ(list[1].builtin, std::nullopt);
+TEST(ProfileFile, PresetStateByWord) {
+    // У предустановленного в профиле — только «Хранить последних» и
+    // ступени (D-109); слово не то — мимо.
+    const std::string text = std::string(kProfileVersionLine) +
+                             "\npreset.flick.keep=7\npreset.peek.keep=500\n"
+                             "preset.nothing.keep=3\npreset.flick\n";
+    const LoadedProfile loaded = read_profile(text);
+    EXPECT_EQ(loaded.profile.presets[4].keep, 7);
+    EXPECT_EQ(loaded.profile.presets[5].keep, kDefaultReplayKeep);
+    EXPECT_EQ(loaded.reset_fields, std::vector<std::string>{"preset.peek.keep"});
 }
 
 TEST(ProfileFile, BadScenarioValuesAreReset) {
     // Имя и опции — в файле сценария (D-97): в профиле их ключи
-    // пропускаются; неверное слово встроенного, номер вне списка и
-    // недостающий сценарий — в сброшенных.
+    // пропускаются, как и прежнее слово встроенного (D-108, D-109); номер
+    // вне списка и недостающий сценарий — в сброшенных.
     const std::string text = std::string(kProfileVersionLine) +
                              "\nscenarios=3\nselected=9\n"
                              "scenario.1.builtin=flick\nscenario.1.name=Чужое\n"
-                             "scenario.2.builtin=laser\nscenario.2.id=5\nscenario.2.size=500\n"
+                             "scenario.2.id=5\nscenario.2.size=500\n"
                              "scenario.4.id=9\nscenario.0.id=1\n";
     const LoadedProfile loaded = read_profile(text);
     const std::vector<Scenario>& list = loaded.profile.scenarios;
     ASSERT_EQ(list.size(), 2U) << "третьего нет, четвёртый — сверх числа";
-    EXPECT_EQ(list[0].builtin, 4);
+    EXPECT_EQ(list[0].builtin, std::nullopt) << "свой";
+    EXPECT_EQ(list[0].id, 6);
     EXPECT_TRUE(list[0].name.empty()) << "имя — из файла сценария";
-    EXPECT_EQ(list[1].builtin, std::nullopt);
     EXPECT_EQ(list[1].id, 5);
     EXPECT_EQ(main_options(list[1]), MeasureOptions{}) << "опции — из файла сценария";
     EXPECT_EQ(loaded.profile.selected, 0);
-    EXPECT_EQ(loaded.reset_fields,
-              (std::vector<std::string>{"scenario.2.builtin", "scenario.3", "selected"}));
+    EXPECT_EQ(loaded.reset_fields, (std::vector<std::string>{"scenario.3", "selected"}));
 }
 
 TEST(ProfileFile, ScenarioCountIsLimited) {
@@ -205,25 +194,29 @@ TEST(ProfileFile, ScenarioCountIsLimited) {
     EXPECT_TRUE(many.profile.scenarios.empty()) << "сценариев в файле нет";
     EXPECT_FALSE(many.reset_fields.empty());
     const LoadedProfile bad = read_profile(base + "scenarios=abc\n");
-    EXPECT_EQ(bad.profile.scenarios, builtin_scenarios()) << "число не читается — как новый";
+    EXPECT_TRUE(bad.profile.scenarios.empty()) << "число не читается — как новый";
+    EXPECT_EQ(bad.profile.pinned, default_pinned());
 }
 
 TEST(ProfileFile, KeysOfEarlierVersionsAreSkipped) {
     // До выпуска — без перевода прежних профилей (D-108): общие настройки
-    // наборов и «Свой набор» — незнакомые ключи; без списка — встроенные,
-    // как у нового профиля.
+    // наборов, «Свой набор» и встроенные в списке — незнакомые ключи; без
+    // списка — как новый профиль.
     const std::string text = std::string(kProfileVersionLine) +
                              "\npreset=flick\ntarget_size=32\nlifetime_ms=1500\nlives=7\n"
-                             "ending=time\ncustom.stimulus=target\ncustom.moving=1\ntheme=1\n";
+                             "ending=time\ncustom.stimulus=target\ncustom.moving=1\ntheme=1\n"
+                             "builtins=color,classic\n";
     const LoadedProfile loaded = read_profile(text);
     EXPECT_TRUE(loaded.reset_fields.empty());
-    EXPECT_EQ(loaded.profile.scenarios, builtin_scenarios());
+    EXPECT_TRUE(loaded.profile.scenarios.empty());
+    EXPECT_EQ(loaded.profile.pinned, default_pinned());
     EXPECT_EQ(loaded.profile.selected, Profile{}.selected);
     EXPECT_EQ(loaded.profile.settings.theme, "1") << "тема — имя файла, не номер";
     const std::string again = write_profile(loaded.profile, "\n");
     EXPECT_EQ(again.find("preset="), std::string::npos);
     EXPECT_EQ(again.find("custom."), std::string::npos);
     EXPECT_EQ(again.find("\ntarget_size="), std::string::npos);
+    EXPECT_EQ(again.find("builtins="), std::string::npos);
 }
 
 TEST(ProfileFile, FontWordOrDefault) {
@@ -256,7 +249,7 @@ TEST(ProfileFile, ForeignFileIsCorrupt) {
     // Профиль Pascal-версии и прежний формат — не этой программы (D-38).
     EXPECT_TRUE(read_profile("[Stats]\nBestScore=10\n").corrupt);
     EXPECT_TRUE(read_profile("").corrupt);
-    EXPECT_TRUE(read_profile("# DP AIM Trainer profile v2\npreset=1\n").corrupt);
+    EXPECT_TRUE(read_profile("# DP AIM Trainer profile v1\npreset=1\n").corrupt);
 }
 
 TEST(ProfileFile, BadValuesResetOthersKept) {
@@ -380,9 +373,13 @@ TEST(ProfileFile, AppStateKeepsWindow) {
 
 TEST(ProfileFile, KeepsAdaptationSteps) {
     // Ступени «Усложнять» (D-100) — в профиле, по номеру сценария и этапа,
-    // с ключом правила; без ступеней — строк нет.
+    // с ключом правила; у предустановленного — по слову (D-109); без
+    // ступеней — строк нет.
     Profile p;
     EXPECT_EQ(write_profile(p, "\n").find(".adapt."), std::string::npos);
+    ASSERT_EQ(copy_preset(p, 1), 1);
+    set_adapt_state(p.presets[kPresetCount], 0,
+                    {.step = 2, .streak = 0, .best = 2, .rule = "lifetime_ms:900:300:6"});
     set_adapt_state(p.scenarios.front(), 1,
                     {.step = 3, .streak = 1, .best = 4, .rule = "lifetime_ms:1000:400:4"});
     const std::string text = write_profile(p, "\n");
@@ -392,6 +389,8 @@ TEST(ProfileFile, KeepsAdaptationSteps) {
     const Profile back = read_profile(text).profile;
     ASSERT_EQ(back.scenarios.front().adapt.size(), 2U);
     EXPECT_EQ(back.scenarios.front().adapt[1], p.scenarios.front().adapt[1]);
+    EXPECT_NE(text.find("preset.warmup5.adapt.1=2,0,2,lifetime_ms:900:300:6\n"), std::string::npos);
+    EXPECT_EQ(back.presets[kPresetCount].adapt, p.presets[kPresetCount].adapt);
     // Вне смысла — без ступени.
     std::string odd = text;
     odd.replace(odd.find("3,1,4,"), 6, "x,1,4,");

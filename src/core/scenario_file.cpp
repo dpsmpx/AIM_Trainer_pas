@@ -7,7 +7,6 @@
 #include <optional>
 #include <utility>
 
-#include "core/catalog.h"
 #include "core/text.h"
 
 namespace aim::core {
@@ -218,43 +217,20 @@ ScenarioFile read_scenario_file(std::string_view text) {
 
 ScenarioSource settle_scenario(Scenario& s, std::optional<std::string_view> text,
                                std::vector<std::string>& reset) {
-    const auto preset_name = [&] {
-        if (s.name.empty() && s.builtin) s.name = std::string(catalog_name(*s.builtin));
-    };
-    // По умолчанию: встроенный и программа — из каталога (D-105), свой —
-    // «Классика».
-    const auto defaults = [&] {
-        s.stages = s.builtin ? catalog_scenario(*s.builtin).stages : builtin_scenario(1).stages;
-        if (!s.builtin) s.name.clear();
-        preset_name();
-    };
-    // Встроенный без записанного о себе — сложность по умолчанию (D-102),
-    // программа — всё о ней из каталога (D-105).
-    const auto builtin_about = [&] {
-        if (!s.builtin || s.about != ScenarioAbout{}) return;
-        if (*s.builtin < kPresetCount)
-            s.about.difficulty = builtin_difficulty(*s.builtin);
-        else
-            s.about = catalog_scenario(*s.builtin).about;
-    };
-    if (text) {
-        ScenarioFile f = read_scenario_file(*text);
-        if (!f.ok) {
-            defaults();
-            builtin_about();
-            return ScenarioSource::Broken;
-        }
-        s.name = std::move(f.name);
-        s.stages = std::move(f.stages);
-        s.about = std::move(f.about);
-        reset = std::move(f.reset);
-        preset_name();
-        return ScenarioSource::File;
+    if (!text) return ScenarioSource::Missing;
+    ScenarioFile f = read_scenario_file(*text);
+    if (!f.ok) {
+        // Не прочитан — «Классика» без имени: его даёт список.
+        s.stages = builtin_scenario(1).stages;
+        s.name.clear();
+        s.about = {};
+        return ScenarioSource::Broken;
     }
-    builtin_about();
-    if (!s.builtin) return ScenarioSource::Missing;
-    defaults();
-    return ScenarioSource::Builtin;
+    s.name = std::move(f.name);
+    s.stages = std::move(f.stages);
+    s.about = std::move(f.about);
+    reset = std::move(f.reset);
+    return ScenarioSource::File;
 }
 
 std::string scenario_export_name(int id, const LocalTime& when) {

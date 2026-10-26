@@ -249,40 +249,48 @@ TEST(ScenarioFile, KeyFollowsEssenceNotName) {
     EXPECT_EQ(scenario_key(a), scenario_key(b));
 }
 
-TEST(ScenarioFile, SettleFromFileOrPreset) {
+TEST(ScenarioFile, SettleOwnFromFile) {
     std::vector<std::string> reset;
-    // Файл прочитан — имя и этапы из него; встроенный без имени — имя набора.
-    Scenario s = builtin_scenario(1);
-    s.name.clear();
+    // Файл прочитан — имя, этапы и всё о нём из него; без имени — пусто:
+    // его даст список без повтора.
+    Scenario s{.name = "Прежнее", .builtin = {}, .adapt = {}, .about = {}};
     const std::string text = write_scenario_file("", sample());
     EXPECT_EQ(settle_scenario(s, text, reset), ScenarioSource::File);
-    EXPECT_EQ(s.name, "Классика");
+    EXPECT_TRUE(s.name.empty());
     EXPECT_EQ(s.stages, sample());
     EXPECT_EQ(reset, std::vector<std::string>{"name"});
 
-    // Файла нет: встроенный — по набору; свой — убрать.
-    Scenario builtin{.name = "", .builtin = 4, .adapt = {}, .about = {}};
-    EXPECT_EQ(settle_scenario(builtin, std::nullopt, reset), ScenarioSource::Builtin);
-    EXPECT_EQ(builtin.stages, builtin_scenario(4).stages);
-    EXPECT_EQ(builtin.name, builtin_scenario(4).name);
+    // Файла нет — убрать: предустановленные файлов не имеют (D-109).
     Scenario own{.name = "Моя", .builtin = {}, .adapt = {}, .about = {}};
     EXPECT_EQ(settle_scenario(own, std::nullopt, reset), ScenarioSource::Missing);
 
-    // Файл не прочитан или другой версии (D-108): встроенный — по набору,
-    // свой — «Классика» без имени: его даст список без повтора.
+    // Файл не прочитан или другой версии (D-108): «Классика» без имени.
     Scenario nameless{.name = "Моя", .builtin = {}, .adapt = {}, .about = {}};
+    nameless.about.author = "кто-то";
     EXPECT_EQ(settle_scenario(nameless, "мусор", reset), ScenarioSource::Broken);
     EXPECT_EQ(nameless.stages, builtin_scenario(1).stages);
     EXPECT_TRUE(nameless.name.empty());
-    Scenario dash{.name = "", .builtin = 10, .adapt = {}, .about = {}};
-    EXPECT_EQ(settle_scenario(dash, "", reset), ScenarioSource::Broken);
-    EXPECT_EQ(dash.stages, builtin_scenario(10).stages);
-    EXPECT_EQ(dash.name, builtin_scenario(10).name);
+    EXPECT_EQ(nameless.about, ScenarioAbout{});
+    Scenario empty{.name = "", .builtin = {}, .adapt = {}, .about = {}};
+    EXPECT_EQ(settle_scenario(empty, "", reset), ScenarioSource::Broken);
     std::string older = text;
     older.replace(0, kScenarioVersionLine.size(), "# DP AIM Trainer scenario v1");
-    Scenario other = builtin_scenario(1);
+    Scenario other{.name = "Моя", .builtin = {}, .adapt = {}, .about = {}};
     EXPECT_EQ(settle_scenario(other, older, reset), ScenarioSource::Broken)
         << "прежняя версия — не читается";
+
+    // Копия программы каталога — свой: изменённые этапы и описание — из
+    // файла.
+    Scenario copy = catalog_scenario(kPresetCount);
+    copy.builtin.reset();
+    copy.about.description = "моё";
+    copy.stages.pop_back();
+    Scenario read{.name = "", .builtin = {}, .adapt = {}, .about = {}};
+    ASSERT_EQ(settle_scenario(read, write_scenario_file(copy.name, copy.stages, copy.about), reset),
+              ScenarioSource::File);
+    EXPECT_EQ(read.stages, copy.stages);
+    EXPECT_EQ(read.about.description, "моё");
+    EXPECT_EQ(read.name, copy.name);
 }
 
 TEST(ScenarioFile, ExportNameAndImport) {
@@ -360,33 +368,6 @@ TEST(ScenarioFile, ImportKeepsAbout) {
     f.stages = builtin_scenario(10).stages;
     f.about.author = "кто-то";
     EXPECT_EQ(imported_scenario(f, {}).about.author, "кто-то");
-}
-
-TEST(ScenarioFile, CatalogProgramSettles) {
-    // Программа каталога (D-105): файл — как у всех; файла нет или он не
-    // прочитан — этапы, имя и всё о ней из каталога.
-    const int warmup = kPresetCount;
-    std::vector<std::string> reset;
-    Scenario missing{.name = "", .builtin = warmup, .adapt = {}, .about = {}};
-    EXPECT_EQ(settle_scenario(missing, std::nullopt, reset), ScenarioSource::Builtin);
-    EXPECT_EQ(missing.stages, catalog_scenario(warmup).stages);
-    EXPECT_EQ(missing.name, "Разминка 5 минут");
-    EXPECT_EQ(missing.about, catalog_scenario(warmup).about);
-    Scenario broken{.name = "", .builtin = warmup + 1, .adapt = {}, .about = {}};
-    EXPECT_EQ(settle_scenario(broken, "мусор", reset), ScenarioSource::Broken);
-    EXPECT_EQ(broken.stages, catalog_scenario(warmup + 1).stages);
-    EXPECT_EQ(broken.about.difficulty, Difficulty::Hard);
-    // Файл — свой: изменённые игроком этапы и описание остаются.
-    Scenario own = catalog_scenario(warmup);
-    own.about.description = "моё";
-    own.stages.pop_back();
-    Scenario read = own;
-    read.stages = {};
-    read.about = {};
-    ASSERT_EQ(settle_scenario(read, write_scenario_file(own.name, own.stages, own.about), reset),
-              ScenarioSource::File);
-    EXPECT_EQ(read.stages, own.stages);
-    EXPECT_EQ(read.about.description, "моё");
 }
 
 }  // namespace

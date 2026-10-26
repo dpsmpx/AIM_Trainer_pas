@@ -490,14 +490,6 @@ void number_scenarios(std::vector<Scenario>& list) {
     }
 }
 
-int missing_builtins(const std::vector<Scenario>& list) {
-    int missing = 0;
-    for (int i = 0; i < kPresetCount; ++i)
-        if (std::ranges::none_of(list, [i](const Scenario& s) { return s.builtin == i; }))
-            ++missing;
-    return missing;
-}
-
 std::string scenario_title(const Scenario& s) {
     // Имя встроенного и программы каталога (D-105) — на языке интерфейса.
     bool catalog_entry = false;
@@ -528,12 +520,6 @@ std::string scenario_description(const Scenario& s) {
     if (s.builtin && preset_index(o) == s.builtin)
         return std::string(tr(kPresets.at(static_cast<std::size_t>(*s.builtin)).description));
     return trf("Свои опции: {}.", describe_short(o));
-}
-
-std::string run_title(const std::vector<Scenario>& list, const MeasureOptions& options) {
-    for (const Scenario& s : list)
-        if (plays_set(s, options)) return scenario_title(s);
-    return std::string(tr(kCustomScenarioName));
 }
 
 std::string append_text(std::string_view field, std::string_view text, int max_chars) {

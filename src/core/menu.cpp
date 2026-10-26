@@ -27,35 +27,51 @@ void Menu::enter(Nanoseconds now) {
 }
 
 ListFilter Menu::list_filter() const {
-    return live_filter(profile_.scenarios, filter_);
+    return live_filter(pinned_scenarios(profile_), filter_);
+}
+
+const Scenario* Menu::row_scenario(int index) const {
+    if (index < 0 || index >= pins()) return nullptr;
+    return find_scenario(profile_, profile_.pinned.at(static_cast<std::size_t>(index)));
 }
 
 std::vector<int> Menu::list_items() const {
     const ListFilter filter = list_filter();
-    const auto scenarios = static_cast<int>(profile_.scenarios.size());
     std::vector<int> items;
-    for (int i = 0; i < scenarios; ++i)
-        if (fits_filter(profile_.scenarios.at(static_cast<std::size_t>(i)), filter))
+    for (int i = 0; i < pins(); ++i)
+        if (const Scenario* s = row_scenario(i); s != nullptr && fits_filter(*s, filter))
             items.push_back(i);
-    items.push_back(scenarios);
-    items.push_back(scenarios + 1);
+    items.push_back(pins());
+    items.push_back(pins() + 1);
     return items;
 }
 
 int Menu::list_rows() const {
-    // Подходящие фильтру сценарии, «Новый сценарий» и «+ Из каталога».
+    // Подходящие фильтру закреплённые, «Новый сценарий» и «+ Из каталога».
     return static_cast<int>(list_items().size());
 }
 
 int Menu::selected() const {
     // Выбранный может быть и скрыт фильтром: плашка — его.
-    return std::clamp(selected_, 0, static_cast<int>(profile_.scenarios.size()));
+    return std::clamp(selected_, 0, pins());
 }
 
 MeasureOptions Menu::selected_options() const {
     const int i = selected();
-    if (i >= static_cast<int>(profile_.scenarios.size())) return {};
-    return scenario_options(profile_, i);
+    if (i >= pins()) return {};
+    return pinned_options(profile_, i);
+}
+
+void Menu::select_pinned(int id) {
+    const auto it = std::ranges::find(profile_.pinned, id);
+    if (it == profile_.pinned.end()) return;
+    selected_ = static_cast<int>(it - profile_.pinned.begin());
+    profile_.selected = selected_;
+    show_row(selected_);
+}
+
+const Scenario* Menu::edited() const {
+    return editing_ ? find_scenario(profile_, *editing_) : nullptr;
 }
 
 bool Menu::wants_text() const {
@@ -209,8 +225,8 @@ void Menu::hover(Vec2 cursor, Nanoseconds now) {
 
 void Menu::select(int index) {
     selected_ = index;
-    // «Новый сценарий» — не сценарий профиля: в профиле — только сценарии.
-    if (index < static_cast<int>(profile_.scenarios.size()) && profile_.selected != index) {
+    // «Новый сценарий» — не сценарий профиля: в профиле — только закреплённые.
+    if (index < pins() && profile_.selected != index) {
         profile_.selected = index;
         requests_.emplace_back(SaveProfile{});
     }
@@ -229,7 +245,7 @@ void Menu::set_profile_number(int number) {
     // Другой профиль — другие сессии здоровья: оценка — заново.
     health_cached_ = false;
     filter_ = {};
-    selected_ = std::clamp(profile_.selected, 0, static_cast<int>(profile_.scenarios.size()));
+    selected_ = std::clamp(profile_.selected, 0, pins());
     show_row(selected_);
 }
 
@@ -241,7 +257,8 @@ void Menu::close_tutorial() {
 
 std::optional<RunPlan> Menu::start_selected() {
     const int i = selected();
-    if (i >= static_cast<int>(profile_.scenarios.size())) {
+    const Scenario* s = row_scenario(i);
+    if (s == nullptr) {
         open_wizard();
         return std::nullopt;
     }
@@ -249,22 +266,22 @@ std::optional<RunPlan> Menu::start_selected() {
         profile_.selected = i;
         requests_.emplace_back(SaveProfile{});
     }
-    const Scenario& s = profile_.scenarios.at(static_cast<std::size_t>(i));
-    run_scenario_ = s.id;
-    return s.stages;
+    run_scenario_ = s->id;
+    return s->stages;
 }
 
-void Menu::open_editor(std::optional<int> index) {
-    editing_ = index;
+void Menu::open_editor(std::optional<int> id) {
+    // Править — только свой (D-109): предустановленный — копией.
+    const Scenario* s = id && *id > 0 ? find_scenario(profile_, *id) : nullptr;
+    editing_ = s != nullptr ? id : std::nullopt;
     delete_asked_ = false;
-    if (index) {
-        const Scenario& s = profile_.scenarios.at(static_cast<std::size_t>(*index));
-        draft_stages_ = s.stages;
-        name_ = scenario_title(s);
-        draft_about_ = s.about;
+    if (s != nullptr) {
+        draft_stages_ = s->stages;
+        name_ = scenario_title(*s);
+        draft_about_ = s->about;
     } else {
         draft_stages_ = {Stage{}};
-        name_ = unique_name(profile_.scenarios, tr("Новый сценарий"));
+        name_ = free_name(profile_, tr("Новый сценарий"));
         draft_about_ = {};
     }
     tags_input_ = tags_text(draft_about_.tags);
@@ -286,7 +303,7 @@ void Menu::open_wizard() {
 
 void Menu::wizard_to_editor() {
     open_editor(std::nullopt);
-    set_editor_draft({.name = unique_name(profile_.scenarios, wizard_.name()),
+    set_editor_draft({.name = free_name(profile_, wizard_.name()),
                       .stages = wizard_.stages(),
                       .description = {}});
 }
@@ -369,8 +386,8 @@ std::vector<int> Menu::catalog_items() const {
     return items;
 }
 
-bool Menu::catalog_listed() const {
-    return core::catalog_in_list(profile_.scenarios, catalog_entry_);
+bool Menu::catalog_pinned() const {
+    return is_pinned(profile_, preset_id(catalog_entry_));
 }
 
 void Menu::open_catalog(Panel back) {
@@ -381,7 +398,7 @@ void Menu::open_catalog(Panel back) {
     catalog_scroll_ = 0;
     catalog_back_ = back;
     int first = 0;
-    while (first < kCatalogSize - 1 && core::catalog_in_list(profile_.scenarios, first))
+    while (first < kCatalogSize - 1 && is_pinned(profile_, preset_id(first)))
         ++first;
     select_entry(first);
     panel_ = Panel::Catalog;
@@ -404,13 +421,28 @@ void Menu::scroll_catalog(int rows) {
     catalog_scroll_ = std::clamp(catalog_scroll_ + rows, 0, std::max(0, items - kCatalogRows));
 }
 
-void Menu::add_entry(bool copy) {
-    if (!add_from_catalog(profile_.scenarios, catalog_entry_, copy)) return;
-    // Добавленный — выбран в меню и на виду, когда каталог закроют.
-    selected_ = static_cast<int>(profile_.scenarios.size()) - 1;
-    profile_.selected = selected_;
+void Menu::pin_entry() {
+    // Закреплённый — в конец списка, выбран и на виду, когда каталог
+    // закроют; открепить — выбранный остаётся тем же (D-109).
+    const int id = preset_id(catalog_entry_);
+    if (is_pinned(profile_, id)) {
+        unpin(profile_, id);
+        selected_ = profile_.selected;
+        show_row(selected_);
+    } else {
+        pin(profile_, id);
+        select_pinned(id);
+    }
     requests_.emplace_back(SaveProfile{});
-    show_row(selected_);
+}
+
+void Menu::copy_entry() {
+    // Копия — свой сценарий: закреплён и выбран (D-109).
+    const int id = copy_preset(profile_, catalog_entry_);
+    if (id == 0) return;
+    pin(profile_, id);
+    select_pinned(id);
+    requests_.emplace_back(SaveProfile{});
 }
 
 void Menu::click_catalog(Vec2 p) {
@@ -442,16 +474,16 @@ void Menu::click_catalog(Vec2 p) {
         return;
     }
     if (catalog_button(CatalogButton::Add).contains(p)) {
-        add_entry(false);
+        pin_entry();
     } else if (catalog_button(CatalogButton::AddCopy).contains(p)) {
-        add_entry(true);
+        copy_entry();
     } else if (catalog_button(CatalogButton::Close).contains(p)) {
         close_catalog();
     }
 }
 
 void Menu::key_catalog(Key key) {
-    // ↑/↓ — соседняя запись по фильтру, Enter — «Добавить».
+    // ↑/↓ — соседняя запись по фильтру, Enter — «Закрепить» или «Открепить».
     const std::vector<int> items = catalog_items();
     const auto step = [&](int delta) {
         if (items.empty()) return;
@@ -462,7 +494,7 @@ void Menu::key_catalog(Key key) {
     };
     switch (key) {
         case Key::Escape: close_catalog(); return;
-        case Key::Enter: add_entry(false); return;
+        case Key::Enter: pin_entry(); return;
         case Key::Up: step(-1); return;
         case Key::Down: step(1); return;
         case Key::PageUp: step(-kCatalogRows); return;
@@ -642,15 +674,15 @@ ScenarioAbout Menu::edited_about() const {
 }
 
 int Menu::draft_version() const {
-    if (!editing_) return 1;
-    const Scenario& s = profile_.scenarios.at(static_cast<std::size_t>(*editing_));
+    const Scenario* s = edited();
+    if (s == nullptr) return 1;
     // Этапы по сути другие — «Сохранить» даст версию на 1 больше (D-102).
-    return s.about.version + (scenario_key(draft_stages()) != scenario_key(s.stages) ? 1 : 0);
+    return s->about.version + (scenario_key(draft_stages()) != scenario_key(s->stages) ? 1 : 0);
 }
 
 bool Menu::can_save(bool as_new) const {
     if (clean_name(name_).empty()) return false;
-    const bool adds = as_new || !editing_;
+    const bool adds = as_new || edited() == nullptr;
     return !adds || static_cast<int>(profile_.scenarios.size()) < kMaxScenarios;
 }
 
@@ -659,13 +691,13 @@ void Menu::save_draft(bool as_new) {
     std::vector<Scenario>& list = profile_.scenarios;
     const std::string name = clean_name(name_);
     ScenarioAbout about = edited_about();
-    if (editing_ && !as_new) {
+    int id = 0;
+    if (editing_ && !as_new && edited() != nullptr) {
         // Этапы по сути другие — версия сценария растёт (D-102).
         about.version = draft_version();
-        Scenario& s = list.at(static_cast<std::size_t>(*editing_));
-        // Имя не правилось — прежнее: имя встроенного остаётся на языке
-        // интерфейса.
-        if (name != scenario_title(s)) s.name = unique_name(list, name, *editing_);
+        Scenario& s = *find_scenario(profile_, *editing_);
+        // Имя не правилось — прежнее.
+        if (name != scenario_title(s)) s.name = free_name(profile_, name, s.id);
         // Все наборы — и на ступенях «Усложнять» (D-100).
         const std::vector<MeasureOptions> old = played_sets(s);
         s.stages = draft_stages();
@@ -677,41 +709,37 @@ void Menu::save_draft(bool as_new) {
             if (!plays_set(s, o)) gone.push_back(o);
         if (!gone.empty())
             requests_.emplace_back(ScenarioChanged{.scenario = s.id, .gone = std::move(gone)});
-        selected_ = *editing_;
+        id = s.id;
     } else {
         // Новый — версия 1; «Сохранить новым» берёт описание, сложность,
-        // метки и автора правимого.
+        // метки и автора правимого. Новый — закреплён (D-109).
         about.version = 1;
-        list.push_back({.name = unique_name(list, name),
+        list.push_back({.name = free_name(profile_, name),
                         .stages = draft_stages(),
                         .builtin = {},
                         .adapt = {},
                         .about = std::move(about)});
         number_scenarios(list);
-        selected_ = static_cast<int>(list.size()) - 1;
+        id = list.back().id;
+        pin(profile_, id);
     }
-    profile_.selected = selected_;
+    select_pinned(id);
     requests_.emplace_back(SaveProfile{});
     ai_.close();
     panel_ = Panel::None;
     editing_.reset();
-    show_row(selected_);
 }
 
 void Menu::delete_edited() {
-    if (!editing_) return;
-    std::vector<Scenario>& list = profile_.scenarios;
+    if (edited() == nullptr) return;
     const int gone = *editing_;
-    // Каталог реплеев — вместе со сценарием (D-87).
-    requests_.emplace_back(ScenarioDeleted{.scenario = list.at(static_cast<std::size_t>(gone)).id});
-    list.erase(list.begin() + gone);
-    const auto size = static_cast<int>(list.size());
-    // Выбранный — тот же сценарий; удалён он сам — следующий за ним.
-    const auto keep = [&](int i) {
-        return std::clamp(i > gone ? i - 1 : i, 0, std::max(0, size - 1));
-    };
-    selected_ = keep(selected_);
-    profile_.selected = keep(profile_.selected);
+    // Каталог реплеев — вместе со сценарием (D-87); закреплённый —
+    // открепляется (D-109).
+    requests_.emplace_back(ScenarioDeleted{.scenario = gone});
+    const bool chosen = selected_ < pins();
+    delete_own(profile_, gone);
+    if (chosen) selected_ = profile_.selected;
+    selected_ = std::clamp(selected_, 0, pins());
     requests_.emplace_back(SaveProfile{});
     ai_.close();
     panel_ = Panel::None;
@@ -855,7 +883,7 @@ std::optional<RunPlan> Menu::click(const ClickInput& click) {
     if (auto started = click_list(click)) return *started;
     // Рекорд на плашке — страница сценария (D-90); у «Нового сценария»
     // рекорда нет.
-    if (selected() < static_cast<int>(profile_.scenarios.size()) && plate_record().contains(p)) {
+    if (selected() < pins() && plate_record().contains(p)) {
         open_page(selected());
         return std::nullopt;
     }
@@ -870,11 +898,11 @@ std::optional<RunPlan> Menu::click(const ClickInput& click) {
 std::optional<std::optional<RunPlan>> Menu::click_list(const ClickInput& click) {
     const Vec2 p = click.position;
     const Nanoseconds since = since_entered(click.time);
-    const auto scenarios = static_cast<int>(profile_.scenarios.size());
+    const int scenarios = pins();
     // Фильтр (D-102): следующий по кругу, список — с начала, выбранный —
     // на виду, если подходит.
     if (kMenuFilter.contains(p)) {
-        filter_ = next_filter(profile_.scenarios, filter_);
+        filter_ = next_filter(pinned_scenarios(profile_), filter_);
         list_scroll_ = 0;
         show_row(selected());
         return std::optional<RunPlan>{};
@@ -890,16 +918,17 @@ std::optional<std::optional<RunPlan>> Menu::click_list(const ClickInput& click) 
             open_catalog(Panel::None);
             return std::optional<RunPlan>{};
         }
-        // «✎» — редактор сценария сразу (D-65), «★» — его страница (D-90);
-        // строка: невыбранная — выбрать, выбранная — замер, у «Нового
-        // сценария» — его редактор (D-70).
+        // «✎» — редактор своего сценария сразу (D-65, D-109), «★» — его
+        // страница (D-90); строка: невыбранная — выбрать, выбранная — замер,
+        // у «Нового сценария» — его редактор (D-70).
         if (at < scenarios && menu_row_page(i, since).contains(p)) {
             open_page(at);
             return std::optional<RunPlan>{};
         }
-        if (at < scenarios && menu_row_edit(i, since).contains(p)) {
+        if (const Scenario* own = row_scenario(at);
+            own != nullptr && own->id > 0 && menu_row_edit(i, since).contains(p)) {
             select(at);
-            open_editor(at);
+            open_editor(own->id);
             return std::optional<RunPlan>{};
         }
         if (at != selected()) {
@@ -1021,10 +1050,9 @@ std::optional<RunPlan> Menu::click_constructor(Vec2 p) {
         // Замер редактируемого сценария — если параметры те же, что записаны
         // (D-95); иначе — без сценария.
         run_scenario_.reset();
-        if (editing_) {
-            const Scenario& s = profile_.scenarios.at(static_cast<std::size_t>(*editing_));
-            if (scenario_key(s.stages) == scenario_key(draft_stages())) run_scenario_ = s.id;
-        }
+        if (const Scenario* s = edited();
+            s != nullptr && scenario_key(s->stages) == scenario_key(draft_stages()))
+            run_scenario_ = s->id;
         return draft_stages();
     }
     if (editor_button(EditorButton::Save).contains(p)) {
@@ -1177,18 +1205,23 @@ bool Menu::import_scenario(Scenario scenario) {
     if (static_cast<int>(list.size()) >= kMaxScenarios) return false;
     scenario.id = 0;
     scenario.builtin.reset();
+    // Имя — без повтора и среди предустановленных (D-109).
+    scenario.name = free_name(profile_, scenario.name);
     list.push_back(std::move(scenario));
     number_scenarios(list);
-    selected_ = static_cast<int>(list.size()) - 1;
-    profile_.selected = selected_;
-    show_row(selected_);
+    // Загруженный — свой, закреплён и выбран (D-109).
+    const int id = list.back().id;
+    pin(profile_, id);
+    select_pinned(id);
     requests_.emplace_back(SaveProfile{});
     return true;
 }
 
 void Menu::open_page(int index) {
+    const Scenario* s = row_scenario(index);
+    if (s == nullptr) return;
     select(index);
-    page_ = index;
+    page_ = s->id;
     page_scroll_ = 0;
     page_set_ = 0;
     page_favorites_ = false;
@@ -1196,33 +1229,38 @@ void Menu::open_page(int index) {
 }
 
 MeasureOptions Menu::page_options() const {
-    if (page_ < 0 || page_ >= static_cast<int>(profile_.scenarios.size())) return {};
-    const std::vector<MeasureOptions> sets =
-        scenario_sets(profile_.scenarios.at(static_cast<std::size_t>(page_)));
+    const Scenario* s = find_scenario(profile_, page_);
+    if (s == nullptr) return {};
+    const std::vector<MeasureOptions> sets = scenario_sets(*s);
     if (sets.empty()) return {};
     return sets.at(
         static_cast<std::size_t>(std::clamp(page_set_, 0, static_cast<int>(sets.size()) - 1)));
 }
 
 ScenarioReplays Menu::page_replays() const {
-    if (shelf_ == nullptr || page_ < 0 || page_ >= static_cast<int>(profile_.scenarios.size()))
-        return {};
-    return shelf_->replays_of(profile_.scenarios.at(static_cast<std::size_t>(page_)).id);
+    if (shelf_ == nullptr || find_scenario(profile_, page_) == nullptr) return {};
+    return shelf_->replays_of(page_);
 }
 
 std::vector<std::size_t> Menu::page_runs() const {
-    if (page_ < 0 || page_ >= static_cast<int>(profile_.scenarios.size())) return {};
+    if (find_scenario(profile_, page_) == nullptr) return {};
     // «Избранные» — и прежних параметров сценария (D-95).
     if (page_favorites_) return favorite_runs(profile_.runs, page_replays());
     return combo_runs(profile_.runs, page_options());
 }
 
 void Menu::click_page(Vec2 p) {
-    Scenario& sc = profile_.scenarios.at(static_cast<std::size_t>(page_));
+    Scenario* found = find_scenario(profile_, page_);
+    if (found == nullptr) {
+        panel_ = Panel::None;
+        return;
+    }
+    Scenario& sc = *found;
     // «▶» — реплей рекорда сценария: есть ли он, знает программа (D-39).
     const MeasureOptions options = page_options();
-    if (page_export().contains(p)) {
-        requests_.emplace_back(ExportScenario{.scenario = page_});
+    // «Экспорт» — у своего (D-109): предустановленный — в программе.
+    if (sc.id > 0 && page_export().contains(p)) {
+        requests_.emplace_back(ExportScenario{.scenario = sc.id});
         return;
     }
     // Наборы составного сценария (D-97): «◀»/«▶» — по кругу.

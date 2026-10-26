@@ -50,7 +50,13 @@ Played play(int preset, Ending ending, Bot bot, Nanoseconds length) {
     Played run;
     Profile& profile = run.profile;
     profile.tutorial_seen = true;
+    // Свои копии наборов с окончанием ending — закреплены по порядку (D-109).
     profile.scenarios = builtin_scenarios({.lives = 5, .ending = ending});
+    profile.pinned.clear();
+    for (Scenario& s : profile.scenarios) {
+        s.builtin.reset();
+        profile.pinned.push_back(s.id);
+    }
     // Выбран — набор: его строка на виду и у списка длиннее экрана (D-103).
     profile.selected = preset;
     EngineRandom seeds(20261017U + static_cast<unsigned>(preset));

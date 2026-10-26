@@ -28,7 +28,7 @@ namespace aim::core {
 /// Профилей — 4, номера 1…4.
 inline constexpr int kProfileCount = 4;
 
-inline constexpr std::string_view kProfileVersionLine = "# DP AIM Trainer profile v1";
+inline constexpr std::string_view kProfileVersionLine = "# DP AIM Trainer profile v2";
 
 std::string profile_file_name(int profile);
 std::string runs_file_name(int profile);
