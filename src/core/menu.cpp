@@ -7,6 +7,7 @@
 #include <utility>
 #include <vector>
 
+#include "core/catalog.h"
 #include "core/help.h"
 #include "core/lang.h"
 #include "core/profile_file.h"
@@ -37,11 +38,12 @@ std::vector<int> Menu::list_items() const {
         if (fits_filter(profile_.scenarios.at(static_cast<std::size_t>(i)), filter))
             items.push_back(i);
     items.push_back(scenarios);
+    items.push_back(scenarios + 1);
     return items;
 }
 
 int Menu::list_rows() const {
-    // Подходящие фильтру сценарии и строка «Новый сценарий».
+    // Подходящие фильтру сценарии, «Новый сценарий» и «+ Из каталога».
     return static_cast<int>(list_items().size());
 }
 
@@ -355,6 +357,123 @@ void Menu::key_wizard(Key key) {
     }
 }
 
+ListFilter Menu::catalog_filter() const {
+    return live_filter(catalog_, catalog_filter_);
+}
+
+std::vector<int> Menu::catalog_items() const {
+    const ListFilter filter = catalog_filter();
+    std::vector<int> items;
+    for (int i = 0; i < static_cast<int>(catalog_.size()); ++i)
+        if (fits_filter(catalog_.at(static_cast<std::size_t>(i)), filter)) items.push_back(i);
+    return items;
+}
+
+bool Menu::catalog_listed() const {
+    return core::catalog_in_list(profile_.scenarios, catalog_entry_);
+}
+
+void Menu::open_catalog(Panel back) {
+    catalog_.clear();
+    for (int i = 0; i < kCatalogSize; ++i)
+        catalog_.push_back(catalog_scenario(i));
+    catalog_filter_ = {};
+    catalog_scroll_ = 0;
+    catalog_back_ = back;
+    int first = 0;
+    while (first < kCatalogSize - 1 && core::catalog_in_list(profile_.scenarios, first))
+        ++first;
+    select_entry(first);
+    panel_ = Panel::Catalog;
+}
+
+void Menu::select_entry(int i) {
+    catalog_entry_ = std::clamp(i, 0, kCatalogSize - 1);
+    // Строка записи на виду; скрыта фильтром — прокрутка как была.
+    const std::vector<int> items = catalog_items();
+    if (const auto at = std::ranges::find(items, catalog_entry_); at != items.end()) {
+        const auto row = static_cast<int>(at - items.begin());
+        if (row < catalog_scroll_) catalog_scroll_ = row;
+        if (row >= catalog_scroll_ + kCatalogRows) catalog_scroll_ = row - kCatalogRows + 1;
+    }
+    scroll_catalog(0);
+}
+
+void Menu::scroll_catalog(int rows) {
+    const auto items = static_cast<int>(catalog_items().size());
+    catalog_scroll_ = std::clamp(catalog_scroll_ + rows, 0, std::max(0, items - kCatalogRows));
+}
+
+void Menu::add_entry(bool copy) {
+    if (!add_from_catalog(profile_.scenarios, catalog_entry_, copy)) return;
+    // Добавленный — выбран в меню и на виду, когда каталог закроют.
+    selected_ = static_cast<int>(profile_.scenarios.size()) - 1;
+    profile_.selected = selected_;
+    requests_.emplace_back(SaveProfile{});
+    show_row(selected_);
+}
+
+void Menu::click_catalog(Vec2 p) {
+    // Фильтр (D-102) — следующий по кругу; список — с начала; выбранная
+    // не подходит — первая подходящая.
+    if (catalog_filter_box().contains(p)) {
+        catalog_filter_ = next_filter(catalog_, catalog_filter_);
+        catalog_scroll_ = 0;
+        const std::vector<int> shown = catalog_items();
+        const bool fits = std::ranges::find(shown, catalog_entry_) != shown.end();
+        select_entry(fits || shown.empty() ? catalog_entry_ : shown.front());
+        return;
+    }
+    const std::vector<int> items = catalog_items();
+    const int rows = std::min(kCatalogRows, static_cast<int>(items.size()) - catalog_scroll_);
+    for (int r = 0; r < rows; ++r) {
+        if (catalog_row(r).contains(p)) {
+            const int row = catalog_scroll_ + r;
+            select_entry(items.at(static_cast<std::size_t>(row)));
+            return;
+        }
+    }
+    const Rect track = catalog_track();
+    if (static_cast<int>(items.size()) > kCatalogRows && track.contains(p)) {
+        const double share = (p.y - track.y1) / (track.y2 - track.y1);
+        const int top =
+            static_cast<int>(std::lround(share * (static_cast<int>(items.size()) - kCatalogRows)));
+        scroll_catalog(top - catalog_scroll_);
+        return;
+    }
+    if (catalog_button(CatalogButton::Add).contains(p)) {
+        add_entry(false);
+    } else if (catalog_button(CatalogButton::AddCopy).contains(p)) {
+        add_entry(true);
+    } else if (catalog_button(CatalogButton::Close).contains(p)) {
+        close_catalog();
+    }
+}
+
+void Menu::key_catalog(Key key) {
+    // ↑/↓ — соседняя запись по фильтру, Enter — «Добавить».
+    const std::vector<int> items = catalog_items();
+    const auto step = [&](int delta) {
+        if (items.empty()) return;
+        const auto at = std::ranges::find(items, catalog_entry_);
+        const int row = at == items.end() ? 0 : static_cast<int>(at - items.begin()) + delta;
+        select_entry(items.at(
+            static_cast<std::size_t>(std::clamp(row, 0, static_cast<int>(items.size()) - 1))));
+    };
+    switch (key) {
+        case Key::Escape: close_catalog(); return;
+        case Key::Enter: add_entry(false); return;
+        case Key::Up: step(-1); return;
+        case Key::Down: step(1); return;
+        case Key::PageUp: step(-kCatalogRows); return;
+        case Key::PageDown: step(kCatalogRows); return;
+        case Key::Space:
+        case Key::R:
+        case Key::M:
+        case Key::Backspace: return;
+    }
+}
+
 ScenarioDraft Menu::editor_draft() const {
     return {.name = name_, .stages = draft_stages(), .description = draft_about_.description};
 }
@@ -649,8 +768,8 @@ void Menu::click_settings(Vec2 p) {
     } else if (settings_import().contains(p)) {
         requests_.emplace_back(ImportScenario{});
     } else if (settings_builtins().contains(p)) {
-        // Встроенные, которых в списке нет, — в конец (D-65).
-        if (restore_builtins(profile_.scenarios) > 0) requests_.emplace_back(SaveProfile{});
+        // Встроенные, которых в списке нет, — из каталога (D-105).
+        open_catalog(Panel::Settings);
     } else if (settings_hardware_calibrate().contains(p)) {
         // Калибровка (D-89): новый набор — с чистого листа.
         calibration_ = {};
@@ -706,6 +825,7 @@ std::optional<RunPlan> Menu::click(const ClickInput& click) {
         case Panel::Settings: click_settings(p); return std::nullopt;
         case Panel::Constructor: return click_constructor(p);
         case Panel::Wizard: return click_wizard(p);
+        case Panel::Catalog: click_catalog(p); return std::nullopt;
         case Panel::ThemeEditor: click_theme_editor(p); return std::nullopt;
         case Panel::Calibration: click_calibration(p); return std::nullopt;
         case Panel::Health: click_health(p); return std::nullopt;
@@ -764,6 +884,11 @@ std::optional<std::optional<RunPlan>> Menu::click_list(const ClickInput& click) 
         if (!menu_row(i, since).contains(p)) continue;
         const int index = list_scroll_ + i;
         const int at = items.at(static_cast<std::size_t>(index));
+        // «+ Из каталога» — каталог сразу (D-105).
+        if (at > scenarios) {
+            open_catalog(Panel::None);
+            return std::optional<RunPlan>{};
+        }
         // «✎» — редактор сценария сразу (D-65), «★» — его страница (D-90);
         // строка: невыбранная — выбрать, выбранная — замер, у «Нового
         // сценария» — его редактор (D-70).
@@ -1288,6 +1413,11 @@ void Menu::wheel(const WheelInput& wheel) {
         scroll_list(-notches);
         return;
     }
+    // Каталог (D-105) — по строке на щелчок колёсика, как список меню.
+    if (panel_ == Panel::Catalog) {
+        scroll_catalog(-notches);
+        return;
+    }
     // Список сценариев — по строке на щелчок колёсика (D-65).
     if (panel_ == Panel::None) {
         scroll_menu(-notches);
@@ -1413,6 +1543,10 @@ void Menu::key(const KeyInput& key) {
     }
     if (panel_ == Panel::Wizard && !tutorial_) {
         key_wizard(key.key);
+        return;
+    }
+    if (panel_ == Panel::Catalog && !tutorial_) {
+        key_catalog(key.key);
         return;
     }
     if (panel_ == Panel::ThemeEditor && !tutorial_) {

@@ -492,9 +492,29 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
             EXPECT_TRUE(at.has_value()) << static_cast<int>(r);
             return at.value_or(0);
         };
-        // Строка «Новый сценарий» — последняя строка списка; её редактор —
-        // щелчком по выбранной.
+        // Строка «Новый сценарий» — за сценариями, за ней — «+ Из каталога»
+        // (D-105); мастер — щелчком по выбранной.
         const auto new_row = [&] { return static_cast<int>(tour.profile().scenarios.size()); };
+        // Каталог (D-105): «+ Из каталога» — последняя строка; выбрана
+        // первая программа — предпросмотр первого этапа ботом; ↑ — к
+        // встроенным; фильтр по сложности.
+        tour.click(row_at(shown_at(new_row() + 1)));
+        ASSERT_EQ(tour.menu().panel(), core::Panel::Catalog);
+        ASSERT_EQ(tour.menu().catalog_entry(), core::kPresetCount);
+        tour.wait(core::ms(1500));
+        tour.shot("catalog");
+        tour.key(core::Key::Down);  // «Флики с усложнением»
+        tour.wait(core::ms(1500));
+        tour.shot("catalog_flick_ramp");
+        while (tour.menu().catalog_entry() > 5)
+            tour.key(core::Key::Up);  // «Выглядывание»
+        tour.wait(core::ms(2000));
+        tour.shot("catalog_peek");
+        tour.click(center(core::catalog_filter_box()));
+        tour.shot("catalog_filter");
+        tour.key(core::Key::Escape);
+        ASSERT_EQ(tour.menu().panel(), core::Panel::None);
+        ASSERT_EQ(tour.profile().scenarios.size(), core::builtin_scenarios().size());
         // Мастер упражнения (D-101): «Новый сценарий» — мастер; шаги с живым
         // предпросмотром — бот играет замер шага, у каждого вида свой.
         start_row(new_row());

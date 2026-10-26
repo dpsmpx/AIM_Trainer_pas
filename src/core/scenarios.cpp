@@ -6,6 +6,7 @@
 #include <format>
 #include <utility>
 
+#include "core/catalog.h"
 #include "core/lang.h"
 
 namespace aim::core {
@@ -457,19 +458,6 @@ void number_scenarios(std::vector<Scenario>& list) {
     }
 }
 
-int restore_builtins(std::vector<Scenario>& list) {
-    int added = 0;
-    for (int i = 0; i < kPresetCount && static_cast<int>(list.size()) < kMaxScenarios; ++i) {
-        const bool present =
-            std::ranges::any_of(list, [i](const Scenario& s) { return s.builtin == i; });
-        if (present) continue;
-        list.push_back(builtin_scenario(i));
-        ++added;
-    }
-    number_scenarios(list);
-    return added;
-}
-
 int missing_builtins(const std::vector<Scenario>& list) {
     int missing = 0;
     for (int i = 0; i < kPresetCount; ++i)
@@ -479,9 +467,11 @@ int missing_builtins(const std::vector<Scenario>& list) {
 }
 
 std::string scenario_title(const Scenario& s) {
-    const bool preset_name =
-        std::ranges::any_of(kPresets, [&](const Preset& p) { return p.name == s.name; });
-    if (preset_name || s.name == kCustomScenarioName) return std::string(tr(s.name));
+    // Имя встроенного и программы каталога (D-105) — на языке интерфейса.
+    bool catalog_entry = false;
+    for (int i = 0; i < kCatalogSize && !catalog_entry; ++i)
+        catalog_entry = catalog_name(i) == s.name;
+    if (catalog_entry || s.name == kCustomScenarioName) return std::string(tr(s.name));
     return s.name;
 }
 

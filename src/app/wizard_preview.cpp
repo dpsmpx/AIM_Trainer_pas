@@ -1,6 +1,7 @@
 #include "app/wizard_preview.h"
 
 #include "app/game_view.h"
+#include "core/catalog.h"
 #include "core/lang.h"
 #include "core/rounding.h"
 
@@ -27,11 +28,16 @@ WizardPreview::WizardPreview() : rng_(kPreviewSeed) {}
 
 void WizardPreview::update(const core::Menu& menu, const core::Theme& theme,
                            core::Nanoseconds now) {
-    if (menu.panel() != core::Panel::Wizard) {
+    // Мастер — опции шага, каталог (D-105) — первый этап выбранной записи.
+    const bool wizard = menu.panel() == core::Panel::Wizard;
+    if (!wizard && menu.panel() != core::Panel::Catalog) {
         demo_.reset();
         return;
     }
-    const core::MeasureOptions want = core::normalized(menu.wizard().preview());
+    const core::MeasureOptions want =
+        core::normalized(wizard ? menu.wizard().preview()
+                                : core::first_stage_preview(menu.catalog().at(
+                                      static_cast<std::size_t>(menu.catalog_entry()))));
     if (!demo_ || demo_->options() != want) {
         demo_.emplace(want, kPreviewSeed, now);
         effects_.clear();

@@ -13,13 +13,6 @@
 namespace aim::core {
 namespace {
 
-// Сценарий без постоянного номера (D-87): номер выдаёт список, а не
-// встроенный сценарий сам по себе.
-Scenario unnumbered(Scenario s) {
-    s.id = 0;
-    return s;
-}
-
 TEST(Scenarios, BuiltinsArePresetsInOrderWithSettings) {
     const std::vector<Scenario> list = builtin_scenarios({.lives = 7, .ending = Ending::Time});
     ASSERT_EQ(static_cast<int>(list.size()), kPresetCount);
@@ -31,27 +24,14 @@ TEST(Scenarios, BuiltinsArePresetsInOrderWithSettings) {
     }
 }
 
-TEST(Scenarios, RestoreAddsOnlyMissingToTheEnd) {
+TEST(Scenarios, MissingBuiltinsCountsOnlyPresets) {
     std::vector<Scenario> list = builtin_scenarios();
     list.erase(list.begin() + 2);
     list.erase(list.begin());
-    main_options(list.front()).target_size = 22;  // «Классика» изменена
     list.push_back({.name = "Мой", .builtin = {}, .adapt = {}, .about = {}});
     EXPECT_EQ(missing_builtins(list), 2);
-    EXPECT_EQ(restore_builtins(list), 2);
-    EXPECT_EQ(missing_builtins(list), 0);
-    ASSERT_EQ(list.size(), builtin_scenarios().size() + 1);
-    EXPECT_EQ(main_options(list.front()).target_size, 22) << "изменённый — как есть";
-    EXPECT_EQ(unnumbered(list[list.size() - 2]), builtin_scenario(0));
-    EXPECT_EQ(unnumbered(list.back()), builtin_scenario(2));
-    EXPECT_EQ(restore_builtins(list), 0);
-}
-
-TEST(Scenarios, RestoreKeepsListWithinLimit) {
-    std::vector<Scenario> list(kMaxScenarios - 1,
-                               Scenario{.name = "x", .builtin = {}, .adapt = {}, .about = {}});
-    EXPECT_EQ(restore_builtins(list), 1);
-    EXPECT_EQ(static_cast<int>(list.size()), kMaxScenarios);
+    list.push_back(builtin_scenario(0));
+    EXPECT_EQ(missing_builtins(list), 1);
 }
 
 TEST(Scenarios, TitleTranslatesDefaultNamesOnly) {

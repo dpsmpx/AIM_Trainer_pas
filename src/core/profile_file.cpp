@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include "core/catalog.h"
 #include "core/palette.h"
 #include "core/scenario_file.h"
 #include "core/text.h"
@@ -20,27 +21,18 @@ namespace aim::core {
 
 namespace {
 
-// Встроенный сценарий в профиле — словом, по порядку kPresets: номер
-// «Своего набора» сдвинулся, когда появилось «Выглядывание» (D-58).
-constexpr std::array<std::string_view, kPresetCount> kBuiltinWords{
-    "color", "classic", "dual", "tracking", "flick", "peek",   "range",   "sound",
-    "doors", "prefire", "dash", "wave",     "flank", "strafe", "vertical"};
+// Встроенный сценарий и программа каталога в профиле — словом
+// (catalog_word, D-105).
 // Пункт меню прежних профилей (ключ preset): встроенный или «Свой набор».
 constexpr std::string_view kOldCustomWord = "custom";
 // Номер в профилях первых версий: 0–4 — наборы, 5 — «Свой набор».
 constexpr int kOldCustomNumber = 5;
 
-std::optional<int> parse_builtin(std::string_view word) {
-    for (std::size_t i = 0; i < kBuiltinWords.size(); ++i)
-        if (kBuiltinWords.at(i) == word) return static_cast<int>(i);
-    return std::nullopt;
-}
-
 // Пункт меню прежнего профиля: встроенный (0…) или kPresetCount — «Свой
 // набор».
 std::optional<int> parse_old_item(std::string_view value) {
     if (value == kOldCustomWord) return kPresetCount;
-    if (const std::optional<int> i = parse_builtin(value)) return i;
+    if (const std::optional<int> i = parse_catalog_word(value); i && *i < kPresetCount) return i;
     const std::optional<int> old = parse_int(value);
     if (!old || *old < 0 || *old > kOldCustomNumber) return std::nullopt;
     return *old == kOldCustomNumber ? kPresetCount : *old;
@@ -83,9 +75,10 @@ std::string write_profile(const Profile& p, std::string_view newline) {
     line(std::format("birth_year={}", s.birth_year));
     // Сценарии (D-65): какие встроенные программа знает — новые встроенные
     // следующих версий добавятся в список, удалённые игроком не вернутся.
+    // Программы каталога сами в список не идут (D-105).
     std::string words;
-    for (const std::string_view w : kBuiltinWords)
-        words += std::format("{}{}", words.empty() ? "" : ",", w);
+    for (int i = 0; i < kPresetCount; ++i)
+        words += std::format("{}{}", words.empty() ? "" : ",", catalog_word(i));
     line(std::format("builtins={}", words));
     const auto count = static_cast<int>(p.scenarios.size());
     line(std::format("scenarios={}", count));
@@ -95,9 +88,7 @@ std::string write_profile(const Profile& p, std::string_view newline) {
     for (int i = 0; i < count; ++i) {
         const Scenario& sc = p.scenarios.at(static_cast<std::size_t>(i));
         const std::string prefix = std::format("scenario.{}", i + 1);
-        if (sc.builtin)
-            line(std::format("{}.builtin={}", prefix,
-                             kBuiltinWords.at(static_cast<std::size_t>(*sc.builtin))));
+        if (sc.builtin) line(std::format("{}.builtin={}", prefix, catalog_word(*sc.builtin)));
         // Номер — каталог сценария, последних — сколько хранить (D-87).
         if (sc.id > 0) line(std::format("{}.id={}", prefix, sc.id));
         line(std::format("{}.keep={}", prefix, sc.keep));
@@ -248,7 +239,7 @@ bool apply(std::string_view key, std::string_view value, Profile& p, Reading& r)
             return true;
         }
         if (field == "builtin") {
-            sc.builtin = parse_builtin(value);
+            sc.builtin = parse_catalog_word(value);
             return sc.builtin.has_value();
         }
         // Номер вне смысла — новый (number_scenarios); последних — в
@@ -314,20 +305,18 @@ void build_list(Reading& r, int count, Profile& p, std::vector<std::string>& res
         if (inline_entry && reset_out_of_range(sc.stages.front()) > 0)
             reset.push_back(std::format("scenario.{}", n));
         if (inline_entry && sc.name.empty()) {
-            sc.name = sc.builtin
-                          ? std::string(kPresets.at(static_cast<std::size_t>(*sc.builtin)).name)
-                          : unique_name(p.scenarios, kCustomScenarioName);
+            sc.name = sc.builtin ? std::string(catalog_name(*sc.builtin))
+                                 : unique_name(p.scenarios, kCustomScenarioName);
             reset.push_back(std::format("scenario.{}.name", n));
         }
         p.scenarios.push_back(std::move(sc));
         from_profile.push_back(inline_entry);
     }
+    // Без строки builtins — профиль знал все встроенные.
     const std::vector<std::string_view> known =
-        r.builtins ? split(*r.builtins, ',')
-                   : std::vector<std::string_view>(kBuiltinWords.begin(), kBuiltinWords.end());
+        r.builtins ? split(*r.builtins, ',') : std::vector<std::string_view>{};
     for (int i = 0; i < kPresetCount && static_cast<int>(p.scenarios.size()) < kMaxScenarios; ++i) {
-        if (std::ranges::find(known, kBuiltinWords.at(static_cast<std::size_t>(i))) ==
-            known.end()) {
+        if (r.builtins && std::ranges::find(known, catalog_word(i)) == known.end()) {
             p.scenarios.push_back(builtin_scenario(i));
             from_profile.push_back(false);
         }

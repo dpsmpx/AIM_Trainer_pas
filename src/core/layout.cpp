@@ -444,6 +444,59 @@ Rect wizard_button(WizardButton b) {
     return {x, y, x + kButton, y + 34};
 }
 
+namespace {
+
+// Каталог (D-105): слева — фильтр и список, справа — предпросмотр и что
+// о выбранном; кнопки — во всю ширину, как у мастера.
+constexpr int kCatalogTop = 48;
+constexpr int kCatalogListW = 300;
+constexpr int kCatalogFilterH = 26;
+constexpr int kCatalogRowsTop = kCatalogTop + kCatalogFilterH + 8;
+constexpr int kCatalogRowH = 26;
+constexpr int kCatalogRowStep = 28;
+constexpr int kCatalogTrackW = 6;
+constexpr int kCatalogRightX = 16 + kCatalogListW + 16;
+static_assert(kCatalogRowsTop + kCatalogRows * kCatalogRowStep <= kWizardButtonsTop);
+
+}  // namespace
+
+Rect catalog_filter_box() {
+    const Rect p = constructor_panel();
+    return {p.x1 + 16, p.y1 + kCatalogTop, p.x1 + 16 + kCatalogListW,
+            p.y1 + kCatalogTop + kCatalogFilterH};
+}
+
+Rect catalog_row(int r) {
+    const Rect p = constructor_panel();
+    const int y = p.y1 + kCatalogRowsTop + r * kCatalogRowStep;
+    return {p.x1 + 16, y, p.x1 + 16 + kCatalogListW - kCatalogTrackW - 6, y + kCatalogRowH};
+}
+
+Rect catalog_track() {
+    const Rect first = catalog_row(0);
+    const Rect last = catalog_row(kCatalogRows - 1);
+    const int x2 = constructor_panel().x1 + 16 + kCatalogListW;
+    return {x2 - kCatalogTrackW, first.y1, x2, last.y2};
+}
+
+Rect catalog_preview() {
+    const Rect p = constructor_panel();
+    const int x =
+        p.x1 + kCatalogRightX + (kConstructorW - 16 - kCatalogRightX - kWizardPreviewW) / 2;
+    return {x, p.y1 + kCatalogTop, x + kWizardPreviewW, p.y1 + kCatalogTop + kWizardPreviewH};
+}
+
+Rect catalog_info() {
+    const Rect p = constructor_panel();
+    return {p.x1 + kCatalogRightX, catalog_preview().y2 + 8, p.x2 - 16,
+            p.y1 + kWizardButtonsTop - 8};
+}
+
+Rect catalog_button(CatalogButton b) {
+    // Как у мастера: три кнопки в ряд.
+    return wizard_button(static_cast<WizardButton>(b));
+}
+
 Rect ai_request_box() {
     const Rect top = constructor_row(0);
     return {top.x1, top.y1, top.x2, top.y1 + 4 * kAiLineH + 6};

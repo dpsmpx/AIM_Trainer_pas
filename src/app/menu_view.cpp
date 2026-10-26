@@ -304,42 +304,21 @@ void render_preview(Canvas& c, const core::Theme& theme, int kind, int ax, int a
     }
 }
 
-// Фильтр над списком (D-102): «Все», сложность с меткой или метка
-// игрока; справа — сколько сценариев подходит.
+// Фильтр над списком (D-102); подходящих — без «Нового сценария» и «+ Из
+// каталога».
 void render_filter(Canvas& c, const core::Theme& theme, const core::Menu& menu,
                    const core::Profile& profile) {
-    const Rect& r = core::kMenuFilter;
-    c.fill_round_rect(r, 6, 6, theme.row);
-    const core::ListFilter f = menu.list_filter();
-    const int ty = r.y1 + (r.y2 - r.y1 - c.line_height(kText)) / 2;
-    const std::string_view label = core::tr("Фильтр: ");
-    int x = r.x1 + 10;
-    c.text(x, ty, label, kText, theme.label);
-    x += c.text_width(label, kText);
-    std::string value;
-    switch (f.kind) {
-        case core::ListFilter::Kind::All: value = core::tr("все сценарии"); break;
-        case core::ListFilter::Kind::Difficulty:
-            x = difficulty_mark(c, theme, x, (r.y1 + r.y2) / 2, f.difficulty) + 4;
-            value = core::difficulty_name(f.difficulty);
-            break;
-        case core::ListFilter::Kind::Tag: value = core::trf("метка «{}»", f.tag); break;
-    }
-    const auto shown = static_cast<int>(menu.list_items().size()) - 1;
-    const std::string count = f.kind == core::ListFilter::Kind::All
-                                  ? std::string{}
-                                  : core::trf("{} из {}", shown, profile.scenarios.size());
-    const int count_w = count.empty() ? 0 : c.text_width(count, kText) + 10;
-    c.text(x, ty, fit_text(c, value, r.x2 - 10 - count_w - x), kText, theme.text);
-    if (!count.empty())
-        c.text(r.x2 - 10 - c.text_width(count, kText), ty, count, kText, theme.text_dim);
+    filter_bar(c, theme, core::kMenuFilter, menu.list_filter(), "все сценарии",
+               static_cast<int>(menu.list_items().size()) - 2,
+               static_cast<int>(profile.scenarios.size()));
 }
 
 // Список сценариев (D-65): строки появляются каскадом; выбранная — плотнее
 // и в рамке, под курсором — чуть светлее, ни одна не сдвигается (D-70);
-// цвет — по виду замера (preset_like), у «Нового сценария» — свой; слева —
-// метка сложности (D-102), справа «★» — страница, «✎» — редактор
-// сценария. Строки — подходящие фильтру (Menu::list_items).
+// цвет — по виду замера (preset_like), у «Нового сценария» и «+ Из
+// каталога» (D-105) — свой; слева — метка сложности (D-102), справа «★» —
+// страница, «✎» — редактор сценария. Строки — подходящие фильтру
+// (Menu::list_items).
 void render_list(Canvas& c, const core::Theme& theme, const core::Menu& menu,
                  const core::Profile& profile, core::Nanoseconds since) {
     const auto& list = profile.scenarios;
@@ -351,7 +330,7 @@ void render_list(Canvas& c, const core::Theme& theme, const core::Menu& menu,
     for (int i = 0; i < rows; ++i) {
         const int index = first + i;
         const int at = items.at(static_cast<std::size_t>(index));
-        const bool add = at == scenarios;
+        const bool add = at >= scenarios;
         const core::Scenario* s = add ? nullptr : &list.at(static_cast<std::size_t>(at));
         const int entry = round_int(255 * core::menu_row_entry(i, since));
         const Rect b = core::menu_row(i, since);
@@ -370,7 +349,7 @@ void render_list(Canvas& c, const core::Theme& theme, const core::Menu& menu,
         // Имя — посередине строки, длинное — с «…»: справа — место «★» и
         // «✎».
         const std::string name =
-            add ? core::trf("+ {}", core::tr("Новый сценарий"))
+            add ? core::trf("+ {}", core::tr(at == scenarios ? "Новый сценарий" : "Из каталога"))
                 : fit_text(c, core::scenario_title(*s), core::kButtonW - 120, kTextBold);
         const int tw = c.text_width(name, kTextBold);
         c.text(b.x1 + (core::kButtonW - tw) / 2, b.y1 + (core::kButtonH - 16) / 2, name, kTextBold,
@@ -664,6 +643,10 @@ void MenuView::render(Canvas& c, Toasts& toasts, const core::Theme& theme, const
         case core::Panel::Wizard:
             render_wizard(c, theme, menu);
             preview_.render(c, theme, core::wizard_preview(), now);
+            break;
+        case core::Panel::Catalog:
+            render_catalog(c, theme, profile, menu);
+            preview_.render(c, theme, core::catalog_preview(), now);
             break;
         case core::Panel::ThemeEditor: render_theme_editor(c, theme, menu.theme_editor()); break;
         case core::Panel::Calibration: render_calibration(c, theme, menu); break;
