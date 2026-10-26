@@ -25,13 +25,6 @@ MeasureOptions main_of(const std::optional<RunPlan>& plan) {
     return plan->front().variants.front();
 }
 
-// Сценарий без постоянного номера (D-87): номер выдаёт список, а не
-// встроенный сценарий сам по себе.
-Scenario unnumbered(Scenario s) {
-    s.id = 0;
-    return s;
-}
-
 // Меню давно открыто: кнопки режимов уже на месте.
 constexpr Nanoseconds kEntered = ms(1'000);
 constexpr Nanoseconds kLater = ms(5'000);
@@ -49,6 +42,30 @@ ClickInput click_at(Vec2 p, Nanoseconds t = kLater, MouseButton b = MouseButton:
     return {.button = b, .position = p, .time = t};
 }
 
+// Профиль со списком, как у прежних встроенных (D-65): свои копии
+// встроенных — те же имена и этапы, номера 1…kPresetCount — закреплены по
+// порядку, выбрана «Классика»; предустановленные — в программе (D-109).
+Profile listed_profile() {
+    Profile p;
+    p.scenarios = builtin_scenarios();
+    for (Scenario& s : p.scenarios)
+        s.builtin.reset();
+    p.pinned.clear();
+    for (const Scenario& s : p.scenarios)
+        p.pinned.push_back(s.id);
+    p.selected = 1;
+    return p;
+}
+
+// Свой сценарий s — в конец своих и закреплённых.
+void add_pinned(Profile& p, Scenario s) {
+    s.id = 0;
+    s.builtin.reset();
+    p.scenarios.push_back(std::move(s));
+    number_scenarios(p.scenarios);
+    pin(p, p.scenarios.back().id);
+}
+
 class MenuTest : public ::testing::Test {
 protected:
     MenuTest() { menu_.enter(kEntered); }
@@ -61,7 +78,7 @@ protected:
         return n;
     }
 
-    Profile profile_;
+    Profile profile_ = listed_profile();
     Menu menu_{profile_, 1, false};
 };
 
@@ -238,10 +255,10 @@ TEST_F(MenuTest, InformationPanelsCloseOnAnyClick) {
     EXPECT_EQ(menu_.panel(), Panel::None);
 }
 
-// Строка «Новый сценарий» — за сценариями (D-65), за ней — «+ Из
+// Строка «Новый сценарий» — за закреплёнными (D-65, D-109), за ней — «+ Из
 // каталога» (D-105).
 int new_row(const Profile& p) {
-    return static_cast<int>(p.scenarios.size());
+    return static_cast<int>(p.pinned.size());
 }
 
 // Строка index списка на виду (встроенных с волной D-103 больше, чем строк
@@ -300,7 +317,7 @@ TEST_F(MenuTest, PencilOpensEditorRowsChangeOnlyDraft) {
     const auto row = [&](OptionRow r) { return shown_row(menu_.draft(), r).value_or(-1); };
     EXPECT_EQ(menu_.click(click_at(center(menu_row_edit(1, kLater)))), std::nullopt);
     ASSERT_EQ(menu_.panel(), Panel::Constructor);
-    EXPECT_EQ(menu_.editing(), 1);
+    EXPECT_EQ(menu_.editing(), profile_.scenarios[1].id) << "номер сценария (D-109)";
     EXPECT_EQ(menu_.draft_name(), "Классика");
     EXPECT_EQ(menu_.draft(), main_options(profile_.scenarios[1]));
     EXPECT_TRUE(menu_.wants_text()) << "имя набирается сразу";
@@ -352,7 +369,7 @@ TEST_F(MenuTest, PencilOpensEditorRowsChangeOnlyDraft) {
     menu_.click(click_at(center(constructor_row(row(OptionRow::Stimulus)))));
     EXPECT_EQ(menu_.draft().stimulus, Stimulus::Target);
     // Правки — только в редакторе: список и файл — по «Сохранить».
-    EXPECT_EQ(unnumbered(profile_.scenarios[1]), builtin_scenario(1));
+    EXPECT_EQ(profile_.scenarios[1], listed_profile().scenarios[1]);
     EXPECT_TRUE(menu_.take_requests().empty());
     // Мимо панели — ничего: правки не теряются от случайного щелчка.
     menu_.click(click_at({5, 5}));
@@ -382,7 +399,8 @@ TEST_F(MenuTest, SaveWritesSameScenarioEnterToo) {
     EXPECT_EQ(menu_.panel(), Panel::None);
     EXPECT_EQ(main_options(profile_.scenarios[2]).target_size, 42);
     EXPECT_EQ(profile_.scenarios[2].name, "Две кнопки") << "имя не правилось — прежнее";
-    EXPECT_EQ(profile_.scenarios[2].builtin, 2) << "правка не снимает «встроенный»";
+    EXPECT_EQ(*find_scenario(profile_, preset_id(2)), preset_scenarios()[2])
+        << "предустановленный не меняется (D-109)";
     EXPECT_EQ(profile_.scenarios.size(), builtin_scenarios().size());
     EXPECT_EQ(menu_.selected(), 2);
     EXPECT_EQ(profile_.selected, 2);
@@ -714,6 +732,7 @@ TEST_F(MenuTest, DeletingLastSelectsPrevious) {
 
 TEST_F(MenuTest, EmptyListShowsOnlyNewRow) {
     profile_.scenarios.clear();
+    profile_.pinned.clear();
     profile_.selected = 0;
     menu_.set_profile_number(1);
     EXPECT_EQ(menu_.selected(), 0);
@@ -727,7 +746,7 @@ TEST_F(MenuTest, EmptyListShowsOnlyNewRow) {
 
 TEST_F(MenuTest, LongListScrollsByWheelKeysAndBar) {
     for (int i = 0; i < 10; ++i)
-        profile_.scenarios.push_back(builtin_scenario(1));
+        add_pinned(profile_, builtin_scenario(1));
     const int rows = new_row(profile_) + 2;  // 27: и «Новый сценарий», «+ Из каталога»
     const int max = rows - kMenuRows;
     menu_.wheel({.y = -2, .time = kLater});
@@ -763,75 +782,87 @@ TEST_F(MenuTest, LongListScrollsByWheelKeysAndBar) {
 
 TEST_F(MenuTest, CatalogOpensFromListRowAndSettings) {
     // Каталог (D-105): «+ Из каталога» — последняя строка списка, щелчок
-    // — каталог сразу; выбрана первая запись, которой нет в списке, — тут
-    // первая программа. «Закрыть» и Esc — туда, откуда открыт.
+    // — каталог сразу; выбрана первая незакреплённая запись (D-109).
+    // «Закрыть» и Esc — туда, откуда открыт.
     menu_.click(click_at(center(menu_row(to_row(menu_, new_row(profile_) + 1), kLater))));
     ASSERT_EQ(menu_.panel(), Panel::Catalog);
     EXPECT_EQ(static_cast<int>(menu_.catalog().size()), kCatalogSize);
-    EXPECT_EQ(menu_.catalog_entry(), kPresetCount);
-    EXPECT_FALSE(menu_.catalog_listed());
+    EXPECT_EQ(menu_.catalog_entry(), 0);
+    EXPECT_FALSE(menu_.catalog_pinned());
     EXPECT_EQ(menu_.selected(), 1) << "строка каталога не выбирается";
     menu_.key({.key = Key::Escape, .time = kLater});
     EXPECT_EQ(menu_.panel(), Panel::None);
-    // Из настроек — удалённый встроенный выбран первым.
-    profile_.scenarios.erase(profile_.scenarios.begin() + 3);
+    // Из настроек — закреплённые пропускаются.
+    pin(profile_, preset_id(0));
+    pin(profile_, preset_id(1));
     menu_.click(click_at(center(mini_button(MiniButton::Settings))));
     menu_.click(click_at(center(settings_builtins())));
     ASSERT_EQ(menu_.panel(), Panel::Catalog);
-    EXPECT_EQ(menu_.catalog_entry(), 3);
+    EXPECT_EQ(menu_.catalog_entry(), 2);
     EXPECT_TRUE(menu_.take_requests().empty()) << "открыть — не запись профиля";
     menu_.click(click_at(center(catalog_button(CatalogButton::Close))));
     EXPECT_EQ(menu_.panel(), Panel::Settings);
 }
 
-TEST_F(MenuTest, CatalogAddsEntryOrCopy) {
-    // «Добавить» — запись в конец списка, она и выбрана; уже в списке —
-    // «В списке», щелчок и Enter — ничего; «Добавить копию» — свой
-    // сценарий с именем без повтора.
-    profile_.scenarios.erase(profile_.scenarios.begin() + 3);
+TEST_F(MenuTest, CatalogPinsEntryOrCopiesIt) {
+    // «Закрепить» — предустановленный в конец закреплённых, он и выбран;
+    // закреплён — «Открепить»; Enter — так же. «Копировать к себе» — свой
+    // сценарий с именем без повтора, закреплён и выбран (D-109).
     menu_.click(click_at(center(mini_button(MiniButton::Settings))));
     menu_.click(click_at(center(settings_builtins())));
-    const auto size = profile_.scenarios.size();
+    const int pins = menu_.pins();
+    const auto own = profile_.scenarios.size();
     menu_.click(click_at(center(catalog_button(CatalogButton::Add))));
-    ASSERT_EQ(profile_.scenarios.size(), size + 1);
-    EXPECT_EQ(profile_.scenarios.back().builtin, 3);
-    EXPECT_EQ(main_options(profile_.scenarios.back()), main_options(builtin_scenario(3)));
-    EXPECT_EQ(menu_.selected(), static_cast<int>(size));
-    EXPECT_EQ(profile_.selected, static_cast<int>(size));
+    ASSERT_EQ(menu_.pins(), pins + 1);
+    EXPECT_EQ(profile_.pinned.back(), preset_id(0));
+    EXPECT_EQ(menu_.selected(), pins);
+    EXPECT_EQ(profile_.selected, pins);
+    EXPECT_EQ(profile_.scenarios.size(), own) << "закрепить — не копия";
     EXPECT_EQ(count<SaveProfile>(menu_.take_requests()), 1);
-    EXPECT_TRUE(menu_.catalog_listed());
+    EXPECT_TRUE(menu_.catalog_pinned());
     EXPECT_EQ(menu_.panel(), Panel::Catalog) << "каталог открыт: можно ещё";
     menu_.click(click_at(center(catalog_button(CatalogButton::Add))));
+    EXPECT_EQ(menu_.pins(), pins);
+    EXPECT_FALSE(menu_.catalog_pinned());
+    EXPECT_EQ(count<SaveProfile>(menu_.take_requests()), 1);
     menu_.key({.key = Key::Enter, .time = kLater});
-    EXPECT_EQ(profile_.scenarios.size(), size + 1);
-    EXPECT_TRUE(menu_.take_requests().empty());
+    EXPECT_TRUE(menu_.catalog_pinned());
+    menu_.take_requests();
     menu_.click(click_at(center(catalog_button(CatalogButton::AddCopy))));
-    ASSERT_EQ(profile_.scenarios.size(), size + 2);
-    EXPECT_EQ(profile_.scenarios.back().name, "Слежение 2");
-    EXPECT_EQ(profile_.scenarios.back().builtin, std::nullopt);
-    // Программа — Enter: в списке с этапами, номер — новый.
-    menu_.key({.key = Key::Down, .time = kLater});
-    EXPECT_EQ(menu_.catalog_entry(), 4);
+    ASSERT_EQ(profile_.scenarios.size(), own + 1);
+    const Scenario& copy = profile_.scenarios.back();
+    EXPECT_EQ(copy.name, "Реакция на цвет 2");
+    EXPECT_EQ(copy.builtin, std::nullopt);
+    EXPECT_EQ(profile_.pinned.back(), copy.id);
+    EXPECT_EQ(menu_.row_scenario(menu_.selected()), &copy);
+    EXPECT_EQ(count<SaveProfile>(menu_.take_requests()), 1);
+    EXPECT_EQ(*find_scenario(profile_, preset_id(0)), preset_scenarios().front())
+        << "предустановленный не меняется";
+    // Программа — копией: этапы — её, номер — новый.
     while (menu_.catalog_entry() < kPresetCount)
         menu_.key({.key = Key::Down, .time = kLater});
-    menu_.key({.key = Key::Enter, .time = kLater});
-    ASSERT_EQ(profile_.scenarios.size(), size + 3);
-    EXPECT_EQ(profile_.scenarios.back().builtin, kPresetCount);
+    const int before = profile_.scenarios.back().id;
+    menu_.click(click_at(center(catalog_button(CatalogButton::AddCopy))));
+    ASSERT_EQ(profile_.scenarios.size(), own + 2);
     EXPECT_EQ(profile_.scenarios.back().stages.size(), 4U);
-    EXPECT_GT(profile_.scenarios.back().id, profile_.scenarios.at(size + 1).id);
-    // Список полон — не добавляется.
+    EXPECT_GT(profile_.scenarios.back().id, before);
+    // Своих полно — копии нет, закрепить можно.
     while (static_cast<int>(profile_.scenarios.size()) < kMaxScenarios)
         profile_.scenarios.push_back(builtin_scenario(1));
     EXPECT_FALSE(menu_.catalog_has_room());
     menu_.key({.key = Key::Down, .time = kLater});
-    menu_.click(click_at(center(catalog_button(CatalogButton::Add))));
     menu_.click(click_at(center(catalog_button(CatalogButton::AddCopy))));
     EXPECT_EQ(static_cast<int>(profile_.scenarios.size()), kMaxScenarios);
+    menu_.click(click_at(center(catalog_button(CatalogButton::Add))));
+    EXPECT_TRUE(menu_.catalog_pinned());
 }
 
 TEST_F(MenuTest, CatalogFilterRowsAndScroll) {
     // Фильтр — как у меню, по сложностям и меткам каталога; строка —
-    // выбрать запись; колёсико, клавиши и полоса листают.
+    // выбрать запись; колёсико, клавиши и полоса листают. Встроенные
+    // закреплены — выбрана первая программа.
+    for (int i = 0; i < kPresetCount; ++i)
+        pin(profile_, preset_id(i));
     menu_.click(click_at(center(menu_row(to_row(menu_, new_row(profile_) + 1), kLater))));
     ASSERT_EQ(menu_.panel(), Panel::Catalog);
     const auto all = static_cast<int>(menu_.catalog_items().size());
@@ -866,7 +897,7 @@ TEST_F(MenuTest, CatalogFilterRowsAndScroll) {
 
 TEST_F(MenuTest, SelectedScenarioIsScrolledIntoView) {
     for (int i = 0; i < 10; ++i)
-        profile_.scenarios.push_back(builtin_scenario(1));
+        add_pinned(profile_, builtin_scenario(1));
     profile_.selected = 15;
     const Menu menu(profile_, 1, false);
     EXPECT_EQ(menu.selected(), 15);
@@ -879,7 +910,7 @@ TEST_F(MenuTest, EscapeClosesEditorWithoutSaving) {
     menu_.key({.key = Key::Escape, .time = kLater});
     EXPECT_EQ(menu_.panel(), Panel::None);
     EXPECT_FALSE(menu_.quit_asked());
-    EXPECT_EQ(unnumbered(profile_.scenarios[1]), builtin_scenario(1));
+    EXPECT_EQ(profile_.scenarios[1], listed_profile().scenarios[1]);
     EXPECT_TRUE(menu_.take_requests().empty());
 }
 
@@ -921,7 +952,7 @@ TEST_F(MenuTest, ScenarioPageFromStarAndPlateRecord) {
     // «▶» — реплей рекорда, если рекорд есть; Esc — в меню.
     EXPECT_EQ(menu_.click(click_at(center(menu_row_page(1, kLater)))), std::nullopt);
     ASSERT_EQ(menu_.panel(), Panel::Scenario);
-    EXPECT_EQ(menu_.page_scenario(), 1);
+    EXPECT_EQ(menu_.page_scenario(), profile_.scenarios[1].id) << "номер сценария (D-109)";
     EXPECT_EQ(menu_.selected(), 1);
     menu_.take_requests();
     menu_.click(click_at(center(page_replay())));
@@ -937,7 +968,7 @@ TEST_F(MenuTest, ScenarioPageFromStarAndPlateRecord) {
     // Рекорд на плашке — страница выбранного; мимо него плашка — замер.
     EXPECT_EQ(menu_.click(click_at(center(plate_record()))), std::nullopt);
     ASSERT_EQ(menu_.panel(), Panel::Scenario);
-    EXPECT_EQ(menu_.page_scenario(), 1);
+    EXPECT_EQ(menu_.page_scenario(), profile_.scenarios[1].id);
     menu_.click(click_at(center(page_replay())));
     const std::vector<MenuRequest> requests = menu_.take_requests();
     ASSERT_EQ(requests.size(), 1U);
@@ -1081,14 +1112,15 @@ TEST_F(MenuTest, EditorDeletesStageAndVariantButKeepsOne) {
 }
 
 TEST_F(MenuTest, ExportFromPageImportFromSettings) {
-    // «Экспорт» на странице — запрос с номером в списке; «Импорт…» в
-    // настройках — запрос диалога; импортированный — в конец, выбран (D-97).
+    // «Экспорт» на странице — запрос с номером сценария; «Импорт…» в
+    // настройках — запрос диалога; импортированный — в конец, закреплён и
+    // выбран (D-97, D-109).
     menu_.click(click_at(center(menu_row_page(2, kLater))));
     menu_.take_requests();
     menu_.click(click_at(center(page_export())));
     std::vector<MenuRequest> requests = menu_.take_requests();
     ASSERT_EQ(requests.size(), 1U);
-    EXPECT_EQ(std::get<ExportScenario>(requests.front()).scenario, 2);
+    EXPECT_EQ(std::get<ExportScenario>(requests.front()).scenario, profile_.scenarios[2].id);
     menu_.key({.key = Key::Escape, .time = kLater});
     menu_.click(click_at(center(mini_button(MiniButton::Settings))));
     menu_.click(click_at(center(settings_import())));
@@ -1564,26 +1596,21 @@ TEST_F(MenuTest, SettingsStepToggleResetAndClose) {
     EXPECT_EQ(menu_.panel(), Panel::None);
 }
 
-TEST_F(MenuTest, CatalogFromSettingsAddsMissingKeepsEdited) {
-    // Игрок удалил «Флик» и изменил «Классику» (D-65); строка каталога в
-    // настройках (D-105) — каталог с «Фликом»: «Добавить» — в конец,
-    // исходным, изменённый — как есть.
-    profile_.scenarios.erase(profile_.scenarios.begin() + 4);
-    main_options(profile_.scenarios[1]).target_size = 30;
-    menu_.click(click_at(center(mini_button(MiniButton::Settings))));
+TEST_F(MenuTest, PresetRowHasNoEditor) {
+    // Предустановленный в списке — без «✎»: правится копией (D-109);
+    // «★» — его страница, без «Экспорта».
+    profile_.pinned = {preset_id(1)};
+    profile_.selected = 0;
+    menu_.set_profile_number(1);
+    menu_.click(click_at(center(menu_row_edit(0, kLater))));
+    EXPECT_NE(menu_.panel(), Panel::Constructor);
+    EXPECT_EQ(menu_.editing(), std::nullopt);
     menu_.take_requests();
-    menu_.click(click_at(center(settings_toggle(kSettingsBuiltinsRow))));
-    ASSERT_EQ(menu_.panel(), Panel::Catalog);
-    EXPECT_EQ(menu_.catalog_entry(), 4);
-    menu_.click(click_at(center(catalog_button(CatalogButton::Add))));
-    ASSERT_EQ(profile_.scenarios.size(), builtin_scenarios().size());
-    EXPECT_EQ(profile_.scenarios.back().builtin, 4);
-    EXPECT_EQ(profile_.scenarios.back().stages, builtin_scenario(4).stages) << "исходным";
-    EXPECT_EQ(main_options(profile_.scenarios[1]).target_size, 30) << "изменённый — как есть";
-    EXPECT_EQ(count<SaveProfile>(menu_.take_requests()), 1);
-    EXPECT_EQ(missing_builtins(profile_.scenarios), 0);
-    menu_.key({.key = Key::Escape, .time = kLater});
-    EXPECT_EQ(menu_.panel(), Panel::Settings);
+    menu_.click(click_at(center(menu_row_page(0, kLater))));
+    ASSERT_EQ(menu_.panel(), Panel::Scenario);
+    EXPECT_EQ(menu_.page_scenario(), preset_id(1));
+    menu_.click(click_at(center(page_export())));
+    EXPECT_EQ(count<ExportScenario>(menu_.take_requests()), 0);
 }
 
 // Редактор темы (D-51): открыть просит программа, правки — в меню.

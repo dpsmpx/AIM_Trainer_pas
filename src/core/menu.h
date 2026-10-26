@@ -1,10 +1,11 @@
 #pragma once
 
-// Главное меню без окна: список сценариев игрока с прокруткой (D-65) —
-// выбор щелчком, замер — щелчком по выбранной строке или плашке (D-70),
-// «✎» — редактор
-// сценария: имя и все опции замера (конструктор, D-37), сохранить, новым
-// или удалить; «★» и рекорд на плашке — страница сценария (D-90); кнопки
+// Главное меню без окна: закреплённые сценарии с прокруткой (D-65, D-109)
+// — выбор щелчком, замер — щелчком по выбранной строке или плашке (D-70),
+// «✎» у своего — редактор сценария: имя и все опции замера (конструктор,
+// D-37), сохранить, новым или удалить; «★» и рекорд на плашке — страница
+// сценария (D-90); «+ Из каталога» — предустановленные: закрепить или
+// копию к себе (D-105, D-109); кнопки
 // внизу и панели поверх меню, туториал первого
 // запуска, переключатель эффектов — щелчок по пустому месту и строка
 // настроек (D-47), редактор темы (D-51). Геометрия — core/layout.h.
@@ -45,7 +46,7 @@ enum class Panel : std::uint8_t {
     Health,  ///< «Здоровье»: оценка, замер, серия, год рождения (D-88, D-96)
     HealthSurvey,  ///< опрос перед замером здоровья (D-96)
     Wizard,   ///< мастер упражнения — «Новый сценарий» (D-101)
-    Catalog,  ///< каталог встроенных упражнений — «+ Из каталога» (D-105)
+    Catalog,  ///< предустановленные — «+ Из каталога» (D-105, D-109)
 };
 
 /// Записать профиль: изменились настройки, тема, туториал, сценарии.
@@ -121,8 +122,8 @@ struct ScenarioChanged {
 struct ScenarioDeleted {
     int scenario = 0;
 };
-/// «Экспорт» на странице сценария index (D-97): его файл — в папку
-/// сохранений.
+/// «Экспорт» на странице своего сценария id (D-97, D-109): его файл — в
+/// папку сохранений.
 struct ExportScenario {
     int scenario = 0;
 };
@@ -182,8 +183,8 @@ public:
     void wheel(const WheelInput& wheel) override;
     void text(const TextInput& text) override;
 
-    /// Сценарий из файла импорта (D-97) — в конец списка с новым номером,
-    /// он и выбран; список полон — false.
+    /// Сценарий из файла импорта (D-97) — свой в конец списка с новым
+    /// номером, закреплён и выбран (D-109); список своих полон — false.
     bool import_scenario(Scenario scenario);
 
     /// Профиль сменился (программа открыла другой файл): номер и выбранный
@@ -234,10 +235,14 @@ public:
     /// Плашка «Начать новую серию?»: Enter — новая, Esc — прежняя.
     [[nodiscard]] bool series_asked() const { return series_asked_; }
 
-    /// Выбранная строка списка: сценарий profile.scenarios или, равная их
+    /// Выбранная строка списка: закреплённый profile.pinned или, равная их
     /// числу, — «Новый сценарий». «+ Из каталога» не выбирается — щелчок
     /// открывает каталог (D-105).
     [[nodiscard]] int selected() const;
+    /// Закреплённых — строк сценариев в списке (D-109); сценарий строки
+    /// index — нет такого — nullptr.
+    [[nodiscard]] int pins() const { return static_cast<int>(profile_.pinned.size()); }
+    [[nodiscard]] const Scenario* row_scenario(int index) const;
     /// Сценарий под курсором (или «Новый сценарий»); нет — пусто.
     [[nodiscard]] std::optional<int> hovered() const { return hovered_; }
     /// Опции выбранной строки: сценария или нового — по умолчанию.
@@ -245,13 +250,14 @@ public:
     /// Первая видимая строка списка (D-65).
     [[nodiscard]] int list_scroll() const { return list_scroll_; }
     /// Фильтр списка (D-102), который действует (live_filter), и строки
-    /// списка по порядку: подходящие сценарии, «Новый сценарий» (номер,
-    /// равный числу сценариев) и последней — «+ Из каталога» (на 1 больше,
-    /// D-105).
+    /// списка по порядку: подходящие закреплённые, «Новый сценарий» (номер,
+    /// равный их числу) и последней — «+ Из каталога» (на 1 больше, D-105).
     [[nodiscard]] ListFilter list_filter() const;
     [[nodiscard]] std::vector<int> list_items() const;
-    /// Редактор сценария: какой правится — номер в списке; новый — пусто.
+    /// Редактор сценария: какой свой правится — его номер (Scenario::id);
+    /// новый — пусто. Сам сценарий — edited (нет — nullptr).
     [[nodiscard]] std::optional<int> editing() const { return editing_; }
+    [[nodiscard]] const Scenario* edited() const;
     /// Опции и имя в редакторе — до записи: опции — правимого варианта
     /// этапа (D-97).
     [[nodiscard]] const MeasureOptions& draft() const { return draft_; }
@@ -290,16 +296,16 @@ public:
     [[nodiscard]] bool wizard_can_start() const {
         return static_cast<int>(profile_.scenarios.size()) < kMaxScenarios;
     }
-    /// Каталог (D-105): записи — сценарии каталога (core/catalog.h);
+    /// Каталог (D-105, D-109): записи — предустановленные (core/catalog.h);
     /// выбранная запись, фильтр, который действует, и записи по фильтру;
-    /// первая видимая строка. «Добавить» — записи нет в списке и место
-    /// есть; «Добавить копию» — место есть.
+    /// первая видимая строка. Выбранная закреплена — «Открепить», иначе
+    /// «Закрепить»; «Копировать к себе» — место среди своих есть.
     [[nodiscard]] const std::vector<Scenario>& catalog() const { return catalog_; }
     [[nodiscard]] int catalog_entry() const { return catalog_entry_; }
     [[nodiscard]] ListFilter catalog_filter() const;
     [[nodiscard]] std::vector<int> catalog_items() const;
     [[nodiscard]] int catalog_scroll() const { return catalog_scroll_; }
-    [[nodiscard]] bool catalog_listed() const;
+    [[nodiscard]] bool catalog_pinned() const;
     [[nodiscard]] bool catalog_has_room() const { return wizard_can_start(); }
     /// Плашка «Удалить сценарий?» (D-65): Enter — удалить, Esc или щелчок —
     /// оставить.
@@ -339,8 +345,8 @@ public:
     [[nodiscard]] int tutorial_step() const { return tutorial_step_; }
     /// Справка: первая видимая строка (0…kHelpMaxScroll).
     [[nodiscard]] int help_scroll() const { return help_scroll_; }
-    /// Страница сценария (D-90): какой сценарий — номер в списке; первый
-    /// видимый его замер, свежие сверху.
+    /// Страница сценария (D-90): какой сценарий — его номер (Scenario::id,
+    /// свой или предустановленный); первый видимый его замер, свежие сверху.
     [[nodiscard]] int page_scenario() const { return page_; }
     /// Набор параметров, чью статистику показывает страница: у составного
     /// сценария — по «◀»/«▶» (scenario_sets, D-97), у простого — его набор.
@@ -369,7 +375,7 @@ private:
     void click_help(Vec2 p);
     void click_history(Vec2 p);
     void click_page(Vec2 p);
-    /// Страница сценария index (D-90): он же выбран.
+    /// Страница сценария строки index (D-90): он же выбран.
     void open_page(int index);
     void click_health(Vec2 p);
     void click_survey(Vec2 p);
@@ -387,9 +393,10 @@ private:
     /// Щелчок в редакторе сценария; «Начать» — этапы редактора.
     std::optional<RunPlan> click_constructor(Vec2 p);
     void key_editor(Key key);
-    /// Редактор сценария index; новый — index пусто, опции по умолчанию.
-    void open_editor(std::optional<int> index);
-    /// Записать редактор в его сценарий или новым в конец списка.
+    /// Редактор своего сценария id; новый — пусто, опции по умолчанию.
+    void open_editor(std::optional<int> id);
+    /// Записать редактор в его сценарий или новым в конец своих —
+    /// закреплённым (D-109).
     void save_draft(bool as_new);
     /// Отметка заготовки i в списке (D-92): снять или поставить, если
     /// подходит; опции — сумма отмеченных.
@@ -403,7 +410,7 @@ private:
     /// Сценарий мастера — в редактор как новый, до записи.
     void wizard_to_editor();
     /// Каталог (D-105) поверх меню; закрыт — к back (меню или настройки).
-    /// Выбрана первая запись, которой нет в списке.
+    /// Выбрана первая незакреплённая запись.
     void open_catalog(Panel back);
     void close_catalog() { panel_ = catalog_back_; }
     void click_catalog(Vec2 p);
@@ -411,9 +418,12 @@ private:
     /// Выбрать запись i каталога: строка — на виду.
     void select_entry(int i);
     void scroll_catalog(int rows);
-    /// «Добавить» (copy — «Добавить копию») выбранную запись в конец
-    /// списка: она и выбрана в меню.
-    void add_entry(bool copy);
+    /// «Закрепить» выбранную запись — в конец закреплённых, она и выбрана
+    /// в меню; закреплена — «Открепить» (D-109).
+    void pin_entry();
+    /// «Копировать к себе»: копия выбранной — свой сценарий, закреплён и
+    /// выбран (D-109).
+    void copy_entry();
     /// Удалить сценарий редактора (Enter на плашке).
     void delete_edited();
     /// Редактор этапов (D-97): правимый вариант — в этапы и обратно; выбрать,
@@ -441,6 +451,8 @@ private:
     void show_row(int index);
     /// Выбрать строку index; сценарий — и в профиль.
     void select(int index);
+    /// Выбрать закреплённый id, его строка — на виду.
+    void select_pinned(int id);
     [[nodiscard]] int list_rows() const;
     void scroll_help(int lines);
     /// Листать открытый список — страницу сценария или «Историю» — на rows.
@@ -464,7 +476,7 @@ private:
     std::optional<int> hovered_;
     int list_scroll_ = 0;
     ListFilter filter_;  // фильтр списка (D-102): до выхода или смены профиля
-    std::optional<int> editing_;
+    std::optional<int> editing_;  // номер правимого своего сценария
     std::vector<Stage> draft_stages_{Stage{}};  // этапы редактора (D-97)
     int draft_stage_ = 0;                       // правимый этап
     int draft_variant_ = 0;                     // и его вариант
@@ -515,7 +527,7 @@ private:
     mutable HealthCache health_cache_;
     mutable bool health_cached_ = false;
     int help_scroll_ = 0;
-    int page_ = 0;  // страница сценария: номер в списке (D-90)
+    int page_ = 0;  // страница сценария: его номер (D-90)
     int page_scroll_ = 0;
     int page_set_ = 0;  // набор страницы среди наборов сценария (D-97)
     bool history_sets_ = false;  // «История»: вкладка «Все наборы»

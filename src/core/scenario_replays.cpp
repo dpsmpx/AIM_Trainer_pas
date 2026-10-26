@@ -4,6 +4,7 @@
 #include <format>
 #include <tuple>
 
+#include "core/catalog.h"
 #include "core/scenario_file.h"
 #include "core/text.h"
 
@@ -67,8 +68,26 @@ std::string scenarios_folder(int profile) {
     return std::format("{}/profile{}", kScenarioFolder, profile);
 }
 
+namespace {
+
+constexpr std::string_view kPresetFolder = "preset_";
+
+}  // namespace
+
 std::string scenario_folder(int profile, int id) {
+    if (const std::optional<int> entry = preset_entry(id))
+        return std::format("{}/{}{}", scenarios_folder(profile), kPresetFolder,
+                           catalog_word(*entry));
     return std::format("{}/{}", scenarios_folder(profile), id);
+}
+
+std::optional<int> parse_scenario_folder(std::string_view name) {
+    if (name.starts_with(kPresetFolder)) {
+        const std::optional<int> entry = parse_catalog_word(name.substr(kPresetFolder.size()));
+        return entry ? std::optional<int>(preset_id(*entry)) : std::nullopt;
+    }
+    const std::optional<int> id = parse_int(name);
+    return id && *id > 0 ? id : std::nullopt;
 }
 
 std::string record_replay_name(const MeasureOptions& options) {

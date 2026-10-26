@@ -306,23 +306,20 @@ void render_preview(Canvas& c, const core::Theme& theme, int kind, int ax, int a
 
 // Фильтр над списком (D-102); подходящих — без «Нового сценария» и «+ Из
 // каталога».
-void render_filter(Canvas& c, const core::Theme& theme, const core::Menu& menu,
-                   const core::Profile& profile) {
+void render_filter(Canvas& c, const core::Theme& theme, const core::Menu& menu) {
     filter_bar(c, theme, core::kMenuFilter, menu.list_filter(), "все сценарии",
-               static_cast<int>(menu.list_items().size()) - 2,
-               static_cast<int>(profile.scenarios.size()));
+               static_cast<int>(menu.list_items().size()) - 2, menu.pins());
 }
 
-// Список сценариев (D-65): строки появляются каскадом; выбранная — плотнее
-// и в рамке, под курсором — чуть светлее, ни одна не сдвигается (D-70);
-// цвет — по виду замера (preset_like), у «Нового сценария» и «+ Из
+// Закреплённые (D-65, D-109): строки появляются каскадом; выбранная —
+// плотнее и в рамке, под курсором — чуть светлее, ни одна не сдвигается
+// (D-70); цвет — по виду замера (preset_like), у «Нового сценария» и «+ Из
 // каталога» (D-105) — свой; слева — метка сложности (D-102), справа «★» —
-// страница, «✎» — редактор сценария. Строки — подходящие фильтру
+// страница, «✎» у своего — редактор сценария. Строки — подходящие фильтру
 // (Menu::list_items).
 void render_list(Canvas& c, const core::Theme& theme, const core::Menu& menu,
-                 const core::Profile& profile, core::Nanoseconds since) {
-    const auto& list = profile.scenarios;
-    const auto scenarios = static_cast<int>(list.size());
+                 core::Nanoseconds since) {
+    const int scenarios = menu.pins();
     const std::vector<int> items = menu.list_items();
     const int first = menu.list_scroll();
     const int selected = menu.selected();
@@ -330,8 +327,8 @@ void render_list(Canvas& c, const core::Theme& theme, const core::Menu& menu,
     for (int i = 0; i < rows; ++i) {
         const int index = first + i;
         const int at = items.at(static_cast<std::size_t>(index));
-        const bool add = at >= scenarios;
-        const core::Scenario* s = add ? nullptr : &list.at(static_cast<std::size_t>(at));
+        const core::Scenario* s = menu.row_scenario(at);
+        const bool add = s == nullptr;
         const int entry = round_int(255 * core::menu_row_entry(i, since));
         const Rect b = core::menu_row(i, since);
         const bool chosen = selected == at;
@@ -360,22 +357,20 @@ void render_list(Canvas& c, const core::Theme& theme, const core::Menu& menu,
             const auto icon_box = [](Rect r) { return Rect{r.x1, r.y1 - 2, r.x2, r.y2 + 2}; };
             const core::Rgba icon = with_alpha(theme.text, chosen ? entry : entry / 2);
             c.text_centered(icon_box(core::menu_row_page(i, since)), "★", kText, icon);
-            c.text_centered(icon_box(core::menu_row_edit(i, since)), "✎", kText, icon);
+            // Предустановленный не правится — копией (D-109).
+            if (s->id > 0)
+                c.text_centered(icon_box(core::menu_row_edit(i, since)), "✎", kText, icon);
         }
     }
     list_bar(c, theme, core::menu_track(), first, core::kMenuRows, static_cast<int>(items.size()));
-    render_filter(c, theme, menu, profile);
+    render_filter(c, theme, menu);
 }
 
 // Описание выбранного: сценария или «Нового сценария».
-void render_description(Canvas& c, const core::Theme& theme, const core::Menu& menu,
-                        const core::Profile& profile) {
+void render_description(Canvas& c, const core::Theme& theme, const core::Menu& menu) {
     const Rect& d = core::kDescription;
     c.fill_round_rect(d, 8, 8, theme.row);
-    const int i = menu.selected();
-    const core::Scenario* s = i < static_cast<int>(profile.scenarios.size())
-                                  ? &profile.scenarios.at(static_cast<std::size_t>(i))
-                                  : nullptr;
+    const core::Scenario* s = menu.row_scenario(menu.selected());
     // Описание игрока (D-102) — вместо описания из опций; пустое — оно.
     const std::string description =
         s == nullptr ? std::string(core::tr("Свой сценарий: мастер — шесть вопросов и замер "
@@ -605,15 +600,13 @@ void MenuView::render(Canvas& c, Toasts& toasts, const core::Theme& theme, const
     c.clear(theme.background);
     render_particles(c, theme, profile, mouse);
     // Выбранный сценарий или «Новый сценарий» — его опции по умолчанию.
-    const int selected = menu.selected();
+    const core::Scenario* chosen = menu.row_scenario(menu.selected());
     const core::MeasureOptions options = menu.selected_options();
     const std::string title =
-        selected < static_cast<int>(profile.scenarios.size())
-            ? core::scenario_title(profile.scenarios.at(static_cast<std::size_t>(selected)))
-            : std::string(core::tr("Новый сценарий"));
+        chosen != nullptr ? core::scenario_title(*chosen) : std::string(core::tr("Новый сценарий"));
     // Рекорд выбранного сценария на плашке (D-90); у «Нового сценария» — нет.
     std::string record;
-    if (selected < static_cast<int>(profile.scenarios.size())) {
+    if (chosen != nullptr) {
         const core::ComboStats st =
             core::combo_stats(profile.runs, options, profile.settings.average_runs);
         record = st.best ? core::trf("★ Рекорд: {}",
@@ -622,8 +615,8 @@ void MenuView::render(Canvas& c, Toasts& toasts, const core::Theme& theme, const
                          : std::string(core::tr("★ Рекорда пока нет"));
     }
     render_plate(c, theme, title, core::preset_like(options), record, mouse);
-    render_list(c, theme, menu, profile, now - std::min(now, menu.entered_at()));
-    render_description(c, theme, menu, profile);
+    render_list(c, theme, menu, now - std::min(now, menu.entered_at()));
+    render_description(c, theme, menu);
     render_graph(c, theme, profile, options);
     render_bottom(c, theme, profile, options, menu.profile_number());
 
@@ -657,10 +650,8 @@ void MenuView::render(Canvas& c, Toasts& toasts, const core::Theme& theme, const
     if (menu.series_asked()) render_series_plate(c, theme);
     if (menu.tutorial_shown()) render_tutorial(c, theme, menu.tutorial_step());
     if (menu.quit_asked()) render_quit(c, theme);
-    if (const std::optional<int> editing = menu.editing(); menu.delete_asked() && editing) {
-        const core::Scenario& gone = profile.scenarios.at(static_cast<std::size_t>(*editing));
-        render_delete(c, theme, core::scenario_title(gone), files.replays_of(gone.id));
-    }
+    if (const core::Scenario* gone = menu.edited(); menu.delete_asked() && gone != nullptr)
+        render_delete(c, theme, core::scenario_title(*gone), files.replays_of(gone->id));
     // Уведомления — поверх панелей: ответ на действие в панели виден (AUD-33).
     toasts.render(c, theme, now);
 }

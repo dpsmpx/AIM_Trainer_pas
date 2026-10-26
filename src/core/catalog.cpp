@@ -8,6 +8,7 @@
 
 #include "core/adaptive.h"
 #include "core/lang.h"
+#include "core/text.h"
 
 namespace aim::core {
 
@@ -221,22 +222,31 @@ MeasureOptions first_stage_preview(const Scenario& s) {
     return first.adapt.active() ? at_step(o, first.adapt, 1) : o;
 }
 
-bool catalog_in_list(const std::vector<Scenario>& list, int i) {
-    return std::ranges::any_of(list, [i](const Scenario& s) { return s.builtin == i; });
+std::optional<int> preset_entry(int id) {
+    const int i = -id - 1;
+    if (id >= 0 || i >= kCatalogSize) return std::nullopt;
+    return i;
 }
 
-bool add_from_catalog(std::vector<Scenario>& list, int i, bool copy) {
-    if (i < 0 || i >= kCatalogSize || static_cast<int>(list.size()) >= kMaxScenarios) return false;
-    if (!copy && catalog_in_list(list, i)) return false;
-    Scenario s = catalog_scenario(i);
-    if (copy) {
-        // Копия — свой сценарий: имя без повтора, не встроенный.
-        s.name = unique_name(list, tr(s.name));
-        s.builtin.reset();
+std::vector<Scenario> preset_scenarios() {
+    std::vector<Scenario> out;
+    out.reserve(kCatalogSize);
+    for (int i = 0; i < kCatalogSize; ++i) {
+        out.push_back(catalog_scenario(i));
+        out.back().id = preset_id(i);
     }
-    list.push_back(std::move(s));
-    number_scenarios(list);
-    return true;
+    return out;
+}
+
+std::string scenario_ref(int id) {
+    const std::optional<int> entry = preset_entry(id);
+    return entry ? std::string(catalog_word(*entry)) : std::to_string(id);
+}
+
+std::optional<int> parse_scenario_ref(std::string_view text) {
+    if (const std::optional<int> entry = parse_catalog_word(text)) return preset_id(*entry);
+    const std::optional<int> own = parse_int(text);
+    return own && *own > 0 ? own : std::nullopt;
 }
 
 }  // namespace aim::core

@@ -1,5 +1,5 @@
-// Сценарии меню (D-65): встроенные, «Вернуть встроенные», имена для игрока
-// и замеров, поле имени.
+// Сценарии меню (D-65): встроенные, имена для игрока и замеров, поле
+// имени.
 
 #include "core/scenarios.h"
 
@@ -9,9 +9,18 @@
 #include <vector>
 
 #include "core/lang.h"
+#include "core/profile.h"
 
 namespace aim::core {
 namespace {
+
+// Имя замера среди сценариев list — своих профиля без предустановленных.
+std::string run_title(const std::vector<Scenario>& list, const MeasureOptions& options) {
+    Profile p;
+    p.presets.clear();
+    p.scenarios = list;
+    return core::run_title(p, options);
+}
 
 TEST(Scenarios, BuiltinsArePresetsInOrderWithSettings) {
     const std::vector<Scenario> list = builtin_scenarios({.lives = 7, .ending = Ending::Time});
@@ -22,16 +31,6 @@ TEST(Scenarios, BuiltinsArePresetsInOrderWithSettings) {
         EXPECT_EQ(s.name, kPresets.at(static_cast<std::size_t>(i)).name);
         EXPECT_EQ(main_options(s), preset_options(i, {.lives = 7, .ending = Ending::Time}));
     }
-}
-
-TEST(Scenarios, MissingBuiltinsCountsOnlyPresets) {
-    std::vector<Scenario> list = builtin_scenarios();
-    list.erase(list.begin() + 2);
-    list.erase(list.begin());
-    list.push_back({.name = "Мой", .builtin = {}, .adapt = {}, .about = {}});
-    EXPECT_EQ(missing_builtins(list), 2);
-    list.push_back(builtin_scenario(0));
-    EXPECT_EQ(missing_builtins(list), 1);
 }
 
 TEST(Scenarios, TitleTranslatesDefaultNamesOnly) {

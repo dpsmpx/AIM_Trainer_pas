@@ -754,7 +754,7 @@ void render_game_over(Canvas& c, const core::Theme& theme, const core::Game& gam
     }
     // Верх окна (20–60) — место уведомлений: заголовок ниже.
     c.text_centered(0, 60, kW, 114, core::tr(title), kHeadline, theme.text);
-    c.text_centered(0, 112, kW, 132, core::run_title(profile.scenarios, o), kText, theme.text_dim);
+    c.text_centered(0, 112, kW, 132, core::run_title(profile, o), kText, theme.text_dim);
     if (const core::ScenarioRun* run = flow.scenario()) {
         const bool passed = run->last().value_or(core::StageResult{}).passed();
         c.text_centered(20, 130, kW - 20, 150, fit_text(c, stage_status(*run), kW - 40), kText,
@@ -775,11 +775,9 @@ void render_scenario_over(Canvas& c, const core::Theme& theme, const core::Scena
     c.text_centered(0, 60, kW, 114,
                     core::tr(total.passed ? "СЦЕНАРИЙ ПРОЙДЕН" : "СЦЕНАРИЙ НЕ ПРОЙДЕН"), kHeadline,
                     total.passed ? theme.good : theme.warn);
-    const auto played = std::ranges::find_if(
-        profile.scenarios, [&](const core::Scenario& s) { return s.id == total.scenario; });
-    const std::string name = played != profile.scenarios.end()
-                                 ? core::scenario_title(*played)
-                                 : std::string(core::tr(core::kCustomScenarioName));
+    const core::Scenario* played = core::find_scenario(profile, total.scenario);
+    const std::string name = played != nullptr ? core::scenario_title(*played)
+                                               : std::string(core::tr(core::kCustomScenarioName));
     c.text_centered(0, 112, kW, 132, name, kText, theme.text_dim);
     // Этапы слева: последняя попытка каждого — её мера и точность; до
     // какого не дошли — бледно.

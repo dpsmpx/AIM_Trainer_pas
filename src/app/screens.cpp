@@ -232,8 +232,8 @@ void Screens::run_finished(const core::RunFinished& run) {
         message(core::trf("Замер не записан в историю: {}", error));
     // Реплей замера — в каталог сценария, которым играли; лучший замер
     // набора — реплеем рекорда вместо прежнего (D-39, D-87, D-95).
-    if (run.replay && !files_.save_run(*run.replay, profile_.scenarios, menu_.run_scenario(),
-                                       run.new_best, error))
+    if (run.replay &&
+        !files_.save_run(*run.replay, profile_, menu_.run_scenario(), run.new_best, error))
         message(core::trf("Реплей не записан: {}", error));
     save();
 }
@@ -284,13 +284,12 @@ void Screens::menu_request(const core::MenuRequest& r, core::Flow& flow, core::N
                 import_picker_.show_file(window_, files_.folder());
             },
             [&](const core::ExportScenario& e) {
-                if (e.scenario < 0 || e.scenario >= static_cast<int>(profile_.scenarios.size()))
-                    return;
+                // Экспорт — свой сценарий (D-109).
+                const core::Scenario* s = core::find_scenario(profile_, e.scenario);
+                if (s == nullptr || s->id <= 0) return;
                 std::string name;
                 std::string error;
-                if (files_.export_scenario(
-                        profile_.scenarios.at(static_cast<std::size_t>(e.scenario)), local_now(),
-                        name, error))
+                if (files_.export_scenario(*s, local_now(), name, error))
                     message(core::trf("Сценарий экспортирован: {}", name));
                 else
                     message(core::trf("Ошибка экспорта: {}", error));
@@ -367,8 +366,7 @@ void Screens::menu_request(const core::MenuRequest& r, core::Flow& flow, core::N
             [&](const core::Quit&) { quit_requested_ = true; },
             [&](const core::PlayReplay& p) {
                 std::string error;
-                std::optional<core::Replay> replay =
-                    files_.load_record(profile_.scenarios, p.options, error);
+                std::optional<core::Replay> replay = files_.load_record(profile_, p.options, error);
                 if (!replay) {
                     message(error);
                     return;
@@ -398,7 +396,7 @@ void Screens::menu_request(const core::MenuRequest& r, core::Flow& flow, core::N
             [&](const core::ScenarioChanged& c) {
                 for (const core::MeasureOptions& old : c.gone) {
                     std::string error;
-                    if (!files_.scenario_changed(profile_.scenarios, c.scenario, old, error))
+                    if (!files_.scenario_changed(profile_, c.scenario, old, error))
                         message(
                             core::trf("Реплей рекорда прежних параметров не перенесён: {}", error));
                 }
@@ -517,8 +515,7 @@ void Screens::render(const core::Flow& flow, core::Vec2 mouse, int fps, core::Na
             menu_view_.render(canvas_, toasts_, th, menu_, profile_, files_, mouse, now);
             break;
         case core::Screen::Countdown:
-            render_countdown(canvas_, th, flow, core::run_title(profile_.scenarios, flow.options()),
-                             now);
+            render_countdown(canvas_, th, flow, core::run_title(profile_, flow.options()), now);
             break;
         case core::Screen::Game:
             if (const core::Game* g = flow.game()) {
@@ -551,10 +548,9 @@ void Screens::render(const core::Flow& flow, core::Vec2 mouse, int fps, core::Na
             break;
         case core::Screen::Replay:
             if (const core::ReplayPlayer* r = flow.replay()) {
-                render_replay(canvas_, th, *r,
-                              core::run_title(profile_.scenarios, r->replay().run.summary.options),
-                              flow.replay_back(), effects_, trail_, fps, now,
-                              profile_.settings.textures);
+                render_replay(
+                    canvas_, th, *r, core::run_title(profile_, r->replay().run.summary.options),
+                    flow.replay_back(), effects_, trail_, fps, now, profile_.settings.textures);
                 toasts_.render(canvas_, th, now, field.w);
             }
             break;

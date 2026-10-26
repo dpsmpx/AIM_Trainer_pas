@@ -213,15 +213,11 @@ void render_settings(Canvas& c, const core::Theme& th, const core::Profile& prof
     const Rect folder_row = core::settings_toggle(core::kSettingsChooseFolderRow);
     toggle(core::kSettingsChooseFolderRow,
            fit_path(c, core::tr("Папка: "), folder, folder_row.x2 - folder_row.x1 - 16));
-    // Каталог упражнений (D-105): каких встроенных в списке нет — их
-    // добавит он; справа — «Импорт» сценария из файла (D-97).
-    const int missing = core::missing_builtins(profile.scenarios);
+    // Каталог упражнений (D-105) — предустановленные: закрепить или
+    // копию к себе (D-109); справа — «Импорт» сценария из файла (D-97).
     const Rect builtins = core::settings_builtins();
     c.fill_round_rect(builtins, 8, 8, th.row);
-    c.pair_centered(builtins,
-                    missing > 0 ? core::trf("Каталог: нет встроенных {}", missing)
-                                : std::string(core::tr("Каталог упражнений")),
-                    kText, th.label, th.text);
+    c.text_centered(builtins, core::tr("Каталог упражнений"), kText, th.text);
     const Rect import = core::settings_import();
     c.fill_round_rect(import, 8, 8, th.control);
     c.text_centered(import, core::tr("Импорт…"), kText, th.text);
@@ -1241,7 +1237,7 @@ void render_catalog(Canvas& c, const core::Theme& th, const core::Profile& profi
     filter_bar(c, th, core::catalog_filter_box(), menu.catalog_filter(), "все упражнения",
                static_cast<int>(items.size()), static_cast<int>(entries.size()));
     // Строки — как список меню: цвет по виду замера, выбранная — плотнее и
-    // в рамке; слева — метка сложности, справа «✓» — уже в списке игрока.
+    // в рамке; слева — метка сложности, справа «✓» — закреплён (D-109).
     const int first = menu.catalog_scroll();
     const int rows = std::min(core::kCatalogRows, static_cast<int>(items.size()) - first);
     for (int r = 0; r < rows; ++r) {
@@ -1258,7 +1254,7 @@ void render_catalog(Canvas& c, const core::Theme& th, const core::Profile& profi
         const int ty = b.y1 + (b.y2 - b.y1 - c.line_height(kText)) / 2;
         constexpr int kMarkW = 22;
         c.text(x, ty, fit_text(c, core::scenario_title(s), b.x2 - kMarkW - x), kText, th.text);
-        if (core::catalog_in_list(profile.scenarios, i))
+        if (core::is_pinned(profile, core::preset_id(i)))
             c.text_centered(b.x2 - kMarkW, b.y1, b.x2 - 4, b.y2, "✓", kText, th.text);
     }
     list_bar(c, th, core::catalog_track(), first, core::kCatalogRows,
@@ -1300,13 +1296,13 @@ void render_catalog(Canvas& c, const core::Theme& th, const core::Profile& profi
         c.fill_round_rect(r, 10, 10, active ? color : faded(color, 0.4));
         c.text_centered(r, core::tr(text), kTextBold, th.text);
     };
-    const bool listed = menu.catalog_listed();
+    const bool pinned = menu.catalog_pinned();
     const bool room = menu.catalog_has_room();
-    button(core::CatalogButton::Add, listed ? "В списке" : "Добавить", th.good, !listed && room);
-    button(core::CatalogButton::AddCopy, "Добавить копию", th.control, room);
+    button(core::CatalogButton::Add, pinned ? "Открепить" : "Закрепить", th.good, true);
+    button(core::CatalogButton::AddCopy, "Копировать к себе", th.control, room);
     button(core::CatalogButton::Close, "Закрыть", th.control, true);
     panel_footer(c, th, p,
-                 room ? "↑ ↓ — выбор · Enter — добавить · Esc — закрыть"
+                 room ? "↑ ↓ — выбор · Enter — закрепить · Esc — закрыть"
                       : "Список сценариев полон — удали лишний");
 }
 
@@ -1407,19 +1403,18 @@ bool render_sets(Canvas& c, const core::Theme& th, const core::Profile& profile,
         const int at = scroll + i;
         const core::ComboStats& st = all.at(static_cast<std::size_t>(at));
         const Rect row = core::history_row(i);
-        const bool replay = files.has_record(profile.scenarios, st.options);
+        const bool replay = files.has_record(profile, st.options);
         any_replay = any_replay || replay;
         c.fill_round_rect(row, 8, 8, th.row);
         if (replay) play_mark(c, row.x1 + 14, (row.y1 + row.y2) / 2, th.good);
         // Имя — сценария списка с теми же параметрами (D-65); длинные опции
         // — с «…»: строка одна.
-        c.text_centered(
-            row.x1 + 28, row.y1, row.x2 - 8, row.y1 + 19,
-            fit_text(c,
-                     std::format("{}: {}", core::run_title(profile.scenarios, st.options),
-                                 core::describe_short(st.options)),
-                     row.x2 - 8 - row.x1 - 28),
-            kText, th.text);
+        c.text_centered(row.x1 + 28, row.y1, row.x2 - 8, row.y1 + 19,
+                        fit_text(c,
+                                 std::format("{}: {}", core::run_title(profile, st.options),
+                                             core::describe_short(st.options)),
+                                 row.x2 - 8 - row.x1 - 28),
+                        kText, th.text);
         const std::string best =
             st.best
                 ? primary_text(st.options, core::primary_value(profile.runs.at(*st.best).summary))
@@ -1496,16 +1491,20 @@ void render_page(Canvas& c, const core::Theme& th, const core::Profile& profile,
                  const PlayerFiles& files, const core::Menu& menu) {
     const Rect p = core::page_panel();
     const int scroll = menu.page_scroll();
-    const core::Scenario& sc = profile.scenarios.at(static_cast<std::size_t>(menu.page_scenario()));
+    const core::Scenario* found = core::find_scenario(profile, menu.page_scenario());
+    if (found == nullptr) return;
+    const core::Scenario& sc = *found;
     const core::MeasureOptions o = menu.page_options();
     panel_back(c, th, p);
-    // Имя — между краями, справа — «Экспорт» (D-97).
+    // Имя — между краями, справа — «Экспорт» своего (D-97, D-109).
     c.text_centered(p.x1 + 140, p.y1 + 10, p.x2 - 140, p.y1 + 44,
                     fit_text(c, core::scenario_title(sc), p.x2 - p.x1 - 280, kTitle), kTitle,
                     th.text);
-    const Rect export_button = core::page_export();
-    c.fill_round_rect(export_button, 8, 8, th.control);
-    c.text_centered(export_button, core::tr("Экспорт"), kText, th.text);
+    if (sc.id > 0) {
+        const Rect export_button = core::page_export();
+        c.fill_round_rect(export_button, 8, 8, th.control);
+        c.text_centered(export_button, core::tr("Экспорт"), kText, th.text);
+    }
     // Параметры — все опции замера (D-38), до двух строк; у составного
     // сценария — набора страницы, с его этапом и «◀»/«▶» (D-97).
     std::string params = core::describe_short(o);
@@ -1563,7 +1562,7 @@ void render_page(Canvas& c, const core::Theme& th, const core::Profile& profile,
                      st.runs),
            kText, th.text);
     // «▶ Реплей рекорда» — только когда он есть (D-39).
-    const bool replay = st.best && files.has_record(profile.scenarios, o);
+    const bool replay = st.best && files.has_record(profile, o);
     if (replay) {
         const Rect b = core::page_replay();
         c.fill_round_rect(b, 8, 8, th.control);
@@ -1680,9 +1679,8 @@ void render_history(Canvas& c, const core::Theme& th, const core::Profile& profi
             const core::RunRecord& r = runs.at(static_cast<std::size_t>(at));
             const core::GameSummary& g = r.summary;
             const Rect row = core::history_row(i);
-            const std::string text =
-                std::format("{}  {}  {}", run_when(r),
-                            core::run_title(profile.scenarios, g.options), run_measures(g));
+            const std::string text = std::format(
+                "{}  {}  {}", run_when(r), core::run_title(profile, g.options), run_measures(g));
             c.text_centered(row.x1, row.y1, row.x2, row.y1 + 19, fit_text(c, text, row.x2 - row.x1),
                             kText, th.text);
             // Параметры — все опции замера (D-38); длинные — с «…».

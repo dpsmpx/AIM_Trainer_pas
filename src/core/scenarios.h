@@ -185,12 +185,12 @@ struct Scenario {
     /// Этапы по порядку (D-97), хотя бы один; нынешний сценарий — один этап
     /// с одним вариантом без условия.
     std::vector<Stage> stages{Stage{}};
-    /// Встроенный: номер записи каталога (core/catalog.h, D-105) — в
-    /// kPresets или программы; по нему каталог знает, что уже в списке.
-    /// Правка опций и имени его не снимает.
+    /// Предустановленный (D-109): номер записи каталога (core/catalog.h,
+    /// D-105) — в kPresets или программы; у своего — пусто.
     std::optional<int> builtin;
-    /// Постоянный номер в профиле (D-87): каталог его реплеев; не меняется
-    /// при переименовании и перестановке. 0 — ещё не выдан (number_scenarios).
+    /// Постоянный номер (D-87): каталог его реплеев; не меняется при
+    /// переименовании и перестановке. Свой — с 1, 0 — ещё не выдан
+    /// (number_scenarios); предустановленный — меньше нуля (preset_id).
     int id = 0;
     /// Реплеев последних замеров хранить, 0…kMaxReplayKeep.
     int keep = kDefaultReplayKeep;
@@ -259,12 +259,9 @@ std::optional<SetPlace> set_place(const Scenario& s, const MeasureOptions& optio
 Scenario builtin_scenario(int index, const PresetSettings& settings = {});
 /// Все встроенные по порядку kPresets, с номерами 1, 2, 3…
 std::vector<Scenario> builtin_scenarios(const PresetSettings& settings = {});
-/// Номера сценариям без номера и с повтором (D-87): следующий после
-/// наибольшего; номер у остальных не меняется. Прежний профиль без номеров
-/// получает их по порядку.
+/// Номера своим сценариям без номера и с повтором (D-87): следующий после
+/// наибольшего; номер у остальных не меняется.
 void number_scenarios(std::vector<Scenario>& list);
-/// Встроенных, которых в списке нет: их добавляет каталог (D-105).
-int missing_builtins(const std::vector<Scenario>& list);
 
 /// Имя сценария для игрока: имя встроенного, программы каталога (D-105)
 /// или kCustomScenarioName — на языке интерфейса (в файле — по-русски),
@@ -274,10 +271,6 @@ std::string scenario_title(const Scenario& s);
 /// набор, — описание набора; у составного — этапы по видам; иначе —
 /// опции.
 std::string scenario_description(const Scenario& s);
-/// Имя замера с опциями options в рекордах, истории и итоге: сценарий
-/// списка, который играет этот набор (plays_set); нет такого —
-/// kCustomScenarioName.
-std::string run_title(const std::vector<Scenario>& list, const MeasureOptions& options);
 
 /// Имя из ввода: без управляющих знаков, без пробелов по краям, не длиннее
 /// kMaxScenarioName знаков UTF-8.

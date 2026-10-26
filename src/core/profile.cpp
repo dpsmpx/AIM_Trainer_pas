@@ -4,7 +4,10 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdlib>
+#include <optional>
+#include <utility>
 
+#include "core/lang.h"
 #include "core/rules.h"
 
 namespace aim::core {
@@ -98,14 +101,128 @@ int reset_out_of_range(Settings& settings) {
     return reset;
 }
 
-MeasureOptions scenario_options(const Profile& profile, int index) {
-    if (index < 0 || index >= static_cast<int>(profile.scenarios.size()))
-        return normalized(main_options(builtin_scenario(1)));
-    return normalized(main_options(profile.scenarios.at(static_cast<std::size_t>(index))));
+std::vector<int> default_pinned() {
+    // Номера записей каталога: замер на цвет, «Классика», 3D «Выглядывание».
+    return {preset_id(0), preset_id(1), preset_id(5)};
+}
+
+const Scenario* find_scenario(const Profile& profile, int id) {
+    const std::vector<Scenario>& list = id < 0 ? profile.presets : profile.scenarios;
+    const auto it = std::ranges::find(list, id, &Scenario::id);
+    return it == list.end() ? nullptr : &*it;
+}
+
+Scenario* find_scenario(Profile& profile, int id) {
+    return const_cast<Scenario*>(find_scenario(std::as_const(profile), id));
+}
+
+std::vector<const Scenario*> every_scenario(const Profile& profile) {
+    std::vector<const Scenario*> out;
+    out.reserve(profile.presets.size() + profile.scenarios.size());
+    for (const std::vector<Scenario>* list : {&profile.presets, &profile.scenarios})
+        for (const Scenario& s : *list)
+            out.push_back(&s);
+    return out;
+}
+
+std::string run_title(const Profile& profile, const MeasureOptions& options) {
+    for (const Scenario* s : every_scenario(profile))
+        if (plays_set(*s, options)) return scenario_title(*s);
+    return std::string(tr(kCustomScenarioName));
+}
+
+std::vector<Scenario> pinned_scenarios(const Profile& profile) {
+    std::vector<Scenario> out;
+    for (const int id : profile.pinned)
+        if (const Scenario* s = find_scenario(profile, id)) out.push_back(*s);
+    return out;
+}
+
+bool is_pinned(const Profile& profile, int id) {
+    return std::ranges::find(profile.pinned, id) != profile.pinned.end();
+}
+
+namespace {
+
+// Номер выбранного закреплённого: что бы ни сдвинулось, выбран тот же.
+std::optional<int> selected_id(const Profile& profile) {
+    if (profile.selected < 0 || std::cmp_greater_equal(profile.selected, profile.pinned.size()))
+        return std::nullopt;
+    return profile.pinned.at(static_cast<std::size_t>(profile.selected));
+}
+
+void reselect(Profile& profile, std::optional<int> id) {
+    const auto it = id ? std::ranges::find(profile.pinned, *id) : profile.pinned.end();
+    profile.selected = it != profile.pinned.end()
+                           ? static_cast<int>(it - profile.pinned.begin())
+                           : std::clamp(profile.selected, 0,
+                                        std::max(0, static_cast<int>(profile.pinned.size()) - 1));
+}
+
+}  // namespace
+
+void pin(Profile& profile, int id) {
+    if (is_pinned(profile, id) || find_scenario(profile, id) == nullptr) return;
+    const std::optional<int> was = selected_id(profile);
+    profile.pinned.push_back(id);
+    reselect(profile, was ? was : std::optional<int>(id));
+}
+
+void unpin(Profile& profile, int id) {
+    const std::optional<int> was = selected_id(profile);
+    std::erase(profile.pinned, id);
+    reselect(profile, was);
+}
+
+void move_pinned(Profile& profile, int id, int delta) {
+    const auto it = std::ranges::find(profile.pinned, id);
+    if (it == profile.pinned.end()) return;
+    const std::optional<int> was = selected_id(profile);
+    const auto from = static_cast<int>(it - profile.pinned.begin());
+    const int to = std::clamp(from + delta, 0, static_cast<int>(profile.pinned.size()) - 1);
+    profile.pinned.erase(it);
+    profile.pinned.insert(profile.pinned.begin() + to, id);
+    reselect(profile, was);
+}
+
+std::string free_name(const Profile& profile, std::string_view base, int skip) {
+    std::vector<Scenario> all = profile.presets;
+    all.insert(all.end(), profile.scenarios.begin(), profile.scenarios.end());
+    const auto it = skip > 0 ? std::ranges::find(all, skip, &Scenario::id) : all.end();
+    return unique_name(all, base, it == all.end() ? -1 : static_cast<int>(it - all.begin()));
+}
+
+int copy_preset(Profile& profile, int entry) {
+    const Scenario* preset = find_scenario(profile, preset_id(entry));
+    if (preset == nullptr || std::cmp_greater_equal(profile.scenarios.size(), kMaxScenarios))
+        return 0;
+    Scenario copy = *preset;
+    copy.builtin.reset();
+    copy.id = 0;
+    copy.adapt.clear();
+    // Имя — на языке интерфейса, без повтора и среди предустановленных.
+    copy.name = free_name(profile, scenario_title(*preset));
+    profile.scenarios.push_back(std::move(copy));
+    number_scenarios(profile.scenarios);
+    return profile.scenarios.back().id;
+}
+
+void delete_own(Profile& profile, int id) {
+    if (id <= 0) return;
+    unpin(profile, id);
+    std::erase_if(profile.scenarios, [id](const Scenario& s) { return s.id == id; });
+}
+
+MeasureOptions pinned_options(const Profile& profile, int index) {
+    if (index >= 0 && std::cmp_less(index, profile.pinned.size()))
+        if (const Scenario* s =
+                find_scenario(profile, profile.pinned.at(static_cast<std::size_t>(index))))
+            return normalized(main_options(*s));
+    return normalized(main_options(builtin_scenario(1)));
 }
 
 MeasureOptions selected_options(const Profile& profile) {
-    return scenario_options(profile, profile.selected);
+    return pinned_options(profile, profile.selected);
 }
 
 bool unlock(Profile& profile, int achievement) {

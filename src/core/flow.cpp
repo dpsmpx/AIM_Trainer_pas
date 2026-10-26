@@ -57,9 +57,8 @@ void Flow::start_plan(RunPlan plan) {
 }
 
 Scenario* Flow::plan_owner() {
-    if (!plan_scenario_) return nullptr;
-    const auto it = std::ranges::find(profile_.scenarios, *plan_scenario_, &Scenario::id);
-    return it == profile_.scenarios.end() ? nullptr : &*it;
+    // Свой или предустановленный (D-109): ступени — у профиля.
+    return plan_scenario_ ? find_scenario(profile_, *plan_scenario_) : nullptr;
 }
 
 void Flow::start_stage() {

@@ -83,7 +83,8 @@ public:
     /// У набора options профиля есть реплей в replays/.
     [[nodiscard]] bool has_replay(const core::MeasureOptions& options) const;
 
-    // ---- Реплеи сценариев: scenarios/profileN/<номер>/ (D-87, D-95) ----
+    // ---- Реплеи сценариев: scenarios/profileN/<номер>/ (D-87, D-95), у
+    // предустановленных — preset_<слово>/ (D-109) ----
 
     /// Каталог сценария id текущего профиля; нет — пусто.
     [[nodiscard]] core::ScenarioReplays replays_of(int id) const override;
@@ -92,15 +93,16 @@ public:
     /// каталог, сверх «Хранить последних» — старые вон; рекорд (new_best) —
     /// record.replay каталога, у прочих сценариев тех же параметров и в
     /// replays/ прежний удаляется. Без сценария рекорд — в replays/, у
-    /// сценариев тех же параметров прежний удаляется.
-    bool save_run(const core::Replay& replay, const std::vector<core::Scenario>& scenarios,
+    /// сценариев тех же параметров прежний удаляется. Сценарии — профиля
+    /// (core::every_scenario).
+    bool save_run(const core::Replay& replay, const core::Profile& profile,
                   std::optional<int> scenario, bool new_best, std::string& error);
     /// Реплей рекорда набора options: каталоги сценариев с теми же
-    /// параметрами по порядку списка, затем replays/.
-    [[nodiscard]] std::optional<core::Replay> load_record(
-        const std::vector<core::Scenario>& scenarios, const core::MeasureOptions& options,
-        std::string& error) const;
-    [[nodiscard]] bool has_record(const std::vector<core::Scenario>& scenarios,
+    /// параметрами по порядку every_scenario, затем replays/.
+    [[nodiscard]] std::optional<core::Replay> load_record(const core::Profile& profile,
+                                                          const core::MeasureOptions& options,
+                                                          std::string& error) const;
+    [[nodiscard]] bool has_record(const core::Profile& profile,
                                   const core::MeasureOptions& options) const;
     /// Реплей замера when из каталога сценария id.
     [[nodiscard]] std::optional<core::Replay> load_run(int id, const core::LocalTime& when,
@@ -113,8 +115,8 @@ public:
     /// Параметры сценария id сменились с old (D-95): его реплей рекорда —
     /// к первому другому сценарию с параметрами old без своего, нет такого —
     /// в replays/.
-    bool scenario_changed(const std::vector<core::Scenario>& scenarios, int id,
-                          const core::MeasureOptions& old, std::string& error);
+    bool scenario_changed(const core::Profile& profile, int id, const core::MeasureOptions& old,
+                          std::string& error);
     /// Сценарий id удалён (D-87): его каталог — со всеми реплеями.
     bool delete_scenario(int id, std::string& error);
 
@@ -208,10 +210,9 @@ private:
     void scan_replays();
     /// Перечитать каталог сценария id.
     void scan_scenario(int id);
-    /// Реплей рекорда из replays/ — сценарию списка с теми же параметрами
+    /// Реплей рекорда из replays/ — сценарию профиля с теми же параметрами
     /// без своего (D-87, при открытии профиля).
-    void adopt_replays(const std::vector<core::Scenario>& scenarios,
-                       std::vector<std::string>& messages);
+    void adopt_replays(const core::Profile& profile, std::vector<std::string>& messages);
     /// Каталог сценария id; создать — create.
     [[nodiscard]] std::optional<platform::Storage> scenario_storage(int id, bool create,
                                                                     std::string& error) const;

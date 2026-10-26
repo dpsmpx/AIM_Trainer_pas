@@ -2,6 +2,7 @@
 
 #include <format>
 
+#include "core/catalog.h"
 #include "core/game.h"
 #include "core/runs.h"
 #include "core/scenario_file.h"
@@ -55,10 +56,11 @@ ScenarioTotal scenario_total(const std::vector<Stage>& plan, const std::vector<S
 
 std::string scenario_run_line(const ScenarioTotal& t) {
     const std::string median = t.median_net_ms ? std::format("{:.1f}", *t.median_net_ms) : "";
+    const std::string scenario = t.scenario == 0 ? "0" : scenario_ref(t.scenario);
     return std::format("{:04}-{:02}-{:02},{:02}:{:02}:{:02},{},{},{},{},{},{},{},{},{:.1f},{},{}",
                        t.when.year, t.when.month, t.when.day, t.when.hour, t.when.minute,
-                       t.when.second, t.scenario, t.key, t.passed ? 1 : 0, t.stages,
-                       t.stages_passed, t.runs, t.hits, t.shots, t.accuracy, median, t.play_ms);
+                       t.when.second, scenario, t.key, t.passed ? 1 : 0, t.stages, t.stages_passed,
+                       t.runs, t.hits, t.shots, t.accuracy, median, t.play_ms);
 }
 
 std::optional<ScenarioTotal> parse_scenario_run_line(std::string_view line) {
@@ -76,9 +78,13 @@ std::optional<ScenarioTotal> parse_scenario_run_line(std::string_view line) {
         out = *v;
         return true;
     };
-    if (!count(f[2], 0, t.scenario) || !count(f[5], 1, t.stages) ||
-        !count(f[6], 0, t.stages_passed) || !count(f[7], 1, t.runs) || !count(f[8], 0, t.hits) ||
-        !count(f[9], 0, t.shots) || !count(f[12], 0, t.play_ms))
+    // Сценарий — словом предустановленного или номером своего (D-109).
+    const std::optional<int> scenario =
+        f[2] == "0" ? std::optional<int>(0) : parse_scenario_ref(f[2]);
+    if (!scenario) return std::nullopt;
+    t.scenario = *scenario;
+    if (!count(f[5], 1, t.stages) || !count(f[6], 0, t.stages_passed) || !count(f[7], 1, t.runs) ||
+        !count(f[8], 0, t.hits) || !count(f[9], 0, t.shots) || !count(f[12], 0, t.play_ms))
         return std::nullopt;
     if (t.stages > kMaxStages || t.stages_passed > t.stages ||
         t.passed != (t.stages_passed == t.stages))

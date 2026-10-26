@@ -1,14 +1,25 @@
-// Профиль: настройки, список сценариев и выбранный, итог замера — история,
-// рекорд набора параметров и достижения (D-13, D-37, D-38, D-65).
+// Профиль: настройки, свои и предустановленные сценарии, закреплённые и
+// выбранный, итог замера — история, рекорд набора параметров и достижения
+// (D-13, D-37, D-38, D-65, D-109).
 
 #include "core/profile.h"
 
 #include <gtest/gtest.h>
 
+#include <string>
+#include <utility>
 #include <vector>
 
 namespace aim::core {
 namespace {
+
+// Свой сценарий с именем name и этапами stages.
+Scenario own(std::string name, std::vector<Stage> stages = {Stage{}}) {
+    Scenario s;
+    s.name = std::move(name);
+    s.stages = std::move(stages);
+    return s;
+}
 
 RunRecord run_of(const MeasureOptions& options, int score, int shots = 30, int hits = 25,
                  double median_ms = 300) {
@@ -84,27 +95,143 @@ TEST(Settings, OutOfRangeFromFileGoesToDefault) {
     EXPECT_EQ(reset_out_of_range(s), 0);
 }
 
-TEST(Profile, NewProfileHasBuiltinsAndClassicSelected) {
+TEST(Profile, NewProfileHasPresetsPinnedAndClassicSelected) {
+    // Новый профиль (D-109): своих нет, предустановленные — все, закреплены
+    // «Реакция на цвет», «Классика», «Выглядывание»; выбрана «Классика».
     const Profile p;
-    EXPECT_EQ(p.scenarios, builtin_scenarios());
-    const MeasureOptions o = selected_options(p);
-    EXPECT_EQ(o, normalized(preset_options(1, {}))) << "«Классика»";
+    EXPECT_TRUE(p.scenarios.empty());
+    EXPECT_EQ(p.presets, preset_scenarios());
+    EXPECT_EQ(p.pinned, (std::vector<int>{preset_id(0), preset_id(1), preset_id(5)}));
+    const std::vector<Scenario> pinned = pinned_scenarios(p);
+    ASSERT_EQ(pinned.size(), 3U);
+    EXPECT_EQ(pinned[2].name, "Выглядывание");
+    EXPECT_EQ(selected_options(p), normalized(preset_options(1, {}))) << "«Классика»";
 }
 
-TEST(Profile, SelectedOptionsAreScenarioOptionsNormalized) {
+TEST(Profile, PinnedOptionsAreScenarioOptionsNormalized) {
     Profile p;
-    p.scenarios = builtin_scenarios({.target_size = 30, .lifetime_ms = 2000});
-    p.selected = 4;  // «Флик»
+    p.pinned = {preset_id(4)};  // «Флик»
+    p.selected = 0;
     const MeasureOptions o = selected_options(p);
-    EXPECT_EQ(o.lifetime_ms, 1400) << "жизнь цели Флика — ×0,7 (D-21)";
-    EXPECT_EQ(o.target_size, 30);
+    EXPECT_EQ(o, normalized(preset_options(4, {})));
     EXPECT_FALSE(o.grows);
-    // Пустой список и номер вне его — «Классика» по умолчанию.
-    p.scenarios.clear();
+    // Закреплённых нет и номер вне их — «Классика» по умолчанию.
+    p.pinned.clear();
     EXPECT_EQ(selected_options(p), normalized(preset_options(1, {})));
-    p.scenarios = builtin_scenarios();
-    EXPECT_EQ(scenario_options(p, 99), normalized(preset_options(1, {})));
-    EXPECT_EQ(scenario_options(p, -1), normalized(preset_options(1, {})));
+    p.pinned = {preset_id(4)};
+    EXPECT_EQ(pinned_options(p, 99), normalized(preset_options(1, {})));
+    EXPECT_EQ(pinned_options(p, -1), normalized(preset_options(1, {})));
+    // Номер без сценария — пропущен.
+    p.pinned = {42, preset_id(4)};
+    EXPECT_EQ(pinned_scenarios(p).size(), 1U);
+}
+
+TEST(Profile, FindsOwnAndPresetScenarios) {
+    Profile p;
+    p.scenarios.push_back(own("Свой"));
+    number_scenarios(p.scenarios);
+    ASSERT_NE(find_scenario(p, 1), nullptr);
+    EXPECT_EQ(find_scenario(p, 1)->name, "Свой");
+    ASSERT_NE(find_scenario(p, preset_id(1)), nullptr);
+    EXPECT_EQ(find_scenario(p, preset_id(1))->builtin, 1);
+    EXPECT_EQ(find_scenario(p, 2), nullptr);
+    EXPECT_EQ(find_scenario(p, preset_id(kCatalogSize)), nullptr);
+    EXPECT_EQ(find_scenario(p, 0), nullptr);
+    // Все — предустановленные, затем свои.
+    const std::vector<const Scenario*> all = every_scenario(p);
+    ASSERT_EQ(all.size(), static_cast<std::size_t>(kCatalogSize) + 1);
+    EXPECT_EQ(all.front()->id, preset_id(0));
+    EXPECT_EQ(all.back()->id, 1);
+}
+
+TEST(Profile, PinUnpinAndMoveKeepSelected) {
+    Profile p;
+    p.selected = 1;  // «Классика»
+    pin(p, preset_id(3));
+    EXPECT_EQ(p.pinned.back(), preset_id(3));
+    EXPECT_EQ(p.selected, 1) << "выбранный — тот же";
+    pin(p, preset_id(3));
+    pin(p, 77);
+    EXPECT_EQ(p.pinned.size(), 4U) << "уже закреплён и нет такого — ничего";
+    move_pinned(p, preset_id(3), -3);
+    EXPECT_EQ(p.pinned.front(), preset_id(3));
+    EXPECT_EQ(p.selected, 2) << "«Классика» сдвинулась вниз";
+    move_pinned(p, preset_id(3), 99);
+    EXPECT_EQ(p.pinned.back(), preset_id(3)) << "сдвиг — в границах";
+    EXPECT_EQ(p.selected, 1);
+    unpin(p, preset_id(0));
+    EXPECT_EQ(p.selected, 0) << "«Классика» — первая";
+    EXPECT_FALSE(is_pinned(p, preset_id(0)));
+    // Открепили выбранный — выбран следующий на его месте.
+    unpin(p, preset_id(1));
+    EXPECT_EQ(p.pinned.at(static_cast<std::size_t>(p.selected)), preset_id(5));
+    unpin(p, preset_id(5));
+    unpin(p, preset_id(3));
+    EXPECT_TRUE(p.pinned.empty());
+    EXPECT_EQ(p.selected, 0);
+    pin(p, preset_id(2));
+    EXPECT_EQ(p.selected, 0) << "первый закреплённый — выбран";
+}
+
+TEST(Profile, CopyPresetIsOwnAndPresetStaysTheSame) {
+    Profile p;
+    const Scenario before = *find_scenario(p, preset_id(1));
+    const int id = copy_preset(p, 1);
+    ASSERT_GT(id, 0);
+    const Scenario* copy = find_scenario(p, id);
+    ASSERT_NE(copy, nullptr);
+    EXPECT_EQ(copy->stages, before.stages);
+    EXPECT_EQ(copy->about, before.about);
+    EXPECT_EQ(copy->builtin, std::nullopt) << "свой";
+    EXPECT_EQ(copy->name, "Классика 2") << "имя без повтора";
+    EXPECT_EQ(*find_scenario(p, preset_id(1)), before) << "предустановленный не меняется";
+    EXPECT_EQ(copy_preset(p, 1), id + 1);
+    EXPECT_EQ(p.scenarios.back().name, "Классика 3");
+    // Программа каталога — тоже.
+    ASSERT_GT(copy_preset(p, kPresetCount), 0);
+    EXPECT_EQ(p.scenarios.back().stages, catalog_scenario(kPresetCount).stages);
+    EXPECT_EQ(copy_preset(p, kCatalogSize), 0);
+    EXPECT_EQ(copy_preset(p, -1), 0);
+    // Своих — полный список: копии нет.
+    while (static_cast<int>(p.scenarios.size()) < kMaxScenarios)
+        p.scenarios.push_back(p.scenarios.front());
+    EXPECT_EQ(copy_preset(p, 1), 0);
+}
+
+TEST(Profile, FreeNameSkipsOwnAndPresets) {
+    Profile p;
+    EXPECT_EQ(free_name(p, "Классика"), "Классика 2");
+    EXPECT_EQ(free_name(p, "Мой"), "Мой");
+    p.scenarios.push_back(own("Мой"));
+    number_scenarios(p.scenarios);
+    EXPECT_EQ(free_name(p, "Мой"), "Мой 2");
+    EXPECT_EQ(free_name(p, "Мой", 1), "Мой") << "имя самого сценария — не в счёт";
+}
+
+TEST(Profile, DeletedOwnIsUnpinned) {
+    Profile p;
+    p.scenarios.push_back(own("А"));
+    p.scenarios.push_back(own("Б"));
+    number_scenarios(p.scenarios);
+    pin(p, 1);
+    pin(p, 2);
+    p.selected = 3;  // «А»
+    delete_own(p, 1);
+    EXPECT_FALSE(is_pinned(p, 1));
+    EXPECT_EQ(find_scenario(p, 1), nullptr);
+    EXPECT_EQ(p.pinned.at(static_cast<std::size_t>(p.selected)), 2) << "следующий";
+    delete_own(p, preset_id(0));
+    EXPECT_NE(find_scenario(p, preset_id(0)), nullptr) << "предустановленный не удаляется";
+}
+
+TEST(Profile, RunTitleIsFirstScenarioPlayingTheSet) {
+    Profile p;
+    EXPECT_EQ(run_title(p, preset_options(1, {})), "Классика");
+    MeasureOptions odd = preset_options(1, {});
+    odd.target_size = 13;
+    EXPECT_EQ(run_title(p, odd), kCustomScenarioName);
+    p.scenarios.push_back(own("Мелкие", {stage_of(odd)}));
+    EXPECT_EQ(run_title(p, odd), "Мелкие");
 }
 
 TEST(FinishGame, AppendsRunAndFindsNewBestPerCombo) {

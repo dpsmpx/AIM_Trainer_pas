@@ -1,6 +1,6 @@
 // Каталог встроенных упражнений (D-105): записи — встроенные и программы,
-// слова в профиле, программы с этапами, условием и «Усложнять»,
-// «Добавить» и «Добавить копию».
+// слова в профиле, программы с этапами, условием и «Усложнять»;
+// предустановленные — с номерами меньше нуля и словами в файлах (D-109).
 
 #include "core/catalog.h"
 
@@ -93,29 +93,35 @@ TEST(Catalog, ProgramsHaveTheirStages) {
     }
 }
 
-TEST(Catalog, AddAndAddCopy) {
-    std::vector<Scenario> list = builtin_scenarios();
-    const int warmup = kPresetCount;
-    EXPECT_TRUE(catalog_in_list(list, 0));
-    EXPECT_FALSE(catalog_in_list(list, warmup)) << "программы — только из каталога";
-    EXPECT_FALSE(add_from_catalog(list, 0, false)) << "уже в списке";
-    ASSERT_TRUE(add_from_catalog(list, warmup, false));
-    EXPECT_TRUE(catalog_in_list(list, warmup));
-    EXPECT_EQ(list.back().builtin, warmup);
-    EXPECT_GT(list.back().id, 0) << "номер выдан";
-    EXPECT_FALSE(add_from_catalog(list, warmup, false));
-    // Копия — свой сценарий с именем без повтора.
-    ASSERT_TRUE(add_from_catalog(list, warmup, true));
-    EXPECT_EQ(list.back().name, "Разминка 5 минут 2");
-    EXPECT_EQ(list.back().builtin, std::nullopt);
-    ASSERT_TRUE(add_from_catalog(list, 1, true));
-    EXPECT_EQ(list.back().name, "Классика 2");
-    EXPECT_FALSE(add_from_catalog(list, kCatalogSize, false));
-    EXPECT_FALSE(add_from_catalog(list, -1, true));
-    // Список полон — не добавляется.
-    while (static_cast<int>(list.size()) < kMaxScenarios)
-        list.push_back(list.front());
-    EXPECT_FALSE(add_from_catalog(list, warmup, true));
+TEST(Catalog, PresetsHaveOwnNumbers) {
+    // Предустановленные (D-109): номер меньше нуля — не совпадёт со своим.
+    const std::vector<Scenario> presets = preset_scenarios();
+    ASSERT_EQ(presets.size(), static_cast<std::size_t>(kCatalogSize));
+    for (int i = 0; i < kCatalogSize; ++i) {
+        const Scenario& s = presets.at(static_cast<std::size_t>(i));
+        EXPECT_EQ(s.id, preset_id(i));
+        EXPECT_LT(s.id, 0);
+        EXPECT_EQ(s.builtin, i);
+        EXPECT_EQ(preset_entry(s.id), i);
+        EXPECT_EQ(s.stages, catalog_scenario(i).stages) << catalog_word(i);
+    }
+    EXPECT_EQ(preset_entry(0), std::nullopt);
+    EXPECT_EQ(preset_entry(5), std::nullopt) << "свой";
+    EXPECT_EQ(preset_entry(preset_id(kCatalogSize)), std::nullopt);
+}
+
+TEST(Catalog, ScenarioRefsAreWordsOrNumbers) {
+    // В файлах игрока предустановленный — словом, свой — номером (D-109).
+    EXPECT_EQ(scenario_ref(preset_id(0)), "color");
+    EXPECT_EQ(scenario_ref(preset_id(kPresetCount)), catalog_word(kPresetCount));
+    EXPECT_EQ(scenario_ref(17), "17");
+    for (int i = 0; i < kCatalogSize; ++i)
+        EXPECT_EQ(parse_scenario_ref(scenario_ref(preset_id(i))), preset_id(i));
+    EXPECT_EQ(parse_scenario_ref("17"), 17);
+    EXPECT_EQ(parse_scenario_ref("0"), std::nullopt);
+    EXPECT_EQ(parse_scenario_ref("-1"), std::nullopt) << "номер предустановленного — не словом";
+    EXPECT_EQ(parse_scenario_ref("custom"), std::nullopt);
+    EXPECT_EQ(parse_scenario_ref(""), std::nullopt);
 }
 
 }  // namespace

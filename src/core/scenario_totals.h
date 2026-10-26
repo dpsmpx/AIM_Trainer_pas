@@ -21,7 +21,7 @@
 namespace aim::core {
 
 /// Первая строка файла — версия формата; вторая — заголовок столбцов.
-inline constexpr std::string_view kScenarioRunsVersionLine = "# DP AIM Trainer scenario runs v1";
+inline constexpr std::string_view kScenarioRunsVersionLine = "# DP AIM Trainer scenario runs v2";
 inline constexpr std::string_view kScenarioRunsHeader =
     "date,time,scenario,key,passed,stages,stages_passed,runs,hits,shots,accuracy,median_net_ms,"
     "play_ms";
@@ -29,7 +29,9 @@ inline constexpr std::string_view kScenarioRunsHeader =
 /// Прохождение составного сценария.
 struct ScenarioTotal {
     LocalTime when;
-    int scenario = 0;  ///< номер сценария в профиле (D-87); 0 — без сценария
+    /// Номер сценария (D-87, D-109): свой — с 1, предустановленный —
+    /// preset_id; 0 — без сценария. В файле — scenario_ref.
+    int scenario = 0;
     std::string key;  ///< ключ сценария (scenario_key)
     bool passed = false;
     int stages = 0;

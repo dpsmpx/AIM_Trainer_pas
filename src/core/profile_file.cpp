@@ -70,33 +70,42 @@ std::string write_profile(const Profile& p, std::string_view newline) {
     line(std::format("health_series={}", s.health_series));
     line(std::format("health_survey={}", s.health_survey ? 1 : 0));
     line(std::format("birth_year={}", s.birth_year));
-    // Сценарии (D-65): какие встроенные программа знает — новые встроенные
-    // следующих версий добавятся в список, удалённые игроком не вернутся.
-    // Программы каталога сами в список не идут (D-105).
-    std::string words;
-    for (int i = 0; i < kPresetCount; ++i)
-        words += std::format("{}{}", words.empty() ? "" : ",", catalog_word(i));
-    line(std::format("builtins={}", words));
-    const auto count = static_cast<int>(p.scenarios.size());
-    line(std::format("scenarios={}", count));
-    line(std::format("selected={}", count > 0 ? std::clamp(p.selected, 0, count - 1) + 1 : 0));
-    // Только список (D-97): имя и этапы — в файле сценария его каталога
-    // (core/scenario_file.h).
-    for (int i = 0; i < count; ++i) {
-        const Scenario& sc = p.scenarios.at(static_cast<std::size_t>(i));
-        const std::string prefix = std::format("scenario.{}", i + 1);
-        if (sc.builtin) line(std::format("{}.builtin={}", prefix, catalog_word(*sc.builtin)));
-        // Номер — каталог сценария, последних — сколько хранить (D-87).
-        if (sc.id > 0) line(std::format("{}.id={}", prefix, sc.id));
-        line(std::format("{}.keep={}", prefix, sc.keep));
-        // Ступени «Усложнять» (D-100): ступень, серия, лучшая и ключ правила.
+    // Закреплённые (D-109): предустановленный — словом, свой — номером.
+    std::string pinned;
+    for (const int id : p.pinned) {
+        if (!pinned.empty()) pinned += ',';
+        pinned += scenario_ref(id);
+    }
+    line(std::format("pinned={}", pinned));
+    const auto pins = static_cast<int>(p.pinned.size());
+    line(std::format("selected={}", pins > 0 ? std::clamp(p.selected, 0, pins - 1) + 1 : 0));
+    // «Хранить последних» и ступени «Усложнять» (D-87, D-100): ступень,
+    // серия, лучшая и ключ правила.
+    const auto state = [&](const Scenario& sc, const std::string& prefix, bool always_keep) {
+        if (always_keep || sc.keep != kDefaultReplayKeep)
+            line(std::format("{}.keep={}", prefix, sc.keep));
         for (std::size_t st = 0; st < sc.adapt.size(); ++st) {
             const AdaptState& a = sc.adapt[st];
             if (!a.rule.empty())
                 line(std::format("{}.adapt.{}={},{},{},{}", prefix, st + 1, a.step, a.streak,
                                  a.best, a.rule));
         }
+    };
+    // Свои — только список (D-97): имя и этапы — в файле сценария его
+    // каталога (core/scenario_file.h).
+    const auto count = static_cast<int>(p.scenarios.size());
+    line(std::format("scenarios={}", count));
+    for (int i = 0; i < count; ++i) {
+        const Scenario& sc = p.scenarios.at(static_cast<std::size_t>(i));
+        const std::string prefix = std::format("scenario.{}", i + 1);
+        // Номер — каталог сценария (D-87).
+        if (sc.id > 0) line(std::format("{}.id={}", prefix, sc.id));
+        state(sc, prefix, true);
     }
+    // Предустановленные — только своё у игрока (D-109).
+    for (const Scenario& sc : p.presets)
+        if (const std::optional<int> entry = preset_entry(sc.id))
+            state(sc, std::format("preset.{}", catalog_word(*entry)), false);
     for (std::size_t i = 0; i < kAchievements.size(); ++i)
         line(std::format("achievement.{}={}", kAchievements.at(i).key,
                          p.achievements.at(i) ? 1 : 0));
@@ -132,13 +141,27 @@ bool read_adapt(std::string_view stage_word, std::string_view value, Scenario& s
     return true;
 }
 
-// Прочитанное до сборки списка сценариев: ключи списка (D-65).
+// Прочитанное до сборки списка сценариев: ключи списка (D-65, D-109).
 struct Reading {
-    std::optional<int> count;  // scenarios=; нет — встроенные, как у нового
+    std::optional<int> count;  // scenarios=; нет — своих нет
     std::optional<int> selected;
-    std::optional<std::string_view> builtins;
-    std::map<int, Scenario> entries;  // scenario.N.*
+    std::optional<std::string_view> pinned;  // нет — по умолчанию
+    std::map<int, Scenario> entries;         // scenario.N.*
 };
+
+// «Хранить последних» и ступень этапа (D-87, D-100) — поле field
+// сценария sc; не то значение — false.
+bool apply_state(std::string_view field, std::string_view value, Scenario& sc) {
+    // Последних — в границах 0…kMaxReplayKeep (D-87).
+    if (field == "keep") {
+        const std::optional<int> keep = parse_int(value);
+        if (!keep || *keep < 0 || *keep > kMaxReplayKeep) return false;
+        sc.keep = *keep;
+        return true;
+    }
+    if (field.starts_with("adapt.")) return read_adapt(field.substr(6), value, sc);
+    return true;  // неизвестное поле — пропустить
+}
 
 // Сценарий N из ключа «scenario.N.поле»: N — 1…kMaxScenarios, иначе пусто.
 std::optional<int> scenario_number(std::string_view key, std::string_view& field) {
@@ -212,33 +235,30 @@ bool apply(std::string_view key, std::string_view value, Profile& p, Reading& r)
         r.selected = parse_int(value);
         return r.selected.has_value();
     }
-    if (key == "builtins") {
-        r.builtins = value;
+    if (key == "pinned") {
+        r.pinned = value;
         return true;
     }
     std::string_view field;
     if (const std::optional<int> n = scenario_number(key, field)) {
         Scenario& sc = r.entries[*n];
-        if (field == "builtin") {
-            sc.builtin = parse_catalog_word(value);
-            return sc.builtin.has_value();
-        }
-        // Номер вне смысла — новый (number_scenarios); последних — в
-        // границах 0…kMaxReplayKeep (D-87).
+        // Номер вне смысла — новый (number_scenarios).
         if (field == "id") {
             const std::optional<int> id = parse_int(value);
             if (!id || *id < 1 || *id > kMaxScenarioId) return false;
             sc.id = *id;
             return true;
         }
-        if (field == "keep") {
-            const std::optional<int> keep = parse_int(value);
-            if (!keep || *keep < 0 || *keep > kMaxReplayKeep) return false;
-            sc.keep = *keep;
-            return true;
-        }
-        if (field.starts_with("adapt.")) return read_adapt(field.substr(6), value, sc);
-        return true;  // неизвестное поле — пропустить
+        return apply_state(field, value, sc);
+    }
+    // Предустановленный (D-109): «preset.слово.поле».
+    if (key.starts_with("preset.")) {
+        const std::string_view rest = key.substr(7);
+        const std::size_t dot = rest.find('.');
+        if (dot == std::string_view::npos) return true;
+        const std::optional<int> entry = parse_catalog_word(rest.substr(0, dot));
+        Scenario* sc = entry ? find_scenario(p, preset_id(*entry)) : nullptr;
+        return sc == nullptr || apply_state(rest.substr(dot + 1), value, *sc);
     }
     if (key.starts_with("achievement.")) {
         const std::string_view name = key.substr(12);
@@ -248,9 +268,8 @@ bool apply(std::string_view key, std::string_view value, Profile& p, Reading& r)
     return true;  // неизвестный ключ — пропустить
 }
 
-// Список профиля: сценарии 1…count по порядку; встроенные, которых
-// программа, писавшая файл, ещё не знала, — в конец. Имя и этапы — пусто и
-// по умолчанию, пока их не прочтут из файла сценария (D-97).
+// Свои сценарии 1…count по порядку. Имя и этапы — пусто и по умолчанию,
+// пока их не прочтут из файла сценария (D-97).
 void build_list(Reading& r, int count, Profile& p, std::vector<std::string>& reset) {
     p.scenarios.clear();
     for (int n = 1; n <= count; ++n) {
@@ -261,15 +280,29 @@ void build_list(Reading& r, int count, Profile& p, std::vector<std::string>& res
         }
         p.scenarios.push_back(std::move(it->second));
     }
-    // Без строки builtins — профиль знал все встроенные.
-    const std::vector<std::string_view> known =
-        r.builtins ? split(*r.builtins, ',') : std::vector<std::string_view>{};
-    for (int i = 0; i < kPresetCount && static_cast<int>(p.scenarios.size()) < kMaxScenarios; ++i) {
-        if (r.builtins && std::ranges::find(known, catalog_word(i)) == known.end())
-            p.scenarios.push_back(builtin_scenario(i));
+}
+
+// Закреплённые и выбранный (D-109): слово предустановленного или номер
+// своего из списка; не то и повтор — в сторону.
+void build_pinned(const Reading& r, Profile& p, std::vector<std::string>& reset) {
+    if (r.pinned) {
+        p.pinned.clear();
+        bool bad = false;
+        for (const std::string_view raw : split(*r.pinned, ',')) {
+            const std::string_view word = trim(raw);
+            if (word.empty()) continue;
+            const std::optional<int> id = parse_scenario_ref(word);
+            if (!id || find_scenario(p, *id) == nullptr || is_pinned(p, *id)) {
+                bad = true;
+                continue;
+            }
+            p.pinned.push_back(*id);
+        }
+        if (bad) reset.emplace_back("pinned");
     }
-    const auto size = static_cast<int>(p.scenarios.size());
-    const int selected = r.selected.value_or(1);
+    const auto size = static_cast<int>(p.pinned.size());
+    // Без ключа — как у нового профиля.
+    const int selected = r.selected.value_or(p.selected + 1);
     if (size == 0) {
         p.selected = 0;
     } else if (selected < 1 || selected > size) {
@@ -300,8 +333,10 @@ LoadedProfile read_profile(std::string_view text) {
         if (!apply(key, raw.substr(eq + 1), p, reading)) loaded.reset_fields.emplace_back(key);
     }
     if (reading.count) build_list(reading, *reading.count, p, loaded.reset_fields);
-    // Профиль без номеров сценариев — номера по порядку (D-87).
+    // Свои без номера — номера по порядку (D-87); затем закреплённые — по
+    // номерам.
     number_scenarios(p.scenarios);
+    build_pinned(reading, p, loaded.reset_fields);
     if (reset_out_of_range(p.settings) > 0) loaded.reset_fields.emplace_back("settings");
     return loaded;
 }
