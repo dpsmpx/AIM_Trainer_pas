@@ -6,11 +6,16 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
+#include <numbers>
+#include <optional>
 #include <vector>
 
 #include "core/random.h"
+#include "core/rounding.h"
 #include "core/rules.h"
 #include "scripted_random.h"
 
@@ -1171,6 +1176,10 @@ constexpr int kRange = 6;
 constexpr int kDoors = 8;
 constexpr int kPrefire = 9;
 constexpr int kDash = 10;
+constexpr int kWave = 11;
+constexpr int kFlank = 12;
+constexpr int kStrafe = 13;
+constexpr int kVertical = 14;
 
 Vec2 look(View v) {
     return {v.yaw, v.pitch};
@@ -1499,6 +1508,337 @@ TEST(GamePeek, ThreeEnemiesEachCountsFromItsOwnShow) {
     for (const int n : hit_slots)
         EXPECT_GT(n, 0) << "каждый противник засчитывается";
     EXPECT_EQ(g.misses(), 0);
+}
+
+// ---- Волна (D-103) ----
+
+// Первый в волне противник, который вышел и ещё не снят; нет — kNobody.
+constexpr std::size_t kNobody = 99;
+std::size_t first_out(const Game& g, Nanoseconds t) {
+    for (std::size_t i = 0; i < g.enemies().size(); ++i)
+        if (!g.enemies()[i].done && g.enemies()[i].peek.present(t)) return i;
+    return kNobody;
+}
+
+TEST(GameWave, AllComeOutAtOnceFromDifferentCrates) {
+    // Волна: одна пауза на всех, выходы — из-за разных ящиков дальности.
+    EngineRandom rng(20261025U);
+    const Game g(preset(kWave), rng, kT0);
+    ASSERT_TRUE(g.options().wave);
+    ASSERT_EQ(g.enemies().size(), 3U);
+    Nanoseconds t = kT0;
+    while (first_out(g, t) == kNobody && t < kT0 + ms(5000))
+        t += ms(5);
+    for (const Game::Enemy3D& e : g.enemies()) {
+        ASSERT_FALSE(e.waiting);
+        EXPECT_TRUE(e.peek.present(t)) << "все — в одно время";
+    }
+    for (std::size_t i = 0; i < 3; ++i)
+        for (std::size_t j = i + 1; j < 3; ++j)
+            EXPECT_FALSE(g.enemies()[i].peek.overlaps(g.enemies()[j].peek)) << i << j;
+}
+
+TEST(GameWave, TimePerEnemyFromWaveShowThenFromPreviousHit) {
+    // Время на противника: у первого — от показа волны, у следующих — от
+    // предыдущего попадания, без вычета опроса мыши; сняты все — новая
+    // волна после паузы.
+    EngineRandom rng(20261025U);
+    Game g(preset(kWave), rng, kT0);
+    g.set_input_delay(ms(1));
+    std::optional<Nanoseconds> wave_shown;
+    std::optional<Nanoseconds> last_hit;
+    std::vector<Nanoseconds> expected;
+    Nanoseconds t = kT0;
+    for (; t < kT0 + ms(20'000) && g.hits() < 3; t += ms(5)) {
+        const std::size_t aim = first_out(g, t);
+        g.update(t, aim != kNobody ? at_head(g, aim, t) : look(g.view()));
+        g.frame_presented(t, t + ms(1));
+        for (const Game::Enemy3D& e : g.enemies())
+            if (e.shown && !wave_shown) wave_shown = e.shown;
+        if (aim == kNobody || !g.enemies().at(aim).shown || !wave_shown) continue;
+        const Nanoseconds from = last_hit.value_or(*wave_shown);
+        if (t < from + ms(150)) continue;
+        g.click(MouseButton::Left, at_head(g, aim, t), t);
+        ASSERT_EQ(g.take_events().back().kind, GameEventKind::Hit);
+        expected.push_back(t - from);
+        last_hit = t;
+    }
+    ASSERT_EQ(g.hits(), 3);
+    EXPECT_EQ(g.reactions(), expected);
+    const std::vector<Nanoseconds> net = g.net_reactions();
+    ASSERT_EQ(net.size(), 3U);
+    EXPECT_EQ(net[0], expected[0] - ms(1)) << "у первого — вычет, как у реакции";
+    EXPECT_EQ(net[1], expected[1]) << "щелчок к щелчку — без вычета";
+    EXPECT_EQ(net[2], expected[2]);
+    // Новая волна — заново, после паузы: никого нет, показов нет.
+    for (const Game::Enemy3D& e : g.enemies()) {
+        EXPECT_FALSE(e.done);
+        EXPECT_FALSE(e.shown);
+        EXPECT_FALSE(e.peek.present(t));
+    }
+}
+
+TEST(GameWave, FalseStartOnlyBeforeTheWaveShows) {
+    // До показа волны выстрел — фальстарт и волна заново; после первого
+    // попадания выстрел мимо — промах, а не фальстарт.
+    EngineRandom rng(20261025U);
+    Game g(preset(kWave), rng, kT0);
+    g.update(kT0 + ms(100), {});
+    g.click(MouseButton::Left, {}, kT0 + ms(110));
+    EXPECT_EQ(g.take_events().back().kind, GameEventKind::FalseStart);
+    Nanoseconds t = kT0 + ms(110);
+    for (; t < kT0 + ms(20'000) && g.hits() == 0; t += ms(5)) {
+        const std::size_t aim = first_out(g, t);
+        g.update(t, aim != kNobody ? at_head(g, aim, t) : look(g.view()));
+        g.frame_presented(t, t + ms(1));
+        const std::optional<Nanoseconds> shown =
+            aim != kNobody ? g.enemies().at(aim).shown : std::nullopt;
+        if (!shown || t < *shown + ms(150)) continue;
+        g.click(MouseButton::Left, at_head(g, aim, t), t);
+    }
+    ASSERT_EQ(g.hits(), 1);
+    g.take_events();
+    g.click(MouseButton::Left, {0.0, 80.0}, t);  // в небо
+    EXPECT_EQ(g.take_events().back().kind, GameEventKind::Miss);
+    EXPECT_EQ(std::ranges::count_if(g.enemies(), &Game::Enemy3D::done), 1)
+        << "волна та же: снятый остаётся снятым";
+}
+
+TEST(GameWave, GoneUnhitAreExpiredNextWaveAfterAll) {
+    // Не тронутые — уходят: каждый — пропуск и минус жизнь; новая волна —
+    // когда ушли все.
+    EngineRandom rng(20261025U);
+    Game g(preset(kWave), rng, kT0);
+    Nanoseconds t = kT0;
+    for (; t < kT0 + ms(15'000) && g.summary().expired < 3; t += ms(5)) {
+        g.update(t, {0.0, 80.0});
+        g.frame_presented(t, t + ms(1));
+    }
+    EXPECT_EQ(g.summary().expired, 3);
+    EXPECT_EQ(g.lives_left(), kDefaults.lives - 3);
+    for (const Game::Enemy3D& e : g.enemies())
+        EXPECT_FALSE(e.done) << "новая волна";
+}
+
+// ---- Сбоку и сзади (D-103) ----
+
+// Направление на противника в укрытии с места игрока, градусы от взгляда.
+double off_view(const Game& g, const Game::Enemy3D& e, Nanoseconds t) {
+    const double x = e.peek.x_at(t) - g.spot().x;
+    const double z = e.peek.z_at(t) - g.spot().z;
+    const double bearing = std::atan2(x, z) * 180.0 / std::numbers::pi;
+    return std::abs(std::remainder(bearing - g.view().yaw, 360.0));
+}
+
+TEST(GameFlank, StepsBeforeExitAlwaysFromItsSide) {
+    // Пауза 1 с; взгляд вперёд — ящики на 90–270°: первый — справа (90°),
+    // пятый — слева (−90°). Шаги — за 0,7 с до выхода, всегда и без
+    // ложных, без опции «Признаки»; тени нет.
+    for (const int k : {0, 4}) {
+        ScriptedRandom rng;
+        rng.ints({1000, 1, k, 700});
+        Game g(preset(kFlank), rng, kT0);
+        ASSERT_EQ(g.options().arena, Arena::Ring);
+        EXPECT_FALSE(g.options().cue);
+        const Game::Enemy3D& e = g.enemies().front();
+        ASSERT_FALSE(e.waiting);
+        ASSERT_EQ(e.cue_at, kT0 + ms(300));
+        EXPECT_FALSE(e.false_cue);
+        EXPECT_NEAR(off_view(g, e, kT0), 90.0, 1e-6);
+        g.update(kT0 + ms(299), {});
+        EXPECT_TRUE(g.take_events().empty());
+        g.update(kT0 + ms(300), {});
+        const std::vector<GameEvent> events = g.take_events();
+        ASSERT_EQ(events.size(), 1U) << k;
+        EXPECT_EQ(events.front().kind, GameEventKind::Cue);
+        EXPECT_GT(events.front().pan * (k == 0 ? 1.0 : -1.0), 0.9) << "шаги — с его стороны";
+        EXPECT_EQ(g.summary().cue_false, 0);
+    }
+}
+
+TEST(GameFlank, ReactionFromTheFirstFrameInSightWithTheTurn) {
+    // Противник справа, игрок смотрит вперёд: на экране его нет, но сцена
+    // его не закрывает — показ с этого кадра; реакция — с разворотом.
+    ScriptedRandom rng;
+    rng.ints({1000, 1, 0, 700});
+    Game g(preset(kFlank), rng, kT0);
+    const Game::Enemy3D& e = g.enemies().front();
+    Nanoseconds t = kT0;
+    while (!e.peek.in_sight(t, g.spot()) && t < kT0 + ms(3000)) {
+        g.update(t, {});
+        g.frame_presented(t, t + ms(2));
+        t += ms(5);
+    }
+    ASSERT_FALSE(e.shown) << "в укрытии — не показан";
+    g.update(t, {});
+    EXPECT_FALSE(e.peek.visible(t, g.view(), g.field(), g.spot())) << "вне поля зрения";
+    g.frame_presented(t, t + ms(2));
+    ASSERT_EQ(e.shown, t + ms(2));
+    const Nanoseconds shot = t + ms(400);
+    g.update(shot, at_head(g, 0, shot));
+    g.click(MouseButton::Left, at_head(g, 0, shot), shot);
+    const std::vector<GameEvent> events = g.take_events();
+    ASSERT_FALSE(events.empty());
+    EXPECT_EQ(events.back().kind, GameEventKind::Hit);
+    EXPECT_EQ(events.back().reaction, ms(398));
+    EXPECT_FALSE(g.aim_angle()) << "угла наводки у круга нет";
+}
+
+TEST(GameFlank, EveryNextExitIsOutOfTheViewAtItsPause) {
+    // Взгляд — за противником; новый выход — из-за ящика в 60° от взгляда
+    // в начале паузы и дальше, шаги — перед каждым.
+    EngineRandom rng(20261025U);
+    Game g(preset(kFlank), rng, kT0);
+    int checked = 0;
+    Nanoseconds t = kT0;
+    for (; t < kT0 + ms(60'000) && g.hits() < 8; t += ms(5)) {
+        const Game::Enemy3D& e = g.enemies().front();
+        g.update(t, e.peek.present(t) ? at_head(g, 0, t) : look(g.view()));
+        g.frame_presented(t, t + ms(1));
+        if (!e.shown || t < *e.shown + ms(250)) continue;
+        g.click(MouseButton::Left, at_head(g, 0, t), t);
+        ASSERT_EQ(g.take_events().back().kind, GameEventKind::Hit);
+        if (e.waiting) continue;
+        EXPECT_GE(off_view(g, e, t), kFlankMinAngle - 1e-6);
+        EXPECT_TRUE(e.cue_at && !e.false_cue);
+        ++checked;
+    }
+    EXPECT_EQ(g.hits(), 8);
+    EXPECT_GE(checked, 6);
+    EXPECT_EQ(g.misses(), 0);
+}
+
+// ---- Вертикаль (D-103) ----
+
+TEST(GameVertical, TopFloorHitReactionFromShownFrame) {
+    // Пауза 1 с, выход справа из среднего окна верхнего этажа: показ — по
+    // кадру, выстрел в голову вверх — попадание с реакцией от показа.
+    ScriptedRandom rng;
+    rng.ints({1000, 1, 2, 1}).units({0.5, 0.5});
+    Game g(preset(kVertical), rng, kT0);
+    ASSERT_EQ(g.options().arena, Arena::Facade);
+    const Game::Enemy3D& e = g.enemies().front();
+    ASSERT_FALSE(e.waiting);
+    EXPECT_DOUBLE_EQ(e.peek.ground(), 2 * kFloorHeight);
+    const Nanoseconds t = e.peek.out_at() + ms(100);
+    g.update(t, at_head(g, 0, t));
+    EXPECT_GT(g.view().pitch, 20.0);
+    g.frame_presented(t, t + ms(2));
+    ASSERT_EQ(e.shown, t + ms(2));
+    g.click(MouseButton::Left, at_head(g, 0, t + ms(200)), t + ms(200));
+    const std::vector<GameEvent> events = g.take_events();
+    ASSERT_EQ(events.size(), 1U);
+    EXPECT_EQ(events.front().kind, GameEventKind::Hit);
+    EXPECT_EQ(events.front().reaction, ms(198));
+    EXPECT_EQ(events.front().points, 2 * kBasePoints);
+}
+
+TEST(GameVertical, ExitsOnEveryFloor) {
+    // Выходы — на всех трёх этажах, каждый честный.
+    EngineRandom rng(20261025U);
+    Game g(preset(kVertical), rng, kT0);
+    std::array<int, kFloors> seen{};
+    Nanoseconds t = kT0;
+    for (; t < kT0 + ms(120'000) && g.hits() < 30; t += ms(5)) {
+        const Game::Enemy3D& e = g.enemies().front();
+        g.update(t, e.peek.present(t) ? at_head(g, 0, t) : look(g.view()));
+        g.frame_presented(t, t + ms(1));
+        if (!e.shown || t < *e.shown + ms(150)) continue;
+        const auto level = static_cast<std::size_t>(std::lround(e.peek.ground() / kFloorHeight));
+        g.click(MouseButton::Left, at_head(g, 0, t), t);
+        ASSERT_EQ(g.take_events().back().kind, GameEventKind::Hit);
+        ++seen.at(level);
+    }
+    EXPECT_EQ(g.hits(), 30);
+    for (const int n : seen)
+        EXPECT_GT(n, 0);
+}
+
+// ---- Стрейф (D-103) ----
+
+// Прогон стрейфа кадрами по 5 мс до конца первого захода: взгляд — aim(t)
+// (пусто — в небо); щелчок каждые 100 мс — не в счёт.
+template <typename Aim>
+Nanoseconds play_first_strafe(Game& g, Aim aim) {
+    Nanoseconds t = kT0;
+    for (; t < kT0 + ms(20'000) && g.summary().tracked + g.summary().expired == 0; t += ms(5)) {
+        const std::optional<Vec2> view = aim(t);
+        g.update(t, view.value_or(Vec2{0.0, 80.0}));
+        g.frame_presented(t, t + ms(1));
+        if ((t - kT0) % ms(100) == 0) g.click(MouseButton::Left, view.value_or(Vec2{}), t);
+    }
+    return t;
+}
+
+TEST(GameStrafe, HeldAllTheTimeIsCountedWithFullShare) {
+    // Прицел на голове каждый кадр: заход засчитан, доля — 100 %; щелчки —
+    // ни выстрелов, ни промахов.
+    EngineRandom rng(20261025U);
+    Game g(preset(kStrafe), rng, kT0);
+    ASSERT_TRUE(g.strafe());
+    ASSERT_EQ(g.enemies().size(), 1U);
+    play_first_strafe(g, [&](Nanoseconds t) -> std::optional<Vec2> {
+        if (!g.enemies().front().peek.present(t)) return std::nullopt;
+        return at_head(g, 0, t);
+    });
+    const GameSummary s = g.summary();
+    EXPECT_EQ(s.tracked, 1);
+    EXPECT_EQ(s.expired, 0);
+    EXPECT_NEAR(s.hold_pct, 100.0, 1e-9);
+    EXPECT_EQ(s.shots, 0);
+    EXPECT_EQ(s.misses, 0);
+    EXPECT_EQ(s.score, round_half_even(kBasePoints * 2.0)) << "полное удержание — двойные очки";
+    EXPECT_EQ(g.lives_left(), kDefaults.lives);
+}
+
+TEST(GameStrafe, UnderHalfIsAMissedEnemy) {
+    // Прицел в небе: доля 0 — пропуск и минус жизнь, как ушедший.
+    EngineRandom rng(20261025U);
+    Game g(preset(kStrafe), rng, kT0);
+    play_first_strafe(g, [](Nanoseconds) { return std::optional<Vec2>{}; });
+    const GameSummary s = g.summary();
+    EXPECT_EQ(s.tracked, 0);
+    EXPECT_EQ(s.expired, 1);
+    EXPECT_DOUBLE_EQ(s.hold_pct, 0.0);
+    EXPECT_EQ(g.lives_left(), kDefaults.lives - 1);
+    EXPECT_FALSE(g.return_median_ms()) << "возвратов не было";
+}
+
+TEST(GameStrafe, ReturnAfterReversalIsCountedOnlyForAnEarlySlip) {
+    // Прицел на нём, после разворота — 100 мс мимо (сорвался сразу) и снова
+    // на нём: возврат ~100 мс; после следующего разворота — мимо через
+    // 0,4 с (позже kStrafeSlip): не в счёт.
+    EngineRandom rng(20261025U);
+    Game g(preset(kStrafe), rng, kT0);
+    const Game::Enemy3D& e = g.enemies().front();
+    const std::vector<Nanoseconds> turns = e.peek.turns();
+    // Разворот с запасом до следующего — для срыва и возврата.
+    std::optional<Nanoseconds> early;
+    std::optional<Nanoseconds> late;
+    for (std::size_t i = 0; i + 1 < turns.size(); ++i) {
+        const Nanoseconds gap = turns[i + 1] - turns[i];
+        if (!early && gap > ms(200)) {
+            early = turns[i];
+        } else if (early && gap > ms(550)) {
+            late = turns[i];
+            break;
+        }
+    }
+    ASSERT_TRUE(early.has_value() && late.has_value()) << "развороты захода";
+    const Nanoseconds early_turn = early.value_or(Nanoseconds{});
+    const Nanoseconds late_turn = late.value_or(Nanoseconds{});
+    play_first_strafe(g, [&](Nanoseconds t) -> std::optional<Vec2> {
+        if (!e.peek.present(t)) return std::nullopt;
+        if (t > early_turn && t <= early_turn + ms(100)) return std::nullopt;
+        if (t > late_turn + ms(400) && t <= late_turn + ms(450)) return std::nullopt;
+        return at_head(g, 0, t);
+    });
+    const std::optional<double> back = g.return_median_ms();
+    ASSERT_TRUE(back.has_value());
+    EXPECT_GE(back.value_or(0.0), 100.0);
+    EXPECT_LE(back.value_or(0.0), 106.0) << "один возврат: поздний срыв не в счёт";
+    EXPECT_NEAR(g.summary().return_ms, back.value_or(0.0), 1e-9);
+    EXPECT_EQ(g.summary().tracked, 1);
 }
 
 TEST(GamePeek, NoExitWhilePlayerIsBehindTheWall) {

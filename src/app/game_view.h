@@ -37,9 +37,11 @@ void show_event(Effects& effects, const core::GameEvent& g, core::Stimulus stimu
                 core::Field field, const core::Theme& th, core::Random& rng, core::Nanoseconds now);
 
 /// Кадр замера без уведомления: след, цель или цвет окна, эффекты; с hud —
-/// ещё панель мер, подсказка кнопок, серия (интерфейс замера, D-45).
+/// ещё панель мер, подсказка кнопок, серия (интерфейс замера, D-45); у 3D —
+/// узоры набора textures (D-104).
 void render_game(Canvas& canvas, const core::Theme& theme, const core::Game& game, Effects& effects,
-                 const CursorTrail& trail, int fps, core::Nanoseconds now, bool hud = true);
+                 const CursorTrail& trail, int fps, core::Nanoseconds now, bool hud = true,
+                 core::TextureSet textures = core::TextureSet::None);
 
 /// Итог замера: причина конца, имя сценария, параметры, меры, рекорд и
 /// среднее за N его параметров, тепловая карта промахов, кнопки «Ещё раз», «В меню» и «Реплей»
@@ -61,6 +63,7 @@ void render_scenario_over(Canvas& canvas, const core::Theme& theme, const core::
 /// (back, D-46).
 void render_replay(Canvas& canvas, const core::Theme& theme, const core::ReplayPlayer& replay,
                    std::string_view title, core::Screen back, Effects& effects,
-                   const CursorTrail& trail, int fps, core::Nanoseconds now);
+                   const CursorTrail& trail, int fps, core::Nanoseconds now,
+                   core::TextureSet textures = core::TextureSet::None);
 
 }  // namespace aim::app

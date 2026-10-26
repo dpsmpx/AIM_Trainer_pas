@@ -319,6 +319,19 @@ std::vector<HudCell> hud_cells(const core::Game& game, int fps, core::Nanosecond
                       core::tr("300 с")}
             : HudCell{std::string(core::tr("Жизни")),
                       std::to_string(std::max(game.lives_left(), 0)), "30"};
+    if (game.strafe()) {
+        // Стрейф (D-103): удержание этого захода, возврат после разворота,
+        // пропущенные.
+        const std::optional<double> hold = game.hold_now();
+        const std::optional<double> back = game.return_median_ms();
+        return {{"FPS", std::to_string(fps), "9999"},
+                {std::string(core::tr("Удержание")),
+                 hold ? std::format("{} %", round_int(*hold * 100.0)) : std::string("—"), "100 %"},
+                {std::string(core::tr("Возврат")), back ? ms_text(*back) : std::string("—"),
+                 core::tr("9999 мс")},
+                {std::string(core::tr("Пропущено")), std::to_string(game.expired()), "999"},
+                std::move(ending)};
+    }
     if (game.signal_stimulus() || game.peek_stimulus()) {
         // Замеры реакции: на цвет, на звук (D-85) и 3D-выглядывание (D-58);
         // реакция — чистая (D-75).
@@ -326,7 +339,9 @@ std::vector<HudCell> hud_cells(const core::Game& game, int fps, core::Nanosecond
         const double last = net.empty() ? 0.0 : core::to_ms(net.back());
         std::vector<HudCell> cells{
             {"FPS", std::to_string(fps), "9999"},
-            {std::string(core::tr("Реакция")), ms_text(last), core::tr("9999 мс")},
+            // У волны (D-103) — время на противника.
+            {std::string(core::tr(o.wave ? "Время" : "Реакция")), ms_text(last),
+             core::tr("9999 мс")},
             {std::string(core::tr("Медиана")), ms_text(game.median_net_ms()), core::tr("9999 мс")},
             // У 3D и выбора кнопки (D-84) промахи — не только фальстарты.
             {std::string(core::tr(game.peek_stimulus() || o.choice != core::Buttons::Left
@@ -418,6 +433,13 @@ void show_event(Effects& effects, const core::GameEvent& g, core::Stimulus stimu
             effects.label(field.w / 2, label_y, std::string(core::tr("Фальстарт")), th.warn, now);
             break;
         case core::GameEventKind::Tracked:
+            // Стрейф (D-103): заход засчитан — доля удержания под прицелом.
+            if (stimulus == core::Stimulus::Peek) {
+                effects.label(field.w / 2, label_y,
+                              core::trf("Удержание {} %", round_int(g.accuracy * 100.0)), th.good,
+                              now);
+                break;
+            }
             effects.hit(x, y, color, th.text, g.points, rng, now);
             break;
         case core::GameEventKind::Miss:
@@ -434,7 +456,8 @@ void show_event(Effects& effects, const core::GameEvent& g, core::Stimulus stimu
 }
 
 void render_game(Canvas& c, const core::Theme& theme, const core::Game& game, Effects& effects,
-                 const CursorTrail& trail, int fps, core::Nanoseconds now, bool hud) {
+                 const CursorTrail& trail, int fps, core::Nanoseconds now, bool hud,
+                 core::TextureSet textures) {
     if (game.health()) {
         // Замер здоровья (D-88, D-96): только поле своих цветов и, первую
         // секунду паузы, — чистая реакция ответа, «рано» или «нет ответа».
@@ -452,7 +475,7 @@ void render_game(Canvas& c, const core::Theme& theme, const core::Game& game, Ef
     const bool screen = game.screen_stimulus();
     if (game.peek_stimulus()) {
         // 3D-сцена и прицел (D-58).
-        render_peek(c, theme, game, now);
+        render_peek(c, theme, game, now, textures);
     } else {
         // Замер на цвет: окно целиком — фон или сигнал (D-37); у выбора
         // кнопки (D-84) — цветом цели нужной кнопки и с её меткой стороны
@@ -584,9 +607,27 @@ void render_measures(Canvas& c, const core::Theme& theme, const core::Game& game
         row(core::trf("Очки: {}", s.score));
         row(core::trf("Засчитано целей: {}", s.tracked));
         row(core::trf("Пропущено целей: {}", s.expired));
+    } else if (game.strafe()) {
+        // Стрейф (D-103): средняя доля удержания за заходы, возврат после
+        // разворота — медиана.
+        row(s.tracked + s.expired > 0 ? core::trf("Удержание: {} %", one_decimal(s.hold_pct))
+                                      : std::string(core::tr("Удержание: —")));
+        row(s.return_ms > 0.0 ? core::trf("Возврат после разворота: {:.0f} мс", s.return_ms)
+                              : std::string(core::tr("Возврат после разворота: —")));
+        row(core::trf("Засчитано противников: {}", s.tracked));
+        row(core::trf("Пропущено противников: {}", s.expired));
+        row(core::trf("Очки: {}", s.score));
+        row(core::trf("Лучшая серия: x{}", s.max_combo));
     } else if (game.peek_stimulus()) {
-        row(core::trf("Медиана реакции: {:.0f} мс", s.median_net_ms));
-        row(core::trf("Средняя реакция: {:.0f} мс", s.avg_net_ms));
+        // Волна (D-103): время на противника — у первого от показа волны, у
+        // следующих — от предыдущего попадания.
+        if (o.wave) {
+            row(core::trf("На противника (медиана): {:.0f} мс", s.median_net_ms));
+            row(core::trf("На противника (среднее): {:.0f} мс", s.avg_net_ms));
+        } else {
+            row(core::trf("Медиана реакции: {:.0f} мс", s.median_net_ms));
+            row(core::trf("Средняя реакция: {:.0f} мс", s.avg_net_ms));
+        }
         deduction(true);
         row(core::trf("Попаданий: {}, промахов: {}", s.hits, s.misses));
         row(core::trf("Точность: {}%", one_decimal(s.accuracy)));
@@ -836,9 +877,10 @@ void render_scenario_over(Canvas& c, const core::Theme& theme, const core::Scena
 
 void render_replay(Canvas& c, const core::Theme& theme, const core::ReplayPlayer& replay,
                    std::string_view title, core::Screen back, Effects& effects,
-                   const CursorTrail& trail, int fps, core::Nanoseconds now) {
+                   const CursorTrail& trail, int fps, core::Nanoseconds now,
+                   core::TextureSet textures) {
     const core::Game& game = replay.game();
-    render_game(c, theme, game, effects, trail, fps, now);
+    render_game(c, theme, game, effects, trail, fps, now, true, textures);
     // Курсор игрока из записи: кольцо с крестом — свой курсор зрителя другой.
     // У 3D курсора нет: «курсор» записи — взгляд, сцена уже в нём (D-58).
     if (!game.peek_stimulus()) {

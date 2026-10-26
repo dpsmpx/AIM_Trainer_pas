@@ -16,6 +16,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <set>
 #include <span>
 #include <string>
@@ -24,6 +25,7 @@
 #include "app/text.h"
 #include "core/layout.h"
 #include "core/palette.h"
+#include "core/texture_art.h"
 
 namespace aim::app {
 
@@ -51,6 +53,16 @@ inline core::Rgba faded(core::Rgba c, double share) {
 struct IntPoint {
     int x = 0;
     int y = 0;
+};
+
+/// Вершина треугольника с текстурой: точка окна и координаты текстуры в
+/// долях (D-104).
+struct TexVertex {
+    float x = 0;
+    float y = 0;
+    float u = 0;
+    float v = 0;
+    float a = 1;  ///< непрозрачность узора: вдали он угасает
 };
 
 /// Перо: цвет и толщина линии, px.
@@ -167,6 +179,18 @@ public:
     /// одна: новая — когда меняется id. Не читается — false.
     bool picture(const core::Rect& r, std::string_view bmp, std::uint64_t id);
 
+    // ---- Узоры 3D-сцен (D-104) ----
+    /// Текстура из картинки make() под ключом key: делается один раз, пока
+    /// не forget_textures; не создалась — nullptr. Ключей больше
+    /// kMaxImages — прежние забываются (тема в редакторе меняется на ходу).
+    SDL_Texture* image(std::uint64_t key, const std::function<core::Pixmap()>& make);
+    /// Треугольники indices (тройки номеров вершин) с текстурой texture,
+    /// повтором узора; цвет вершин — tint (свет грани), умножает узор, их
+    /// непрозрачность — a вершины (поверх подложки).
+    void textured(std::span<const TexVertex> vertices, std::span<const int> indices,
+                  SDL_Texture* texture, core::Rgba tint);
+    static constexpr std::size_t kMaxImages = 64;
+
     // ---- Поле в текстуре (живой предпросмотр мастера, D-101) ----
     /// Дальше — в текстуру поля field: её точки — логические пиксели поля,
     /// у неё своя раскладка (§10). Текстуры нет — false, рисовать некуда.
@@ -174,8 +198,8 @@ public:
     /// Обратно в окно; текстура поля — уменьшенно в r.
     void end_field(const core::Rect& r);
 
-    /// Устройство рендера сброшено (§10): текстуры картинки и поля — заново
-    /// при следующем показе.
+    /// Устройство рендера сброшено (§10): текстуры картинки, поля и узоров
+    /// — заново при следующем показе.
     void forget_textures();
 
 private:
@@ -190,7 +214,8 @@ private:
     Text& text_;
     SDL_Texture* picture_ = nullptr;
     std::uint64_t picture_id_ = 0;
-    SDL_Texture* field_ = nullptr;  // поле предпросмотра
+    SDL_Texture* field_ = nullptr;                  // поле предпросмотра
+    std::map<std::uint64_t, SDL_Texture*> images_;  // узоры 3D-сцен (D-104)
     core::Field field_size_;
     bool check_text_ = false;
     std::set<std::string, std::less<>> clipped_;

@@ -107,6 +107,7 @@ add_library(aim_core STATIC
     src/core/ai_provider.cpp
     src/core/click_time.cpp
     src/core/demo.cpp
+    src/core/faces.cpp
     src/core/flow.cpp
     src/core/frame_budget.cpp
     src/core/game.cpp
@@ -138,6 +139,7 @@ add_library(aim_core STATIC
     src/core/sensor.cpp
     src/core/target.cpp
     src/core/text.cpp
+    src/core/texture_art.cpp
     src/core/theme.cpp
     src/core/theme_editor.cpp
     src/core/tone.cpp

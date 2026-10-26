@@ -71,8 +71,9 @@ TEST(Demo, BotScoresInEveryKind) {
     for (const Case& c : cases()) {
         const Shown s = show(c.options, ms(12'000));
         const int scored = count(s, GameEventKind::Hit) + count(s, GameEventKind::Tracked);
-        // 3D выходит реже целей: за 12 с — хотя бы два попадания.
-        EXPECT_GE(scored, 2) << c.name;
+        // 3D выходит реже целей: за 12 с — хотя бы два попадания; заход
+        // стрейфа (D-103) длится 3 с — хотя бы один.
+        EXPECT_GE(scored, c.options.strafe != Strafe::None ? 1 : 2) << c.name;
         EXPECT_EQ(count(s, GameEventKind::FalseStart), 0) << c.name;
         EXPECT_EQ(count(s, GameEventKind::Bomb), 0) << c.name;
         // Промахи — редкость: бот щёлкает по цели.

@@ -204,6 +204,8 @@ void render_settings(Canvas& c, const core::Theme& th, const core::Profile& prof
     // Название языка — на нём самом (D-54).
     toggle(core::kSettingsLanguageRow, core::trf("Язык: {}", core::lang_name(core::lang())));
     toggle(core::kSettingsMenuEffectsRow, core::trf("Эффекты меню: {}", on_off(s.menu_effects)));
+    toggle(core::kSettingsTexturesRow,
+           core::trf("Текстуры 3D: {}", core::tr(core::texture_set_name(s.textures))));
     toggle(core::kSettingsHudRow, core::trf("Интерфейс замера: {}", on_off(s.hud)));
     toggle(core::kSettingsReplaysRow, core::trf("Запись реплеев: {}", on_off(s.replays)));
     toggle(core::kSettingsOpenFolderRow, std::string(core::tr("Открыть папку сохранений")));
@@ -1234,7 +1236,13 @@ std::string run_measures(const core::GameSummary& g) {
     // панели замера.
     // Реакция — чистая (D-75); замер, где вычесть было нечего, —
     // с пометкой.
-    if (g.options.stimulus == core::Stimulus::Peek) {
+    if (core::primary_of(g.options) == core::Primary::Hold) {
+        // Стрейф (D-103): удержание, возврат после разворота, пропуски.
+        text += core::trf("удержание {} %", one_decimal(g.hold_pct));
+        text += g.return_ms > 0.0 ? core::trf(", возврат {:.0f} мс", g.return_ms)
+                                  : std::string(core::tr(", возврат —"));
+        text += core::trf(", пропущено {}", g.expired);
+    } else if (g.options.stimulus == core::Stimulus::Peek) {
         text += core::trf("{:.0f} мс, промахов {}", g.median_net_ms, g.misses);
         // Префайр (D-67) и признаки (D-86): средний угол наводки; ложные
         // признаки и выстрелы после них.
@@ -1432,7 +1440,7 @@ void render_page(Canvas& c, const core::Theme& th, const core::Profile& profile,
     }
     const int n = profile.settings.average_runs;
     const core::ComboStats st = core::combo_stats(profile.runs, o, n);
-    const std::string_view measure = core::tr(core::lower_is_better(o) ? "медиана" : "очки");
+    const std::string_view measure = primary_name(o);
     std::string record = core::trf("Рекорд ({}): —", measure);
     if (st.best) {
         const core::RunRecord& best = profile.runs.at(*st.best);
