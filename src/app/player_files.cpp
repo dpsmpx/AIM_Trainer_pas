@@ -699,6 +699,7 @@ void PlayerFiles::read_health(core::Profile& profile, std::vector<std::string>& 
 
 bool PlayerFiles::set_aside(const std::string& name, std::string_view text,
                             std::vector<std::string>& messages) {
+    if (!storage_) return false;
     std::string error;
     const std::string old = core::old_file_name(name);
     if (storage_->write(old, text, error) && storage_->remove(name, error)) {
