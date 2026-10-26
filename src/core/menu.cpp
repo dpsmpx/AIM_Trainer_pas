@@ -731,7 +731,7 @@ void Menu::save_draft(bool as_new) {
 }
 
 void Menu::delete_edited() {
-    if (edited() == nullptr) return;
+    if (!editing_ || edited() == nullptr) return;
     const int gone = *editing_;
     // Каталог реплеев — вместе со сценарием (D-87); закреплённый —
     // открепляется (D-109).
