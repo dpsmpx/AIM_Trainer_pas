@@ -648,8 +648,8 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         ASSERT_EQ(tour.menu().editor_stages().size(), 2U);
         tour.shot("editor_stages");
         tour.click(center(core::editor_view_tab(1)));
-        tour.click(center(core::constructor_plus(1)));
-        tour.click(center(core::constructor_minus(2)));
+        tour.click(center(core::constructor_plus(static_cast<int>(core::StageRow::Reaction))));
+        tour.click(center(core::constructor_minus(static_cast<int>(core::StageRow::Attempts))));
         ASSERT_EQ(tour.menu().editor_stages()[1].attempts, 2);
         tour.shot("editor_transition");
         // «Усложнять» (D-100): опция щелчком по строке, края и ступени.
