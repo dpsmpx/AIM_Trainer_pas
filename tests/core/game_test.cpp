@@ -1523,7 +1523,7 @@ std::size_t first_out(const Game& g, Nanoseconds t) {
 TEST(GameWave, AllComeOutAtOnceFromDifferentCrates) {
     // Волна: одна пауза на всех, выходы — из-за разных ящиков дальности.
     EngineRandom rng(20261025U);
-    Game g(preset(kWave), rng, kT0);
+    const Game g(preset(kWave), rng, kT0);
     ASSERT_TRUE(g.options().wave);
     ASSERT_EQ(g.enemies().size(), 3U);
     Nanoseconds t = kT0;
@@ -1591,8 +1591,9 @@ TEST(GameWave, FalseStartOnlyBeforeTheWaveShows) {
         const std::size_t aim = first_out(g, t);
         g.update(t, aim != kNobody ? at_head(g, aim, t) : look(g.view()));
         g.frame_presented(t, t + ms(1));
-        if (aim == kNobody || !g.enemies().at(aim).shown) continue;
-        if (t < *g.enemies().at(aim).shown + ms(150)) continue;
+        const std::optional<Nanoseconds> shown =
+            aim != kNobody ? g.enemies().at(aim).shown : std::nullopt;
+        if (!shown || t < *shown + ms(150)) continue;
         g.click(MouseButton::Left, at_head(g, aim, t), t);
     }
     ASSERT_EQ(g.hits(), 1);
@@ -1823,18 +1824,20 @@ TEST(GameStrafe, ReturnAfterReversalIsCountedOnlyForAnEarlySlip) {
             break;
         }
     }
-    ASSERT_TRUE(early && late) << "развороты захода";
+    ASSERT_TRUE(early.has_value() && late.has_value()) << "развороты захода";
+    const Nanoseconds early_turn = early.value_or(Nanoseconds{});
+    const Nanoseconds late_turn = late.value_or(Nanoseconds{});
     play_first_strafe(g, [&](Nanoseconds t) -> std::optional<Vec2> {
         if (!e.peek.present(t)) return std::nullopt;
-        if (t > *early && t <= *early + ms(100)) return std::nullopt;
-        if (t > *late + ms(400) && t <= *late + ms(450)) return std::nullopt;
+        if (t > early_turn && t <= early_turn + ms(100)) return std::nullopt;
+        if (t > late_turn + ms(400) && t <= late_turn + ms(450)) return std::nullopt;
         return at_head(g, 0, t);
     });
     const std::optional<double> back = g.return_median_ms();
-    ASSERT_TRUE(back);
-    EXPECT_GE(*back, 100.0);
-    EXPECT_LE(*back, 106.0) << "один возврат: поздний срыв не в счёт";
-    EXPECT_NEAR(g.summary().return_ms, *back, 1e-9);
+    ASSERT_TRUE(back.has_value());
+    EXPECT_GE(back.value_or(0.0), 100.0);
+    EXPECT_LE(back.value_or(0.0), 106.0) << "один возврат: поздний срыв не в счёт";
+    EXPECT_NEAR(g.summary().return_ms, back.value_or(0.0), 1e-9);
     EXPECT_EQ(g.summary().tracked, 1);
 }
 

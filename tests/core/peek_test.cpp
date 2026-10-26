@@ -367,8 +367,9 @@ TEST(PeekRing, FairFromAsideAndNotFromNextToTheBox) {
         for (const int side : {0, 1}) {
             ScriptedRandom rng;
             rng.ints({side, k}).units({0.5});
-            fair += Peek::start(Arena::Ring, Range::Any, kT0, ms(1000), false, rng, aside, 0.0)
-                        .fair_from(aside);
+            if (Peek::start(Arena::Ring, Range::Any, kT0, ms(1000), false, rng, aside, 0.0)
+                    .fair_from(aside))
+                ++fair;
         }
     EXPECT_GE(fair, 8);
     const Peek p = ring_peek(0, 1, 0.5);
