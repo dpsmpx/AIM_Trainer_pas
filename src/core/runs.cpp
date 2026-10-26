@@ -13,18 +13,7 @@ namespace aim::core {
 
 namespace {
 
-// Полей в строке: версия 1 — без поля замера, версия 2 — с ним (D-52),
-// версия 3 — ещё число целей и ускорение (D-56, D-57), версия 4 — ещё
-// опции 3D (D-60, D-61), версия 5 — ещё чистая реакция и вычет (D-75),
-// версия 6 — ещё пустые пробы, подсказка, выбор кнопки и набор
-// оборудования (D-83, D-86, D-84, D-89).
-constexpr std::size_t kRunFieldsV1 = 27;
-constexpr std::size_t kRunFieldsV2 = 29;
-constexpr std::size_t kRunFieldsV3 = 31;
-constexpr std::size_t kRunFieldsV4 = 34;
-constexpr std::size_t kRunFieldsV5 = 39;
-constexpr std::size_t kRunFieldsV6 = 49;
-constexpr std::size_t kRunFieldsV8 = 52;
+// Полей в строке.
 constexpr std::size_t kRunFields = 56;
 // Угол наводки префайра (D-67) — не больше полуоборота.
 constexpr double kMaxAimAngle = 180.0;
@@ -114,118 +103,74 @@ std::string run_line(const RunRecord& run) {
 
 std::optional<RunRecord> parse_run_line(std::string_view line) {
     const std::vector<std::string_view> f = split(line, ',');
-    if (f.size() != kRunFields && f.size() != kRunFieldsV8 && f.size() != kRunFieldsV6 &&
-        f.size() != kRunFieldsV5 && f.size() != kRunFieldsV4 && f.size() != kRunFieldsV3 &&
-        f.size() != kRunFieldsV2 && f.size() != kRunFieldsV1)
+    if (f.size() != kRunFields) return std::nullopt;
+    // Поле не меньше 800×600 (D-52): иное — испорченная строка.
+    const auto field_w = parse_int(f[27]);
+    const auto field_h = parse_int(f[28]);
+    if (!field_w || !field_h || *field_w < kWindowWidth || *field_h < kWindowHeight ||
+        *field_w > kMaxFieldSide || *field_h > kMaxFieldSide)
         return std::nullopt;
-    Field field;
-    if (f.size() >= kRunFieldsV2) {
-        const auto w = parse_int(f[27]);
-        const auto h = parse_int(f[28]);
-        // Поле не меньше 800×600 (D-52): иное — испорченная строка.
-        if (!w || !h || *w < kWindowWidth || *h < kWindowHeight || *w > kMaxFieldSide ||
-            *h > kMaxFieldSide)
-            return std::nullopt;
-        field = {*w, *h};
-    }
-    int targets = 1;
-    bool speedup = false;
-    if (f.size() >= kRunFieldsV3) {
-        const auto n = parse_int(f[29]);
-        const auto fast = parse_flag(f[30], "1", "0");
-        if (!n || !fast) return std::nullopt;
-        targets = *n;
-        speedup = *fast;
-    }
-    // 3D до версии 4 — проход; ходьба — как по умолчанию: без клавиш хода
-    // игрок и так стоит, а набор прежних замеров не меняется (D-61).
-    Arena arena = Arena::Doorway;
-    Range range = Range::Any;
-    bool walking = true;
-    if (f.size() >= kRunFieldsV4) {
-        const auto a = parse_arena(f[31]);
-        const auto r = parse_range(f[32]);
-        const auto walk = parse_flag(f[33], "1", "0");
-        if (!a || !r || !walk) return std::nullopt;
-        arena = *a;
-        range = *r;
-        walking = *walk;
-    }
-    // До версии 6 — без пустых проб (D-83), подсказки (D-86) и выбора кнопки
-    // (D-84).
-    bool catch_trials = false;
-    int catch_count = 0;
-    int catch_clicks = 0;
-    bool cue = false;
-    int cue_false = 0;
-    int cue_clicks = 0;
-    Buttons choice = Buttons::Left;
-    int choice_errors = 0;
-    std::string hardware;
-    double correction_ms = 0.0;
-    // Префайр (D-67) и перебежка (D-66) — с версии 7.
-    bool prefire = false;
-    double aim_angle = 0.0;
-    Dash dash = Dash::None;
-    if (f.size() >= kRunFieldsV8) {
-        const auto flag = parse_flag(f[49], "1", "0");
-        const auto angle = parse_real(f[50]);
-        const auto dash_value = parse_dash(f[51]);
-        if (!flag || !angle || !dash_value || *angle < 0.0 || *angle > kMaxAimAngle)
-            return std::nullopt;
-        prefire = *flag;
-        aim_angle = *angle;
-        dash = *dash_value;
-    }
-    // Волна и стрейф (D-103) — с версии 9: опции, доля удержания, %, и
-    // возврат после разворота, мс.
-    bool wave = false;
-    Strafe strafe = Strafe::None;
-    double hold_pct = 0.0;
-    double return_ms = 0.0;
-    if (f.size() >= kRunFields) {
-        const auto flag = parse_flag(f[52], "1", "0");
-        const auto strafe_value = parse_strafe(f[53]);
-        const auto hold = parse_real(f[54]);
-        const auto back = parse_real(f[55]);
-        if (!flag || !strafe_value || !hold || !back || *hold < 0.0 || *hold > 100.0 ||
-            *back < 0.0 || *back > kMaxReturnMs)
-            return std::nullopt;
-        wave = *flag;
-        strafe = *strafe_value;
-        hold_pct = *hold;
-        return_ms = *back;
-    }
-    if (f.size() >= kRunFieldsV6) {
-        const auto flag = parse_flag(f[39], "1", "0");
-        const auto count = parse_int(f[40]);
-        const auto clicks = parse_int(f[41]);
-        const auto cue_flag = parse_flag(f[42], "1", "0");
-        const auto cue_count = parse_int(f[43]);
-        const auto cue_after = parse_int(f[44]);
-        const auto choice_word = parse_buttons(f[45]);
-        const auto errors = parse_int(f[46]);
-        const auto corr = parse_real(f[48]);
-        if (!flag || !count || !clicks || !cue_flag || !cue_count || !cue_after || !choice_word ||
-            !errors || !corr)
-            return std::nullopt;
-        // Набор (D-89): имя — как пишет программа; поправка — в границах, без
-        // набора — 0.
-        hardware = std::string(f[47]);
-        correction_ms = *corr;
-        if (clean_hardware_name(hardware) != hardware || correction_ms < 0.0 ||
-            correction_ms > kMaxMonitorMs + kMaxMouseMs ||
-            (hardware.empty() && correction_ms > 0.0))
-            return std::nullopt;
-        catch_trials = *flag;
-        catch_count = *count;
-        catch_clicks = *clicks;
-        cue = *cue_flag;
-        cue_false = *cue_count;
-        cue_clicks = *cue_after;
-        choice = *choice_word;
-        choice_errors = *errors;
-    }
+    const Field field{*field_w, *field_h};
+    const auto n = parse_int(f[29]);
+    const auto fast = parse_flag(f[30], "1", "0");
+    const auto a = parse_arena(f[31]);
+    const auto r = parse_range(f[32]);
+    const auto walk = parse_flag(f[33], "1", "0");
+    if (!n || !fast || !a || !r || !walk) return std::nullopt;
+    const int targets = *n;
+    const bool speedup = *fast;
+    const Arena arena = *a;
+    const Range range = *r;
+    const bool walking = *walk;
+    // Префайр (D-67), перебежка (D-66); волна и стрейф (D-103): опции, доля
+    // удержания, %, и возврат после разворота, мс.
+    const auto prefire_flag = parse_flag(f[49], "1", "0");
+    const auto angle = parse_real(f[50]);
+    const auto dash_value = parse_dash(f[51]);
+    const auto wave_flag = parse_flag(f[52], "1", "0");
+    const auto strafe_value = parse_strafe(f[53]);
+    const auto hold = parse_real(f[54]);
+    const auto back = parse_real(f[55]);
+    if (!prefire_flag || !angle || !dash_value || *angle < 0.0 || *angle > kMaxAimAngle ||
+        !wave_flag || !strafe_value || !hold || !back || *hold < 0.0 || *hold > 100.0 ||
+        *back < 0.0 || *back > kMaxReturnMs)
+        return std::nullopt;
+    const bool prefire = *prefire_flag;
+    const double aim_angle = *angle;
+    const Dash dash = *dash_value;
+    const bool wave = *wave_flag;
+    const Strafe strafe = *strafe_value;
+    const double hold_pct = *hold;
+    const double return_ms = *back;
+    // Пустые пробы (D-83), подсказка (D-86), выбор кнопки (D-84) и набор
+    // оборудования (D-89).
+    const auto catch_flag = parse_flag(f[39], "1", "0");
+    const auto count = parse_int(f[40]);
+    const auto clicks = parse_int(f[41]);
+    const auto cue_flag = parse_flag(f[42], "1", "0");
+    const auto cue_count = parse_int(f[43]);
+    const auto cue_after = parse_int(f[44]);
+    const auto choice_word = parse_buttons(f[45]);
+    const auto errors = parse_int(f[46]);
+    const auto corr = parse_real(f[48]);
+    if (!catch_flag || !count || !clicks || !cue_flag || !cue_count || !cue_after || !choice_word ||
+        !errors || !corr)
+        return std::nullopt;
+    // Набор: имя — как пишет программа; поправка — в границах, без набора —
+    // 0.
+    const std::string hardware(f[47]);
+    const double correction_ms = *corr;
+    if (clean_hardware_name(hardware) != hardware || correction_ms < 0.0 ||
+        correction_ms > kMaxMonitorMs + kMaxMouseMs || (hardware.empty() && correction_ms > 0.0))
+        return std::nullopt;
+    const bool catch_trials = *catch_flag;
+    const int catch_count = *count;
+    const int catch_clicks = *clicks;
+    const bool cue = *cue_flag;
+    const int cue_false = *cue_count;
+    const int cue_clicks = *cue_after;
+    const Buttons choice = *choice_word;
+    const int choice_errors = *errors;
     RunRecord run;
     const auto when = parse_when(f[0], f[1]);
     const auto seed = parse_u64(f[2]);
@@ -298,7 +243,7 @@ std::optional<RunRecord> parse_run_line(std::string_view line) {
     if (MeasureOptions bounds = written; reset_out_of_range(bounds) > 0) return std::nullopt;
     if (written.stimulus == Stimulus::Peek && written.targets > kMaxEnemies) return std::nullopt;
     // Пустые пробы и выбор кнопки — только у смены цвета, подсказка — у неё
-    // и у 3D (признаки, с версии 8), и с опцией; щелчки в пустых пробах и
+    // и у 3D (признаки), и с опцией; щелчки в пустых пробах и
     // после ложных подсказок — фальстарты, ошибки выбора — промахи (D-83,
     // D-86, D-84).
     const bool peek = written.stimulus == Stimulus::Peek;
@@ -343,9 +288,6 @@ std::optional<RunRecord> parse_run_line(std::string_view line) {
     s.duration_ms = *run_ms;
     s.end = *end;
     s.field = field;
-    // До версии 5 — без вычета: чистая — как измеренная (D-75).
-    s.avg_net_ms = *avg;
-    s.median_net_ms = *med;
     s.catch_trials = catch_count;
     s.catch_clicks = catch_clicks;
     s.cue_false = cue_false;
@@ -356,24 +298,23 @@ std::optional<RunRecord> parse_run_line(std::string_view line) {
     s.aim_angle_deg = aim_angle;
     s.hold_pct = hold_pct;
     s.return_ms = return_ms;
-    if (f.size() >= kRunFieldsV5) {
-        const auto net_avg = parse_real(f[34]);
-        const auto net_med = parse_real(f[35]);
-        const auto display_hits = parse_int(f[36]);
-        const auto display = parse_real(f[37]);
-        const auto input = parse_real(f[38]);
-        if (!net_avg || !net_med || !display_hits || !display || !input) return std::nullopt;
-        // Чистая — не больше измеренной, вычеты — в своих пределах.
-        if (*net_avg < 0 || *net_avg > *avg + 0.01 || *net_med < 0 || *net_med > *med + 0.01 ||
-            *display_hits < 0 || *display_hits > *hits || *display < 0 ||
-            *display > kMaxDeductionMs || *input < 0 || *input > to_ms(kMaxPollingPeriod))
-            return std::nullopt;
-        s.avg_net_ms = *net_avg;
-        s.median_net_ms = *net_med;
-        s.display_hits = *display_hits;
-        s.display_ms = *display;
-        s.input_ms = *input;
-    }
+    // Чистая реакция и вычет (D-75): чистая — не больше измеренной, вычеты —
+    // в своих пределах.
+    const auto net_avg = parse_real(f[34]);
+    const auto net_med = parse_real(f[35]);
+    const auto display_hits = parse_int(f[36]);
+    const auto display = parse_real(f[37]);
+    const auto input = parse_real(f[38]);
+    if (!net_avg || !net_med || !display_hits || !display || !input) return std::nullopt;
+    if (*net_avg < 0 || *net_avg > *avg + 0.01 || *net_med < 0 || *net_med > *med + 0.01 ||
+        *display_hits < 0 || *display_hits > *hits || *display < 0 || *display > kMaxDeductionMs ||
+        *input < 0 || *input > to_ms(kMaxPollingPeriod))
+        return std::nullopt;
+    s.avg_net_ms = *net_avg;
+    s.median_net_ms = *net_med;
+    s.display_hits = *display_hits;
+    s.display_ms = *display;
+    s.input_ms = *input;
     return run;
 }
 
@@ -381,10 +322,7 @@ std::vector<RunRecord> read_runs(std::string_view csv, std::size_t* skipped) {
     std::vector<RunRecord> runs;
     std::size_t bad = 0;
     for (const std::string_view line : split_lines(csv)) {
-        if (line.empty() || line.starts_with('#') || line == kRunsHeader || line == kRunsHeaderV8 ||
-            line == kRunsHeaderV6 || line == kRunsHeaderV5 || line == kRunsHeaderV4 ||
-            line == kRunsHeaderV3 || line == kRunsHeaderV2 || line == kRunsHeaderV1)
-            continue;
+        if (line.empty() || line.starts_with('#') || line == kRunsHeader) continue;
         if (auto run = parse_run_line(line)) {
             runs.push_back(std::move(*run));
         } else {
@@ -393,31 +331,6 @@ std::vector<RunRecord> read_runs(std::string_view csv, std::size_t* skipped) {
     }
     if (skipped != nullptr) *skipped = bad;
     return runs;
-}
-
-std::optional<std::string> upgrade_runs_header(std::string_view csv, std::string_view newline) {
-    // Первые две строки — версия и заголовок; остальное — как есть.
-    std::string_view rest = csv;
-    std::string_view first;
-    std::string_view second;
-    const auto take = [&](std::string_view& line) {
-        const std::size_t end = rest.find('\n');
-        line = rest.substr(0, end);
-        if (line.ends_with('\r')) line.remove_suffix(1);
-        rest = end == std::string_view::npos ? std::string_view{} : rest.substr(end + 1);
-    };
-    take(first);
-    take(second);
-    const bool v1 = first == kRunsVersionLineV1 && second == kRunsHeaderV1;
-    const bool v2 = first == kRunsVersionLineV2 && second == kRunsHeaderV2;
-    const bool v3 = first == kRunsVersionLineV3 && second == kRunsHeaderV3;
-    const bool v4 = first == kRunsVersionLineV4 && second == kRunsHeaderV4;
-    const bool v5 = first == kRunsVersionLineV5 && second == kRunsHeaderV5;
-    const bool v6 = first == kRunsVersionLineV6 && second == kRunsHeaderV6;
-    const bool v7 =
-        (first == kRunsVersionLineV7 || first == kRunsVersionLineV8) && second == kRunsHeaderV8;
-    if (!v1 && !v2 && !v3 && !v4 && !v5 && !v6 && !v7) return std::nullopt;
-    return std::format("{}{}{}{}{}", kRunsVersionLine, newline, kRunsHeader, newline, rest);
 }
 
 std::string export_file_name(int profile, const LocalTime& when) {

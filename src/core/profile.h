@@ -23,11 +23,6 @@
 namespace aim::core {
 
 // ---- Настройки ----
-/// Общая жизнь цели наборов прежних профилей — до множителя набора (D-21);
-/// в настройках её больше нет, она переходит во встроенные сценарии
-/// (D-65).
-inline constexpr int kMinBaseLifetimeMs = 500;
-inline constexpr int kMaxBaseLifetimeMs = 2000;
 /// Шрифт (D-43): 0 — DejaVu Sans Condensed, 1 — DejaVu Sans Mono.
 inline constexpr int kFontCount = 2;
 /// Ступени «Среднее за N».
@@ -71,8 +66,6 @@ void reset_settings(Settings& settings);
 /// Значение вне границ — к умолчанию; для настроек, прочитанных из файла.
 /// Возвращает, сколько полей сброшено.
 int reset_out_of_range(Settings& settings);
-/// То же для общих настроек наборов прежнего профиля (D-65).
-int reset_out_of_range(PresetSettings& settings);
 
 // ---- Достижения ----
 inline constexpr int kAchievementCount = 8;

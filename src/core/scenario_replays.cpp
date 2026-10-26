@@ -78,8 +78,7 @@ std::string record_replay_name(const MeasureOptions& options) {
 }
 
 bool is_scenario_file(std::string_view name) {
-    return name == kOldRecordReplayName || name == kScenarioFileName ||
-           name == kScenarioBackupName ||
+    return name == kScenarioFileName || name == kScenarioBackupName ||
            (name.starts_with("record_") && name.ends_with(".replay")) ||
            parse_run_replay(std::string(name)).has_value();
 }
@@ -107,15 +106,13 @@ bool ScenarioReplays::has_record(const MeasureOptions& options) const {
 }
 
 int ScenarioReplays::total() const {
-    return static_cast<int>(runs.size() + records.size()) + (old_record ? 1 : 0);
+    return static_cast<int>(runs.size() + records.size());
 }
 
 ScenarioReplays scenario_replays(const std::vector<std::string>& files) {
     ScenarioReplays out;
     for (const std::string& name : files) {
-        if (name == kOldRecordReplayName) {
-            out.old_record = true;
-        } else if (name.starts_with("record_") && name.ends_with(".replay")) {
+        if (name.starts_with("record_") && name.ends_with(".replay")) {
             out.records.push_back(name);
         } else if (std::optional<ReplayEntry> e = parse_run_replay(name)) {
             out.runs.push_back(std::move(*e));

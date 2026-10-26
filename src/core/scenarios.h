@@ -29,8 +29,7 @@ inline constexpr int kMaxReplayKeep = 100;
 inline constexpr int kReplayKeepStep = 5;
 /// Номер сценария — не больше: каталог с таким именем короткий.
 inline constexpr int kMaxScenarioId = 999'999;
-/// Имя «Своего набора» прежних профилей в списке и замера, параметров
-/// которого в списке нет (D-65).
+/// Имя замера, параметров которого в списке нет (D-65).
 inline constexpr std::string_view kCustomScenarioName = "Свой сценарий";
 
 // ---- Этапы сценария (D-97) ----
@@ -256,8 +255,7 @@ struct SetPlace {
 };
 std::optional<SetPlace> set_place(const Scenario& s, const MeasureOptions& options);
 
-/// Встроенный сценарий index: опции набора с общими настройками settings —
-/// по умолчанию или прежнего профиля (D-65: они переходят во встроенные).
+/// Встроенный сценарий index: опции набора с общими настройками settings.
 Scenario builtin_scenario(int index, const PresetSettings& settings = {});
 /// Все встроенные по порядку kPresets, с номерами 1, 2, 3…
 std::vector<Scenario> builtin_scenarios(const PresetSettings& settings = {});

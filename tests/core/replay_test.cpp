@@ -173,24 +173,6 @@ GameSummary replay_summary(const std::shared_ptr<const Replay>& replay, Nanoseco
     return player.game().summary();
 }
 
-// Строка замера в тексте реплея — без последних fields полей.
-void drop_tail(std::string& text, int fields) {
-    const std::size_t from = text.find('\n', text.find('\n') + 1) + 1;
-    std::size_t cut = text.find('\n', from);
-    for (int i = 0; i < fields; ++i)
-        cut = text.rfind(',', cut - 1);
-    text.erase(cut, text.find('\n', from) - cut);
-}
-
-// Конец строки версии 9 (D-103): волна, стрейф, удержание и возврат.
-constexpr int kV9Tail = 4;
-
-// Строка замера без концов версий 9 (D-103), 7 (D-67), 6 (D-83, D-86, D-84,
-// D-89) и 5 (D-75) — как у версии 4.
-void drop_net_tail(std::string& text) {
-    drop_tail(text, kV9Tail + 3 + 10 + 5);
-}
-
 void expect_same(const GameSummary& a, const GameSummary& b) {
     EXPECT_EQ(a.score, b.score);
     EXPECT_EQ(a.hits, b.hits);
@@ -212,7 +194,7 @@ void expect_same(const GameSummary& a, const GameSummary& b) {
 
 TEST(ReplayTargets, ManyTargetsWithSpeedupReplaySame) {
     // Несколько целей и ускорение (D-56, D-57): реплей повторяет замер, файл
-    // версии 3 хранит их.
+    // хранит их.
     for (const int preset : {1, 3}) {
         const Played p = play(preset, Ending::Lives, 3000, 11U, {}, 3, true);
         ASSERT_NE(p.replay, nullptr);
@@ -227,7 +209,7 @@ TEST(ReplayTargets, ManyTargetsWithSpeedupReplaySame) {
 
 TEST(ReplayWalk, WalkingAndThreeEnemiesInTheYardReplaySame) {
     // Ходьба (D-60) и три противника на площадке (D-61): реплей повторяет
-    // замер, клавиши хода — в шагах кадра файла версии 4.
+    // замер, клавиши хода — в шагах кадра файла.
     // По времени: случайные выстрелы бота — фальстарты — не кончают замер.
     const Played p = play(6, Ending::Time, 3000, 13U, {}, 3);
     ASSERT_NE(p.replay, nullptr);
@@ -246,8 +228,8 @@ TEST(ReplayWalk, WalkingAndThreeEnemiesInTheYardReplaySame) {
 }
 
 TEST(ReplayWalk, CrouchAndJumpReplaySame) {
-    // Присед и прыжок (D-68): биты 16 и 32 в шаге кадра версии 6, реплей
-    // повторяет замер; в реплее версии 5 таких битов нет — испорченный.
+    // Присед и прыжок (D-68): биты 16 и 32 в шаге кадра, реплей повторяет
+    // замер.
     const Played p = play(6, Ending::Time, 3000, 13U, {}, 1, false, true);
     ASSERT_NE(p.replay, nullptr);
     const std::vector<ReplayStep>& steps = p.replay->steps;
@@ -261,11 +243,6 @@ TEST(ReplayWalk, CrouchAndJumpReplaySame) {
     const std::optional<Replay> back = read_replay(text);
     ASSERT_TRUE(back.has_value());
     EXPECT_EQ(back.value_or(Replay{}).steps, steps);
-    std::string v5 = text;
-    v5.replace(0, kReplayVersionLine.size() + 1 + kRunsHeader.size(),
-               std::string(kReplayVersionLineV5) + "\n" + std::string(kRunsHeaderV5));
-    drop_tail(v5, 10);
-    EXPECT_FALSE(read_replay(v5));
 }
 
 TEST(ReplayWalk, WalkIgnoredWithoutWalking) {
@@ -281,38 +258,6 @@ TEST(ReplayWalk, WalkIgnoredWithoutWalking) {
     Game walking(o, rng, kT0);
     walking.update(kT0 + ms(500), {}, kWalkForward);
     EXPECT_NEAR(walking.spot().z, kWalkSpeed / 2, 1e-9);
-}
-
-TEST(ReplayWalk, VersionThreePeekReplayIsDoorwayWithWalking) {
-    // Реплей 3D версии 3 (без опций 3D и клавиш хода) — проход; ходьба — как
-    // в наборе: игрок в нём стоял, замер повторяется (D-61).
-    const Played p = play(5, Ending::Lives, 1500, 3U);
-    ASSERT_NE(p.replay, nullptr);
-    Replay still = *p.replay;
-    for (ReplayStep& s : still.steps)
-        s.walk = 0;
-    std::string text = write_replay(still);
-    const std::string head =
-        std::string(kReplayVersionLine) + "\n" + std::string(kRunsHeader) + "\n";
-    ASSERT_TRUE(text.starts_with(head));
-    text.replace(0, head.size(),
-                 std::string(kReplayVersionLineV3) + "\n" + std::string(kRunsHeaderV3) + "\n");
-    drop_net_tail(text);
-    // Шагов вывода кадра в версии 3 нет (D-75).
-    for (std::size_t d = text.find("\nd,"); d != std::string::npos; d = text.find("\nd,"))
-        text.erase(d, text.find('\n', d + 1) - d);
-    const std::size_t at = text.find(",doorway,any,1\n");
-    ASSERT_NE(at, std::string::npos);
-    text.erase(at, std::string_view(",doorway,any,1").size());
-    const std::optional<Replay> read = read_replay(text);
-    ASSERT_TRUE(read.has_value());
-    const MeasureOptions o = read.value_or(Replay{}).run.summary.options;
-    EXPECT_EQ(o.arena, Arena::Doorway);
-    EXPECT_EQ(o.range, Range::Any);
-    EXPECT_TRUE(o.walking);
-    MeasureOptions preset = preset_options(5, {});
-    preset.lives = 5;
-    EXPECT_EQ(options_key(o), options_key(preset)) << "набор прежних замеров — тот же";
 }
 
 class ReplayOfPreset : public ::testing::TestWithParam<int> {};
@@ -354,28 +299,19 @@ TEST(ReplayField, BigFieldIsRecordedAndReplayedOnIt) {
     }
 }
 
-TEST(ReplayField, VersionOneFileIsOn800x600) {
+TEST(ReplayFile, OtherVersionIsNotRead) {
+    // До выпуска формат один (D-108): реплей другой версии — как
+    // испорченный.
     const Played p = play(1, Ending::Lives, 300, 5U);
     ASSERT_NE(p.replay, nullptr);
-    std::string text = write_replay(*p.replay);
-    // Файл версии 1: своя первая строка, заголовок и строка замера без поля.
-    const std::string head =
-        std::string(kReplayVersionLine) + "\n" + std::string(kRunsHeader) + "\n";
-    ASSERT_TRUE(text.starts_with(head));
-    text.replace(0, head.size(),
-                 std::string(kReplayVersionLineV1) + "\n" + std::string(kRunsHeaderV1) + "\n");
-    drop_net_tail(text);
-    for (std::size_t d = text.find("\nd,"); d != std::string::npos; d = text.find("\nd,"))
-        text.erase(d, text.find('\n', d + 1) - d);
-    const std::size_t field_at = text.find(",800,600,1,0,doorway,any,1\n");
-    ASSERT_NE(field_at, std::string::npos);
-    text.erase(field_at, std::string_view(",800,600,1,0,doorway,any,1").size());
-    const std::optional<Replay> read = read_replay(text);
-    ASSERT_TRUE(read.has_value());
-    EXPECT_EQ(read.value_or(Replay{}).run.summary.field, Field{});
-    // Версия 1 с заголовком версии 2 — не тот формат.
-    text.replace(0, std::string(kReplayVersionLineV1).size(), kReplayVersionLine);
-    EXPECT_FALSE(read_replay(text));
+    const std::string text = write_replay(*p.replay);
+    ASSERT_TRUE(read_replay(text));
+    std::string older = text;
+    older.replace(0, kReplayVersionLine.size(), "# DP AIM Trainer replay v8");
+    EXPECT_FALSE(read_replay(older));
+    std::string header = text;
+    header.replace(header.find(",return_ms\n"), 11, "\n");
+    EXPECT_FALSE(read_replay(header)) << "заголовок не тот";
 }
 
 TEST(ReplayFile, RoundTrip) {
@@ -420,64 +356,10 @@ TEST(ReplayFile, RoundTrip) {
     EXPECT_EQ(back.steps, r.steps) << "вещественные — точно, отрицательное время — как было";
     EXPECT_EQ(back.displays, r.displays);
     EXPECT_EQ(run_line(back.run), run_line(r.run));
-    // Реплей версии 5 — строка замера без пустых проб и подсказки (D-83,
-    // D-86), шаги вывода кадра те же.
-    std::string v5 = text;
-    v5.replace(0, kReplayVersionLine.size() + 2 + kRunsHeader.size(),
-               std::string(kReplayVersionLineV5) + "\r\n" + std::string(kRunsHeaderV5));
-    drop_tail(v5, kV9Tail + 3 + 10);
-    const std::optional<Replay> five = read_replay(v5);
-    ASSERT_TRUE(five.has_value());
-    EXPECT_EQ(five.value_or(Replay{}).displays, r.displays);
-    EXPECT_FALSE(five.value_or(Replay{}).run.summary.options.catch_trials);
-    EXPECT_FALSE(five.value_or(Replay{}).run.summary.options.cue);
-    // Шаг вывода в реплее версии 4 — не тот формат; вывод раньше показа —
-    // испорченная строка.
-    std::string v4 = text;
-    v4.replace(0, kReplayVersionLine.size(), kReplayVersionLineV4);
-    EXPECT_FALSE(read_replay(v4));
+    // Вывод раньше показа — испорченная строка.
     std::string early = text;
     early.replace(early.find(",6000000,"), 9, ",4000000,");
     EXPECT_FALSE(read_replay(early));
-}
-
-TEST(ReplayFile, VersionSixReadsAsSeven) {
-    // Версия 7 (D-66, D-67) — те же шаги, строка замера — с префайром:
-    // файл версии 6 читается, как был.
-    const Played p = play(5, Ending::Lives, 1500, 11U);
-    ASSERT_NE(p.replay, nullptr);
-    std::string text = write_replay(*p.replay);
-    const std::string head =
-        std::string(kReplayVersionLine) + "\n" + std::string(kRunsHeader) + "\n";
-    ASSERT_TRUE(text.starts_with(head));
-    text.replace(0, head.size(),
-                 std::string(kReplayVersionLineV6) + "\n" + std::string(kRunsHeaderV6) + "\n");
-    drop_tail(text, kV9Tail + 3);
-    const std::optional<Replay> read = read_replay(text);
-    ASSERT_TRUE(read.has_value());
-    expect_same(replay_summary(std::make_shared<const Replay>(read.value_or(Replay{})), kT0),
-                p.summary);
-}
-
-TEST(ReplayFile, VersionsSevenAndEightReadAsNine) {
-    // Версии 7 и 8 (D-86) — те же шаги, строка замера — без волны и стрейфа
-    // (D-103): файл читается, как был.
-    const Played p = play(9, Ending::Lives, 1500, 11U);
-    ASSERT_NE(p.replay, nullptr);
-    const std::string text = write_replay(*p.replay);
-    const std::string head =
-        std::string(kReplayVersionLine) + "\n" + std::string(kRunsHeader) + "\n";
-    ASSERT_TRUE(text.starts_with(head));
-    for (const std::string_view version : {kReplayVersionLineV7, kReplayVersionLineV8}) {
-        std::string old = text;
-        old.replace(0, head.size(),
-                    std::string(version) + "\n" + std::string(kRunsHeaderV8) + "\n");
-        drop_tail(old, kV9Tail);
-        const std::optional<Replay> read = read_replay(old);
-        ASSERT_TRUE(read.has_value()) << version;
-        expect_same(replay_summary(std::make_shared<const Replay>(read.value_or(Replay{})), kT0),
-                    p.summary);
-    }
 }
 
 TEST(ReplayCue, PeekCuesReplaySame) {
@@ -511,7 +393,7 @@ TEST(ReplayWave, WavesReplaySame) {
     EXPECT_EQ(file.value_or(Replay{}).run.summary.options, p.summary.options);
 }
 
-TEST(ReplayFile, ToneStepsOnlyInVersionSix) {
+TEST(ReplayFile, ToneStepsRoundTrip) {
     // Шаги тона (D-85): подача и забор, вывод — не раньше подачи.
     Replay r;
     r.run.summary.options = preset_options(7, {});
@@ -522,11 +404,6 @@ TEST(ReplayFile, ToneStepsOnlyInVersionSix) {
     EXPECT_NE(text.find("\no,20,12,30\n"), std::string::npos) << text;
     EXPECT_EQ(read_replay(text).value_or(Replay{}).steps, r.steps);
     EXPECT_FALSE(read_replay(text + "o,40,12,11\n")) << "вывод раньше подачи";
-    std::string v5 = text;
-    v5.replace(0, kReplayVersionLine.size() + 1 + kRunsHeader.size(),
-               std::string(kReplayVersionLineV5) + "\n" + std::string(kRunsHeaderV5));
-    drop_tail(v5, 3 + 10);
-    EXPECT_FALSE(read_replay(v5)) << "в версии 5 звука нет";
 }
 
 TEST(ReplayFile, BrokenLineRejectsReplay) {

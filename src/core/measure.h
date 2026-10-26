@@ -157,8 +157,7 @@ inline constexpr int kPresetCount = 15;
 extern const std::array<Preset, kPresetCount> kPresets;
 
 /// Общие размер, жизнь цели, жизни и окончание наборов: по умолчанию — у
-/// встроенных сценариев, из прежнего профиля — при переходе его в список
-/// сценариев (D-65).
+/// встроенных сценариев (D-65).
 struct PresetSettings {
     int target_size = 40;
     int lifetime_ms = 1000;

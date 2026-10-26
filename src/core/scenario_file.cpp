@@ -19,9 +19,7 @@ std::string write_scenario_file(std::string_view name, std::span<const Stage> st
         out += text;
         out += newline;
     };
-    const bool adaptive =
-        std::ranges::any_of(stages, [](const Stage& st) { return st.adapt.active(); });
-    line(adaptive ? kScenarioVersionLine2 : kScenarioVersionLine);
+    line(kScenarioVersionLine);
     line("[scenario]");
     line(std::format("name={}", clean_name(name)));
     ScenarioAbout a = about;
@@ -132,9 +130,7 @@ Section parse_section(std::string_view inner, std::vector<std::string>& reset) {
 ScenarioFile read_scenario_file(std::string_view text) {
     ScenarioFile f;
     const std::vector<std::string_view> lines = split_lines(text);
-    if (lines.empty() || (trim(lines.front()) != kScenarioVersionLine &&
-                          trim(lines.front()) != kScenarioVersionLine2))
-        return f;
+    if (lines.empty() || trim(lines.front()) != kScenarioVersionLine) return f;
     Section section;
     std::map<int, StageReading> stages;
     std::optional<std::string> name;
@@ -163,7 +159,6 @@ ScenarioFile read_scenario_file(std::string_view text) {
                 if (key == "author") a.author = clean_text(value, kMaxAuthor);
                 if (key == "difficulty") {
                     const std::optional<Difficulty> d = parse_difficulty(trim(value));
-                    f.difficulty_set = d.has_value();
                     a.difficulty = d.value_or(Difficulty::None);
                     if (!d) f.reset.emplace_back("difficulty");
                 }
@@ -221,7 +216,7 @@ ScenarioFile read_scenario_file(std::string_view text) {
     return f;
 }
 
-ScenarioSource settle_scenario(Scenario& s, std::optional<std::string_view> text, bool from_profile,
+ScenarioSource settle_scenario(Scenario& s, std::optional<std::string_view> text,
                                std::vector<std::string>& reset) {
     const auto preset_name = [&] {
         if (s.name.empty() && s.builtin) s.name = std::string(catalog_name(*s.builtin));
@@ -230,7 +225,7 @@ ScenarioSource settle_scenario(Scenario& s, std::optional<std::string_view> text
     // «Классика».
     const auto defaults = [&] {
         s.stages = s.builtin ? catalog_scenario(*s.builtin).stages : builtin_scenario(1).stages;
-        if (!from_profile && !s.builtin) s.name.clear();
+        if (!s.builtin) s.name.clear();
         preset_name();
     };
     // Встроенный без записанного о себе — сложность по умолчанию (D-102),
@@ -252,14 +247,11 @@ ScenarioSource settle_scenario(Scenario& s, std::optional<std::string_view> text
         s.name = std::move(f.name);
         s.stages = std::move(f.stages);
         s.about = std::move(f.about);
-        // Файл прежней версии без сложности — у встроенного своя (D-102).
-        if (!f.difficulty_set && s.builtin) s.about.difficulty = catalog_difficulty(*s.builtin);
         reset = std::move(f.reset);
         preset_name();
         return ScenarioSource::File;
     }
     builtin_about();
-    if (from_profile) return ScenarioSource::Profile;
     if (!s.builtin) return ScenarioSource::Missing;
     defaults();
     return ScenarioSource::Builtin;
