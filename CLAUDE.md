@@ -147,7 +147,8 @@ Pascal-версия — архив в `archive/pascal/`: код не прави�
   `ROOT_ALLOW` в `tools/check_docs.py`).
 - `docs/direction/` — решения; `docs/DESIGN.md` — замысел продукта и
   направления (D-93); `docs/` — как устроено сейчас и как проверять;
-  `docs/audits/` — аудиты на дату; `ROADMAP/` — этапы;
+  `docs/audits/` — аудиты на дату; `docs/reviews/` — отзывы со стороны
+  дословно, по просьбе автора (D-112); `ROADMAP/` — этапы;
   `archive/pascal/` — Pascal-версия, архив (D-28, D-36);
   `tools/` — проверки, файлы сборки (`tools/cmake/`) и установка
   инструментов; `tools/helpers/` — боты, замеры и прочие скрипты, которые
