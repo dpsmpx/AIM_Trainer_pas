@@ -29,8 +29,7 @@ inline constexpr int kMaxReplayKeep = 100;
 inline constexpr int kReplayKeepStep = 5;
 /// Номер сценария — не больше: каталог с таким именем короткий.
 inline constexpr int kMaxScenarioId = 999'999;
-/// Имя «Своего набора» прежних профилей в списке и замера, параметров
-/// которого в списке нет (D-65).
+/// Имя замера, параметров которого в списке нет (D-65).
 inline constexpr std::string_view kCustomScenarioName = "Свой сценарий";
 
 // ---- Этапы сценария (D-97) ----
@@ -52,6 +51,10 @@ inline constexpr int kMaxPassReactionMs = 1000;
 inline constexpr int kPassReactionStepMs = 10;
 /// Медиана, с которой условие включается «+» в редакторе.
 inline constexpr int kDefaultPassReactionMs = 300;
+/// Условие удержания прицела у стрейфа (D-106): 0 — без условия, иначе до
+/// 100 % шагом, как точность.
+inline constexpr int kMaxPassHold = 100;
+inline constexpr int kPassHoldStep = 5;
 
 /// Этап: варианты опций замера — один из них случайно при каждом начале,
 /// и условие перехода: не выполнено — повтор, пока есть попытки.
@@ -59,18 +62,33 @@ struct Stage {
     std::vector<MeasureOptions> variants{MeasureOptions{}};
     int pass_accuracy = 0;  ///< точность не ниже, %; 0 — без условия
     int pass_reaction_ms = 0;  ///< медиана чистой реакции не выше, мс; 0 — без условия
+    int pass_hold = 0;  ///< удержание прицела не ниже, % (D-106); 0 — без условия
     int attempts = kDefaultAttempts;
     Adaptation adapt;  ///< «Усложнять» (D-100); нет — ступеней нет
 
     friend bool operator==(const Stage&, const Stage&) = default;
 };
 
-/// Условие точности относится к варианту: у наведения его нет (D-97).
+/// Условие точности относится к варианту: у наведения и стрейфа его нет
+/// (D-97, D-106).
 bool accuracy_applies(const MeasureOptions& options);
+/// Условие медианы реакции — у всех, кроме стрейфа: реакций у него нет
+/// (D-106).
+bool reaction_applies(const MeasureOptions& options);
+/// Условие удержания — только у стрейфа (D-106).
+bool hold_applies(const MeasureOptions& options);
+/// Хоть одно условие этапа stage относится к варианту options: по нему
+/// судится замер этого варианта.
+bool judged(const Stage& stage, const MeasureOptions& options);
 /// У этапа есть условие перехода, которое хоть к одному варианту относится.
 bool has_condition(const Stage& stage);
-/// Этап к сути: варианты — normalized; условие точности, которое ни к
-/// одному варианту не относится, — 0; попытки без условия — по умолчанию.
+/// Этапу без условия — условие по умолчанию для «Усложнять» (D-100,
+/// D-106): точность kAdaptAccuracy, если она относится хоть к одному
+/// варианту, иначе удержание kAdaptHold у стрейфа, иначе медиана
+/// kAdaptReactionMs. С условием — как есть.
+void set_default_condition(Stage& stage);
+/// Этап к сути: варианты — normalized; условие, которое ни к одному
+/// варианту не относится, — 0; попытки без условия — по умолчанию.
 /// Одинаковые по сути этапы дают один ключ сценария.
 Stage normalized_stage(const Stage& stage);
 /// Этап в границах: вариантов 1…kMaxVariants (лишние — вон, нет — один по
@@ -85,6 +103,7 @@ Stage stage_of(const MeasureOptions& options);
 enum class StageRow : std::uint8_t {
     Accuracy,
     Reaction,
+    Hold,  ///< удержание у стрейфа (D-106)
     Attempts,
     Adapt,      ///< «Усложнять» (D-100): опция — щелчком по строке
     AdaptEasy,  ///< значение лёгкой ступени
@@ -94,9 +113,10 @@ enum class StageRow : std::uint8_t {
     DeleteStage,
     DeleteVariant
 };
-inline constexpr int kStageRows = 10;
+inline constexpr int kStageRows = 11;
 /// Шаг строки row этапа stage на delta ступеней: точность 0 (без условия)…
-/// 100 % шагом kPassAccuracyStep; медиана — 0, затем kMinPassReactionMs…
+/// 100 % шагом kPassAccuracyStep, удержание — так же шагом kPassHoldStep;
+/// медиана — 0, затем kMinPassReactionMs…
 /// kMaxPassReactionMs шагом kPassReactionStepMs, «+» с 0 —
 /// kDefaultPassReactionMs, «−» с меньшей — 0; попытки
 /// kMinAttempts…kMaxAttempts. Прочие строки не шагают.
@@ -108,8 +128,7 @@ std::string_view stage_label(StageRow row);
 std::string stage_value(const Stage& stage, const MeasureOptions& shown, StageRow row);
 /// «Усложнять» (D-100) опцией option у варианта shown; пусто — без
 /// правила. Новое правило — от значения варианта к трудному краю; этапу
-/// без условия — условие: точность kAdaptAccuracy, у наведения — медиана
-/// kAdaptReactionMs.
+/// без условия — условие по умолчанию (set_default_condition).
 void set_adaptation(Stage& stage, std::optional<AdaptOption> option, const MeasureOptions& shown);
 /// «Усложнять» — следующая опция, которую можно усложнять у варианта
 /// shown; после последней — без правила (set_adaptation).
@@ -166,8 +185,9 @@ struct Scenario {
     /// Этапы по порядку (D-97), хотя бы один; нынешний сценарий — один этап
     /// с одним вариантом без условия.
     std::vector<Stage> stages{Stage{}};
-    /// Встроенный: номер в kPresets — по нему «Вернуть встроенные» знает,
-    /// каких нет. Правка опций и имени его не снимает.
+    /// Встроенный: номер записи каталога (core/catalog.h, D-105) — в
+    /// kPresets или программы; по нему каталог знает, что уже в списке.
+    /// Правка опций и имени его не снимает.
     std::optional<int> builtin;
     /// Постоянный номер в профиле (D-87): каталог его реплеев; не меняется
     /// при переименовании и перестановке. 0 — ещё не выдан (number_scenarios).
@@ -235,8 +255,7 @@ struct SetPlace {
 };
 std::optional<SetPlace> set_place(const Scenario& s, const MeasureOptions& options);
 
-/// Встроенный сценарий index: опции набора с общими настройками settings —
-/// по умолчанию или прежнего профиля (D-65: они переходят во встроенные).
+/// Встроенный сценарий index: опции набора с общими настройками settings.
 Scenario builtin_scenario(int index, const PresetSettings& settings = {});
 /// Все встроенные по порядку kPresets, с номерами 1, 2, 3…
 std::vector<Scenario> builtin_scenarios(const PresetSettings& settings = {});
@@ -244,15 +263,12 @@ std::vector<Scenario> builtin_scenarios(const PresetSettings& settings = {});
 /// наибольшего; номер у остальных не меняется. Прежний профиль без номеров
 /// получает их по порядку.
 void number_scenarios(std::vector<Scenario>& list);
-/// «Вернуть встроенные»: встроенные, которых в списке нет, — в конец, с
-/// исходными параметрами и новыми номерами; изменённые игроком остаются.
-/// Возвращает, сколько добавлено (список не длиннее kMaxScenarios).
-int restore_builtins(std::vector<Scenario>& list);
-/// Встроенных, которых в списке нет.
+/// Встроенных, которых в списке нет: их добавляет каталог (D-105).
 int missing_builtins(const std::vector<Scenario>& list);
 
-/// Имя сценария для игрока: имя встроенного или kCustomScenarioName — на
-/// языке интерфейса (в файле — по-русски), иначе — как ввёл игрок.
+/// Имя сценария для игрока: имя встроенного, программы каталога (D-105)
+/// или kCustomScenarioName — на языке интерфейса (в файле — по-русски),
+/// иначе — как ввёл игрок.
 std::string scenario_title(const Scenario& s);
 /// Описание сценария под плашкой: у встроенного того же вида, что его
 /// набор, — описание набора; у составного — этапы по видам; иначе —

@@ -9,20 +9,20 @@ StageResult check_stage(const Stage& stage, const GameSummary& summary) {
     // Точность — доля попаданий в процентах: 80 из 100 — уже 80 %, без
     // шума деления.
     constexpr double kEpsilon = 1e-9;
-    if (stage.pass_accuracy > 0 && accuracy_applies(summary.options))
+    const MeasureOptions& o = summary.options;
+    if (stage.pass_accuracy > 0 && accuracy_applies(o))
         r.accuracy_failed = summary.accuracy < stage.pass_accuracy - kEpsilon;
-    if (stage.pass_reaction_ms > 0)
+    if (stage.pass_reaction_ms > 0 && reaction_applies(o))
         r.reaction_failed = summary.hits == 0 || summary.median_net_ms > stage.pass_reaction_ms;
+    if (stage.pass_hold > 0 && hold_applies(o))
+        r.hold_failed = summary.hold_pct < stage.pass_hold - kEpsilon;
     return r;
 }
 
 bool adapt_success(const Stage& stage, const GameSummary& summary) {
-    if (has_condition(stage)) return check_stage(stage, summary).passed();
-    Stage fallback = stage;
-    if (accuracy_applies(summary.options))
-        fallback.pass_accuracy = kAdaptAccuracy;
-    else
-        fallback.pass_reaction_ms = kAdaptReactionMs;
+    if (judged(stage, summary.options)) return check_stage(stage, summary).passed();
+    Stage fallback = stage_of(summary.options);
+    set_default_condition(fallback);
     return check_stage(fallback, summary).passed();
 }
 

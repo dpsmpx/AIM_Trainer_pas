@@ -309,6 +309,7 @@ Json stage_json(const Stage& stage, int number) {
         variants.push(options_json(v));
     out.set("accuracy", Json::number(stage.pass_accuracy));
     out.set("reaction_ms", Json::number(stage.pass_reaction_ms));
+    out.set("hold_pct", Json::number(stage.pass_hold));
     out.set("attempts", Json::number(stage.attempts));
     // «Усложнять» (D-100): опция, края словами файла, ступеней.
     if (const std::optional<AdaptOption> o = stage.adapt.option) {
@@ -578,10 +579,7 @@ Outcome op_set_adaptation(ScenarioDraft& d, const Json& args) {
     stage.adapt = rule;
     // Ступень судится по условию этапа: нет его — условие по умолчанию.
     if (!has_condition(stage)) {
-        if (std::ranges::any_of(stage.variants, accuracy_applies))
-            stage.pass_accuracy = kAdaptAccuracy;
-        else
-            stage.pass_reaction_ms = kAdaptReactionMs;
+        set_default_condition(stage);
         reply.set("note", Json::string("the stage had no condition: a default one was set"));
     }
     reply.set("stage", stage_json(stage, *n));
@@ -641,9 +639,10 @@ Outcome op_set_condition(ScenarioDraft& d, const Json& args) {
     Stage& stage = stage_at(d, *n);
     const Json* accuracy = args.find("accuracy");
     const Json* reaction = args.find("reaction_ms");
+    const Json* hold = args.find("hold_pct");
     const Json* attempts = args.find("attempts");
-    if (accuracy == nullptr && reaction == nullptr && attempts == nullptr)
-        return fail("set at least one of accuracy, reaction_ms, attempts");
+    if (accuracy == nullptr && reaction == nullptr && hold == nullptr && attempts == nullptr)
+        return fail("set at least one of accuracy, reaction_ms, hold_pct, attempts");
     std::vector<std::string> parts;
     Json reply = ok_reply();
     if (accuracy != nullptr) {
@@ -664,10 +663,24 @@ Outcome op_set_condition(ScenarioDraft& d, const Json& args) {
                                     kMinPassReactionMs, kMaxPassReactionMs));
         stage.pass_reaction_ms = std::clamp(rounded(*r, kPassReactionStepMs),
                                             *r == 0 ? 0 : kMinPassReactionMs, kMaxPassReactionMs);
+        if (stage.pass_reaction_ms > 0 && !std::ranges::any_of(stage.variants, reaction_applies))
+            reply.set("note", Json::string("reaction does not apply: all variants are strafe"));
         parts.push_back(std::format("{} — {}", tr("Медиана реакции не выше"),
                                     stage.pass_reaction_ms > 0
                                         ? trf("{} мс", stage.pass_reaction_ms)
                                         : std::string(tr("нет"))));
+    }
+    // Удержание (D-106) — у стрейфа.
+    if (hold != nullptr) {
+        const std::optional<int> h = hold->as_int();
+        if (!h || *h < 0 || *h > kMaxPassHold)
+            return fail(std::format("hold_pct must be an integer 0..{}", kMaxPassHold));
+        stage.pass_hold = rounded(*h, kPassHoldStep);
+        if (stage.pass_hold > 0 && !std::ranges::any_of(stage.variants, hold_applies))
+            reply.set("note", Json::string("hold does not apply: no variant is strafe"));
+        parts.push_back(std::format(
+            "{} — {}", tr("Удержание не ниже"),
+            stage.pass_hold > 0 ? trf("{} %", stage.pass_hold) : std::string(tr("нет"))));
     }
     if (attempts != nullptr) {
         const std::optional<int> t = attempts->as_int();
@@ -841,14 +854,18 @@ std::vector<OperationSpec> scenario_operations() {
                         prop("options", options_schema("options to set"))),
                {"stage", "options"}));
     add("set_condition",
-        "Set the transition condition of a stage. Values are rounded to the step: accuracy - "
-        "5 %, reaction - 10 ms.",
+        "Set the transition condition of a stage. Values are rounded to the step: accuracy and "
+        "hold - 5 %, reaction - 10 ms. Accuracy and reaction do not apply to strafe, hold "
+        "applies only to strafe.",
         params(props_of(stage_prop("stage"),
                         prop("accuracy", integer_schema("accuracy at least, %; 0 - no condition", 0,
                                                         kMaxPassAccuracy)),
                         prop("reaction_ms", integer_schema("median net reaction at most, ms; 0 - "
                                                            "no condition, else 100..1000",
                                                            0, kMaxPassReactionMs)),
+                        prop("hold_pct", integer_schema("aim hold on a strafing enemy at least, "
+                                                        "%; 0 - no condition",
+                                                        0, kMaxPassHold)),
                         prop("attempts", integer_schema("tries before the scenario ends",
                                                         kMinAttempts, kMaxAttempts))),
                {"stage"}));

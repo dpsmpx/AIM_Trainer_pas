@@ -188,17 +188,20 @@ private:
     /// Записать state в aim_trainer.ini, если он отличается от записанного
     /// или файла нет.
     bool write_state(const core::AppState& state, std::string& error);
+    /// Файл name другой версии text (D-108) — в копию old_file_name, сам —
+    /// прочь: следующая запись начнёт новый. Не вышло — false, файл как
+    /// был. messages — что сказать игроку.
+    bool set_aside(const std::string& name, std::string_view text,
+                   std::vector<std::string>& messages);
     /// Сессии здоровья профиля — в profile.health (open).
     void read_health(core::Profile& profile, std::vector<std::string>& messages);
     /// Итоги составных сценариев — в profile.scenario_runs (open).
     void read_scenario_runs(core::Profile& profile, std::vector<std::string>& messages);
     /// Имя и этапы сценариев профиля — из их файлов (D-97, open):
-    /// from_profile — по сценариям, имя и опции из профиля прежней версии
-    /// (нет — все из памяти: профиль по умолчанию). Свой без файла — вон из
-    /// списка, испорченный — копия и по умолчанию. true — профиль и файлы
-    /// записать.
-    bool settle_scenarios(core::Profile& profile, std::vector<bool> from_profile,
-                          std::vector<std::string>& messages);
+    /// встроенный без файла — по набору, свой без файла — вон из списка,
+    /// испорченный или другой версии — копия и по умолчанию. true — профиль
+    /// и файлы записать.
+    bool settle_scenarios(core::Profile& profile, std::vector<std::string>& messages);
     /// Файлы сценариев профиля, которые отличаются от записанных (save).
     bool write_scenarios(const core::Profile& profile, std::string& error);
     /// Перечитать, какие реплеи и темы есть в папке сохранений.

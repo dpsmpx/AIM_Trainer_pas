@@ -33,6 +33,11 @@ inline constexpr std::string_view kProfileVersionLine = "# DP AIM Trainer profil
 std::string profile_file_name(int profile);
 std::string runs_file_name(int profile);
 std::string corrupt_backup_file_name(int profile);
+/// Копия файла игрока другой версии (D-108): profileN_X → profileN_old_X.
+std::string old_file_name(std::string_view name);
+/// Файл текущей версии (D-108): пустой или первая строка — version; иначе —
+/// другой версии или не этой программы.
+bool current_version(std::string_view text, std::string_view version);
 
 /// Файл профиля; newline — перевод строки системы.
 std::string write_profile(const Profile& profile, std::string_view newline);
@@ -44,10 +49,6 @@ struct LoadedProfile {
     bool corrupt = false;
     /// Поля, сброшенные из-за значений вне смысла или границ.
     std::vector<std::string> reset_fields;
-    /// По сценариям списка: имя и опции прочитаны из профиля прежней версии
-    /// (до D-97) — их файла сценария, может, ещё нет. Иначе имя пусто, этап
-    /// по умолчанию: они — в файле сценария (settle_scenario).
-    std::vector<bool> from_profile;
 };
 
 /// Разобрать файл профиля. Перевод строки — любой, метка BOM пропускается.
@@ -82,7 +83,8 @@ AppState read_app_state(std::string_view text);
 
 /// Файл игрока — то, что копируется в новую папку сохранений (D-33, D-35):
 /// profileN.ini, profileN_runs.csv, profileN_health.csv,
-/// profileN_scenario_runs.csv (D-97), profileN_corrupt_backup.txt,
+/// profileN_scenario_runs.csv (D-97), их копии другой версии
+/// profileN_old_*.csv (D-108), profileN_corrupt_backup.txt,
 /// export_profileN_ГГГГММДД.csv, export_scenario_<номер>_ГГГГММДД.ini (D-97).
 bool is_player_file(std::string_view name);
 

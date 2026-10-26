@@ -144,32 +144,6 @@ TEST_F(PlayerFilesTest, ScenarioFilesHoldNamesAndStages) {
                                         read.scenarios.at(1).about, platform::kNewline));
 }
 
-TEST_F(PlayerFilesTest, OldProfileGivesItsScenariosToFiles) {
-    // Профиль прежней версии (до D-97): имя и опции — из него, файлы
-    // сценариев — записаны, профиль — без них.
-    const std::string text =
-        std::string(core::kProfileVersionLine) + "\n" +
-        "builtins=color,classic,dual,tracking,flick,peek,range,sound,doors,"
-        "prefire,dash,wave,flank,strafe,vertical\nscenarios=2\nselected=2\n"
-        "scenario.1.name=Разминка\nscenario.1.builtin=classic\nscenario.1.id=2\n"
-        "scenario.1.lives=7\n"
-        "scenario.2.name=Моя\nscenario.2.id=12\nscenario.2.stimulus=screen\n";
-    ASSERT_TRUE(disk_.write("profile1.ini", text, error_)) << error_;
-    PlayerFiles f = files();
-    const core::Profile p = f.load(messages_);
-    EXPECT_TRUE(messages_.empty()) << messages_.front();
-    ASSERT_EQ(p.scenarios.size(), 2U);
-    EXPECT_EQ(p.scenarios[0].name, "Разминка");
-    EXPECT_EQ(core::main_options(p.scenarios[0]).lives, 7);
-    EXPECT_EQ(core::main_options(p.scenarios[1]).stimulus, core::Stimulus::Screen);
-    EXPECT_EQ(disk_.read("scenarios/profile1/12/scenario.ini"),
-              core::write_scenario_file("Моя", p.scenarios[1].stages, {}, platform::kNewline));
-    const std::string written = disk_.read("profile1.ini").value_or("");
-    EXPECT_EQ(written, core::write_profile(p, platform::kNewline));
-    EXPECT_EQ(written.find("name="), std::string::npos) << "имена — в файлах сценариев";
-    EXPECT_EQ(files().load(messages_).scenarios, p.scenarios) << "и читаются из них";
-}
-
 TEST_F(PlayerFilesTest, MissingOrBrokenScenarioFiles) {
     // Своего сценария без файла нет — убран из списка; встроенный — по
     // набору; испорченный файл — копия и по умолчанию (D-97).
@@ -474,8 +448,8 @@ TEST_F(PlayerFilesTest, RecordIsWithTheScenarioWhoSetIt) {
 }
 
 TEST_F(PlayerFilesTest, OldReplaysGoToFirstScenarioWithSameParams) {
-    // Прежние replays/ (D-87): реплей набора — рекордом первого сценария с
-    // теми же параметрами; у набора без сценария — остаётся.
+    // Рекорд замера без сценария — в replays/ (D-87); появился сценарий с
+    // теми же параметрами — рекорд у него; у набора без сценария — остаётся.
     {
         PlayerFiles f = files();
         f.load(messages_);
@@ -494,25 +468,6 @@ TEST_F(PlayerFilesTest, OldReplaysGoToFirstScenarioWithSameParams) {
     odd.lives = 3;
     EXPECT_TRUE(f.has_replay(odd)) << "сценария нет — в replays/";
     EXPECT_EQ(cursor_of(f.load_record(p.scenarios, odd, error_)), 20);
-}
-
-TEST_F(PlayerFilesTest, OldRecordReplayGetsTheNameOfItsSet) {
-    // record.replay прежней версии — рекорд главного набора сценария (D-97).
-    {
-        PlayerFiles f = files();
-        f.load(messages_);
-    }
-    const platform::Storage folder(dir_ + "scenarios/profile1/2/");
-    ASSERT_TRUE(folder.write("record.replay",
-                             core::write_replay(replay_of(1, 10), platform::kNewline), error_));
-    PlayerFiles f = files();
-    const core::Profile p = f.load(messages_);
-    EXPECT_TRUE(messages_.empty()) << messages_.front();
-    const core::MeasureOptions classic = core::preset_options(1, {});
-    EXPECT_FALSE(folder.exists("record.replay"));
-    EXPECT_TRUE(folder.exists(core::record_replay_name(classic)));
-    EXPECT_FALSE(f.replays_of(2).old_record);
-    EXPECT_EQ(cursor_of(f.load_record(p.scenarios, classic, error_)), 10) << error_;
 }
 
 TEST_F(PlayerFilesTest, ChangedParamsHandTheRecordOver) {
@@ -862,6 +817,33 @@ core::HealthSession health_session(int minute) {
     return s;
 }
 
+TEST_F(PlayerFilesTest, FilesOfOtherVersionAreSetAside) {
+    // До выпуска — без совместимости (D-108): история, файл здоровья и
+    // итоги сценариев другой версии — копией profileN_old_*, и заново.
+    const std::string runs = "# DP AIM Trainer runs v9\nстарое\n";
+    const std::string health = "чужое\n";
+    const std::string totals = "# DP AIM Trainer scenario runs v0\n";
+    ASSERT_TRUE(disk_.write("profile1_runs.csv", runs, error_)) << error_;
+    ASSERT_TRUE(disk_.write("profile1_health.csv", health, error_)) << error_;
+    ASSERT_TRUE(disk_.write("profile1_scenario_runs.csv", totals, error_)) << error_;
+    PlayerFiles f = files();
+    const core::Profile p = f.load(messages_);
+    EXPECT_EQ(messages_.size(), 3U);
+    EXPECT_TRUE(p.runs.empty());
+    EXPECT_EQ(disk_.read("profile1_old_runs.csv"), runs);
+    EXPECT_EQ(disk_.read("profile1_old_health.csv"), health);
+    EXPECT_EQ(disk_.read("profile1_old_scenario_runs.csv"), totals);
+    EXPECT_FALSE(disk_.exists("profile1_runs.csv"));
+    core::RunRecord run;
+    run.summary.options = core::preset_options(4, {});
+    ASSERT_TRUE(f.log_run(run, error_)) << error_;
+    EXPECT_TRUE(disk_.read("profile1_runs.csv").value_or("").starts_with(core::kRunsVersionLine));
+    ASSERT_TRUE(f.log_health(health_session(0), error_)) << error_;
+    for (const std::string_view name :
+         {"profile1_old_runs.csv", "profile1_old_health.csv", "profile1_old_scenario_runs.csv"})
+        EXPECT_TRUE(core::is_player_file(name)) << "смена папки копирует: " << name;
+}
+
 TEST_F(PlayerFilesTest, HealthSessionsAreAppendedAndReadBack) {
     PlayerFiles f = files();
     EXPECT_TRUE(f.load(messages_).health.empty());
@@ -940,20 +922,13 @@ TEST_F(PlayerFilesTest, ScenarioExportAndImportFile) {
     EXPECT_FALSE(PlayerFiles::read_import(dir_ + "нет.ini", error_).has_value());
 }
 
-TEST_F(PlayerFilesTest, UnreadableOrForeignHealthFileIsNotAppended) {
+TEST_F(PlayerFilesTest, UnreadableHealthFileIsNotAppended) {
     ASSERT_TRUE(SDL_CreateDirectory((dir_ + "profile1_health.csv").c_str()));
     PlayerFiles f = files();
     f.load(messages_);
     EXPECT_EQ(messages_.size(), 1U);
     EXPECT_FALSE(f.log_health(health_session(0), error_));
     EXPECT_EQ(error_, core::tr("файл здоровья не прочитан"));
-    // Чужой файл с тем же именем не дописывается и не теряется.
-    ASSERT_TRUE(disk_.write("profile2_health.csv", std::string("чужое\n"), error_));
-    messages_.clear();
-    f.open(2, messages_);
-    EXPECT_EQ(messages_.size(), 1U);
-    EXPECT_FALSE(f.log_health(health_session(0), error_));
-    EXPECT_EQ(disk_.read("profile2_health.csv"), std::string("чужое\n"));
 }
 
 TEST_F(PlayerFilesTest, ChangeFolderCopiesTheHealthFile) {

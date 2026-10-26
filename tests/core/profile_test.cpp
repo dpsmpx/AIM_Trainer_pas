@@ -26,19 +26,6 @@ RunRecord run_of(const MeasureOptions& options, int score, int shots = 30, int h
     return r;
 }
 
-TEST(Settings, OldPresetSettingsOutOfRangeGoToDefault) {
-    // Общие настройки наборов прежнего профиля — только для перехода в
-    // список сценариев (D-65).
-    PresetSettings old{.target_size = 7, .lifetime_ms = 9000, .lives = 0, .ending = Ending::Time};
-    EXPECT_EQ(reset_out_of_range(old), 3);
-    EXPECT_EQ(old.target_size, 40);
-    EXPECT_EQ(old.lifetime_ms, 1000);
-    EXPECT_EQ(old.lives, 15);
-    EXPECT_EQ(old.ending, Ending::Time);
-    old.lifetime_ms = kMinBaseLifetimeMs;
-    EXPECT_EQ(reset_out_of_range(old), 0);
-}
-
 TEST(Settings, SensitivityStepsInHundredthsWithinBounds) {
     // Чувствительность 3D (D-58): шаг 0,05, сотые без накопленной ошибки.
     Settings s;

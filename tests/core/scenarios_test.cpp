@@ -13,13 +13,6 @@
 namespace aim::core {
 namespace {
 
-// Сценарий без постоянного номера (D-87): номер выдаёт список, а не
-// встроенный сценарий сам по себе.
-Scenario unnumbered(Scenario s) {
-    s.id = 0;
-    return s;
-}
-
 TEST(Scenarios, BuiltinsArePresetsInOrderWithSettings) {
     const std::vector<Scenario> list = builtin_scenarios({.lives = 7, .ending = Ending::Time});
     ASSERT_EQ(static_cast<int>(list.size()), kPresetCount);
@@ -31,27 +24,14 @@ TEST(Scenarios, BuiltinsArePresetsInOrderWithSettings) {
     }
 }
 
-TEST(Scenarios, RestoreAddsOnlyMissingToTheEnd) {
+TEST(Scenarios, MissingBuiltinsCountsOnlyPresets) {
     std::vector<Scenario> list = builtin_scenarios();
     list.erase(list.begin() + 2);
     list.erase(list.begin());
-    main_options(list.front()).target_size = 22;  // «Классика» изменена
     list.push_back({.name = "Мой", .builtin = {}, .adapt = {}, .about = {}});
     EXPECT_EQ(missing_builtins(list), 2);
-    EXPECT_EQ(restore_builtins(list), 2);
-    EXPECT_EQ(missing_builtins(list), 0);
-    ASSERT_EQ(list.size(), builtin_scenarios().size() + 1);
-    EXPECT_EQ(main_options(list.front()).target_size, 22) << "изменённый — как есть";
-    EXPECT_EQ(unnumbered(list[list.size() - 2]), builtin_scenario(0));
-    EXPECT_EQ(unnumbered(list.back()), builtin_scenario(2));
-    EXPECT_EQ(restore_builtins(list), 0);
-}
-
-TEST(Scenarios, RestoreKeepsListWithinLimit) {
-    std::vector<Scenario> list(kMaxScenarios - 1,
-                               Scenario{.name = "x", .builtin = {}, .adapt = {}, .about = {}});
-    EXPECT_EQ(restore_builtins(list), 1);
-    EXPECT_EQ(static_cast<int>(list.size()), kMaxScenarios);
+    list.push_back(builtin_scenario(0));
+    EXPECT_EQ(missing_builtins(list), 1);
 }
 
 TEST(Scenarios, TitleTranslatesDefaultNamesOnly) {
@@ -150,12 +130,22 @@ TEST(Stages, NormalizedDropsWhatDoesNotApply) {
     EXPECT_EQ(n.attempts, kDefaultAttempts) << "без условия попытки не в счёт";
     s.pass_reaction_ms = 250;
     EXPECT_EQ(normalized_stage(s).attempts, 7);
+    // Удержание (D-106) — только у стрейфа, реакция — у всех, кроме него.
+    s.pass_hold = 70;
+    EXPECT_EQ(normalized_stage(s).pass_hold, 0);
+    Stage strafe = stage_of(preset_options(13, {}));
+    strafe.pass_reaction_ms = 250;
+    strafe.pass_hold = 70;
+    const Stage ns = normalized_stage(strafe);
+    EXPECT_EQ(ns.pass_reaction_ms, 0) << "реакций у стрейфа нет";
+    EXPECT_EQ(ns.pass_hold, 70);
 }
 
 TEST(Stages, ResetOutOfRange) {
     Stage ok;
     ok.pass_accuracy = 100;
     ok.pass_reaction_ms = kMaxPassReactionMs;
+    ok.pass_hold = kMaxPassHold;
     ok.attempts = kMaxAttempts;
     Stage copy = ok;
     EXPECT_EQ(reset_out_of_range(copy), 0);
@@ -165,8 +155,9 @@ TEST(Stages, ResetOutOfRange) {
     bad.variants.clear();
     bad.pass_accuracy = 101;
     bad.pass_reaction_ms = 95;
+    bad.pass_hold = 72;  // не кратно шагу
     bad.attempts = 0;
-    EXPECT_EQ(reset_out_of_range(bad), 4);
+    EXPECT_EQ(reset_out_of_range(bad), 5);
     EXPECT_EQ(bad, Stage{});
 
     Stage many;
@@ -251,6 +242,15 @@ TEST(Stages, StepConditionRows) {
     s.pass_reaction_ms = kMaxPassReactionMs;
     step_stage(s, StageRow::Reaction, 1);
     EXPECT_EQ(s.pass_reaction_ms, kMaxPassReactionMs);
+    step_stage(s, StageRow::Hold, 14);
+    EXPECT_EQ(s.pass_hold, 14 * kPassHoldStep);
+    step_stage(s, StageRow::Hold, 100);
+    EXPECT_EQ(s.pass_hold, kMaxPassHold);
+    EXPECT_EQ(stage_value(s, s.variants.front(), StageRow::Hold), "100 %");
+    step_stage(s, StageRow::Hold, -100);
+    EXPECT_EQ(s.pass_hold, 0);
+    EXPECT_EQ(stage_value(s, s.variants.front(), StageRow::Hold), "нет");
+    EXPECT_EQ(stage_label(StageRow::Hold), "Удержание не ниже");
     step_stage(s, StageRow::Attempts, -10);
     EXPECT_EQ(s.attempts, kMinAttempts);
     step_stage(s, StageRow::Attempts, 100);

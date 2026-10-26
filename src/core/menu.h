@@ -44,7 +44,8 @@ enum class Panel : std::uint8_t {
     Calibration,  ///< калибровка оборудования: ввод чисел и съёмка (D-89)
     Health,  ///< «Здоровье»: оценка, замер, серия, год рождения (D-88, D-96)
     HealthSurvey,  ///< опрос перед замером здоровья (D-96)
-    Wizard,  ///< мастер упражнения — «Новый сценарий» (D-101)
+    Wizard,   ///< мастер упражнения — «Новый сценарий» (D-101)
+    Catalog,  ///< каталог встроенных упражнений — «+ Из каталога» (D-105)
 };
 
 /// Записать профиль: изменились настройки, тема, туториал, сценарии.
@@ -234,7 +235,8 @@ public:
     [[nodiscard]] bool series_asked() const { return series_asked_; }
 
     /// Выбранная строка списка: сценарий profile.scenarios или, равная их
-    /// числу, — «Новый сценарий».
+    /// числу, — «Новый сценарий». «+ Из каталога» не выбирается — щелчок
+    /// открывает каталог (D-105).
     [[nodiscard]] int selected() const;
     /// Сценарий под курсором (или «Новый сценарий»); нет — пусто.
     [[nodiscard]] std::optional<int> hovered() const { return hovered_; }
@@ -243,8 +245,9 @@ public:
     /// Первая видимая строка списка (D-65).
     [[nodiscard]] int list_scroll() const { return list_scroll_; }
     /// Фильтр списка (D-102), который действует (live_filter), и строки
-    /// списка по порядку: подходящие сценарии и последней — «Новый
-    /// сценарий» (номер, равный числу сценариев).
+    /// списка по порядку: подходящие сценарии, «Новый сценарий» (номер,
+    /// равный числу сценариев) и последней — «+ Из каталога» (на 1 больше,
+    /// D-105).
     [[nodiscard]] ListFilter list_filter() const;
     [[nodiscard]] std::vector<int> list_items() const;
     /// Редактор сценария: какой правится — номер в списке; новый — пусто.
@@ -287,6 +290,17 @@ public:
     [[nodiscard]] bool wizard_can_start() const {
         return static_cast<int>(profile_.scenarios.size()) < kMaxScenarios;
     }
+    /// Каталог (D-105): записи — сценарии каталога (core/catalog.h);
+    /// выбранная запись, фильтр, который действует, и записи по фильтру;
+    /// первая видимая строка. «Добавить» — записи нет в списке и место
+    /// есть; «Добавить копию» — место есть.
+    [[nodiscard]] const std::vector<Scenario>& catalog() const { return catalog_; }
+    [[nodiscard]] int catalog_entry() const { return catalog_entry_; }
+    [[nodiscard]] ListFilter catalog_filter() const;
+    [[nodiscard]] std::vector<int> catalog_items() const;
+    [[nodiscard]] int catalog_scroll() const { return catalog_scroll_; }
+    [[nodiscard]] bool catalog_listed() const;
+    [[nodiscard]] bool catalog_has_room() const { return wizard_can_start(); }
     /// Плашка «Удалить сценарий?» (D-65): Enter — удалить, Esc или щелчок —
     /// оставить.
     [[nodiscard]] bool delete_asked() const { return delete_asked_; }
@@ -388,6 +402,18 @@ private:
     void key_wizard(Key key);
     /// Сценарий мастера — в редактор как новый, до записи.
     void wizard_to_editor();
+    /// Каталог (D-105) поверх меню; закрыт — к back (меню или настройки).
+    /// Выбрана первая запись, которой нет в списке.
+    void open_catalog(Panel back);
+    void close_catalog() { panel_ = catalog_back_; }
+    void click_catalog(Vec2 p);
+    void key_catalog(Key key);
+    /// Выбрать запись i каталога: строка — на виду.
+    void select_entry(int i);
+    void scroll_catalog(int rows);
+    /// «Добавить» (copy — «Добавить копию») выбранную запись в конец
+    /// списка: она и выбрана в меню.
+    void add_entry(bool copy);
     /// Удалить сценарий редактора (Enter на плашке).
     void delete_edited();
     /// Редактор этапов (D-97): правимый вариант — в этапы и обратно; выбрать,
@@ -449,6 +475,13 @@ private:
     AboutField about_field_ = AboutField::None;  // поле набора; нет — имя
     AiPanel ai_;
     Wizard wizard_;  // мастер упражнения (D-101)
+    // Каталог (D-105): записи, выбранная, первая видимая, фильтр, куда
+    // вернуться.
+    std::vector<Scenario> catalog_;
+    int catalog_entry_ = 0;
+    int catalog_scroll_ = 0;
+    ListFilter catalog_filter_;
+    Panel catalog_back_ = Panel::None;
     std::string name_;
     const ReplayShelf* shelf_ = nullptr;  // реплеи сценариев (D-95)
     std::optional<int> run_scenario_;     // сценарий начатого замера

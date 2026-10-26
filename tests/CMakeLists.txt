@@ -22,6 +22,7 @@ add_executable(aim_core_tests
     core/adaptive_test.cpp
     core/ai_agent_test.cpp
     core/ai_provider_test.cpp
+    core/catalog_test.cpp
     core/click_time_test.cpp
     core/demo_test.cpp
     core/faces_test.cpp
@@ -46,7 +47,6 @@ add_executable(aim_core_tests
     core/profile_test.cpp
     core/random_test.cpp
     core/records_test.cpp
-    core/replay_compat_test.cpp
     core/replay_test.cpp
     core/runs_test.cpp
     core/scenario_file_test.cpp

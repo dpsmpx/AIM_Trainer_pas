@@ -7,6 +7,7 @@
 #include <optional>
 #include <utility>
 
+#include "core/catalog.h"
 #include "core/text.h"
 
 namespace aim::core {
@@ -18,9 +19,7 @@ std::string write_scenario_file(std::string_view name, std::span<const Stage> st
         out += text;
         out += newline;
     };
-    const bool adaptive =
-        std::ranges::any_of(stages, [](const Stage& st) { return st.adapt.active(); });
-    line(adaptive ? kScenarioVersionLine2 : kScenarioVersionLine);
+    line(kScenarioVersionLine);
     line("[scenario]");
     line(std::format("name={}", clean_name(name)));
     ScenarioAbout a = about;
@@ -36,6 +35,8 @@ std::string write_scenario_file(std::string_view name, std::span<const Stage> st
         line(std::format("[stage.{}]", i + 1));
         line(std::format("pass_accuracy={}", s.pass_accuracy));
         line(std::format("pass_reaction_ms={}", s.pass_reaction_ms));
+        // Удержание у стрейфа (D-106) — только заданное: файл без него — как прежде.
+        if (s.pass_hold > 0) line(std::format("pass_hold={}", s.pass_hold));
         line(std::format("attempts={}", s.attempts));
         if (const std::optional<AdaptOption> o = s.adapt.option) {
             line(std::format("adapt={}", adapt_key(*o)));
@@ -129,9 +130,7 @@ Section parse_section(std::string_view inner, std::vector<std::string>& reset) {
 ScenarioFile read_scenario_file(std::string_view text) {
     ScenarioFile f;
     const std::vector<std::string_view> lines = split_lines(text);
-    if (lines.empty() || (trim(lines.front()) != kScenarioVersionLine &&
-                          trim(lines.front()) != kScenarioVersionLine2))
-        return f;
+    if (lines.empty() || trim(lines.front()) != kScenarioVersionLine) return f;
     Section section;
     std::map<int, StageReading> stages;
     std::optional<std::string> name;
@@ -160,7 +159,6 @@ ScenarioFile read_scenario_file(std::string_view text) {
                 if (key == "author") a.author = clean_text(value, kMaxAuthor);
                 if (key == "difficulty") {
                     const std::optional<Difficulty> d = parse_difficulty(trim(value));
-                    f.difficulty_set = d.has_value();
                     a.difficulty = d.value_or(Difficulty::None);
                     if (!d) f.reset.emplace_back("difficulty");
                 }
@@ -180,6 +178,7 @@ ScenarioFile read_scenario_file(std::string_view text) {
                 Stage& s = r.stage;
                 int* field = key == "pass_accuracy"      ? &s.pass_accuracy
                              : key == "pass_reaction_ms" ? &s.pass_reaction_ms
+                             : key == "pass_hold"        ? &s.pass_hold
                              : key == "attempts"         ? &s.attempts
                                                          : nullptr;
                 if (field == nullptr) break;
@@ -217,22 +216,26 @@ ScenarioFile read_scenario_file(std::string_view text) {
     return f;
 }
 
-ScenarioSource settle_scenario(Scenario& s, std::optional<std::string_view> text, bool from_profile,
+ScenarioSource settle_scenario(Scenario& s, std::optional<std::string_view> text,
                                std::vector<std::string>& reset) {
     const auto preset_name = [&] {
-        if (s.name.empty() && s.builtin)
-            s.name = std::string(kPresets.at(static_cast<std::size_t>(*s.builtin)).name);
+        if (s.name.empty() && s.builtin) s.name = std::string(catalog_name(*s.builtin));
     };
-    // По умолчанию: встроенный — его набор, свой — «Классика».
+    // По умолчанию: встроенный и программа — из каталога (D-105), свой —
+    // «Классика».
     const auto defaults = [&] {
-        s.stages = builtin_scenario(s.builtin.value_or(1)).stages;
-        if (!from_profile && !s.builtin) s.name.clear();
+        s.stages = s.builtin ? catalog_scenario(*s.builtin).stages : builtin_scenario(1).stages;
+        if (!s.builtin) s.name.clear();
         preset_name();
     };
-    // Встроенный без записанного о себе — сложность по умолчанию (D-102).
+    // Встроенный без записанного о себе — сложность по умолчанию (D-102),
+    // программа — всё о ней из каталога (D-105).
     const auto builtin_about = [&] {
-        if (s.builtin && s.about == ScenarioAbout{})
+        if (!s.builtin || s.about != ScenarioAbout{}) return;
+        if (*s.builtin < kPresetCount)
             s.about.difficulty = builtin_difficulty(*s.builtin);
+        else
+            s.about = catalog_scenario(*s.builtin).about;
     };
     if (text) {
         ScenarioFile f = read_scenario_file(*text);
@@ -244,14 +247,11 @@ ScenarioSource settle_scenario(Scenario& s, std::optional<std::string_view> text
         s.name = std::move(f.name);
         s.stages = std::move(f.stages);
         s.about = std::move(f.about);
-        // Файл прежней версии без сложности — у встроенного своя (D-102).
-        if (!f.difficulty_set && s.builtin) s.about.difficulty = builtin_difficulty(*s.builtin);
         reset = std::move(f.reset);
         preset_name();
         return ScenarioSource::File;
     }
     builtin_about();
-    if (from_profile) return ScenarioSource::Profile;
     if (!s.builtin) return ScenarioSource::Missing;
     defaults();
     return ScenarioSource::Builtin;
@@ -296,6 +296,8 @@ std::string scenario_key(std::span<const Stage> stages) {
             keys.push_back(options_key(v));
         std::ranges::sort(keys);
         canon += std::format("stage;{};{};{}", s.pass_accuracy, s.pass_reaction_ms, s.attempts);
+        // Удержание (D-106) — в ключе, только заданное: ключ прежних — прежний.
+        if (s.pass_hold > 0) canon += std::format(";hold={}", s.pass_hold);
         // Правило «Усложнять» (D-100) — в ключе; без него ключ прежний.
         if (s.adapt.active()) canon += ";adapt=" + adapt_rule_key(s.adapt);
         for (const std::string& k : keys)

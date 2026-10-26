@@ -235,14 +235,16 @@ std::string step_move(const core::ScenarioRun& run) {
     return core::trf(" · ступень {} → {}", last.step, last.step_after);
 }
 
-// Что не выполнено в условии этапа: «точность < 80 %, медиана > 300 мс».
+// Что не выполнено в условии этапа: «точность < 80 %, медиана > 300 мс»,
+// у стрейфа — «удержание < 70 %» (D-106).
 std::string stage_failure(const core::Stage& stage, const core::StageResult& r) {
+    std::vector<std::string> parts;
+    if (r.accuracy_failed) parts.push_back(core::trf("точность < {} %", stage.pass_accuracy));
+    if (r.reaction_failed) parts.push_back(core::trf("медиана > {} мс", stage.pass_reaction_ms));
+    if (r.hold_failed) parts.push_back(core::trf("удержание < {} %", stage.pass_hold));
     std::string out;
-    if (r.accuracy_failed) out = core::trf("точность < {} %", stage.pass_accuracy);
-    if (r.reaction_failed) {
-        if (!out.empty()) out += ", ";
-        out += core::trf("медиана > {} мс", stage.pass_reaction_ms);
-    }
+    for (const std::string& p : parts)
+        out += (out.empty() ? "" : ", ") + p;
     return out;
 }
 

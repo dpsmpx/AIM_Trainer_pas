@@ -92,7 +92,7 @@ core::Profile PlayerFiles::open(int number, std::vector<std::string>& messages) 
     } else if (!text) {
         // У нового профиля сразу появляется файл по умолчанию; файлы
         // сценариев каталогов, если остались, — его (D-97).
-        settle_scenarios(profile, {}, messages);
+        settle_scenarios(profile, messages);
         save_or_say(profile);
     } else {
         core::LoadedProfile loaded = core::read_profile(*text);
@@ -102,7 +102,7 @@ core::Profile PlayerFiles::open(int number, std::vector<std::string>& messages) 
             if (storage_->write(core::corrupt_backup_file_name(number_), *text, error)) {
                 messages.push_back(
                     core::trf("Профиль {} не читается: сброшен, копия сохранена", number_));
-                settle_scenarios(profile, {}, messages);
+                settle_scenarios(profile, messages);
                 save_or_say(profile);
             } else {
                 profile_locked_ = true;
@@ -110,9 +110,8 @@ core::Profile PlayerFiles::open(int number, std::vector<std::string>& messages) 
                     "Копия повреждённого профиля не записана: {} — он не перезаписывается", error));
             }
         } else {
-            // Имя и этапы — из файлов сценариев; профиль прежней версии
-            // отдаёт им свои и записывается без них (D-97).
-            const bool settled = settle_scenarios(profile, loaded.from_profile, messages);
+            // Имя и этапы — из файлов сценариев (D-97).
+            const bool settled = settle_scenarios(profile, messages);
             if (!loaded.reset_fields.empty())
                 messages.push_back(core::trf("Профиль {}: неверных значений сброшено — {}", number_,
                                              loaded.reset_fields.size()));
@@ -129,14 +128,11 @@ core::Profile PlayerFiles::open(int number, std::vector<std::string>& messages) 
         history_locked_ = true;
         messages.push_back(
             core::trf("История профиля {} не читается — замеры и реплеи не записываются", number_));
+    } else if (runs && !core::current_version(*runs, core::kRunsVersionLine)) {
+        // Другой версии (D-108): в копию, история — заново; копия не легла —
+        // не писать поверх.
+        history_locked_ = !set_aside(history_file_name(), *runs, messages);
     } else if (runs) {
-        // История версии 1 — заголовок версии 2: новые строки — с полем
-        // замера (D-52), прежние — как были.
-        if (const std::optional<std::string> up =
-                core::upgrade_runs_header(*runs, platform::kNewline);
-            up && !storage_->write(history_file_name(), *up, error)) {
-            messages.push_back(core::trf("Заголовок истории не обновлён: {}", error));
-        }
         std::size_t skipped = 0;
         profile.runs = core::read_runs(*runs, &skipped);
         if (skipped > 0)
@@ -252,17 +248,6 @@ void PlayerFiles::adopt_replays(const std::vector<core::Scenario>& scenarios,
     if (!storage_ || history_locked_) return;
     const platform::Storage legacy(storage_->path(core::kReplayFolder) + "/");
     for (const core::Scenario& s : scenarios) {
-        // record.replay прежних версий — рекорд главного набора: до этапов у
-        // сценария набор был один (D-97).
-        if (const core::ScenarioReplays shelf = replays_of(s.id);
-            shelf.old_record && !shelf.has_record(core::main_options(s))) {
-            std::string error;
-            const std::optional<platform::Storage> folder = scenario_storage(s.id, false, error);
-            if (!folder || !folder->rename(core::kOldRecordReplayName,
-                                           core::record_replay_name(core::main_options(s)), error))
-                messages.push_back(core::trf("Реплей рекорда сценария не переименован: {}", error));
-            scan_scenario(s.id);
-        }
         // Реплей набора из replays/ — первому сценарию списка, который его
         // играет, без своего (D-87).
         for (const core::MeasureOptions& set : core::scenario_sets(s)) {
@@ -504,8 +489,8 @@ bool PlayerFiles::save(const core::Profile& profile, std::string& error) {
         error = core::tr("файл профиля не прочитан");
         return false;
     }
-    // Сперва файлы сценариев (D-97): не записались — профиль прежний, имена
-    // и опции прежней версии в нём не пропадут.
+    // Сперва файлы сценариев (D-97): не записались — профиль не пишется, и
+    // список не сошлётся на сценарий без файла.
     return write_scenarios(profile, error) &&
            storage_->write(core::profile_file_name(number_),
                            core::write_profile(profile, platform::kNewline), error) &&
@@ -526,13 +511,11 @@ bool PlayerFiles::write_scenarios(const core::Profile& profile, std::string& err
     return true;
 }
 
-bool PlayerFiles::settle_scenarios(core::Profile& profile, std::vector<bool> from_profile,
-                                   std::vector<std::string>& messages) {
+bool PlayerFiles::settle_scenarios(core::Profile& profile, std::vector<std::string>& messages) {
     scenario_texts_.clear();
     scenario_locked_.clear();
     if (!storage_) return false;
     const platform::Storage& storage = *storage_;
-    from_profile.resize(profile.scenarios.size(), true);
     bool changed = false;
     int selected = profile.selected;
     std::vector<core::Scenario> kept;
@@ -544,7 +527,7 @@ bool PlayerFiles::settle_scenarios(core::Profile& profile, std::vector<bool> fro
         std::vector<std::string> reset;
         if (!text && storage.exists(file)) {
             // Есть, но не читается: сценарий по умолчанию, файл не трогать.
-            (void)core::settle_scenario(s, "", from_profile[i], reset);
+            (void)core::settle_scenario(s, "", reset);
             scenario_locked_.insert(s.id);
             messages.push_back(
                 core::trf("Файл сценария №{} не читается — он не перезаписывается", s.id));
@@ -553,7 +536,7 @@ bool PlayerFiles::settle_scenarios(core::Profile& profile, std::vector<bool> fro
         }
         const std::optional<std::string_view> view =
             text ? std::optional<std::string_view>(*text) : std::nullopt;
-        switch (core::settle_scenario(s, view, from_profile[i], reset)) {
+        switch (core::settle_scenario(s, view, reset)) {
             case core::ScenarioSource::File:
                 if (reset.empty()) {
                     scenario_texts_[s.id] = text.value_or(std::string{});
@@ -563,7 +546,6 @@ bool PlayerFiles::settle_scenarios(core::Profile& profile, std::vector<bool> fro
                     changed = true;
                 }
                 break;
-            case core::ScenarioSource::Profile:
             case core::ScenarioSource::Builtin: changed = true; break;
             case core::ScenarioSource::Broken: {
                 // Без копии испорченный файл не сбрасывается, как профиль.
@@ -706,16 +688,27 @@ void PlayerFiles::read_health(core::Profile& profile, std::vector<std::string>& 
     }
     core::HealthFile file = core::read_health(*text);
     if (!file.known) {
-        health_locked_ = true;
-        messages.push_back(core::trf(
-            "{} — не файл здоровья: он не перезаписывается, замеры здоровья не записываются",
-            name));
+        health_locked_ = !set_aside(name, *text, messages);
         return;
     }
     profile.health = std::move(file.sessions);
     if (file.skipped > 0)
         messages.push_back(core::trf("Файл здоровья профиля {}: испорченных сессий пропущено — {}",
                                      number_, file.skipped));
+}
+
+bool PlayerFiles::set_aside(const std::string& name, std::string_view text,
+                            std::vector<std::string>& messages) {
+    if (!storage_) return false;
+    std::string error;
+    const std::string old = core::old_file_name(name);
+    if (storage_->write(old, text, error) && storage_->remove(name, error)) {
+        messages.push_back(core::trf("{} — другой версии: отложен в {}, начат новый", name, old));
+        return true;
+    }
+    messages.push_back(core::trf(
+        "{} — другой версии, копия не записана: {} — он не перезаписывается", name, error));
+    return false;
 }
 
 void PlayerFiles::read_scenario_runs(core::Profile& profile, std::vector<std::string>& messages) {
@@ -729,6 +722,10 @@ void PlayerFiles::read_scenario_runs(core::Profile& profile, std::vector<std::st
         if (totals_locked_)
             messages.push_back(core::trf(
                 "Итоги сценариев профиля {} не читаются — итоги не записываются", number_));
+        return;
+    }
+    if (!core::current_version(*text, core::kScenarioRunsVersionLine)) {
+        totals_locked_ = !set_aside(name, *text, messages);
         return;
     }
     std::size_t skipped = 0;

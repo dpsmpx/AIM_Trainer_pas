@@ -28,7 +28,7 @@ TEST(ScenarioReplays, FolderIndexFreshFirstForeignNamesSkipped) {
     const ScenarioReplays r = scenario_replays({
         "last_20261020-090507.replay",
         "fav_20261019-235959.replay",
-        "record.replay",
+        "record.replay",  // имя до этапов (D-97) — не реплей (D-108)
         "last_20261020-090507_2.replay",
         "scenario.ini",  // файл сценария — не реплей
         "last_20261021-000000.replay",
@@ -38,7 +38,6 @@ TEST(ScenarioReplays, FolderIndexFreshFirstForeignNamesSkipped) {
         "fav_20261020-090507_x.replay",
         "last_20261020-090507.replay.tmp",
     });
-    EXPECT_TRUE(r.old_record);
     EXPECT_TRUE(r.records.empty());
     ASSERT_EQ(r.runs.size(), 4U);
     EXPECT_EQ(r.runs[0].file, "last_20261021-000000.replay");
@@ -47,11 +46,10 @@ TEST(ScenarioReplays, FolderIndexFreshFirstForeignNamesSkipped) {
     EXPECT_EQ(r.runs[3].file, "fav_20261019-235959.replay");
     EXPECT_TRUE(r.runs[3].favorite);
     EXPECT_EQ(r.favorites(), 1);
-    EXPECT_EQ(r.total(), 5);
+    EXPECT_EQ(r.total(), 4);
     ASSERT_NE(r.find(at(19, 23, 59, 59)), nullptr);
     EXPECT_TRUE(r.find(at(19, 23, 59, 59))->favorite);
     EXPECT_EQ(r.find(at(18, 0, 0, 0)), nullptr);
-    EXPECT_FALSE(scenario_replays({}).old_record);
 }
 
 TEST(ScenarioReplays, RecordPerSet) {
@@ -66,13 +64,13 @@ TEST(ScenarioReplays, RecordPerSet) {
     const ScenarioReplays r = scenario_replays({name, "last_20261020-090507.replay"});
     EXPECT_TRUE(r.has_record(classic));
     EXPECT_FALSE(r.has_record(color));
-    EXPECT_FALSE(r.old_record);
     EXPECT_EQ(r.total(), 2);
     for (const std::string& file :
-         {name, std::string(kOldRecordReplayName), std::string("scenario.ini"),
-          std::string("scenario_corrupt_backup.txt"), std::string("last_20261020-090507.replay")})
+         {name, std::string("scenario.ini"), std::string("scenario_corrupt_backup.txt"),
+          std::string("last_20261020-090507.replay")})
         EXPECT_TRUE(is_scenario_file(file)) << file;
     EXPECT_FALSE(is_scenario_file("notes.txt"));
+    EXPECT_FALSE(is_scenario_file("record.replay"));
     EXPECT_FALSE(is_scenario_file("record_.txt"));
 }
 

@@ -232,11 +232,9 @@ Spot walked(Spot at, std::uint8_t keys, double yaw, Nanoseconds dt, const Scene&
 
 // ---- Присед и прыжок (D-68) ----
 
-/// Клавиши приседа и прыжка — биты рядом с клавишами хода; kWalkMoves —
-/// все клавиши хода (реплеи до версии 6), kWalkKeys — все.
+/// Клавиши приседа и прыжка — биты рядом с клавишами хода; kWalkKeys — все.
 inline constexpr std::uint8_t kWalkCrouch = 16;
 inline constexpr std::uint8_t kWalkJump = 32;
-inline constexpr std::uint8_t kWalkMoves = 15;
 inline constexpr std::uint8_t kWalkKeys = 63;
 /// Присед: глаза ниже на 18 единиц CS2 (46 против 64), опускаются и
 /// поднимаются за kCrouchTime; шаг — доля kCrouchSpeedShare обычного (CS2:

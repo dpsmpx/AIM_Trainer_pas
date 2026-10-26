@@ -98,21 +98,6 @@ int reset_out_of_range(Settings& settings) {
     return reset;
 }
 
-int reset_out_of_range(PresetSettings& settings) {
-    const PresetSettings defaults;
-    int reset = 0;
-    const auto check = [&](int& value, int low, int high, int fallback) {
-        if (value < low || value > high) {
-            value = fallback;
-            ++reset;
-        }
-    };
-    check(settings.target_size, kMinTargetSize, kMaxTargetSize, defaults.target_size);
-    check(settings.lifetime_ms, kMinBaseLifetimeMs, kMaxBaseLifetimeMs, defaults.lifetime_ms);
-    check(settings.lives, kMinLives, kMaxLives, defaults.lives);
-    return reset;
-}
-
 MeasureOptions scenario_options(const Profile& profile, int index) {
     if (index < 0 || index >= static_cast<int>(profile.scenarios.size()))
         return normalized(main_options(builtin_scenario(1)));

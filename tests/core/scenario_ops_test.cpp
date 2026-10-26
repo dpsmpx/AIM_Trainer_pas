@@ -360,16 +360,34 @@ TEST(ScenarioOps, SetCondition) {
     EXPECT_EQ(reset_out_of_range(checked), 0);
     for (const auto& [text, error] :
          std::initializer_list<std::pair<std::string_view, std::string>>{
-             {R"({"stage":1})", "set at least one of accuracy, reaction_ms, attempts"},
+             {R"({"stage":1})", "set at least one of accuracy, reaction_ms, hold_pct, attempts"},
              {R"({"stage":1,"accuracy":101})", "accuracy must be an integer 0..100"},
              {R"({"stage":1,"reaction_ms":50})", "reaction_ms must be 0 or an integer 100..1000"},
              {R"({"stage":1,"reaction_ms":1001})", "reaction_ms must be 0 or an integer 100..1000"},
              {R"({"stage":1,"attempts":0})", "attempts must be an integer 1..10"},
+             {R"({"stage":1,"hold_pct":101})", "hold_pct must be an integer 0..100"},
          }) {
         const ScenarioDraft before = d;
         EXPECT_EQ(error_of(apply_operation(d, "set_condition", args(text))), error) << text;
         EXPECT_EQ(d, before) << text;
     }
+}
+
+TEST(ScenarioOps, HoldConditionForStrafe) {
+    // Удержание (D-106): у стрейфа — условие, у прочих — заметка модели.
+    ScenarioDraft d = two_stages();
+    OperationResult r = apply_operation(d, "set_condition", args(R"({"stage":1,"hold_pct":68})"));
+    ASSERT_TRUE(r.ok) << error_of(r);
+    EXPECT_EQ(d.stages[0].pass_hold, 70);
+    EXPECT_EQ(r.reply.find("stage")->find("hold_pct")->as_int(), 70);
+    EXPECT_EQ(r.plan, "Этап 1: Удержание не ниже — 70 %");
+    EXPECT_EQ(r.reply.string_at("note"), "hold does not apply: no variant is strafe");
+    d.stages[0].variants = {preset_options(13, {})};
+    r = apply_operation(d, "set_condition", args(R"({"stage":1,"hold_pct":80})"));
+    ASSERT_TRUE(r.ok) << error_of(r);
+    EXPECT_EQ(r.reply.find("note"), nullptr);
+    r = apply_operation(d, "set_condition", args(R"({"stage":1,"reaction_ms":300})"));
+    EXPECT_EQ(r.reply.string_at("note"), "reaction does not apply: all variants are strafe");
 }
 
 TEST(ScenarioOps, AccuracyNoteForHover) {

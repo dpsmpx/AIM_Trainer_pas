@@ -6,6 +6,7 @@
 #include <format>
 #include <utility>
 
+#include "core/catalog.h"
 #include "core/lang.h"
 
 namespace aim::core {
@@ -175,10 +176,33 @@ bool accuracy_applies(const MeasureOptions& options) {
     return o.action != Action::Hover && o.strafe == Strafe::None;
 }
 
+bool reaction_applies(const MeasureOptions& options) {
+    return normalized(options).strafe == Strafe::None;
+}
+
+bool hold_applies(const MeasureOptions& options) {
+    return normalized(options).strafe != Strafe::None;
+}
+
+bool judged(const Stage& stage, const MeasureOptions& options) {
+    return (stage.pass_accuracy > 0 && accuracy_applies(options)) ||
+           (stage.pass_reaction_ms > 0 && reaction_applies(options)) ||
+           (stage.pass_hold > 0 && hold_applies(options));
+}
+
 bool has_condition(const Stage& stage) {
-    const bool accuracy =
-        stage.pass_accuracy > 0 && std::ranges::any_of(stage.variants, accuracy_applies);
-    return accuracy || stage.pass_reaction_ms > 0;
+    return std::ranges::any_of(stage.variants,
+                               [&](const MeasureOptions& v) { return judged(stage, v); });
+}
+
+void set_default_condition(Stage& stage) {
+    if (has_condition(stage)) return;
+    if (std::ranges::any_of(stage.variants, accuracy_applies))
+        stage.pass_accuracy = kAdaptAccuracy;
+    else if (std::ranges::any_of(stage.variants, hold_applies))
+        stage.pass_hold = kAdaptHold;
+    else
+        stage.pass_reaction_ms = kAdaptReactionMs;
 }
 
 Stage normalized_stage(const Stage& stage) {
@@ -186,6 +210,8 @@ Stage normalized_stage(const Stage& stage) {
     for (MeasureOptions& v : out.variants)
         v = normalized(v);
     if (!std::ranges::any_of(out.variants, accuracy_applies)) out.pass_accuracy = 0;
+    if (!std::ranges::any_of(out.variants, reaction_applies)) out.pass_reaction_ms = 0;
+    if (!std::ranges::any_of(out.variants, hold_applies)) out.pass_hold = 0;
     if (!has_condition(out)) out.attempts = kDefaultAttempts;
     return out;
 }
@@ -211,6 +237,11 @@ int reset_out_of_range(Stage& stage) {
                                         stage.pass_reaction_ms > kMaxPassReactionMs ||
                                         stage.pass_reaction_ms % kPassReactionStepMs != 0)) {
         stage.pass_reaction_ms = 0;
+        ++reset;
+    }
+    if (stage.pass_hold < 0 || stage.pass_hold > kMaxPassHold ||
+        stage.pass_hold % kPassHoldStep != 0) {
+        stage.pass_hold = 0;
         ++reset;
     }
     if (stage.attempts < kMinAttempts || stage.attempts > kMaxAttempts) {
@@ -263,6 +294,9 @@ void step_stage(Stage& stage, StageRow row, int delta) {
             ms = next < kMinPassReactionMs ? 0 : std::min(next, kMaxPassReactionMs);
             return;
         }
+        case StageRow::Hold:
+            stage.pass_hold = std::clamp(stage.pass_hold + delta * kPassHoldStep, 0, kMaxPassHold);
+            return;
         case StageRow::Attempts:
             stage.attempts = std::clamp(stage.attempts + delta, kMinAttempts, kMaxAttempts);
             return;
@@ -280,6 +314,7 @@ std::string_view stage_label(StageRow row) {
     switch (row) {
         case StageRow::Accuracy: return tr("Точность не ниже");
         case StageRow::Reaction: return tr("Медиана реакции не выше");
+        case StageRow::Hold: return tr("Удержание не ниже");
         case StageRow::Attempts: return tr("Попыток, если условие не выполнено");
         case StageRow::Adapt: return tr("Усложнять");
         case StageRow::AdaptEasy: return tr("Лёгкая ступень");
@@ -306,6 +341,8 @@ std::string stage_value(const Stage& stage, const MeasureOptions& shown, StageRo
         case StageRow::Reaction:
             return stage.pass_reaction_ms > 0 ? trf("{} мс", stage.pass_reaction_ms)
                                               : std::string(tr("нет"));
+        case StageRow::Hold:
+            return stage.pass_hold > 0 ? trf("{} %", stage.pass_hold) : std::string(tr("нет"));
         case StageRow::Attempts: return std::to_string(stage.attempts);
         case StageRow::Adapt:
             return adapt.option ? std::string(option_label(shown, adapt_row(*adapt.option)))
@@ -327,11 +364,7 @@ void set_adaptation(Stage& stage, std::optional<AdaptOption> option, const Measu
         return;
     }
     stage.adapt = default_adaptation(*option, shown);
-    if (has_condition(stage)) return;
-    if (std::ranges::any_of(stage.variants, accuracy_applies))
-        stage.pass_accuracy = kAdaptAccuracy;
-    else
-        stage.pass_reaction_ms = kAdaptReactionMs;
+    set_default_condition(stage);
 }
 
 void cycle_adaptation(Stage& stage, const MeasureOptions& shown) {
@@ -457,19 +490,6 @@ void number_scenarios(std::vector<Scenario>& list) {
     }
 }
 
-int restore_builtins(std::vector<Scenario>& list) {
-    int added = 0;
-    for (int i = 0; i < kPresetCount && static_cast<int>(list.size()) < kMaxScenarios; ++i) {
-        const bool present =
-            std::ranges::any_of(list, [i](const Scenario& s) { return s.builtin == i; });
-        if (present) continue;
-        list.push_back(builtin_scenario(i));
-        ++added;
-    }
-    number_scenarios(list);
-    return added;
-}
-
 int missing_builtins(const std::vector<Scenario>& list) {
     int missing = 0;
     for (int i = 0; i < kPresetCount; ++i)
@@ -479,9 +499,11 @@ int missing_builtins(const std::vector<Scenario>& list) {
 }
 
 std::string scenario_title(const Scenario& s) {
-    const bool preset_name =
-        std::ranges::any_of(kPresets, [&](const Preset& p) { return p.name == s.name; });
-    if (preset_name || s.name == kCustomScenarioName) return std::string(tr(s.name));
+    // Имя встроенного и программы каталога (D-105) — на языке интерфейса.
+    bool catalog_entry = false;
+    for (int i = 0; i < kCatalogSize && !catalog_entry; ++i)
+        catalog_entry = catalog_name(i) == s.name;
+    if (catalog_entry || s.name == kCustomScenarioName) return std::string(tr(s.name));
     return s.name;
 }
 

@@ -20,9 +20,6 @@ namespace aim::core {
 
 /// Каталог каталогов сценариев в папке сохранений.
 inline constexpr std::string_view kScenarioFolder = "scenarios";
-/// Реплей рекорда сценария прежних версий — один на каталог (D-87): при
-/// открытии профиля получает имя по своему набору (D-97).
-inline constexpr std::string_view kOldRecordReplayName = "record.replay";
 
 /// Каталог каталогов сценариев профиля profile — путь от папки сохранений
 /// через «/»: scenarios/profileN.
@@ -52,8 +49,6 @@ struct ScenarioReplays {
     std::vector<ReplayEntry> runs;
     /// Реплеи рекорда наборов — имена файлов (record_replay_name).
     std::vector<std::string> records;
-    /// Реплей рекорда прежнего имени (kOldRecordReplayName).
-    bool old_record = false;
 
     /// Есть реплей рекорда набора options.
     [[nodiscard]] bool has_record(const MeasureOptions& options) const;
