@@ -536,7 +536,7 @@ void Game::click_peek(MouseButton button, View view, Nanoseconds t) {
     } else if (options_.wave) {
         Nanoseconds first = t;
         for (const Enemy3D& e : enemies_)
-            if (shown(e)) first = std::min(first, *e.shown);
+            if (e.shown && *e.shown <= t) first = std::min(first, *e.shown);
         hit(first, field_rows, t);
     } else {
         hit(enemies_.at(taken).shown.value_or(t), field_rows, t);

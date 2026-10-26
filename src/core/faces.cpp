@@ -75,33 +75,45 @@ std::vector<TexQuad> face_cells(const BoxFace& f, const Box& b, double meters, d
     const auto corner = [&](double s, double t) {
         return tex_corner(at(s, t), f.normal, b, meters);
     };
-    std::vector<TexQuad> out;
     // Клетка s0…s1 × t0…t1: у глаз — делится на четыре, пока сторона больше
-    // расстояния до неё / kCellDetail (не мельче kMinCell).
-    const auto add = [&](auto& self, double s0, double s1, double t0, double t1) -> void {
-        const double longest = std::max((s1 - s0) * side_a, (t1 - t0) * side_b);
-        if (eye && longest >= 2 * kMinCell - 1e-9) {
-            const Vec3 mid = at((s0 + s1) / 2, (t0 + t1) / 2);
-            const double near = std::max(length(*eye, mid) - longest * 0.75, kMinCell);
-            if (longest > near / kCellDetail) {
-                const double sm = (s0 + s1) / 2;
-                const double tm = (t0 + t1) / 2;
-                self(self, s0, sm, t0, tm);
-                self(self, sm, s1, t0, tm);
-                self(self, sm, s1, tm, t1);
-                self(self, s0, sm, tm, t1);
-                return;
-            }
-        }
-        out.push_back({corner(s0, t0), corner(s1, t0), corner(s1, t1), corner(s0, t1)});
+    // расстояния до неё / kCellDetail (не мельче kMinCell). Делёж — стеком,
+    // в порядке сетки: ближняя четверть — первой.
+    struct Rect {
+        double s0;
+        double s1;
+        double t0;
+        double t1;
     };
     const int na = std::max(1, static_cast<int>(std::ceil(side_a / cell - 1e-9)));
     const int nb = std::max(1, static_cast<int>(std::ceil(side_b / cell - 1e-9)));
+    std::vector<TexQuad> out;
     out.reserve(static_cast<std::size_t>(na) * static_cast<std::size_t>(nb));
+    std::vector<Rect> pending;
     for (int j = 0; j < nb; ++j)
-        for (int i = 0; i < na; ++i)
-            add(add, static_cast<double>(i) / na, static_cast<double>(i + 1) / na,
-                static_cast<double>(j) / nb, static_cast<double>(j + 1) / nb);
+        for (int i = 0; i < na; ++i) {
+            pending.push_back({static_cast<double>(i) / na, static_cast<double>(i + 1) / na,
+                               static_cast<double>(j) / nb, static_cast<double>(j + 1) / nb});
+            while (!pending.empty()) {
+                const Rect r = pending.back();
+                pending.pop_back();
+                const double longest = std::max((r.s1 - r.s0) * side_a, (r.t1 - r.t0) * side_b);
+                if (eye && longest >= 2 * kMinCell - 1e-9) {
+                    const Vec3 mid = at((r.s0 + r.s1) / 2, (r.t0 + r.t1) / 2);
+                    const double near = std::max(length(*eye, mid) - longest * 0.75, kMinCell);
+                    if (longest > near / kCellDetail) {
+                        const double sm = (r.s0 + r.s1) / 2;
+                        const double tm = (r.t0 + r.t1) / 2;
+                        pending.push_back({r.s0, sm, tm, r.t1});
+                        pending.push_back({sm, r.s1, tm, r.t1});
+                        pending.push_back({sm, r.s1, r.t0, tm});
+                        pending.push_back({r.s0, sm, r.t0, tm});
+                        continue;
+                    }
+                }
+                out.push_back({corner(r.s0, r.t0), corner(r.s1, r.t0), corner(r.s1, r.t1),
+                               corner(r.s0, r.t1)});
+            }
+        }
     return out;
 }
 
