@@ -14,6 +14,9 @@ namespace {
 
 using testing::ScriptedRandom;
 
+// Встроенный «Стрейф» (D-103).
+constexpr int kStrafePreset = 13;
+
 // Замер с опциями options: точность accuracy, попаданий hits, медиана
 // чистой реакции median.
 RunRecord run(const MeasureOptions& options, double accuracy, int hits, double median) {
@@ -181,6 +184,62 @@ TEST(ScenarioRun, AdaptSuccessWithoutCondition) {
     // С условием — оно.
     s.pass_reaction_ms = 300;
     EXPECT_FALSE(adapt_success(s, run(classic, 100, 8, 350).summary));
+}
+
+// Замер стрейфа (D-103): выстрелов и реакций нет, удержание hold, %.
+RunRecord strafe_run(double hold) {
+    RunRecord r = run(preset_options(kStrafePreset, {}), 0, 0, 0);
+    r.summary.hold_pct = hold;
+    return r;
+}
+
+TEST(ScenarioRun, StrafeIsJudgedByHoldOnly) {
+    // Удержание (D-106) — у стрейфа; точность и реакция к нему не относятся.
+    ASSERT_TRUE(hold_applies(preset_options(kStrafePreset, {})));
+    Stage s = stage_of(preset_options(kStrafePreset, {}));
+    s.pass_accuracy = 80;
+    s.pass_reaction_ms = 300;
+    EXPECT_FALSE(has_condition(s)) << "ни одно условие не к стрейфу";
+    EXPECT_TRUE(check_stage(s, strafe_run(10).summary).passed());
+    s.pass_hold = 75;
+    EXPECT_TRUE(has_condition(s));
+    EXPECT_TRUE(check_stage(s, strafe_run(75).summary).passed());
+    const StageResult low = check_stage(s, strafe_run(74.9).summary);
+    EXPECT_TRUE(low.hold_failed);
+    EXPECT_FALSE(low.accuracy_failed);
+    EXPECT_FALSE(low.reaction_failed);
+    // У прочих удержания нет.
+    const MeasureOptions classic = preset_options(1, {});
+    EXPECT_FALSE(hold_applies(classic));
+    Stage c = stage_of(classic);
+    c.pass_hold = 75;
+    EXPECT_FALSE(has_condition(c));
+    EXPECT_FALSE(check_stage(c, run(classic, 50, 5, 300).summary).hold_failed);
+}
+
+TEST(ScenarioRun, AdaptSuccessOfStrafeByHold) {
+    // Без условия — удержание kAdaptHold; этап с условием, которое к
+    // варианту замера не относится, судится так же.
+    Stage s = stage_of(preset_options(kStrafePreset, {}));
+    EXPECT_TRUE(adapt_success(s, strafe_run(kAdaptHold).summary));
+    EXPECT_FALSE(adapt_success(s, strafe_run(kAdaptHold - 1).summary));
+    s.pass_accuracy = 50;
+    EXPECT_FALSE(adapt_success(s, strafe_run(kAdaptHold - 1).summary));
+    s.pass_hold = 50;
+    EXPECT_TRUE(adapt_success(s, strafe_run(60).summary)) << "условие этапа — оно";
+    // Выбор «Усложнять» у стрейфа без условия ставит удержание.
+    Stage fresh = stage_of(preset_options(kStrafePreset, {}));
+    set_default_condition(fresh);
+    EXPECT_EQ(fresh.pass_hold, kAdaptHold);
+    EXPECT_EQ(fresh.pass_accuracy, 0);
+    EXPECT_EQ(fresh.pass_reaction_ms, 0);
+    // Правило у стрейфа — дальность; условие — удержание.
+    const MeasureOptions o = preset_options(kStrafePreset, {});
+    ASSERT_TRUE(adapt_applies(AdaptOption::Range, o));
+    Stage ramp = stage_of(o);
+    set_adaptation(ramp, AdaptOption::Range, o);
+    EXPECT_TRUE(ramp.adapt.active());
+    EXPECT_EQ(ramp.pass_hold, kAdaptHold);
 }
 
 TEST(ScenarioRun, EmptyPlanIsDefaultStage) {

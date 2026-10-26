@@ -23,18 +23,24 @@ namespace aim::core {
 struct StageResult {
     bool accuracy_failed = false;  ///< точность ниже условия
     bool reaction_failed = false;  ///< медиана чистой реакции выше условия или реакций нет
-    [[nodiscard]] bool passed() const { return !accuracy_failed && !reaction_failed; }
+    bool hold_failed = false;  ///< удержание у стрейфа ниже условия (D-106)
+    [[nodiscard]] bool passed() const {
+        return !accuracy_failed && !reaction_failed && !hold_failed;
+    }
 
     friend bool operator==(const StageResult&, const StageResult&) = default;
 };
 
-/// Условие этапа stage на замере summary: точность — если она к замеру
-/// относится (accuracy_applies), медиана чистой реакции — по попаданиям.
+/// Условие этапа stage на замере summary — то, что относится к варианту
+/// замера: точность (accuracy_applies), медиана чистой реакции по
+/// попаданиям (reaction_applies), удержание у стрейфа (hold_applies,
+/// D-106).
 StageResult check_stage(const Stage& stage, const GameSummary& summary);
 
-/// Успех замера для ступени «Усложнять» (D-100): условие этапа; без
-/// условия — точность не ниже kAdaptAccuracy, где она есть, иначе медиана
-/// чистой реакции не выше kAdaptReactionMs.
+/// Успех замера для ступени «Усложнять» (D-100): условие этапа; к
+/// варианту замера ни одно не относится — точность не ниже
+/// kAdaptAccuracy, где она есть, у стрейфа — удержание не ниже kAdaptHold
+/// (D-106), иначе медиана чистой реакции не выше kAdaptReactionMs.
 bool adapt_success(const Stage& stage, const GameSummary& summary);
 
 /// Замер хода: этап (с 0), попытка (с 1), замер и итог по условию;

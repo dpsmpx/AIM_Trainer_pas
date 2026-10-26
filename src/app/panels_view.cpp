@@ -625,6 +625,8 @@ void render_transition(Canvas& c, const core::Theme& th, const core::Menu& menu)
     const core::Stage& stage =
         menu.editor_stages().at(static_cast<std::size_t>(menu.draft_stage()));
     const bool accuracy = std::ranges::any_of(stage.variants, core::accuracy_applies);
+    const bool reaction = std::ranges::any_of(stage.variants, core::reaction_applies);
+    const bool hold = std::ranges::any_of(stage.variants, core::hold_applies);
     const bool condition = core::has_condition(stage);
     const auto stages = static_cast<int>(menu.editor_stages().size());
     // «Усложнять» (D-100): значения краёв — словами конструктора у
@@ -642,7 +644,8 @@ void render_transition(Canvas& c, const core::Theme& th, const core::Menu& menu)
         bool steps = true;
         switch (row) {
             case core::StageRow::Accuracy: active = accuracy; break;
-            case core::StageRow::Reaction: break;
+            case core::StageRow::Reaction: active = reaction; break;
+            case core::StageRow::Hold: active = hold; break;
             case core::StageRow::Attempts: active = condition; break;
             case core::StageRow::Adapt: steps = false; break;
             case core::StageRow::AdaptEasy:

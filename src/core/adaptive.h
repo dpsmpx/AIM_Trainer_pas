@@ -26,6 +26,8 @@ inline constexpr int kAdaptSuccessesUp = 2;
 /// «Усложнять»; им же судится успех этапа, если условия нет в файле.
 inline constexpr int kAdaptAccuracy = 80;
 inline constexpr int kAdaptReactionMs = 400;
+/// У стрейфа — удержание прицела, % (D-106).
+inline constexpr int kAdaptHold = 70;
 
 /// Опции, которые можно усложнять: значения у них идут по порядку.
 enum class AdaptOption : std::uint8_t { Size, Lifetime, Targets, Lives, Range, Dash };

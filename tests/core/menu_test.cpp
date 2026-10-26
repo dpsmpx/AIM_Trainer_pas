@@ -1000,13 +1000,15 @@ TEST_F(MenuTest, EditorStagesAndVariants) {
     // «Переход»: точность и медиана — «+», попытки — «−».
     menu_.click(click_at(center(editor_view_tab(1))));
     ASSERT_TRUE(menu_.editor_transition());
-    menu_.click(click_at(center(constructor_plus(0))));
-    menu_.click(click_at(center(constructor_plus(1))));
-    menu_.click(click_at(center(constructor_minus(2))));
+    menu_.click(click_at(center(constructor_plus(stage_row(StageRow::Accuracy)))));
+    menu_.click(click_at(center(constructor_plus(stage_row(StageRow::Reaction)))));
+    menu_.click(click_at(center(constructor_minus(stage_row(StageRow::Attempts)))));
+    menu_.click(click_at(center(constructor_plus(stage_row(StageRow::Hold)))));
     const Stage& second = menu_.editor_stages()[1];
     EXPECT_EQ(second.pass_accuracy, kPassAccuracyStep);
     EXPECT_EQ(second.pass_reaction_ms, kDefaultPassReactionMs);
     EXPECT_EQ(second.attempts, kDefaultAttempts - 1);
+    EXPECT_EQ(second.pass_hold, kPassHoldStep) << "строка удержания (D-106)";
     // Сдвинуть второй этап на первое место — и обратно.
     menu_.click(click_at(center(constructor_minus(stage_row(StageRow::Move)))));
     EXPECT_EQ(menu_.draft_stage(), 0);

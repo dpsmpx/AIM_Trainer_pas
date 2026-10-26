@@ -205,6 +205,7 @@ std::vector<std::string> stages_in_words(const Scenario& s) {
         line += o.ending == Ending::Lives ? trf("{} жизней", o.lives) : trf("{} с", o.duration_s);
         if (stage.pass_accuracy > 0) line += trf(" · точность от {} %", stage.pass_accuracy);
         if (stage.pass_reaction_ms > 0) line += trf(" · медиана до {} мс", stage.pass_reaction_ms);
+        if (stage.pass_hold > 0) line += trf(" · удержание от {} %", stage.pass_hold);
         if (stage.adapt.active())
             line += trf(" · усложнять «{}»: {} → {}", stage_value(stage, o, StageRow::Adapt),
                         stage_value(stage, o, StageRow::AdaptEasy),

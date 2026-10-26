@@ -37,6 +37,8 @@ std::string write_scenario_file(std::string_view name, std::span<const Stage> st
         line(std::format("[stage.{}]", i + 1));
         line(std::format("pass_accuracy={}", s.pass_accuracy));
         line(std::format("pass_reaction_ms={}", s.pass_reaction_ms));
+        // Удержание у стрейфа (D-106) — только заданное: файл без него — как прежде.
+        if (s.pass_hold > 0) line(std::format("pass_hold={}", s.pass_hold));
         line(std::format("attempts={}", s.attempts));
         if (const std::optional<AdaptOption> o = s.adapt.option) {
             line(std::format("adapt={}", adapt_key(*o)));
@@ -181,6 +183,7 @@ ScenarioFile read_scenario_file(std::string_view text) {
                 Stage& s = r.stage;
                 int* field = key == "pass_accuracy"      ? &s.pass_accuracy
                              : key == "pass_reaction_ms" ? &s.pass_reaction_ms
+                             : key == "pass_hold"        ? &s.pass_hold
                              : key == "attempts"         ? &s.attempts
                                                          : nullptr;
                 if (field == nullptr) break;
@@ -301,6 +304,8 @@ std::string scenario_key(std::span<const Stage> stages) {
             keys.push_back(options_key(v));
         std::ranges::sort(keys);
         canon += std::format("stage;{};{};{}", s.pass_accuracy, s.pass_reaction_ms, s.attempts);
+        // Удержание (D-106) — в ключе, только заданное: ключ прежних — прежний.
+        if (s.pass_hold > 0) canon += std::format(";hold={}", s.pass_hold);
         // Правило «Усложнять» (D-100) — в ключе; без него ключ прежний.
         if (s.adapt.active()) canon += ";adapt=" + adapt_rule_key(s.adapt);
         for (const std::string& k : keys)

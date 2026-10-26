@@ -86,6 +86,36 @@ TEST(ScenarioFile, AdaptationIsVersion2) {
     EXPECT_NE(scenario_key(stages), scenario_key(other));
 }
 
+TEST(ScenarioFile, StrafeHoldIsWrittenOnlyWhenSetAndKeysStay) {
+    // Условие удержания (D-106): только заданное — в файле и ключе; ключ
+    // прежних сценариев — тот же, что до него.
+    const std::vector<Stage> old = sample();
+    EXPECT_EQ(write_scenario_file("Разминка", old).find("pass_hold"), std::string::npos);
+    EXPECT_EQ(scenario_key(old), "de09370212ad570d") << "ключ до D-106";
+    std::vector<Stage> stages{stage_of(preset_options(13, {}))};
+    const std::string plain_key = scenario_key(stages);
+    stages[0].pass_hold = 70;
+    const std::string text = write_scenario_file("Стрейф", stages);
+    EXPECT_NE(text.find("pass_reaction_ms=0\npass_hold=70\nattempts=3\n"), std::string::npos)
+        << text;
+    const ScenarioFile f = read_scenario_file(text);
+    EXPECT_TRUE(f.ok);
+    EXPECT_TRUE(f.reset.empty()) << f.reset.front();
+    EXPECT_EQ(f.stages, stages);
+    EXPECT_NE(scenario_key(stages), plain_key);
+    // Не к стрейфу удержание — не в ключе.
+    std::vector<Stage> classic = old;
+    classic[1].pass_hold = 70;
+    EXPECT_EQ(scenario_key(classic), scenario_key(old));
+    // Вне границ — без условия, в reset.
+    std::string broken = text;
+    broken.replace(broken.find("pass_hold=70"), 12, "pass_hold=33");
+    const ScenarioFile bad = read_scenario_file(broken);
+    ASSERT_EQ(bad.stages.size(), 1U);
+    EXPECT_EQ(bad.stages.front().pass_hold, 0);
+    EXPECT_FALSE(bad.reset.empty());
+}
+
 TEST(ScenarioFile, BrokenAdaptationIsDropped) {
     const std::string head =
         std::string(kScenarioVersionLine2) + "\n[scenario]\nname=X\n[stage.1]\n";

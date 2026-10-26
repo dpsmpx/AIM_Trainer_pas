@@ -547,6 +547,7 @@ void Menu::click_transition(Vec2 p) {
         switch (row) {
             case StageRow::Accuracy:
             case StageRow::Reaction:
+            case StageRow::Hold:
             case StageRow::Attempts:
             case StageRow::AdaptEasy:
             case StageRow::AdaptHard:
