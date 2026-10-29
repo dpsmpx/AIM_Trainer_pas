@@ -47,9 +47,11 @@ bool has(const std::vector<std::string>& list, std::string_view item) {
     return std::ranges::find(list, item) != list.end();
 }
 
-const CodeHint* find_hint(const std::vector<CodeHint>& hints, std::string_view label) {
+// Копия подсказки с подписью label (список бывает временным); нет —
+// пустая.
+CodeHint find_hint(const std::vector<CodeHint>& hints, std::string_view label) {
     const auto it = std::ranges::find(hints, label, &CodeHint::label);
-    return it == hints.end() ? nullptr : &*it;
+    return it == hints.end() ? CodeHint{} : *it;
 }
 
 // Сценарий для заготовок: этап смены цвета без условия и этап цели с
@@ -147,10 +149,10 @@ TEST(CodeAssist, KeyHintsAreOnlyWhatFitsHere) {
     EXPECT_TRUE(has(keys, "catch"));
     EXPECT_FALSE(has(keys, "size"));
     EXPECT_FALSE(has(keys, "stimulus"));
-    const CodeHint* c = find_hint(screen, "catch");
-    ASSERT_NE(c, nullptr);
-    EXPECT_NE(c->about.find("Пустые пробы"), std::string::npos) << c->about;
-    EXPECT_NE(c->about.find("true или false"), std::string::npos) << c->about;
+    const CodeHint c = find_hint(screen, "catch");
+    ASSERT_EQ(c.label, "catch");
+    EXPECT_NE(c.about.find("Пустые пробы"), std::string::npos) << c.about;
+    EXPECT_NE(c.about.find("true или false"), std::string::npos) << c.about;
     // Набранное начало отбирает.
     for (const std::string& k :
          labels(hints(R"({"stages": [{"variants": [{"stimulus": "screen", "CA|"}]}]})")))
@@ -163,36 +165,36 @@ TEST(CodeAssist, KeyHintsAreOnlyWhatFitsHere) {
     const std::vector<std::string> root = labels(hints(R"({"dpaim": 1, |})"));
     EXPECT_TRUE(has(root, "stages"));
     EXPECT_FALSE(has(root, "dpaim"));
-    const CodeHint* size = find_hint(hints(R"({"stages": [{"variants": [{|}]}]})"), "size");
-    ASSERT_NE(size, nullptr);
-    EXPECT_NE(size->about.find("целое от 20 до 60"), std::string::npos) << size->about;
+    const CodeHint size = find_hint(hints(R"({"stages": [{"variants": [{|}]}]})"), "size");
+    ASSERT_EQ(size.label, "size");
+    EXPECT_NE(size.about.find("целое от 20 до 60"), std::string::npos) << size.about;
 }
 
 TEST(CodeAssist, KeyHintInsertsDefaultAndCommas) {
     const Marked m = marked(R"({"stages": [{"variants": [{"stimulus": "screen", "ca|"}]}]})");
     const std::vector<CodeHint> found = code_hints(m.text, m.caret);
-    const CodeHint* c = find_hint(found, "catch");
-    ASSERT_NE(c, nullptr);
+    const CodeHint c = find_hint(found, "catch");
+    ASSERT_EQ(c.label, "catch");
     TextEdit edit(m.text);
-    apply_hint(edit, *c);
+    apply_hint(edit, c);
     EXPECT_EQ(edit.text(),
               R"({"stages": [{"variants": [{"stimulus": "screen", "catch": false}]}]})");
     EXPECT_EQ(edit.selected(), "false") << "значение по умолчанию — выделено";
     // Нет запятой перед — с ней; дальше ещё ключ — и после.
-    const CodeHint* name = find_hint(hints(R"({"dpaim": 1 |})"), "name");
-    ASSERT_NE(name, nullptr);
-    EXPECT_EQ(name->insert, R"(, "name": "")");
-    EXPECT_EQ(name->select, 0U);
-    EXPECT_EQ(name->insert.substr(name->caret), "\"") << "курсор — в кавычках";
-    const CodeHint* lives = find_hint(
+    const CodeHint name = find_hint(hints(R"({"dpaim": 1 |})"), "name");
+    ASSERT_EQ(name.label, "name");
+    EXPECT_EQ(name.insert, R"(, "name": "")");
+    EXPECT_EQ(name.select, 0U);
+    EXPECT_EQ(name.insert.substr(name.caret), "\"") << "курсор — в кавычках";
+    const CodeHint lives = find_hint(
         hints(R"({"stages": [{"variants": [{"size": 30, | "stimulus": "target"}]}]})"), "lives");
-    ASSERT_NE(lives, nullptr);
-    EXPECT_EQ(lives->insert, R"("lives": 15,)");
+    ASSERT_EQ(lives.label, "lives");
+    EXPECT_EQ(lives.insert, R"("lives": 15,)");
     // Имя ключа с «:» — меняется только оно.
-    const CodeHint* renamed =
+    const CodeHint renamed =
         find_hint(hints(R"({"stages": [{"variants": [{"siz|": 30}]}]})"), "size");
-    ASSERT_NE(renamed, nullptr);
-    EXPECT_EQ(renamed->insert, R"("size")");
+    ASSERT_EQ(renamed.label, "size");
+    EXPECT_EQ(renamed.insert, R"("size")");
 }
 
 TEST(CodeAssist, ValueHintsWordsFlagsAndNumbers) {
@@ -215,7 +217,7 @@ TEST(CodeAssist, ValueHintsWordsFlagsAndNumbers) {
 
     const std::vector<CodeHint> levels = hints(R"({"difficulty": "|"})");
     ASSERT_EQ(levels.size(), static_cast<std::size_t>(kDifficulties));
-    EXPECT_EQ(find_hint(levels, "easy")->about, "лёгкая");
+    EXPECT_EQ(find_hint(levels, "easy").about, "лёгкая");
     EXPECT_EQ(labels(hints(R"({"stages": [{"ramp": {"option": "range", "easy": |}}]})")),
               (std::vector<std::string>{"near", "mid", "far"}));
     const std::vector<CodeHint> steps = hints(R"({"stages": [{"ramp": {"steps": |}}]})");
