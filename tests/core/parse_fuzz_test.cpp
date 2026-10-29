@@ -1,9 +1,11 @@
 // Разбор файлов игрока на испорченном тексте (AUD-49): мутации верных
-// файлов — профиля, последнего профиля, истории, реплея, темы, сценария
-// (D-97), ответа нейросети в JSON и ответов поставщиков (D-98) — замена, вставка и удаление байтов,
-// обрезка, повтор и перестановка строк — не роняют разбор и не дают неопределённого поведения
-// (пресет linux-asan: ASan и UBSan). Что прочитано из испорченного файла, то пишется и читается
-// снова тем же: в память не попадает ничего, что не переживёт записи.
+// файлов — профиля, последнего профиля, истории, реплея, темы, кода
+// сценария (D-97, D-111), ответа нейросети в JSON и ответов поставщиков
+// (D-98) — замена, вставка и удаление байтов, обрезка, повтор и
+// перестановка строк — не роняют разбор и не дают неопределённого
+// поведения (пресет linux-asan: ASan и UBSan). Что прочитано из
+// испорченного файла, то пишется и читается снова тем же: в память не
+// попадает ничего, что не переживёт записи.
 
 #include <gtest/gtest.h>
 
@@ -21,7 +23,7 @@
 #include "core/profile_file.h"
 #include "core/replay.h"
 #include "core/runs.h"
-#include "core/scenario_file.h"
+#include "core/scenario_code.h"
 #include "core/theme.h"
 
 namespace aim::core {
@@ -243,13 +245,13 @@ TEST(ParseFuzz, Scenario) {
                               .tags = {"разминка", "CS2"},
                               .version = 4,
                               .author = "автор"};
-    const std::string text = write_scenario_file("Проба", stages, about, "\r\n");
+    const std::string text = write_scenario_code("Проба", stages, about, "\r\n");
     Mutator mutate(6);
     for (int i = 0; i < kRounds; ++i) {
-        const ScenarioFile read = read_scenario_file(mutate(text));
+        const ScenarioCode read = read_scenario_code(mutate(text), CodeMode::Lenient);
         if (!read.ok) continue;
-        const ScenarioFile again =
-            read_scenario_file(write_scenario_file(read.name, read.stages, read.about));
+        const ScenarioCode again = read_scenario_code(
+            write_scenario_code(read.name, read.stages, read.about), CodeMode::Lenient);
         EXPECT_TRUE(again.ok) << i;
         EXPECT_EQ(again.name, read.name) << i;
         EXPECT_EQ(again.stages, read.stages) << i;

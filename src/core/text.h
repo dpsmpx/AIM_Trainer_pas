@@ -14,6 +14,8 @@ namespace aim::core {
 /// Строки текста: перевод строки — LF или CRLF, метка BOM в начале
 /// пропускается, пустая последняя строка после финального перевода — нет.
 std::vector<std::string_view> split_lines(std::string_view text);
+/// Текст без метки BOM UTF-8 в начале (её ставит Блокнот).
+std::string_view without_bom(std::string_view text);
 
 /// Строка без пробельных знаков по краям.
 std::string_view trim(std::string_view s);

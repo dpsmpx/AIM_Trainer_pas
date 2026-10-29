@@ -14,7 +14,7 @@ __pycache__/
 *.mdb
 
 # Файлы игрока и журналы замеров: Pascal-версии и C++-версии (D-38, D-39,
-# D-87, D-88, D-97)
+# D-87, D-88, D-97, D-111)
 profile*.ini
 profile*_runs.csv
 profile*_health.csv
@@ -26,6 +26,6 @@ profile*_stats.ini
 profile*_sessions.csv
 profile*_corrupt_backup.txt
 export_profile*.csv
-export_scenario*.ini
+export_scenario*.dpaim
 AimProbe_*.log
 AimProbe_*.csv

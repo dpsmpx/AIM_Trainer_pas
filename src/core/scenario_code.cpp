@@ -7,6 +7,7 @@
 #include "core/json.h"
 #include "core/lang.h"
 #include "core/option_specs.h"
+#include "core/text.h"
 
 namespace aim::core {
 
@@ -190,7 +191,8 @@ std::string joined(const std::vector<std::string_view>& parts) {
 
 class Reader {
 public:
-    Reader(std::string_view text, CodeMode mode) : text_(text), mode_(mode) {}
+    // Метка BOM (Блокнот) — мимо: место — в тексте без неё.
+    Reader(std::string_view text, CodeMode mode) : text_(without_bom(text)), mode_(mode) {}
 
     ScenarioCode read() {
         JsonError e;

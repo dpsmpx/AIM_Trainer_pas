@@ -501,7 +501,7 @@ bool PlayerFiles::save(const core::Profile& profile, std::string& error) {
 bool PlayerFiles::write_scenarios(const core::Profile& profile, std::string& error) {
     for (const core::Scenario& s : profile.scenarios) {
         if (s.id <= 0 || scenario_locked_.contains(s.id)) continue;
-        std::string text = core::write_scenario_file(s.name, s.stages, s.about, platform::kNewline);
+        std::string text = core::write_scenario_code(s.name, s.stages, s.about, platform::kNewline);
         if (const auto it = scenario_texts_.find(s.id);
             it != scenario_texts_.end() && it->second == text)
             continue;
@@ -785,12 +785,12 @@ bool PlayerFiles::export_scenario(const core::Scenario& scenario, const core::Lo
     file_name = core::scenario_export_name(scenario.id, when);
     return storage_->write(
         file_name,
-        core::write_scenario_file(core::scenario_title(scenario), scenario.stages, scenario.about,
+        core::write_scenario_code(core::scenario_title(scenario), scenario.stages, scenario.about,
                                   platform::kNewline),
         error);
 }
 
-std::optional<core::ScenarioFile> PlayerFiles::read_import(const std::string& path,
+std::optional<core::ScenarioCode> PlayerFiles::read_import(const std::string& path,
                                                            std::string& error) {
     // Путь из диалога — папка и имя: читает Storage, как прочие файлы.
     const std::size_t slash = path.find_last_of("/\\");
@@ -801,12 +801,15 @@ std::optional<core::ScenarioFile> PlayerFiles::read_import(const std::string& pa
         error = core::trf("{} не читается", name);
         return std::nullopt;
     }
-    core::ScenarioFile file = core::read_scenario_file(*text);
-    if (!file.ok) {
-        error = core::trf("{} — не файл сценария этой версии", name);
+    // Файл с диска — мягко, как свой (D-111): не то значение — по умолчанию.
+    core::ScenarioCode code = core::read_scenario_code(*text, core::CodeMode::Lenient);
+    if (!code.ok) {
+        const core::CodePlace at = code.error ? code.error->place : core::CodePlace{};
+        error = core::trf("{} — не код сценария этой версии: строка {}, столбец {}: {}", name,
+                          at.line, at.column, code.error ? code.error->message : std::string{});
         return std::nullopt;
     }
-    return file;
+    return code;
 }
 
 bool PlayerFiles::export_history(const core::LocalTime& when, std::string& file_name,

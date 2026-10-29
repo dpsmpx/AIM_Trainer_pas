@@ -6,8 +6,10 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "core/catalog.h"
@@ -71,6 +73,107 @@ TEST(ScenarioCode, EveryCatalogScenarioRoundTrips) {
     ASSERT_TRUE(read.ok);
     EXPECT_EQ(plain(read.stages), plain(sample()));
     EXPECT_EQ(read.stages[1].adapt, sample()[1].adapt);
+}
+
+TEST(ScenarioCode, RulesHoldAboutAndNewlineRoundTrip) {
+    // «Усложнять» словами опции (D-100), удержание у стрейфа (D-106), всё о
+    // сценарии (D-102), перевод строки Windows — туда и обратно.
+    std::vector<Stage> stages = sample();
+    MeasureOptions yard;
+    yard.stimulus = Stimulus::Peek;
+    yard.arena = Arena::Yard;
+    stages[0].variants.front() = yard;
+    stages[0].adapt = {.option = AdaptOption::Range,
+                       .easy = static_cast<int>(Range::Near),
+                       .hard = static_cast<int>(Range::Far),
+                       .steps = 3};
+    stages.push_back(stage_of(preset_options(13, {})));
+    stages.back().pass_hold = 70;
+    const ScenarioAbout about{.description = "Перед матчем: щелчок и флик",
+                              .difficulty = Difficulty::Medium,
+                              .tags = {"разминка", "CS2"},
+                              .version = 3,
+                              .author = "dpsmpx"};
+    const std::string text = write_scenario_code("Разминка", stages, about, "\r\n");
+    EXPECT_NE(text.find("\"ramp\": {\"option\": \"range\", \"easy\": \"near\", \"hard\": \"far\""),
+              std::string::npos)
+        << text;
+    EXPECT_NE(text.find("\"hold\": 70"), std::string::npos) << text;
+    EXPECT_EQ(text.find('\n'), text.find("\r\n") + 1) << "строки — через CRLF";
+    const ScenarioCode read = read_scenario_code(text, CodeMode::Strict);
+    ASSERT_TRUE(read.ok) << (read.error ? read.error->message : "");
+    EXPECT_EQ(plain(read.stages), plain(stages));
+    EXPECT_EQ(read.about, about);
+    // Пустое о сценарии — не пишется; нет ключа — по умолчанию.
+    const std::string bare = write_scenario_code("x", sample());
+    for (const std::string_view key : {"\"description\"", "\"tags\"", "\"author\""})
+        EXPECT_EQ(bare.find(key), std::string::npos) << key;
+    const ScenarioCode minimal = read_scenario_code(
+        "{\"dpaim\": 1, \"name\": \"x\", \"stages\": [{\"variants\": [{}]}]}", CodeMode::Strict);
+    ASSERT_TRUE(minimal.ok);
+    EXPECT_EQ(minimal.about, ScenarioAbout{});
+}
+
+TEST(ScenarioCode, LenientFixesAboutNameAndCounts) {
+    // С диска — мягко: о сценарии — к границам, имя — без управляющих
+    // знаков, лишние этапы и варианты — в сторону.
+    std::string text = write_scenario_code("  Имя\tс\nпереводом  ", sample());
+    text.replace(text.find("\"difficulty\": \"none\""), 20, "\"difficulty\": \"legendary\"");
+    text.replace(text.find("\"version\": 1"), 12,
+                 "\"version\": -4, \"description\": \"" + std::string(300, 'a') +
+                     "\", \"tags\": [\"a\", \"A\", \"\", \"b\", \"c\", \"d\", \"e\", \"f\"], "
+                     "\"author\": \"\\t" +
+                     std::string(60, 'z') + "\"");
+    const ScenarioCode read = read_scenario_code(text, CodeMode::Lenient);
+    ASSERT_TRUE(read.ok) << (read.error ? read.error->message : "");
+    EXPECT_EQ(read.name, "Имяспереводом") << "управляющие знаки — вон";
+    EXPECT_EQ(read.about.version, 1);
+    EXPECT_EQ(read.about.difficulty, Difficulty::None);
+    EXPECT_EQ(read.about.description, std::string(kMaxDescription, 'a'));
+    EXPECT_EQ(read.about.tags, (std::vector<std::string>{"a", "b", "c", "d", "e"}));
+    EXPECT_EQ(read.about.author, std::string(kMaxAuthor, 'z'));
+    for (const std::string_view key : {"version", "difficulty", "description", "tags", "author"})
+        EXPECT_NE(std::ranges::find(read.reset, key), read.reset.end()) << key;
+
+    std::vector<Stage> many(kMaxStages + 2);
+    many.front().variants.resize(kMaxVariants + 1);
+    const ScenarioCode cut =
+        read_scenario_code(write_scenario_code("Длинный", many), CodeMode::Lenient);
+    ASSERT_TRUE(cut.ok);
+    EXPECT_EQ(static_cast<int>(cut.stages.size()), kMaxStages);
+    EXPECT_EQ(static_cast<int>(cut.stages.front().variants.size()), kMaxVariants);
+    EXPECT_EQ(cut.reset, (std::vector<std::string>{"stages", "stage.1"}));
+    EXPECT_FALSE(read_scenario_code(write_scenario_code("Длинный", many), CodeMode::Strict).ok);
+}
+
+TEST(ScenarioCode, LenientDropsBrokenRampAndHold) {
+    // Правило не то — этап без правила; удержание не к шагу — без условия.
+    std::vector<Stage> stages{stage_of(preset_options(13, {}))};
+    stages[0].pass_hold = 70;
+    stages[0].adapt = {.option = AdaptOption::Size, .easy = 40, .hard = 20, .steps = 5};
+    const std::string text = write_scenario_code("Стрейф", stages);
+    for (const auto& [from, to] : std::vector<std::pair<std::string, std::string>>{
+             {"\"option\": \"size\"", "\"option\": \"stimulus\""},
+             {"\"easy\": 40", "\"easy\": \"big\""},
+             {"\"hard\": 20", "\"hard\": 40"},
+             {"\"steps\": 5", "\"steps\": 50"},
+             {", \"hard\": 20", ""}}) {
+        std::string spoiled = text;
+        const std::size_t at = spoiled.find(from);
+        ASSERT_NE(at, std::string::npos) << from << "\n" << text;
+        spoiled.replace(at, from.size(), to);
+        const ScenarioCode read = read_scenario_code(spoiled, CodeMode::Lenient);
+        ASSERT_TRUE(read.ok) << to;
+        EXPECT_FALSE(read.stages.front().adapt.active()) << to;
+        EXPECT_EQ(read.stages.front().pass_hold, 70) << "прочее — как было";
+        EXPECT_EQ(read.reset, std::vector<std::string>{"stage.1.ramp"}) << to;
+    }
+    std::string spoiled = text;
+    spoiled.replace(spoiled.find("\"hold\": 70"), 10, "\"hold\": 33");
+    const ScenarioCode read = read_scenario_code(spoiled, CodeMode::Lenient);
+    ASSERT_TRUE(read.ok);
+    EXPECT_EQ(read.stages.front().pass_hold, 0);
+    EXPECT_EQ(read.reset, std::vector<std::string>{"stage.1.pass.hold"});
 }
 
 TEST(ScenarioCode, FormatKeepsOrderIndentAndShortLines) {

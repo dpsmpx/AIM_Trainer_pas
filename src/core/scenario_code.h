@@ -90,7 +90,8 @@ struct ScenarioCode {
 /// Код сценария с автоформатом; newline — перевод строки.
 std::string write_scenario_code(std::string_view name, std::span<const Stage> stages,
                                 const ScenarioAbout& about = {}, std::string_view newline = "\n");
-/// Код из текста.
+/// Код из текста; метка BOM в начале — мимо, место ошибки — в тексте без
+/// неё.
 ScenarioCode read_scenario_code(std::string_view text, CodeMode mode);
 /// Код, переписанный автоформатом: строго прочитан — заново; иначе —
 /// ошибка разбора.

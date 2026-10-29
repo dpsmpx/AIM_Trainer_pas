@@ -41,8 +41,9 @@ void FolderPicker::show(SDL_Window* window, const std::string& start) {
 void FolderPicker::show_file(SDL_Window* window, const std::string& start) {
     if (!begin()) return;
     // Фильтр должен жить до ответа (SDL_dialog.h): он статический. Шаблон —
-    // расширения без «*.» через «;» (SDL_dialog_utils.c, validate_list).
-    static constexpr std::array<SDL_DialogFileFilter, 1> kFilters{{{"ini", "ini"}}};
+    // расширения без «*.» через «;» (SDL_dialog_utils.c, validate_list);
+    // регистр zenity и портал не различают (§10) — «.DPAIM» тоже виден.
+    static constexpr std::array<SDL_DialogFileFilter, 1> kFilters{{{"dpaim", "dpaim"}}};
     auto* holder = new std::shared_ptr<State>(state_);
     SDL_ShowOpenFileDialog(on_answer, holder, window, kFilters.data(),
                            static_cast<int>(kFilters.size()),

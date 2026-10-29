@@ -130,13 +130,14 @@ public:
     /// пропадают. false — error для уведомления.
     bool save_theme(std::string_view name, std::string_view text, std::string& error);
 
-    /// «Экспорт» сценария (D-97): его файл — export_scenario_<номер>_ГГГГММДД.ini
+    /// «Экспорт» сценария (D-97, D-111): его код — export_scenario_<номер>_ГГГГММДД.dpaim
     /// в папке сохранений; file_name — имя записанного.
     bool export_scenario(const core::Scenario& scenario, const core::LocalTime& when,
                          std::string& file_name, std::string& error);
-    /// Файл сценария path для импорта (D-97): прочитан и этого формата — его
-    /// данные; не читается или чужой — пусто и error.
-    [[nodiscard]] static std::optional<core::ScenarioFile> read_import(const std::string& path,
+    /// Файл path для «Загрузить» (D-97, D-111): код сценария этой версии —
+    /// прочитанный мягко; не читается или не код — пусто и error со строкой
+    /// и столбцом.
+    [[nodiscard]] static std::optional<core::ScenarioCode> read_import(const std::string& path,
                                                                        std::string& error);
 
     /// «Экспорт в CSV»: копия истории — export_profileN_ГГГГММДД.csv в папке

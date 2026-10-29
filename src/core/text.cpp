@@ -23,8 +23,13 @@ std::string_view trim(std::string_view s) {
     return s;
 }
 
-std::vector<std::string_view> split_lines(std::string_view text) {
+std::string_view without_bom(std::string_view text) {
     if (text.starts_with(kBom)) text.remove_prefix(kBom.size());
+    return text;
+}
+
+std::vector<std::string_view> split_lines(std::string_view text) {
+    text = without_bom(text);
     std::vector<std::string_view> lines;
     while (!text.empty()) {
         const std::size_t end = text.find('\n');

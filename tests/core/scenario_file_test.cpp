@@ -1,13 +1,14 @@
-// Файл сценария scenario.ini (D-97): запись и чтение этапов с вариантами,
-// испорченные ключи и разделы, чужой и новый файл, ключ сценария.
+// Файл своего сценария scenario.dpaim (D-97, D-111): сценарий из кода его
+// файла, прежний формат и чужой файл, экспорт и «Загрузить», ключ
+// сценария. Сам код — tests/core/scenario_code_test.cpp.
 
 #include "core/scenario_file.h"
 
 #include <gtest/gtest.h>
 
-#include <algorithm>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "core/catalog.h"
@@ -31,194 +32,27 @@ std::vector<Stage> sample() {
     return {first, second};
 }
 
-TEST(ScenarioFile, WritesSectionsInOrder) {
-    const std::string text = write_scenario_file("Разминка", sample(), {}, "\r\n");
-    EXPECT_TRUE(text.starts_with(std::string(kScenarioVersionLine) +
-                                 "\r\n[scenario]\r\nname=Разминка\r\nversion=1\r\n"
-                                 "difficulty=none\r\n\r\n[stage.1]\r\n"
-                                 "pass_accuracy=0\r\npass_reaction_ms=300\r\nattempts=5\r\n"
-                                 "\r\n[stage.1.variant.1]\r\nstimulus=screen\r\n"))
-        << text;
-    EXPECT_NE(text.find("\r\n[stage.2.variant.2]\r\nstimulus=target\r\naction=hover\r\n"),
-              std::string::npos)
-        << text;
-    EXPECT_NE(text.find("\r\ncatch=1\r\n"), std::string::npos);
-}
-
-TEST(ScenarioFile, RoundTrip) {
-    const std::vector<Stage> stages = sample();
-    const ScenarioFile f = read_scenario_file(write_scenario_file("Разминка", stages));
-    EXPECT_TRUE(f.ok);
-    EXPECT_TRUE(f.reset.empty()) << f.reset.front();
-    EXPECT_EQ(f.name, "Разминка");
-    EXPECT_EQ(f.stages, stages);
-}
-
-TEST(ScenarioFile, AdaptationRoundTrip) {
-    // Правило «Усложнять» (D-100) — в разделе этапа.
+TEST(ScenarioFile, KeyCountsAdaptationAndHold) {
+    // Правило «Усложнять» (D-100) — часть ключа; без правила ключ прежний.
     std::vector<Stage> stages = sample();
     stages[1].adapt = {.option = AdaptOption::Size, .easy = 40, .hard = 20, .steps = 5};
-    MeasureOptions yard;
-    yard.stimulus = Stimulus::Peek;
-    yard.arena = Arena::Yard;
-    stages[0].variants.front() = yard;
-    stages[0].adapt = {.option = AdaptOption::Range,
-                       .easy = static_cast<int>(Range::Near),
-                       .hard = static_cast<int>(Range::Far),
-                       .steps = 3};
-    const std::string text = write_scenario_file("Разминка", stages);
-    EXPECT_TRUE(text.starts_with(kScenarioVersionLine)) << text;
-    EXPECT_NE(text.find("attempts=3\nadapt=size\nadapt_easy=40\nadapt_hard=20\nadapt_steps=5\n"),
-              std::string::npos)
-        << text;
-    EXPECT_NE(text.find("adapt=range\nadapt_easy=near\nadapt_hard=far\n"), std::string::npos);
-    const ScenarioFile f = read_scenario_file(text);
-    EXPECT_TRUE(f.ok);
-    EXPECT_TRUE(f.reset.empty()) << f.reset.front();
-    EXPECT_EQ(f.stages, stages);
-    // Правило — часть ключа сценария; без правила ключ прежний.
     std::vector<Stage> plain = stages;
-    plain[0].adapt = {};
     plain[1].adapt = {};
     EXPECT_NE(scenario_key(stages), scenario_key(plain));
     std::vector<Stage> other = stages;
     other[1].adapt.steps = 4;
     EXPECT_NE(scenario_key(stages), scenario_key(other));
-}
-
-TEST(ScenarioFile, StrafeHoldIsWrittenOnlyWhenSetAndKeysStay) {
-    // Условие удержания (D-106): только заданное — в файле и ключе; ключ
-    // прежних сценариев — тот же, что до него.
-    const std::vector<Stage> old = sample();
-    EXPECT_EQ(write_scenario_file("Разминка", old).find("pass_hold"), std::string::npos);
-    EXPECT_EQ(scenario_key(old), "de09370212ad570d") << "ключ до D-106";
-    std::vector<Stage> stages{stage_of(preset_options(13, {}))};
-    const std::string plain_key = scenario_key(stages);
-    stages[0].pass_hold = 70;
-    const std::string text = write_scenario_file("Стрейф", stages);
-    EXPECT_NE(text.find("pass_reaction_ms=0\npass_hold=70\nattempts=3\n"), std::string::npos)
-        << text;
-    const ScenarioFile f = read_scenario_file(text);
-    EXPECT_TRUE(f.ok);
-    EXPECT_TRUE(f.reset.empty()) << f.reset.front();
-    EXPECT_EQ(f.stages, stages);
-    EXPECT_NE(scenario_key(stages), plain_key);
+    // Условие удержания (D-106): только заданное — в ключе; ключ прежних
+    // сценариев — тот же, что до него.
+    EXPECT_EQ(scenario_key(sample()), "de09370212ad570d") << "ключ до D-106";
+    std::vector<Stage> strafe{stage_of(preset_options(13, {}))};
+    const std::string plain_key = scenario_key(strafe);
+    strafe[0].pass_hold = 70;
+    EXPECT_NE(scenario_key(strafe), plain_key);
     // Не к стрейфу удержание — не в ключе.
-    std::vector<Stage> classic = old;
+    std::vector<Stage> classic = sample();
     classic[1].pass_hold = 70;
-    EXPECT_EQ(scenario_key(classic), scenario_key(old));
-    // Вне границ — без условия, в reset.
-    std::string broken = text;
-    broken.replace(broken.find("pass_hold=70"), 12, "pass_hold=33");
-    const ScenarioFile bad = read_scenario_file(broken);
-    ASSERT_EQ(bad.stages.size(), 1U);
-    EXPECT_EQ(bad.stages.front().pass_hold, 0);
-    EXPECT_FALSE(bad.reset.empty());
-}
-
-TEST(ScenarioFile, BrokenAdaptationIsDropped) {
-    const std::string head =
-        std::string(kScenarioVersionLine) + "\n[scenario]\nname=X\n[stage.1]\n";
-    const std::string variant = "[stage.1.variant.1]\nstimulus=target\n";
-    for (const char* rule : {"adapt=stimulus\nadapt_easy=target\nadapt_hard=peek\nadapt_steps=3\n",
-                             "adapt=size\nadapt_easy=big\nadapt_hard=20\nadapt_steps=3\n",
-                             "adapt=range\nadapt_easy=any\nadapt_hard=far\nadapt_steps=3\n",
-                             "adapt=size\nadapt_easy=40\nadapt_hard=20\n"}) {
-        std::string text = head;
-        text += rule;
-        text += variant;
-        const ScenarioFile f = read_scenario_file(text);
-        ASSERT_TRUE(f.ok) << rule;
-        EXPECT_FALSE(f.stages.front().adapt.active()) << rule;
-        EXPECT_EQ(f.reset, (std::vector<std::string>{"stage.1.adapt"})) << rule;
-    }
-    // Вне границ — к ним: ступеней не больше значений между краями.
-    const ScenarioFile f = read_scenario_file(
-        head + "adapt=dash\nadapt_easy=walk\nadapt_hard=knife\nadapt_steps=8\n" + variant);
-    ASSERT_TRUE(f.ok);
-    EXPECT_EQ(f.stages.front().adapt.steps, 3);
-    EXPECT_EQ(f.reset, (std::vector<std::string>{"stage.1"}));
-}
-
-TEST(ScenarioFile, NameIsCleanedAndMissingNameReported) {
-    const std::string text = write_scenario_file("  Имя\tс\nпереводом  ", sample());
-    EXPECT_EQ(read_scenario_file(text).name, "Имяспереводом") << "управляющие знаки — вон";
-    std::string nameless = text;
-    const std::size_t at = nameless.find("name=");
-    nameless.erase(at, nameless.find('\n', at) - at + 1);
-    const ScenarioFile f = read_scenario_file(nameless);
-    EXPECT_TRUE(f.ok);
-    EXPECT_TRUE(f.name.empty());
-    EXPECT_EQ(f.reset, std::vector<std::string>{"name"});
-}
-
-TEST(ScenarioFile, ForeignOrOtherVersionIsNotOk) {
-    EXPECT_FALSE(read_scenario_file("").ok);
-    EXPECT_FALSE(read_scenario_file("[scenario]\nname=x\n").ok);
-    // До выпуска версия одна (D-108): и новее, и прежняя — не читаются.
-    for (const std::string_view other : {"v3", "v1"}) {
-        std::string text = write_scenario_file("x", sample());
-        text.replace(text.find("v2"), 2, other);
-        EXPECT_FALSE(read_scenario_file(text).ok) << other;
-    }
-    EXPECT_TRUE(read_scenario_file("\xEF\xBB\xBF" + write_scenario_file("x", sample())).ok)
-        << "метка BOM в начале — тот же файл";
-    const ScenarioFile empty = read_scenario_file(std::string(kScenarioVersionLine) +
-                                                  "\n[scenario]\nname=Пусто\n[stage.1]\n");
-    EXPECT_FALSE(empty.ok) << "этапа без вариантов нет — файл негоден";
-    EXPECT_EQ(empty.reset, std::vector<std::string>{"stage.1"});
-}
-
-TEST(ScenarioFile, BrokenKeysAndSectionsAreReset) {
-    const std::string text = std::string(kScenarioVersionLine) +
-                             "\n"
-                             "# заметка\n"
-                             "[scenario]\n"
-                             "name=Испорченный\n"
-                             "colour=red\n"  // незнакомый ключ — мимо
-                             "[stage.3]\n"  // номера с пропуском — по порядку
-                             "attempts=много\n"    // не число — по умолчанию
-                             "pass_accuracy=33\n"  // не кратно шагу
-                             "[stage.3.variant.2]\n"
-                             "stimulus=laser\n"        // не слово опции
-                             "size=999\n"              // вне границ
-                             "[stage.11.variant.1]\n"  // этапа 11 нет
-                             "stimulus=screen\n"
-                             "[stage.1.variant.5]\n"  // варианта 5 нет
-                             "stimulus=screen\n"
-                             "[stage.1.variant.1]\n"
-                             "stimulus=sound\n"
-                             "stimulus=peek\n"  // повтор — последний
-                             "[stage.2.variant.x]\n"
-                             "stimulus=screen\n"
-                             "[unknown]\n"
-                             "name=мимо\n";
-    const ScenarioFile f = read_scenario_file(text);
-    ASSERT_TRUE(f.ok);
-    EXPECT_EQ(f.name, "Испорченный");
-    ASSERT_EQ(f.stages.size(), 2U);
-    EXPECT_EQ(f.stages[0].variants.size(), 1U);
-    EXPECT_EQ(f.stages[0].variants[0].stimulus, Stimulus::Peek);
-    const Stage& third = f.stages[1];
-    EXPECT_EQ(third.attempts, kDefaultAttempts);
-    EXPECT_EQ(third.pass_accuracy, 0);
-    ASSERT_EQ(third.variants.size(), 1U);
-    EXPECT_EQ(third.variants[0].stimulus, Stimulus::Target);
-    EXPECT_EQ(third.variants[0].target_size, MeasureOptions{}.target_size);
-    const std::vector<std::string> expected{"stage.3.attempts", "stage.3.variant.2.stimulus",
-                                            "stage.11.variant.1", "stage.1.variant.5", "stage.3"};
-    EXPECT_EQ(f.reset, expected);
-}
-
-TEST(ScenarioFile, ExtraStagesAndVariantsAreDropped) {
-    std::vector<Stage> stages(kMaxStages + 2);
-    stages.front().variants.resize(kMaxVariants + 1);
-    const ScenarioFile f = read_scenario_file(write_scenario_file("Длинный", stages));
-    EXPECT_EQ(static_cast<int>(f.stages.size()), kMaxStages);
-    EXPECT_EQ(static_cast<int>(f.stages.front().variants.size()), kMaxVariants);
-    const std::vector<std::string> expected{"stage.1.variant.5", "stage.11", "stage.11.variant.1",
-                                            "stage.12", "stage.12.variant.1"};
-    EXPECT_EQ(f.reset, expected);
+    EXPECT_EQ(scenario_key(classic), scenario_key(sample()));
 }
 
 TEST(ScenarioFile, KeyFollowsEssenceNotName) {
@@ -254,17 +88,26 @@ TEST(ScenarioFile, SettleOwnFromFile) {
     // Файл прочитан — имя, этапы и всё о нём из него; без имени — пусто:
     // его даст список без повтора.
     Scenario s{.name = "Прежнее", .builtin = {}, .adapt = {}, .about = {}};
-    const std::string text = write_scenario_file("", sample());
+    const std::string text = write_scenario_code("", sample());
     EXPECT_EQ(settle_scenario(s, text, reset), ScenarioSource::File);
     EXPECT_TRUE(s.name.empty());
     EXPECT_EQ(s.stages, sample());
     EXPECT_EQ(reset, std::vector<std::string>{"name"});
+    // С диска — мягко (D-111): не то значение — по умолчанию и в reset;
+    // метка BOM (Блокнот) — тот же файл.
+    std::string spoiled = write_scenario_code("Моя", sample());
+    spoiled.replace(spoiled.find("\"size\": 30"), 10, "\"size\": 500");
+    Scenario fixed{.name = "", .builtin = {}, .adapt = {}, .about = {}};
+    EXPECT_EQ(settle_scenario(fixed, "\xEF\xBB\xBF" + spoiled, reset), ScenarioSource::File);
+    EXPECT_EQ(fixed.name, "Моя");
+    EXPECT_EQ(fixed.stages[1].variants[0].target_size, MeasureOptions{}.target_size);
+    EXPECT_EQ(reset, std::vector<std::string>{"stage.2.variant.1.size"});
 
     // Файла нет — убрать: предустановленные файлов не имеют (D-109).
     Scenario own{.name = "Моя", .builtin = {}, .adapt = {}, .about = {}};
     EXPECT_EQ(settle_scenario(own, std::nullopt, reset), ScenarioSource::Missing);
 
-    // Файл не прочитан или другой версии (D-108): «Классика» без имени.
+    // Не код этой версии (D-108): «Классика» без имени.
     Scenario nameless{.name = "Моя", .builtin = {}, .adapt = {}, .about = {}};
     nameless.about.author = "кто-то";
     EXPECT_EQ(settle_scenario(nameless, "мусор", reset), ScenarioSource::Broken);
@@ -273,11 +116,16 @@ TEST(ScenarioFile, SettleOwnFromFile) {
     EXPECT_EQ(nameless.about, ScenarioAbout{});
     Scenario empty{.name = "", .builtin = {}, .adapt = {}, .about = {}};
     EXPECT_EQ(settle_scenario(empty, "", reset), ScenarioSource::Broken);
-    std::string older = text;
-    older.replace(0, kScenarioVersionLine.size(), "# DP AIM Trainer scenario v1");
+    std::string newer = text;
+    newer.replace(newer.find("\"dpaim\": 1"), 10, "\"dpaim\": 2");
     Scenario other{.name = "Моя", .builtin = {}, .adapt = {}, .about = {}};
-    EXPECT_EQ(settle_scenario(other, older, reset), ScenarioSource::Broken)
-        << "прежняя версия — не читается";
+    EXPECT_EQ(settle_scenario(other, newer, reset), ScenarioSource::Broken) << "другая версия";
+    const std::string ini =
+        "# DP AIM Trainer scenario v2\n[scenario]\nname=Моя\n\n[stage.1]\n\n"
+        "[stage.1.variant.1]\nstimulus=screen\n";
+    Scenario was{.name = "Моя", .builtin = {}, .adapt = {}, .about = {}};
+    EXPECT_EQ(settle_scenario(was, ini, reset), ScenarioSource::Broken)
+        << "прежний scenario.ini — не читается";
 
     // Копия программы каталога — свой: изменённые этапы и описание — из
     // файла.
@@ -286,7 +134,7 @@ TEST(ScenarioFile, SettleOwnFromFile) {
     copy.about.description = "моё";
     copy.stages.pop_back();
     Scenario read{.name = "", .builtin = {}, .adapt = {}, .about = {}};
-    ASSERT_EQ(settle_scenario(read, write_scenario_file(copy.name, copy.stages, copy.about), reset),
+    ASSERT_EQ(settle_scenario(read, write_scenario_code(copy.name, copy.stages, copy.about), reset),
               ScenarioSource::File);
     EXPECT_EQ(read.stages, copy.stages);
     EXPECT_EQ(read.about.description, "моё");
@@ -295,15 +143,18 @@ TEST(ScenarioFile, SettleOwnFromFile) {
 
 TEST(ScenarioFile, ExportNameAndImport) {
     const LocalTime when{.year = 2026, .month = 10, .day = 22, .hour = 23};
-    EXPECT_EQ(scenario_export_name(12, when), "export_scenario_12_20261022.ini");
-    EXPECT_TRUE(is_scenario_export("export_scenario_12_20261022.ini"));
-    EXPECT_FALSE(is_scenario_export("export_scenario__20261022.ini"));
-    EXPECT_FALSE(is_scenario_export("export_scenario_12_2026102.ini"));
-    EXPECT_FALSE(is_scenario_export("export_scenario_x_20261022.ini"));
+    EXPECT_EQ(scenario_export_name(12, when), "export_scenario_12_20261022.dpaim");
+    EXPECT_TRUE(is_scenario_export("export_scenario_12_20261022.dpaim"));
+    EXPECT_FALSE(is_scenario_export("export_scenario__20261022.dpaim"));
+    EXPECT_FALSE(is_scenario_export("export_scenario_12_2026102.dpaim"));
+    EXPECT_FALSE(is_scenario_export("export_scenario_x_20261022.dpaim"));
+    EXPECT_FALSE(is_scenario_export("export_scenario_12_20261022.ini")) << "прежний — не наш";
     EXPECT_FALSE(is_scenario_export("export_scenario_12_20261022.txt"));
-    // Импорт: этапы — из файла, имя — без повтора, не встроенный, без номера.
+    // «Загрузить»: этапы — из кода, имя — без повтора, не встроенный, без
+    // номера.
     const std::vector<Scenario> list = builtin_scenarios();
-    ScenarioFile f = read_scenario_file(write_scenario_file("Классика", sample()));
+    ScenarioCode f =
+        read_scenario_code(write_scenario_code("Классика", sample()), CodeMode::Lenient);
     const Scenario s = imported_scenario(f, list);
     EXPECT_EQ(s.name, "Классика 2");
     EXPECT_EQ(s.stages, sample());
@@ -313,57 +164,9 @@ TEST(ScenarioFile, ExportNameAndImport) {
     EXPECT_EQ(imported_scenario(f, list).name, kCustomScenarioName);
 }
 
-TEST(ScenarioFile, AboutKeysRoundTripAndMissingAreDefault) {
-    // Описание, сложность, метки, версия и автор (D-102) — в разделе
-    // сценария.
-    const ScenarioAbout about{.description = "Перед матчем: щелчок и флик",
-                              .difficulty = Difficulty::Medium,
-                              .tags = {"разминка", "CS2"},
-                              .version = 3,
-                              .author = "dpsmpx"};
-    const std::string text = write_scenario_file("Разминка", sample(), about);
-    EXPECT_TRUE(text.starts_with(std::string(kScenarioVersionLine) +
-                                 "\n[scenario]\nname=Разминка\nversion=3\ndifficulty=medium\n"
-                                 "description=Перед матчем: щелчок и флик\ntags=разминка, CS2\n"
-                                 "author=dpsmpx\n"))
-        << text;
-    const ScenarioFile f = read_scenario_file(text);
-    ASSERT_TRUE(f.ok);
-    EXPECT_EQ(f.about, about);
-    EXPECT_TRUE(f.reset.empty());
-    // Пустое — не пишется; файл без ключей — по умолчанию.
-    const std::string plain = write_scenario_file("x", sample());
-    EXPECT_EQ(plain.find("description="), std::string::npos);
-    EXPECT_EQ(plain.find("tags="), std::string::npos);
-    EXPECT_EQ(plain.find("author="), std::string::npos);
-    std::string old = plain;
-    old.erase(old.find("version=1\n"), 10);
-    old.erase(old.find("difficulty=none\n"), 16);
-    const ScenarioFile was = read_scenario_file(old);
-    ASSERT_TRUE(was.ok);
-    EXPECT_EQ(was.about, ScenarioAbout{});
-}
-
-TEST(ScenarioFile, AboutOutOfRangeIsFixed) {
-    std::string text = write_scenario_file("x", sample());
-    text.replace(text.find("version=1"), 9, "version=-4");
-    text.replace(text.find("difficulty=none"), 15,
-                 "difficulty=legendary\ndescription=" + std::string(300, 'a') +
-                     "\ntags=a, A, , b,c,d,e,f,g\nauthor=\t" + std::string(60, 'z'));
-    const ScenarioFile f = read_scenario_file(text);
-    ASSERT_TRUE(f.ok);
-    EXPECT_EQ(f.about.version, 1);
-    EXPECT_EQ(f.about.difficulty, Difficulty::None);
-    EXPECT_EQ(f.about.description, std::string(kMaxDescription, 'a'));
-    EXPECT_EQ(f.about.tags, (std::vector<std::string>{"a", "b", "c", "d", "e"}));
-    EXPECT_EQ(f.about.author, std::string(kMaxAuthor, 'z'));
-    EXPECT_NE(std::ranges::find(f.reset, "version"), f.reset.end());
-    EXPECT_NE(std::ranges::find(f.reset, "difficulty"), f.reset.end());
-}
-
 TEST(ScenarioFile, ImportKeepsAbout) {
-    // Импорт — со всем о сценарии.
-    ScenarioFile f;
+    // «Загрузить» — со всем о сценарии.
+    ScenarioCode f;
     f.ok = true;
     f.stages = builtin_scenario(10).stages;
     f.about.author = "кто-то";
