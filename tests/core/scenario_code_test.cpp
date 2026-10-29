@@ -109,7 +109,7 @@ TEST(ScenarioCode, RulesHoldAboutAndNewlineRoundTrip) {
     for (const std::string_view key : {"\"description\"", "\"tags\"", "\"author\""})
         EXPECT_EQ(bare.find(key), std::string::npos) << key;
     const ScenarioCode minimal = read_scenario_code(
-        "{\"dpaim\": 1, \"name\": \"x\", \"stages\": [{\"variants\": [{}]}]}", CodeMode::Strict);
+        R"({"dpaim": 1, "name": "x", "stages": [{"variants": [{}]}]})", CodeMode::Strict);
     ASSERT_TRUE(minimal.ok);
     EXPECT_EQ(minimal.about, ScenarioAbout{});
 }
@@ -118,10 +118,10 @@ TEST(ScenarioCode, LenientFixesAboutNameAndCounts) {
     // С диска — мягко: о сценарии — к границам, имя — без управляющих
     // знаков, лишние этапы и варианты — в сторону.
     std::string text = write_scenario_code("  Имя\tс\nпереводом  ", sample());
-    text.replace(text.find("\"difficulty\": \"none\""), 20, "\"difficulty\": \"legendary\"");
+    text.replace(text.find(R"("difficulty": "none")"), 20, R"("difficulty": "legendary")");
     text.replace(text.find("\"version\": 1"), 12,
-                 "\"version\": -4, \"description\": \"" + std::string(300, 'a') +
-                     "\", \"tags\": [\"a\", \"A\", \"\", \"b\", \"c\", \"d\", \"e\", \"f\"], "
+                 R"("version": -4, "description": ")" + std::string(300, 'a') +
+                     R"(", "tags": ["a", "A", "", "b", "c", "d", "e", "f"], )"
                      "\"author\": \"\\t" +
                      std::string(60, 'z') + "\"");
     const ScenarioCode read = read_scenario_code(text, CodeMode::Lenient);
@@ -153,8 +153,8 @@ TEST(ScenarioCode, LenientDropsBrokenRampAndHold) {
     stages[0].adapt = {.option = AdaptOption::Size, .easy = 40, .hard = 20, .steps = 5};
     const std::string text = write_scenario_code("Стрейф", stages);
     for (const auto& [from, to] : std::vector<std::pair<std::string, std::string>>{
-             {"\"option\": \"size\"", "\"option\": \"stimulus\""},
-             {"\"easy\": 40", "\"easy\": \"big\""},
+             {R"("option": "size")", R"("option": "stimulus")"},
+             {R"("easy": 40)", R"("easy": "big")"},
              {"\"hard\": 20", "\"hard\": 40"},
              {"\"steps\": 5", "\"steps\": 50"},
              {", \"hard\": 20", ""}}) {
@@ -216,7 +216,7 @@ TEST(ScenarioCode, ReformatsHandWrittenCode) {
         "{\"stages\":[{\"variants\":[{\"stimulus\":\"screen\"}],\"pass\":{\"reaction_ms\":300}}],"
         "\"name\":\"  Мой  \",\"dpaim\":1}";
     const FormattedCode f = format_scenario_code(messy);
-    ASSERT_FALSE(f.error) << f.error->message;
+    ASSERT_FALSE(f.error) << f.error.value_or(CodeError{}).message;
     const ScenarioCode read = read_scenario_code(f.text, CodeMode::Strict);
     ASSERT_TRUE(read.ok);
     EXPECT_EQ(read.name, "Мой");
@@ -225,10 +225,10 @@ TEST(ScenarioCode, ReformatsHandWrittenCode) {
     EXPECT_TRUE(f.text.starts_with("{\n  \"dpaim\": 1,\n  \"name\": \"Мой\",\n")) << f.text;
     EXPECT_EQ(format_scenario_code(f.text).text, f.text) << "второй раз — тот же текст";
     // Ошибка — текст как был и место.
-    const FormattedCode bad = format_scenario_code("{\"dpaim\": 1, \"name\": 5}");
+    const FormattedCode bad = format_scenario_code(R"({"dpaim": 1, "name": 5})");
     ASSERT_TRUE(bad.error);
     EXPECT_EQ(bad.text, "{\"dpaim\": 1, \"name\": 5}");
-    EXPECT_EQ(bad.error->place.column, 22) << "«5» — 22-й знак строки";
+    EXPECT_EQ(bad.error.value_or(CodeError{}).place.column, 22) << "«5» — 22-й знак строки";
 }
 
 TEST(ScenarioCode, StrictErrorsSayWhatAndWhere) {
@@ -238,7 +238,7 @@ TEST(ScenarioCode, StrictErrorsSayWhatAndWhere) {
         std::string_view at;    // с чего начинается место ошибки
     };
     const std::vector<Case> cases{
-        {patched("\"stimulus\": \"screen\"", "\"stimulus\": \"laser\""), "«stimulus» — одно из",
+        {patched(R"("stimulus": "screen")", R"("stimulus": "laser")"), "«stimulus» — одно из",
          "\"laser\""},
         {patched("\"size\": 30", "\"size\": 500"), "«size» — целое от 20 до 60", "500"},
         {patched("\"size\": 30", "\"sise\": 30"), "Незнакомый ключ «sise»", "\"sise\""},
@@ -247,18 +247,18 @@ TEST(ScenarioCode, StrictErrorsSayWhatAndWhere) {
         {patched("\"attempts\": 5", "\"attempts\": 0"), "«attempts» — целое от 1 до 10", "0"},
         {patched("\"steps\": 5", "\"steps\": 50"), "«steps» — целое от 2 до 10", "50"},
         {patched("\"version\": 1", "\"version\": 0"), "«version»", "0"},
-        {patched("\"difficulty\": \"none\"", "\"difficulty\": \"easyy\""), "«difficulty»",
+        {patched(R"("difficulty": "none")", R"("difficulty": "easyy")"), "«difficulty»",
          "\"easyy\""},
-        {patched("\"name\": \"Разминка\"", "\"name\": \"\""), "Имя пустое", "\"\""},
+        {patched(R"("name": "Разминка")", R"("name": "")"), "Имя пустое", R"("")"},
     };
     for (const Case& c : cases) {
         const ScenarioCode read = read_scenario_code(c.text, CodeMode::Strict);
         EXPECT_FALSE(read.ok) << c.what;
         ASSERT_TRUE(read.error) << c.what;
-        EXPECT_NE(read.error->message.find(c.what), std::string::npos) << read.error->message;
-        EXPECT_EQ(std::string_view(c.text).substr(read.error->place.at, c.at.size()), c.at)
-            << c.what;
-        EXPECT_EQ(read.error->place, place_of(c.text, read.error->place.at));
+        const CodeError e = read.error.value_or(CodeError{});
+        EXPECT_NE(e.message.find(c.what), std::string::npos) << e.message;
+        EXPECT_EQ(std::string_view(c.text).substr(e.place.at, c.at.size()), c.at) << c.what;
+        EXPECT_EQ(e.place, place_of(c.text, e.place.at));
     }
 }
 
@@ -267,7 +267,7 @@ TEST(ScenarioCode, LenientResetsValuesAndKeepsTheRest) {
     // незнакомый ключ — мимо и тоже в reset.
     std::string text = patched("\"size\": 30", "\"size\": 500");
     text.replace(text.find("\"catch\": true"), 13, "\"catch\": 7");
-    text.replace(text.find("\"name\""), 6, "\"color\": 1, \"name\"");
+    text.replace(text.find(R"("name")"), 6, R"("color": 1, "name")");
     const ScenarioCode read = read_scenario_code(text, CodeMode::Lenient);
     ASSERT_TRUE(read.ok) << (read.error ? read.error->message : "");
     EXPECT_EQ(read.reset, (std::vector<std::string>{"color", "stage.1.variant.1.catch",
@@ -278,7 +278,7 @@ TEST(ScenarioCode, LenientResetsValuesAndKeepsTheRest) {
     EXPECT_FALSE(read.error);
     // Нет имени — пусто: его даст список.
     const ScenarioCode nameless =
-        read_scenario_code("{\"dpaim\": 1, \"stages\": [{\"variants\": [{}]}]}", CodeMode::Lenient);
+        read_scenario_code(R"({"dpaim": 1, "stages": [{"variants": [{}]}]})", CodeMode::Lenient);
     ASSERT_TRUE(nameless.ok);
     EXPECT_TRUE(nameless.name.empty());
     EXPECT_EQ(nameless.reset, std::vector<std::string>{"name"});
@@ -288,10 +288,10 @@ TEST(ScenarioCode, LenientResetsValuesAndKeepsTheRest) {
 TEST(ScenarioCode, OtherVersionOrNoStagesIsNotCode) {
     // Не код этой версии и без этапов — не годится и мягко (D-108).
     for (const std::string_view text :
-         {std::string_view("{\"dpaim\": 2, \"name\": \"x\", \"stages\": [{\"variants\": [{}]}]}"),
-          std::string_view("{\"name\": \"x\", \"stages\": [{\"variants\": [{}]}]}"),
-          std::string_view("{\"dpaim\": 1, \"name\": \"x\"}"),
-          std::string_view("{\"dpaim\": 1, \"name\": \"x\", \"stages\": []}"),
+         {std::string_view(R"({"dpaim": 2, "name": "x", "stages": [{"variants": [{}]}]})"),
+          std::string_view(R"({"name": "x", "stages": [{"variants": [{}]}]})"),
+          std::string_view(R"({"dpaim": 1, "name": "x"})"),
+          std::string_view(R"({"dpaim": 1, "name": "x", "stages": []})"),
           std::string_view("[1, 2]"), std::string_view("# DP AIM Trainer scenario v2\n[scenario]"),
           std::string_view("")}) {
         for (const CodeMode mode : {CodeMode::Strict, CodeMode::Lenient}) {
@@ -303,8 +303,8 @@ TEST(ScenarioCode, OtherVersionOrNoStagesIsNotCode) {
     const ScenarioCode broken =
         read_scenario_code("{\n  \"dpaim\": 1,\n  oops\n}", CodeMode::Strict);
     ASSERT_TRUE(broken.error);
-    EXPECT_EQ(broken.error->place.line, 3);
-    EXPECT_EQ(broken.error->place.column, 3);
+    EXPECT_EQ(broken.error.value_or(CodeError{}).place.line, 3);
+    EXPECT_EQ(broken.error.value_or(CodeError{}).place.column, 3);
 }
 
 TEST(ScenarioCode, GarbageDoesNotBreakParsing) {

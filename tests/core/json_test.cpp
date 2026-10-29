@@ -100,7 +100,7 @@ TEST(Json, ErrorNamesByte) {
 
 TEST(Json, PlacesOfValuesAndKeys) {
     // Где значение и имя члена в тексте — для ошибки кода сценария (D-111).
-    const std::string text = "{\"a\": [1, {\"b\": true}], \"c\": \"x\"}";
+    const std::string text = R"({"a": [1, {"b": true}], "c": "x"})";
     const Json j = parsed(text);
     EXPECT_EQ(j.offset(), 0U);
     ASSERT_EQ(j.members().size(), 2U);
@@ -118,7 +118,7 @@ TEST(Json, PlacesOfValuesAndKeys) {
     EXPECT_EQ(j.clone().members()[1].offset, j.members()[1].offset);
     EXPECT_EQ(parsed("[ 1 ]"), parsed("[1]"));
     // Повтор ключа — последний, с местом последнего.
-    const Json twice = parsed("{\"k\": 1, \"k\": 2}");
+    const Json twice = parsed(R"({"k": 1, "k": 2})");
     ASSERT_EQ(twice.members().size(), 1U);
     EXPECT_EQ(twice.members()[0].offset, 9U);
     EXPECT_EQ(twice.find("k")->as_int(), 2);
