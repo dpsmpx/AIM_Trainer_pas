@@ -159,8 +159,9 @@ std::string format_json(const Json& root, std::string_view newline) {
         }
         if (top.next > 0) out += ',';
         out += newline;
-        out.append(static_cast<std::size_t>(indent + 2), ' ');
-        int column = indent + 2;
+        const int column_start = indent + 2;
+        out.append(static_cast<std::size_t>(column_start), ' ');
+        int column = column_start;
         const Json* child = nullptr;
         if (array) {
             child = &top.value->items()[top.next];
@@ -307,6 +308,7 @@ private:
             return;
         }
         std::vector<std::string_view> words;
+        words.reserve(kDifficulties);
         for (int i = 0; i < kDifficulties; ++i)
             words.push_back(difficulty_word(static_cast<Difficulty>(i)));
         problem(v.offset(), trf("«difficulty» — одно из: {}", joined(words)), "difficulty");
@@ -418,6 +420,7 @@ private:
         const std::optional<AdaptOption> o = key != nullptr ? parse_adapt_key(*key) : std::nullopt;
         if (!o) {
             std::vector<std::string_view> keys;
+            keys.reserve(kAdaptOptions);
             for (int i = 0; i < kAdaptOptions; ++i)
                 keys.push_back(adapt_key(static_cast<AdaptOption>(i)));
             problem(option != nullptr ? option->offset() : v.offset(),
