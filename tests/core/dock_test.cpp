@@ -198,10 +198,11 @@ TEST(Dock, BrokenLayoutIsDefault) {
         EXPECT_FALSE(parse_dock(columns, heights, "").has_value()) << columns;
     EXPECT_FALSE(parse_dock("240,380,380", "1,2,3", "").has_value());
     // Незнакомое свёрнутое — мимо.
-    const std::optional<DockLayout> l = parse_dock("240,380,380", heights, "code, laser ,");
-    ASSERT_TRUE(l.has_value());
-    EXPECT_TRUE(l->collapsed.at(static_cast<std::size_t>(DockWindow::Code)));
-    EXPECT_EQ(std::ranges::count(l->collapsed, true), 1);
+    const std::optional<DockLayout> read = parse_dock("240,380,380", heights, "code, laser ,");
+    ASSERT_TRUE(read.has_value());
+    const DockLayout l = read.value_or(DockLayout{});
+    EXPECT_TRUE(l.collapsed.at(static_cast<std::size_t>(DockWindow::Code)));
+    EXPECT_EQ(std::ranges::count(l.collapsed, true), 1);
     EXPECT_EQ(parse_dock_key("stages"), DockWindow::Stages);
     EXPECT_FALSE(parse_dock_key("laser").has_value());
 }
