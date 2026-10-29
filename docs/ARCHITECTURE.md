@@ -48,6 +48,7 @@ src/platform/               aim_platform: SDL3 и ОС
   raw_mouse_win.cpp         — Windows
   raw_mouse_none.cpp        — другие системы: потока нет
   storage.h, .cpp           папка игрока: чтение, запись целиком, дописывание, список
+  clipboard.h, .cpp         буфер обмена системы: текст через SDL (D-98, D-111)
   single_instance.h, .cpp   одна копия программы на папку по умолчанию (D-49)
   folders.h, .cpp           папка сохранений: открыть в системе, системный выбор (D-33); файл сценария и записи игры
   sound.h, .cpp             звук: тон в поток вывода SDL3, без ожидания
@@ -105,6 +106,7 @@ src/core/                   aim_core: логика без окна, без SDL �
   click_time.h, .cpp        время клика: событие SDL + сырое нажатие
   text_edit.h, .cpp         правка текста окна «Код»: курсор, выделение, пары, автоотступ, отмена (D-110, D-111)
   code_assist.h, .cpp       код в окне «Код»: подсветка, место курсора, подсказки, заготовки, автоформат (D-111)
+  edit_menu.h, .cpp         команды правки окна «Код»: сочетания с Ctrl, контекстное меню (D-111)
   screen.h                  размер окна
 ```
 
@@ -775,6 +777,21 @@ ffmpeg (`-version`), длительность, кадр шкалы, кадры �
 новом (место — из разбора нового кода). Автоформат (`format_code`) —
 курсор после стольких же непробельных знаков, а стоял перед знаком —
 перед ним, не перед отступом.
+
+`core/edit_menu.h` — команды правки (`EditCommand`): `Ctrl+X/C/V/A`,
+`Ctrl+Z`, `Ctrl+Y` и `Ctrl+Shift+Z` (`edit_shortcut` — по букве, без
+SDL); доступность (`command_enabled`: вырезать и копировать — при
+выделении, вставить — когда в буфере текст, отмена и повтор — когда
+есть что); исполнение над `TextEdit` (`run_command`): что положить в
+буфер обмена — в итоге, «Форматировать» — `format_code`, с ошибкой
+кода — она в итоге, текст прежний. Контекстное меню (`EditMenu`) —
+строки «Вырезать», «Копировать», «Вставить», «Выделить всё»,
+«Форматировать» по `kEditMenuRow` (17) у точки щелчка: не влезает —
+левее или выше неё, но в пределах окна; щелчок по доступной строке —
+команда и меню закрыто, по недоступной — открыто, мимо — закрыто. Текст
+буфера читает и пишет программа (`platform/clipboard.h`, §10): у `core`
+буфера нет. Меню рисует и сочетания передаёт окно «Код» — шаг
+«Конструктор».
 
 ## 3. Ввод: поток сырого ввода и время клика
 
@@ -1719,7 +1736,7 @@ CSV» панели «История» копирует историю профи
 | WinHTTP (справка `WinHttpCloseHandle`, `WinHttpOpen`, 24.10.2026) | синхронный запрос **нельзя** прерывать закрытием описателя из другого потока («should never call WinHttpCloseHandle on a synchronous request» — гонка); прерывается только асинхронный. Поэтому отменённый запрос поток доделывает сам (не дольше `kRequestTimeoutS`), окно его не ждёт (`detail::cancel_is_quick`). Прокси системы — `WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY` (Windows 8.1+), раньше — `DEFAULT_PROXY`; перенаправления выключены (`WINHTTP_OPTION_REDIRECT_POLICY_NEVER`) |
 | libsecret 0.21.4 (`secret-schema.h`, `secret-password.h`, `secret-types.h`) и GLib 2.80 (`gerror.h`) | `SecretSchema` — имя, флаги, 32 атрибута «имя, тип» (16 байт), `gint` и 7 указателей запаса: раскладка повторена в `key_store_secret.cpp`; атрибуты `secret_password_*_sync` — пары «имя, значение» с `NULL` в конце; коллекция `NULL` — по умолчанию (`SECRET_COLLECTION_DEFAULT` «default»); пароль освобождает `secret_password_free`, ошибку — `g_error_free` (находится `dlsym` по описателю libsecret — в её зависимостях). Служба есть, если поиск без совпадений проходит без ошибки |
 | диспетчер учётных данных (`wincred.h` llvm-mingw 20261006) | общие учётные данные `CRED_TYPE_GENERIC` 1, `CRED_PERSIST_LOCAL_MACHINE` 2; ключ — байтами, не больше `CRED_MAX_CREDENTIAL_BLOB_SIZE` 512 (`core::kMaxApiKeyBytes`); `CredReadW` — освобождать `CredFree`; `CredDeleteW` несуществующего — `ERROR_NOT_FOUND` (для программы — уже удалён). `wincred.h` — только после `windows.h` |
-| буфер обмена (`SDL_GetClipboardText`, `SDL_clipboard.c`) | возвращает копию текста (`SDL_GetClipboardData` по типам текста или `SDL_strdup("")`), её освобождает вызвавший — `SDL_free`; пустой буфер — пустая строка, а не `NULL`. `Ctrl+V` знаком текста не приходит: `SDL_SendKeyboardText` молчит на управляющем первом байте (строка «ввод текста» выше) — программа сама отдаёт буфер вводом текста, пока ввод включён (D-98) |
+| буфер обмена (`SDL_GetClipboardText`, `SDL_SetClipboardText`, `SDL_clipboard.c`, `windows/SDL_windowsclipboard.c`) | `SDL_GetClipboardText` возвращает копию текста (`SDL_GetClipboardData` по типам текста или `SDL_strdup("")`), её освобождает вызвавший — `SDL_free`; пустой буфер — пустая строка, а не `NULL`. `SDL_SetClipboardText` копирует строку (`SDL_strdup`), пустая — очищает буфер (`SDL_ClearClipboardData`); без видео-подсистемы — ошибка (`SDL_UninitializedVideo`). На Windows запись — `CF_UNICODETEXT`, одиночный «\n» SDL сам дополняет до «\r\n»; чтение отдаёт текст как есть, с «\r\n» — их чистит вставка (`TextEdit::paste`). У драйвера без своего буфера (offscreen, тесты) текст хранит сам SDL внутри программы. Обёртка — `platform/clipboard.h` (D-111). `Ctrl+V` знаком текста не приходит: `SDL_SendKeyboardText` молчит на управляющем первом байте (строка «ввод текста» выше) — программа сама отдаёт буфер вводом текста, пока ввод включён (D-98) |
 | процессы (`SDL_process.c`, `windows/SDL_windowsprocess.c`, `posix/SDL_posixprocess.c`; ffmpeg записи, D-99) | Вывод `SDL_PROCESS_STDIO_REDIRECT` — описатель потока SDL из `SDL_IOFromFile` (Windows — `SDL_PROP_IOSTREAM_WINDOWS_HANDLE_POINTER`, POSIX — `SDL_PROP_IOSTREAM_FILE_DESCRIPTOR_NUMBER`) копируется процессу (`DuplicateHandle`, `posix_spawn_file_actions_adddup2`): свой закрывается сразу; `SDL_PROP_PROCESS_CREATE_STDERR_TO_STDOUT_BOOLEAN` — stderr туда же. Канал `SDL_PROCESS_STDIO_APP` на Windows — `CreatePipe` с буфером по умолчанию, а `SDL_ReadProcess` читает до конца и ждёт процесс: непрочитанный вывод остановил бы ffmpeg — поэтому вывод в файл, без потоков. `SDL_WaitProcess(p, false, …)` не ждёт (`WaitForSingleObject(…, 0)`, `waitpid(…, WNOHANG)`); `SDL_KillProcess(p, true)` — `TerminateProcess`, `SIGKILL`; `SDL_DestroyProcess` процесс не убивает — только закрывает описатели: не кончившийся живёт дальше, поэтому `FfmpegRun` убивает его сам. Windows: `CreateProcessW(NULL, строка)` — имя без пути ищется в папке программы, текущей, системных и `PATH`, без расширения — `.exe`; строку склеивает `join_arguments` (с пробелом — в кавычках, `"` — как `\"`), UTF-8 → UTF-16. Окно консоли: `CREATE_NO_WINDOW` ставится только фоновому (`SDL_PROP_PROCESS_CREATE_BACKGROUND_BOOLEAN`), а у фонового `SDL_WaitProcess` отдаёт код выхода 0 всегда — итог судится по выводу и файлам. POSIX: `posix_spawnp` ищет по `PATH`, не найденный — ошибка сразу; лишние описатели в процессе закрываются (`AddFileDescriptorCloseActions`); фоновый — `vfork` и `setsid`, ожидание — опрос `kill(pid, 0)`: фоновый процесс программа берёт только на Windows |
 | папка видео и картинка из памяти (`SDL_GetUserFolder`: `filesystem/SDL_filesystem.c`, `windows/` и `unix/SDL_sysfilesystem.c`; `SDL_LoadBMP_IO`: `video/SDL_bmp.c`; D-99) | `SDL_GetUserFolder(SDL_FOLDER_VIDEOS)` — путь с разделителем на конце; строка SDL (кэш на всю работу, не освобождать). Windows — `SHGetKnownFolderPath(FOLDERID_Videos)` (до Vista — `CSIDL_MYVIDEO`); Linux — `XDG_VIDEOS_DIR` из `user-dirs.dirs`, без неё — `NULL` (запасной путь у SDL — только для рабочего стола): диалог тогда открывается с папки по умолчанию. `SDL_LoadBMP_IO(поток, true)` закрывает поток и при ошибке (`done:`); BMP 24 бита (`bgr24` ffmpeg) читается им без преобразований, текстура — `SDL_CreateTextureFromSurface`; после сброса устройства (строка выше о Direct3D 11) текстура картинки создаётся заново — `Canvas::forget_picture` |
 | повтор узора в `SDL_RenderGeometry` (`SDL_render.c`, `SDL_RenderGeometryRaw`; узоры 3D, D-104) | режим — `SDL_SetRenderTextureAddressMode` (с 3.4.0), общий на рендер; по умолчанию `AUTO`: повтор, только если координата текстуры вышла за [0, 1], иначе обрезка. У текстуры со стороной не степени двойки драйверы с `npot_texture_wrap_unsupported` (OpenGL без NPOT, OpenGL ES 2, Direct3D 9 с `D3DPTEXTURECAPS_POW2`) молча ставят обрезку — стороны узоров — степени двойки. Надписи SDL_ttf — тоже геометрия с текстурой: повтор включается на вызов узора (`Canvas::textured`) и возвращается прежний |
