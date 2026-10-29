@@ -196,46 +196,41 @@ void TextEdit::move(Motion motion, bool extend, int page) {
     const bool vertical = motion == Motion::Up || motion == Motion::Down ||
                           motion == Motion::PageUp || motion == Motion::PageDown;
     if (!vertical) goal_ = -1;
+    set_caret(target(motion, extend, page), extend);
+}
+
+std::size_t TextEdit::target(Motion motion, bool extend, int page) {
     const auto [from, to] = selection();
-    std::size_t at = caret_;
     switch (motion) {
-        case Motion::Left: at = has_selection() && !extend ? from : prev_char(text_, caret_); break;
-        case Motion::Right: at = has_selection() && !extend ? to : next_char(text_, caret_); break;
-        case Motion::WordLeft: at = word_left(text_, caret_); break;
-        case Motion::WordRight: at = word_right(text_, caret_); break;
+        case Motion::Left: return has_selection() && !extend ? from : prev_char(text_, caret_);
+        case Motion::Right: return has_selection() && !extend ? to : next_char(text_, caret_);
+        case Motion::WordLeft: return word_left(text_, caret_);
+        case Motion::WordRight: return word_right(text_, caret_);
         case Motion::Home: {
             const int line = line_of(caret_);
             std::size_t first = line_start(line);
             while (first < line_end(line) && text_[first] == ' ')
                 ++first;
-            at = caret_ == first ? line_start(line) : first;
-            break;
+            return caret_ == first ? line_start(line) : first;
         }
-        case Motion::End: at = line_end(line_of(caret_)); break;
-        case Motion::DocStart: at = 0; break;
-        case Motion::DocEnd: at = text_.size(); break;
+        case Motion::End: return line_end(line_of(caret_));
+        case Motion::DocStart: return 0;
+        case Motion::DocEnd: return text_.size();
         case Motion::Up:
         case Motion::Down:
         case Motion::PageUp:
-        case Motion::PageDown: {
-            const LineColumn p = position(caret_);
-            if (goal_ < 0) goal_ = p.column;
-            const int step = motion == Motion::Up       ? -1
-                             : motion == Motion::Down   ? 1
-                             : motion == Motion::PageUp ? -std::max(page, 1)
-                                                        : std::max(page, 1);
-            const int line = p.line + step;
-            if (line < 0) {
-                at = 0;
-            } else if (line >= line_count()) {
-                at = text_.size();
-            } else {
-                at = offset({.line = line, .column = goal_});
-            }
-            break;
-        }
+        case Motion::PageDown: break;
     }
-    set_caret(at, extend);
+    const LineColumn p = position(caret_);
+    if (goal_ < 0) goal_ = p.column;
+    const int step = motion == Motion::Up       ? -1
+                     : motion == Motion::Down   ? 1
+                     : motion == Motion::PageUp ? -std::max(page, 1)
+                                                : std::max(page, 1);
+    const int line = p.line + step;
+    if (line < 0) return 0;
+    if (line >= line_count()) return text_.size();
+    return offset({.line = line, .column = goal_});
 }
 
 void TextEdit::place(std::size_t at, bool extend) {

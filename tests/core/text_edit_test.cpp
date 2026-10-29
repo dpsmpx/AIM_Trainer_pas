@@ -38,7 +38,7 @@ TEST(TextEdit, LinesPositionsAndUtf8) {
     const std::size_t p = e.text().find("ап");
     EXPECT_EQ(e.position(p), (LineColumn{.line = 1, .column = 2})) << "столбец — в знаках";
     EXPECT_EQ(e.offset({.line = 1, .column = 2}), p);
-    EXPECT_EQ(e.offset({.line = 1, .column = 99}), e.text().find("\n", 3)) << "к концу строки";
+    EXPECT_EQ(e.offset({.line = 1, .column = 99}), e.text().find('\n', 3)) << "к концу строки";
     EXPECT_EQ(e.offset({.line = 9, .column = 0}), e.text().size());
     // Перевод строки Windows — «\n».
     EXPECT_EQ(TextEdit("a\r\nb\rc").text(), "a\nb\nc");
@@ -80,7 +80,7 @@ TEST(TextEdit, MovesByCharsWordsAndLines) {
 }
 
 TEST(TextEdit, SelectsWithShiftMouseAndClicks) {
-    TextEdit e = at_bar("{\"stimulus\": \"scr|een\"}");
+    TextEdit e = at_bar(R"({"stimulus": "scr|een"})");
     e.move(Motion::Right, true);
     e.move(Motion::Right, true);
     EXPECT_EQ(e.selected(), "ee");

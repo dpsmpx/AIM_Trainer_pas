@@ -55,7 +55,7 @@ const CodeHint* find_hint(const std::vector<CodeHint>& hints, std::string_view l
 // Сценарий для заготовок: этап смены цвета без условия и этап цели с
 // условием.
 std::string sample_code() {
-    Stage screen = stage_of({.stimulus = Stimulus::Screen});
+    const Stage screen = stage_of({.stimulus = Stimulus::Screen});
     Stage target;
     target.pass_accuracy = 80;
     return write_scenario_code("Разминка", std::vector<Stage>{screen, target});

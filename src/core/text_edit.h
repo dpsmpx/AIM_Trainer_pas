@@ -141,6 +141,8 @@ private:
                 bool typing = false);
     void apply(std::size_t at, std::size_t remove, std::string_view insert);
     void reindex();
+    // Куда ведёт motion; у ↑ и ↓ — запомнить столбец.
+    std::size_t target(Motion motion, bool extend, int page);
     void set_caret(std::size_t at, bool extend);
     void erase_selection();
     // Начало строки байта at и строка целиком.

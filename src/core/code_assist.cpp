@@ -324,6 +324,7 @@ std::vector<KeyInfo> keys_of(const CodeContext& ctx) {
     switch (ctx.scope) {
         case CodeScope::Root: {
             std::vector<std::string> levels;
+            levels.reserve(kDifficulties);
             for (int i = 0; i < kDifficulties; ++i)
                 levels.emplace_back(difficulty_name(static_cast<Difficulty>(i)));
             out = {{"dpaim", std::string(tr("Версия кода — 1")), "1"},
@@ -362,6 +363,7 @@ std::vector<KeyInfo> keys_of(const CodeContext& ctx) {
             break;
         case CodeScope::Ramp: {
             std::vector<std::string> options;
+            options.reserve(kAdaptOptions);
             for (int i = 0; i < kAdaptOptions; ++i)
                 options.emplace_back(adapt_key(static_cast<AdaptOption>(i)));
             const AdaptOption o =
@@ -582,7 +584,7 @@ CodeContext code_context(std::string_view text, std::size_t caret) {
     if (!taken) take(nullptr);
     if (!closed && watch < scan.frames().size()) members = scan.frames()[watch].members;
     for (Member& m : members)
-        if (!(ctx.key && m.key_at == ctx.from))
+        if (!ctx.key || m.key_at != ctx.from)
             ctx.members.emplace_back(std::move(m.key), std::move(m.value));
     return ctx;
 }
