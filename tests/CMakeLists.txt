@@ -24,6 +24,7 @@ add_executable(aim_core_tests
     core/ai_provider_test.cpp
     core/catalog_test.cpp
     core/click_time_test.cpp
+    core/code_assist_test.cpp
     core/demo_test.cpp
     core/faces_test.cpp
     core/flow_test.cpp
@@ -57,6 +58,7 @@ add_executable(aim_core_tests
     core/scenario_totals_test.cpp
     core/scenarios_test.cpp
     core/target_test.cpp
+    core/text_edit_test.cpp
     core/texture_art_test.cpp
     core/theme_editor_test.cpp
     core/theme_test.cpp

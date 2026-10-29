@@ -1462,6 +1462,28 @@ constexpr auto kEnglish = std::to_array<Translation>({
     {"Вариантов в этапе — не больше {}", "At most {} variants in a stage"},
     {"Нет вариантов этапа: «variants»", "The stage has no variants: “variants”"},
     {"Этап вне границ", "The stage is out of range"},
+    // Окно «Код» (D-111): подсказки ключей и значений, заготовки.
+    {"целое от {} до {}", "integer from {} to {}"},
+    {"от {} до {} шагом {}", "from {} to {} in steps of {}"},
+    {"от {} до {} {} шагом {}", "from {} to {} {} in steps of {}"},
+    {"true или false", "true or false"},
+    {"мс", "ms"},
+    {"Версия кода — 1", "Code version — 1"},
+    {"Имя сценария", "Scenario name"},
+    {"Версия сценария — целое от 1", "Scenario version — an integer from 1"},
+    {"Описание — до {} знаков", "Description — up to {} characters"},
+    {"Метки — до {}, по {} знаков", "Tags — up to {}, {} characters each"},
+    {"Автор — до {} знаков", "Author — up to {} characters"},
+    {"Этапы — до {}", "Stages — up to {}"},
+    {"Условие перехода: accuracy, reaction_ms, hold",
+     "Transition condition: accuracy, reaction_ms, hold"},
+    {"Усложнять: option, easy, hard, steps", "Make harder: option, easy, hard, steps"},
+    {"Варианты этапа — до {}, один из них случайно",
+     "Stage variants — up to {}, one of them at random"},
+    {"Опция", "Option"},
+    {"У этапа уже есть условие", "The stage already has a condition"},
+    {"У этапа уже есть «Усложнять»", "The stage already has “Make harder”"},
+    {"У этого замера нечего усложнять", "Nothing to make harder in this run"},
 });
 
 }  // namespace
