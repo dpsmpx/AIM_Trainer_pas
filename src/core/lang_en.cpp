@@ -1484,6 +1484,14 @@ constexpr auto kEnglish = std::to_array<Translation>({
     {"У этапа уже есть условие", "The stage already has a condition"},
     {"У этапа уже есть «Усложнять»", "The stage already has “Make harder”"},
     {"У этого замера нечего усложнять", "Nothing to make harder in this run"},
+    // Команды правки окна «Код» (D-111).
+    {"Вырезать", "Cut"},
+    {"Копировать", "Copy"},
+    {"Вставить", "Paste"},
+    {"Выделить всё", "Select all"},
+    {"Форматировать", "Format"},
+    {"Отменить", "Undo"},
+    {"Повторить", "Redo"},
 });
 
 }  // namespace
