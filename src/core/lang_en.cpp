@@ -1492,6 +1492,10 @@ constexpr auto kEnglish = std::to_array<Translation>({
     {"Форматировать", "Format"},
     {"Отменить", "Undo"},
     {"Повторить", "Redo"},
+    // Окна «Конструктора» (D-110).
+    {"Предустановленные", "Presets"},
+    {"Код", "Code"},
+    {"Предпросмотр", "Preview"},
 });
 
 }  // namespace

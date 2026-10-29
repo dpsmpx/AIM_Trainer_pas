@@ -381,6 +381,10 @@ std::string write_app_state(const AppState& state, std::string_view newline) {
     }
     if (state.hardware_selected > 0)
         out += std::format("HardwareSelected={}{}", state.hardware_selected, newline);
+    // Раскладка «Конструктора» (D-110) — когда её меняли.
+    if (const std::optional<DockLayout>& dock = state.dock)
+        for (const auto& [key, value] : dock_lines(*dock))
+            out += std::format("{}={}{}", key, value, newline);
     // Нейросеть (D-98) — когда её трогали; ключа здесь нет.
     if (const AiSettings& ai = state.ai; ai != AiSettings{}) {
         out += std::format("AiProvider={}{}", provider_word(ai.provider), newline);
@@ -501,6 +505,9 @@ AppState read_app_state(std::string_view text) {
     std::optional<int> w;
     std::optional<int> h;
     WindowState window;
+    std::optional<std::string_view> dock_columns;
+    std::optional<std::string_view> dock_heights;
+    std::optional<std::string_view> dock_collapsed;
     const auto coord = [](std::string_view v) -> std::optional<int> {
         const std::optional<int> n = parse_int(v);
         if (!n || *n < -kWindowCoordLimit || *n > kWindowCoordLimit) return std::nullopt;
@@ -531,8 +538,16 @@ AppState read_app_state(std::string_view text) {
             window.maximized = raw.substr(16) == "1";
         } else if (raw.starts_with("WindowFullscreen=")) {
             window.fullscreen = raw.substr(17) == "1";
+        } else if (raw.starts_with("DockColumns=")) {
+            dock_columns = raw.substr(12);
+        } else if (raw.starts_with("DockHeights=")) {
+            dock_heights = raw.substr(12);
+        } else if (raw.starts_with("DockCollapsed=")) {
+            dock_collapsed = raw.substr(14);
         }
     }
+    if (dock_columns && dock_heights)
+        state.dock = parse_dock(*dock_columns, *dock_heights, dock_collapsed.value_or(""));
     if (x && y && w && h) {
         window.window = {.x = *x, .y = *y, .w = *w, .h = *h};
         state.window = window;
