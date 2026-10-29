@@ -210,7 +210,8 @@ public:
             return std::move(code_);
         }
         if (version->as_int() != kCodeVersion) {
-            fatal(version->offset(), trf("«dpaim» — версия кода; программа знает {}", kCodeVersion));
+            fatal(version->offset(),
+                  trf("«dpaim» — версия кода; программа знает {}", kCodeVersion));
             return std::move(code_);
         }
         bool named = false;
@@ -240,8 +241,9 @@ public:
                 staged = true;
                 read_stages(v);
             } else {
-                unknown(m, {"dpaim", "name", "version", "difficulty", "description", "tags",
-                            "author", "stages"},
+                unknown(m,
+                        {"dpaim", "name", "version", "difficulty", "description", "tags", "author",
+                         "stages"},
                         m.key);
             }
         }
@@ -249,7 +251,8 @@ public:
         if (!stop() && !staged) problem(0, tr("Нет этапов: «stages»"), "stages");
         code_.ok = !code_.stages.empty() && !code_.error;
         if (code_.stages.empty() && !code_.error)
-            code_.error = CodeError{.place = place_of(text_, 0), .message = tr("Нет этапов: «stages»")};
+            code_.error = CodeError{.place = place_of(text_, 0),
+                                    .message = std::string(tr("Нет этапов: «stages»"))};
         return std::move(code_);
     }
 
@@ -259,16 +262,17 @@ private:
     [[nodiscard]] bool stop() const { return strict() && code_.error.has_value(); }
 
     // Не код этой версии — не годится и мягко.
-    void fatal(std::size_t at, std::string message) {
-        code_.error = CodeError{.place = place_of(text_, at), .message = std::move(message)};
+    void fatal(std::size_t at, std::string_view message) {
+        code_.error = CodeError{.place = place_of(text_, at), .message = std::string(message)};
     }
 
     // Значение не то: строго — ошибка (первая), мягко — по умолчанию и в
     // reset.
-    void problem(std::size_t at, std::string message, std::string path) {
+    void problem(std::size_t at, std::string_view message, std::string path) {
         if (strict()) {
             if (!code_.error)
-                code_.error = CodeError{.place = place_of(text_, at), .message = std::move(message)};
+                code_.error =
+                    CodeError{.place = place_of(text_, at), .message = std::string(message)};
         } else {
             code_.reset.push_back(std::move(path));
         }
@@ -396,7 +400,8 @@ private:
     // Край правила: слово у дальности и перебежки, иначе число.
     std::optional<int> ramp_end(const Json& v, AdaptOption o) {
         if (const std::string* s = v.as_string()) return parse_adapt_value(o, *s);
-        if (const std::optional<int> n = v.as_int()) return parse_adapt_value(o, std::to_string(*n));
+        if (const std::optional<int> n = v.as_int())
+            return parse_adapt_value(o, std::to_string(*n));
         return std::nullopt;
     }
 
@@ -434,8 +439,7 @@ private:
                 const std::optional<int> n = m.value.as_int();
                 if (!n || *n < kMinAdaptSteps || *n > kMaxAdaptSteps) {
                     problem(m.value.offset(),
-                            trf("«steps» — целое от {} до {}", kMinAdaptSteps, kMaxAdaptSteps),
-                            at);
+                            trf("«steps» — целое от {} до {}", kMinAdaptSteps, kMaxAdaptSteps), at);
                     return;
                 }
                 a.steps = *n;
@@ -497,7 +501,8 @@ private:
                         problem(m.value.offset(), trf("«{}» — true или false", m.key), at);
                     break;
                 case OptionType::Number:
-                    if (const std::optional<int> n = m.value.as_int(); n && *n >= s->min && *n <= s->max)
+                    if (const std::optional<int> n = m.value.as_int();
+                        n && *n >= s->min && *n <= s->max)
                         word = std::to_string(*n);
                     else
                         problem(m.value.offset(),
@@ -542,10 +547,10 @@ private:
                 if (std::cmp_greater(value.items().size(), kMaxVariants))
                     problem(value.items()[kMaxVariants].offset(),
                             trf("Вариантов в этапе — не больше {}", kMaxVariants), path);
-                for (std::size_t i = 0;
-                     i < value.items().size() && std::cmp_less(i, kMaxVariants); ++i)
-                    s.variants.push_back(read_variant(
-                        value.items()[i], std::format("{}.variant.{}", path, i + 1)));
+                for (std::size_t i = 0; i < value.items().size() && std::cmp_less(i, kMaxVariants);
+                     ++i)
+                    s.variants.push_back(
+                        read_variant(value.items()[i], std::format("{}.variant.{}", path, i + 1)));
             } else {
                 unknown(m, {"pass", "attempts", "ramp", "variants"}, path + "." + m.key);
             }

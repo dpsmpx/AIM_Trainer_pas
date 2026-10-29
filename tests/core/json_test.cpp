@@ -98,6 +98,43 @@ TEST(Json, ErrorNamesByte) {
     EXPECT_NE(error.find("байт 4"), std::string::npos) << error;
 }
 
+TEST(Json, PlacesOfValuesAndKeys) {
+    // Где значение и имя члена в тексте — для ошибки кода сценария (D-111).
+    const std::string text = "{\"a\": [1, {\"b\": true}], \"c\": \"x\"}";
+    const Json j = parsed(text);
+    EXPECT_EQ(j.offset(), 0U);
+    ASSERT_EQ(j.members().size(), 2U);
+    EXPECT_EQ(j.members()[0].offset, 1U);
+    const Json& a = j.members()[0].value;
+    EXPECT_EQ(a.offset(), text.find('['));
+    EXPECT_EQ(a.items()[0].offset(), text.find('1'));
+    const Json& inner = a.items()[1];
+    EXPECT_EQ(inner.offset(), text.find("{\"b\""));
+    EXPECT_EQ(inner.members()[0].offset, text.find("\"b\""));
+    EXPECT_EQ(inner.members()[0].value.offset(), text.find("true"));
+    EXPECT_EQ(j.members()[1].offset, text.find("\"c\""));
+    EXPECT_EQ(j.find("c")->offset(), text.find("\"x\""));
+    // Копия — с местами; сравнение мест не видит.
+    EXPECT_EQ(j.clone().members()[1].offset, j.members()[1].offset);
+    EXPECT_EQ(parsed("[ 1 ]"), parsed("[1]"));
+    // Повтор ключа — последний, с местом последнего.
+    const Json twice = parsed("{\"k\": 1, \"k\": 2}");
+    ASSERT_EQ(twice.members().size(), 1U);
+    EXPECT_EQ(twice.members()[0].offset, 9U);
+    EXPECT_EQ(twice.find("k")->as_int(), 2);
+}
+
+TEST(Json, ErrorPlaceAndProblem) {
+    JsonError e;
+    EXPECT_FALSE(parse_json("[1, x]", e).has_value());
+    EXPECT_EQ(e.at, 4U);
+    EXPECT_EQ(e.problem, "не значение");
+    const std::string_view open = "{\"a\": 1";
+    EXPECT_FALSE(parse_json(open, e).has_value());
+    EXPECT_EQ(e.problem, "объект не закрыт");
+    EXPECT_EQ(e.at, open.size()) << "конец текста";
+}
+
 TEST(Json, DepthLimit) {
     const std::string ok = std::string(kMaxJsonDepth, '[') + std::string(kMaxJsonDepth, ']');
     EXPECT_TRUE(parse_json(ok).has_value());

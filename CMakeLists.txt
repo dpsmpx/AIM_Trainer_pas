@@ -122,6 +122,7 @@ add_library(aim_core STATIC
     src/core/layout.cpp
     src/core/measure.cpp
     src/core/menu.cpp
+    src/core/option_specs.cpp
     src/core/particles.cpp
     src/core/peek.cpp
     src/core/profile.cpp
@@ -130,6 +131,7 @@ add_library(aim_core STATIC
     src/core/records.cpp
     src/core/replay.cpp
     src/core/runs.cpp
+    src/core/scenario_code.cpp
     src/core/scenario_file.cpp
     src/core/scenario_ops.cpp
     src/core/scenario_replays.cpp

@@ -74,13 +74,14 @@ TEST(ScenarioCode, EveryCatalogScenarioRoundTrips) {
 }
 
 TEST(ScenarioCode, FormatKeepsOrderIndentAndShortLines) {
-    // Версия — первой, отступ — два пробела, короткое — в строку; у
-    // варианта — только опции замера; без условия — без «pass» и попыток.
+    // Версия — первой, отступ — два пробела, короткое — в строку (метки),
+    // длинное — по строкам (вариант шире kCodeWidth); у варианта — только
+    // опции замера; без условия — без «pass» и попыток.
     ScenarioAbout about;
     about.difficulty = Difficulty::Hard;
     about.tags = {"флик", "усложнение"};
-    Stage stage = stage_of({.stimulus = Stimulus::Screen});
-    const std::string text = write_scenario_code("Цвет", {stage}, about);
+    const std::vector<Stage> stages{stage_of({.stimulus = Stimulus::Screen})};
+    const std::string text = write_scenario_code("Цвет", stages, about);
     EXPECT_EQ(text,
               "{\n"
               "  \"dpaim\": 1,\n"
@@ -91,8 +92,14 @@ TEST(ScenarioCode, FormatKeepsOrderIndentAndShortLines) {
               "  \"stages\": [\n"
               "    {\n"
               "      \"variants\": [\n"
-              "        {\"stimulus\": \"screen\", \"choice\": \"left\", \"catch\": false, \"cue\": "
-              "false}\n"
+              "        {\n"
+              "          \"stimulus\": \"screen\",\n"
+              "          \"choice\": \"left\",\n"
+              "          \"catch\": false,\n"
+              "          \"cue\": false,\n"
+              "          \"ending\": \"lives\",\n"
+              "          \"lives\": 15\n"
+              "        }\n"
               "      ]\n"
               "    }\n"
               "  ]\n"
@@ -118,7 +125,7 @@ TEST(ScenarioCode, ReformatsHandWrittenCode) {
     const FormattedCode bad = format_scenario_code("{\"dpaim\": 1, \"name\": 5}");
     ASSERT_TRUE(bad.error);
     EXPECT_EQ(bad.text, "{\"dpaim\": 1, \"name\": 5}");
-    EXPECT_EQ(bad.error->place.column, 23);
+    EXPECT_EQ(bad.error->place.column, 22) << "«5» — 22-й знак строки";
 }
 
 TEST(ScenarioCode, StrictErrorsSayWhatAndWhere) {
@@ -190,7 +197,8 @@ TEST(ScenarioCode, OtherVersionOrNoStagesIsNotCode) {
             EXPECT_TRUE(read.error) << text;
         }
     }
-    const ScenarioCode broken = read_scenario_code("{\n  \"dpaim\": 1,\n  oops\n}", CodeMode::Strict);
+    const ScenarioCode broken =
+        read_scenario_code("{\n  \"dpaim\": 1,\n  oops\n}", CodeMode::Strict);
     ASSERT_TRUE(broken.error);
     EXPECT_EQ(broken.error->place.line, 3);
     EXPECT_EQ(broken.error->place.column, 3);

@@ -144,7 +144,6 @@ constexpr std::array kOptionSpecs{
                .about = "targets live shorter every 10 hits; only when ending is lives"},
 };
 
-
 }  // namespace
 
 std::span<const OptionSpec> option_specs() {
