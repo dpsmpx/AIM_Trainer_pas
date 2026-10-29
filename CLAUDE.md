@@ -180,7 +180,7 @@ Pascal-версия — архив в `archive/pascal/`: код не прави�
 - Секретов в репозитории нет — даже «тестовых».
 - Файлы игрока (`profile*.ini`, `profile*_runs.csv`, `profile*_health.csv`,
   `profile*_scenario_runs.csv`, `replays/`, `scenarios/`, `export_profile*.csv`,
-  `export_scenario*.ini`; у Pascal-версии — `profile*_stats.ini`,
+  `export_scenario*.dpaim`; у Pascal-версии — `profile*_stats.ini`,
   `profile*_sessions.csv`) и сборка (`*.exe`, `*.pdb`, `*.pcu`) в
   репозиторий не попадают (D-04); исключение — отладочные сборки для
   автора в отдельной ветке `win_debug_builds` (D-23).

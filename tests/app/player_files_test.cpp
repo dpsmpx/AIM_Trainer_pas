@@ -112,10 +112,11 @@ TEST_F(PlayerFilesTest, OutOfRangeValueIsResetAndWritten) {
 }
 
 TEST_F(PlayerFilesTest, ScenarioFilesHoldNamesAndStages) {
-    // Имя и этапы своего — в файле сценария его каталога (D-97): записаны
+    // Имя и этапы своего — кодом в файле сценария его каталога (D-97,
+    // D-111): записаны
     // с профилем, правка — в файл, вне границ — сброшено и записано; у
     // предустановленных файлов нет (D-109).
-    const std::string file = "scenarios/profile1/1/scenario.ini";
+    const std::string file = "scenarios/profile1/1/scenario.dpaim";
     {
         PlayerFiles f = files();
         core::Profile p = f.load(messages_);
@@ -126,8 +127,8 @@ TEST_F(PlayerFilesTest, ScenarioFilesHoldNamesAndStages) {
         ASSERT_TRUE(disk_.exists(file));
         const core::Scenario& own = p.scenarios.at(0);
         EXPECT_EQ(disk_.read(file),
-                  core::write_scenario_file(own.name, own.stages, own.about, platform::kNewline));
-        EXPECT_FALSE(disk_.exists(std::string(kClassicDir) + "scenario.ini"));
+                  core::write_scenario_code(own.name, own.stages, own.about, platform::kNewline));
+        EXPECT_FALSE(disk_.exists(std::string(kClassicDir) + "scenario.dpaim"));
         p.scenarios.at(0).name = "Разминка";
         core::Stage second = core::stage_of(core::preset_options(0, {}));
         second.pass_reaction_ms = 300;
@@ -143,7 +144,7 @@ TEST_F(PlayerFilesTest, ScenarioFilesHoldNamesAndStages) {
     EXPECT_EQ(read.scenarios.at(0).stages[1].pass_reaction_ms, 300);
     // Значение вне границ в файле сценария — сброшено, файл переписан.
     std::string text = disk_.read(file).value_or("");
-    text.replace(text.find("pass_reaction_ms=300"), 20, "pass_reaction_ms=5");
+    text.replace(text.find("\"reaction_ms\": 300"), 18, "\"reaction_ms\": 5");
     ASSERT_TRUE(disk_.write(file, text, error_)) << error_;
     messages_.clear();
     read = files().load(messages_);
@@ -151,7 +152,7 @@ TEST_F(PlayerFilesTest, ScenarioFilesHoldNamesAndStages) {
     EXPECT_NE(messages_[0].find("Разминка"), std::string::npos) << messages_[0];
     EXPECT_EQ(read.scenarios.at(0).stages[1].pass_reaction_ms, 0);
     EXPECT_EQ(disk_.read(file),
-              core::write_scenario_file("Разминка", read.scenarios.at(0).stages,
+              core::write_scenario_code("Разминка", read.scenarios.at(0).stages,
                                         read.scenarios.at(0).about, platform::kNewline));
 }
 
@@ -167,8 +168,8 @@ TEST_F(PlayerFilesTest, MissingOrBrokenScenarioFiles) {
         p.selected = 4;  // копия «Классики»
         ASSERT_TRUE(f.save(p, error_)) << error_;
     }
-    ASSERT_TRUE(disk_.remove("scenarios/profile1/2/scenario.ini", error_));
-    ASSERT_TRUE(disk_.write("scenarios/profile1/3/scenario.ini", "мусор", error_));
+    ASSERT_TRUE(disk_.remove("scenarios/profile1/2/scenario.dpaim", error_));
+    ASSERT_TRUE(disk_.write("scenarios/profile1/3/scenario.dpaim", "мусор", error_));
     core::Profile read = files().load(messages_);
     ASSERT_EQ(messages_.size(), 2U);
     ASSERT_EQ(read.scenarios.size(), 2U) << "своего без файла нет";
@@ -179,7 +180,7 @@ TEST_F(PlayerFilesTest, MissingOrBrokenScenarioFiles) {
     EXPECT_EQ(read.scenarios.at(1).stages, core::builtin_scenario(1).stages) << "испорченный";
     EXPECT_EQ(read.scenarios.at(1).name, core::kCustomScenarioName);
     EXPECT_EQ(disk_.read("scenarios/profile1/3/scenario_corrupt_backup.txt"), "мусор");
-    EXPECT_NE(disk_.read("scenarios/profile1/3/scenario.ini"), "мусор") << "записан заново";
+    EXPECT_NE(disk_.read("scenarios/profile1/3/scenario.dpaim"), "мусор") << "записан заново";
     EXPECT_EQ(disk_.read("profile1.ini"), core::write_profile(read, platform::kNewline));
 }
 
@@ -683,7 +684,7 @@ TEST_F(PlayerFilesTest, SecondChangeInAMinuteGetsItsOwnBackup) {
     EXPECT_TRUE(platform::Storage(dir_ + "backup_20261016_1532/").exists("profile1.ini"));
     EXPECT_TRUE(platform::Storage(dir_ + "backup_20261016_1532_2/").exists("profile1.ini"));
     EXPECT_TRUE(platform::Storage(dir_ + "backup_20261016_1532_2/scenarios/profile1/1/")
-                    .exists("scenario.ini"))
+                    .exists("scenario.dpaim"))
         << "файл сценария — тоже с копией (D-97)";
     EXPECT_EQ(core::main_options(f.load(messages_).scenarios.at(0)).lives,
               core::preset_options(1, {}).lives + 4);
@@ -927,8 +928,8 @@ TEST_F(PlayerFilesTest, ScenarioTotalsAreAppendedAndReadBack) {
 }
 
 TEST_F(PlayerFilesTest, ScenarioExportAndImportFile) {
-    // Экспорт (D-97): файл сценария в папке сохранений; он же читается
-    // импортом; чужой файл и нет файла — ошибка.
+    // Экспорт (D-97, D-111): код сценария в папке сохранений; он же
+    // читается «Загрузить»; не код — ошибка с местом; нет файла — ошибка.
     PlayerFiles f = files();
     core::Profile p = f.load(messages_);
     ASSERT_EQ(core::copy_preset(p, 1), 1);
@@ -937,16 +938,19 @@ TEST_F(PlayerFilesTest, ScenarioExportAndImportFile) {
     classic.stages.push_back(core::stage_of(core::preset_options(0, {})));
     std::string name;
     ASSERT_TRUE(f.export_scenario(classic, kWhen, name, error_)) << error_;
-    EXPECT_EQ(name, "export_scenario_1_20261016.ini");
+    EXPECT_EQ(name, "export_scenario_1_20261016.dpaim");
     EXPECT_TRUE(core::is_player_file(name)) << "смена папки копирует";
-    const std::optional<core::ScenarioFile> read = PlayerFiles::read_import(dir_ + name, error_);
+    EXPECT_EQ(disk_.read(name), core::write_scenario_code("Классика", classic.stages, classic.about,
+                                                          platform::kNewline));
+    const std::optional<core::ScenarioCode> read = PlayerFiles::read_import(dir_ + name, error_);
     ASSERT_TRUE(read.has_value()) << error_;
-    EXPECT_EQ(read.value_or(core::ScenarioFile{}).name, "Классика");
-    EXPECT_EQ(read.value_or(core::ScenarioFile{}).stages, classic.stages);
-    ASSERT_TRUE(disk_.write("чужой.ini", "[Stats]\n", error_));
-    EXPECT_FALSE(PlayerFiles::read_import(dir_ + "чужой.ini", error_).has_value());
-    EXPECT_NE(error_.find("чужой.ini"), std::string::npos) << error_;
-    EXPECT_FALSE(PlayerFiles::read_import(dir_ + "нет.ini", error_).has_value());
+    EXPECT_EQ(read.value_or(core::ScenarioCode{}).name, "Классика");
+    EXPECT_EQ(read.value_or(core::ScenarioCode{}).stages, classic.stages);
+    ASSERT_TRUE(disk_.write("чужой.dpaim", "{\n  \"dpaim\": 1,\n  oops\n}\n", error_));
+    EXPECT_FALSE(PlayerFiles::read_import(dir_ + "чужой.dpaim", error_).has_value());
+    EXPECT_NE(error_.find("чужой.dpaim"), std::string::npos) << error_;
+    EXPECT_NE(error_.find("строка 3, столбец 3"), std::string::npos) << error_;
+    EXPECT_FALSE(PlayerFiles::read_import(dir_ + "нет.dpaim", error_).has_value());
 }
 
 TEST_F(PlayerFilesTest, UnreadableHealthFileIsNotAppended) {

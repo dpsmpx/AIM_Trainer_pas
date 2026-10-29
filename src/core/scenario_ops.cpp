@@ -8,174 +8,12 @@
 #include <utility>
 
 #include "core/lang.h"
+#include "core/option_specs.h"
 #include "core/text.h"
 
 namespace aim::core {
 
 namespace {
-
-enum class ValueType : std::uint8_t { Word, Flag, Number };
-
-// Опция для модели: ключ файла сценария, строка конструктора, тип
-// значения, слова или границы и что она значит.
-struct OptionSpec {
-    std::string_view key;
-    OptionRow row;
-    ValueType type;
-    std::array<std::string_view, 5> words{};
-    int min = 0;
-    int max = 0;
-    std::string_view about;
-};
-
-// Порядок — как строки конструктора (OptionRow).
-constexpr std::array kOptionSpecs{
-    OptionSpec{.key = "stimulus",
-               .row = OptionRow::Stimulus,
-               .type = ValueType::Word,
-               .words = {"target", "screen", "peek", "sound"},
-               .about = "what the player reacts to: target - targets on the field; screen - the "
-                        "whole window changes color after a random pause; peek - an enemy comes "
-                        "out from cover in a 3D scene (aim with the mouse as in CS2, shoot with "
-                        "the left button); sound - a tone after a random pause"},
-    OptionSpec{.key = "arena",
-               .row = OptionRow::Arena,
-               .type = ValueType::Word,
-               .words = {"doorway", "yard", "doors", "ring", "facade"},
-               .about = "3D scene: doorway - a wall with a doorway, the enemy peeks out of it; "
-                        "yard - a yard with boxes at 5-50 m; doors - a wall with two doorways; "
-                        "ring - eight boxes around the player, the enemy comes out to the side "
-                        "or behind, out of view, and his steps are heard first (no prefire, no "
-                        "cue); facade - a three-storey building 12 m ahead, the enemy peeks out of "
-                        "a window on any floor"},
-    OptionSpec{.key = "range",
-               .row = OptionRow::Range,
-               .type = ValueType::Word,
-               .words = {"any", "near", "mid", "far"},
-               .about = "yard: enemy distance - any, near 5-15 m, mid 15-30 m, far 30-50 m"},
-    OptionSpec{.key = "dash",
-               .row = OptionRow::Dash,
-               .type = ValueType::Word,
-               .words = {"none", "walk", "run", "knife"},
-               .about = "yard: none - the enemy steps out from a box; walk, run, knife - runs "
-                        "from box to box at 3, 5.5 or 6.4 m/s"},
-    OptionSpec{.key = "wave",
-               .row = OptionRow::Dash,
-               .type = ValueType::Flag,
-               .about = "yard without dash: all enemies (targets) come out at once from "
-                        "different boxes; the measure is time per enemy - from the wave showing, "
-                        "then from the previous hit; no prefire or cue"},
-    OptionSpec{.key = "strafe",
-               .row = OptionRow::Dash,
-               .type = ValueType::Word,
-               .words = {"none", "walk", "run"},
-               .about = "yard without dash or wave: walk (2.5 m/s) or run (5 m/s) - one enemy "
-                        "comes out and strafes left and right, reversing every 0.3-1 s; no "
-                        "shooting: the measure is the share of time the crosshair stays on him "
-                        "(higher is better) and the median time to get back on him after a "
-                        "reversal; under 50 % counts as a missed enemy"},
-    OptionSpec{.key = "action",
-               .row = OptionRow::Action,
-               .type = ValueType::Word,
-               .words = {"click", "hover"},
-               .about = "how a target is taken: click, or hover - keep the cursor on it (no "
-                        "buttons, no bombs, no accuracy)"},
-    OptionSpec{.key = "buttons",
-               .row = OptionRow::Buttons,
-               .type = ValueType::Word,
-               .words = {"left", "color", "color4"},
-               .about = "click targets: left - left button only; color - blue by left, red by "
-                        "right; color4 - also green by mouse button 4, yellow by button 5"},
-    OptionSpec{.key = "choice",
-               .row = OptionRow::Buttons,
-               .type = ValueType::Word,
-               .words = {"left", "color", "color4"},
-               .about = "screen: left - any button; color, color4 - the button by the signal "
-                        "color, as with targets"},
-    OptionSpec{.key = "moving",
-               .row = OptionRow::Moving,
-               .type = ValueType::Flag,
-               .about = "targets move and bounce off the edges; in 3D the enemy moves"},
-    OptionSpec{.key = "appear",
-               .row = OptionRow::Appear,
-               .type = ValueType::Word,
-               .words = {"grow", "full"},
-               .about = "grow - a target grows and shrinks; full - appears at full size"},
-    OptionSpec{.key = "bombs",
-               .row = OptionRow::Bombs,
-               .type = ValueType::Flag,
-               .about = "bombs (white cross) among targets: a click on one ends the measurement"},
-    OptionSpec{.key = "size",
-               .row = OptionRow::Size,
-               .type = ValueType::Number,
-               .min = kMinTargetSize,
-               .max = kMaxTargetSize,
-               .about = "peak target radius, px"},
-    OptionSpec{.key = "lifetime_ms",
-               .row = OptionRow::Lifetime,
-               .type = ValueType::Number,
-               .min = kMinLifetimeMs,
-               .max = kMaxLifetimeMs,
-               .about = "target lifetime, ms; in 3D - how long the enemy stays visible"},
-    OptionSpec{.key = "targets",
-               .row = OptionRow::Targets,
-               .type = ValueType::Number,
-               .min = kMinTargets,
-               .max = kMaxTargets,
-               .about = "targets on the field at once; in 3D - enemies at once, at most 3"},
-    OptionSpec{.key = "walking",
-               .row = OptionRow::Walking,
-               .type = ValueType::Flag,
-               .about = "3D: the player can walk with WASD"},
-    OptionSpec{.key = "prefire",
-               .row = OptionRow::Prefire,
-               .type = ValueType::Flag,
-               .about = "3D: the exit point is known in advance and marked at the cover edge"},
-    OptionSpec{.key = "catch",
-               .row = OptionRow::Catch,
-               .type = ValueType::Flag,
-               .about = "screen: catch trials - some trials have no signal, a click is an error"},
-    OptionSpec{.key = "cue",
-               .row = OptionRow::Cue,
-               .type = ValueType::Flag,
-               .about = "screen: a frame 0.5-1 s before the signal, some frames are false; 3D: "
-                        "shadow and steps before the enemy comes out, 20 % are false"},
-    OptionSpec{.key = "ending",
-               .row = OptionRow::Ending,
-               .type = ValueType::Word,
-               .words = {"lives", "time"},
-               .about = "the measurement ends when lives run out (each error costs one) or when "
-                        "time is up"},
-    OptionSpec{.key = "lives",
-               .row = OptionRow::Amount,
-               .type = ValueType::Number,
-               .min = kMinLives,
-               .max = kMaxLives,
-               .about = "lives, when ending is lives"},
-    OptionSpec{.key = "duration_s",
-               .row = OptionRow::Amount,
-               .type = ValueType::Number,
-               .min = kMinDurationS,
-               .max = kMaxDurationS,
-               .about = "duration, s, when ending is time"},
-    OptionSpec{.key = "speedup",
-               .row = OptionRow::Speedup,
-               .type = ValueType::Flag,
-               .about = "targets live shorter every 10 hits; only when ending is lives"},
-};
-
-const OptionSpec* find_option(std::string_view key) {
-    const auto it = std::ranges::find(kOptionSpecs, key, &OptionSpec::key);
-    return it == kOptionSpecs.end() ? nullptr : &*it;
-}
-
-// Слова опции — непустые.
-std::vector<std::string_view> words_of(const OptionSpec& s) {
-    std::vector<std::string_view> out;
-    for (const std::string_view w : s.words)
-        if (!w.empty()) out.push_back(w);
-    return out;
-}
 
 std::string joined(const std::vector<std::string_view>& parts, std::string_view separator) {
     std::string out;
@@ -186,52 +24,19 @@ std::string joined(const std::vector<std::string_view>& parts, std::string_view 
     return out;
 }
 
-// Опция относится к замеру: строка конструктора видна, а «Кнопки» и
-// «Жизни»/«Время» — ещё и та из двух опций строки, что у замера сейчас.
-bool spec_applies(const MeasureOptions& o, const OptionSpec& s) {
-    if (!option_applies(o, s.row)) return false;
-    if (s.key == "buttons") return o.stimulus != Stimulus::Screen;
-    if (s.key == "choice") return o.stimulus == Stimulus::Screen;
-    if (s.key == "lives") return o.ending == Ending::Lives;
-    if (s.key == "duration_s") return o.ending == Ending::Time;
-    return true;
-}
-
-// Значение опции key в o — словом файла сценария (write_option_lines).
-std::string option_word(const MeasureOptions& o, std::string_view key) {
-    std::string lines;
-    write_option_lines(lines, {}, o, "\n");
-    for (const std::string_view line : split_lines(lines)) {
-        const std::size_t eq = line.find('=');
-        if (eq != std::string_view::npos && line.substr(0, eq) == key)
-            return std::string(line.substr(eq + 1));
-    }
-    return {};
-}
-
-Json option_value_json(const MeasureOptions& o, const OptionSpec& s) {
-    const std::string word = option_word(o, s.key);
-    switch (s.type) {
-        case ValueType::Word: return Json::string(word);
-        case ValueType::Flag: return Json::boolean(word == "1");
-        case ValueType::Number: return Json::number(parse_int(word).value_or(0));
-    }
-    return {};
-}
-
 // Значение модели v для опции s — словом файла; не то — пусто и error.
 std::optional<std::string> value_word(const OptionSpec& s, const Json& v, std::string& error) {
     switch (s.type) {
-        case ValueType::Word: {
+        case OptionType::Word: {
             const std::string* w = v.as_string();
-            const std::vector<std::string_view> words = words_of(s);
+            const std::vector<std::string_view> words = spec_words(s);
             if (w == nullptr || std::ranges::find(words, *w) == words.end()) {
                 error = std::format("{} must be one of: {}", s.key, joined(words, ", "));
                 return std::nullopt;
             }
             return *w;
         }
-        case ValueType::Flag: {
+        case OptionType::Flag: {
             std::optional<bool> b = v.as_bool();
             if (!b && (v.as_int() == 0 || v.as_int() == 1)) b = v.as_int() == 1;
             if (!b) {
@@ -240,7 +45,7 @@ std::optional<std::string> value_word(const OptionSpec& s, const Json& v, std::s
             }
             return std::string(*b ? "1" : "0");
         }
-        case ValueType::Number: {
+        case OptionType::Number: {
             const std::optional<int> n = v.as_int();
             if (!n || *n < s.min || *n > s.max) {
                 error = std::format("{} must be an integer {}..{}", s.key, s.min, s.max);
@@ -261,11 +66,11 @@ bool apply_options(const Json& options, MeasureOptions& o, std::vector<const Opt
     }
     MeasureOptions next = o;
     for (const JsonMember& m : options.members()) {
-        const OptionSpec* s = find_option(m.key);
+        const OptionSpec* s = find_option_spec(m.key);
         if (s == nullptr) {
             std::vector<std::string_view> known;
-            known.reserve(kOptionSpecs.size());
-            for (const OptionSpec& k : kOptionSpecs)
+            known.reserve(option_specs().size());
+            for (const OptionSpec& k : option_specs())
                 known.push_back(k.key);
             error = std::format("unknown option {}; options: {}", m.key, joined(known, ", "));
             return false;
@@ -614,7 +419,7 @@ Outcome op_mark_confidence(const ScenarioDraft& d, const Json& args) {
         prefix = trf("Этап {} · вариант {}: ", *n, *v);
     }
     const std::optional<std::string> key = args.string_at("option");
-    const OptionSpec* spec = key ? find_option(*key) : nullptr;
+    const OptionSpec* spec = key ? find_option_spec(*key) : nullptr;
     if (spec == nullptr) return fail("option must be an option key");
     if (!spec_applies(*shown, *spec))
         return fail(std::format("{} does not apply to this measurement", spec->key));
@@ -720,18 +525,18 @@ Json options_schema(std::string_view description) {
     Json out = schema_object();
     out.set("description", Json::string(std::string(description)));
     Json& props = out.set("properties", Json::object());
-    for (const OptionSpec& s : kOptionSpecs) {
+    for (const OptionSpec& s : option_specs()) {
         Json p = Json::object();
         switch (s.type) {
-            case ValueType::Word: {
+            case OptionType::Word: {
                 p.set("type", Json::string("string"));
                 Json& values = p.set("enum", Json::array());
-                for (const std::string_view w : words_of(s))
+                for (const std::string_view w : spec_words(s))
                     values.push(Json::string(std::string(w)));
                 break;
             }
-            case ValueType::Flag: p.set("type", Json::string("boolean")); break;
-            case ValueType::Number:
+            case OptionType::Flag: p.set("type", Json::string("boolean")); break;
+            case OptionType::Number:
                 p.set("type", Json::string("integer"));
                 p.set("minimum", Json::number(s.min));
                 p.set("maximum", Json::number(s.max));
@@ -780,7 +585,7 @@ Prop stage_prop(std::string_view description) {
 
 Json options_json(const MeasureOptions& options) {
     Json out = Json::object();
-    for (const OptionSpec& s : kOptionSpecs)
+    for (const OptionSpec& s : option_specs())
         if (spec_applies(options, s)) out.set(std::string(s.key), option_value_json(options, s));
     return out;
 }
@@ -907,7 +712,7 @@ std::vector<OperationSpec> scenario_operations() {
     key.set("type", Json::string("string"));
     key.set("description", Json::string("option key, as in set_options"));
     Json& keys = key.set("enum", Json::array());
-    for (const OptionSpec& spec : kOptionSpecs)
+    for (const OptionSpec& spec : option_specs())
         keys.push(Json::string(std::string(spec.key)));
     Json note = Json::object();
     note.set("type", Json::string("string"));
@@ -948,12 +753,12 @@ std::string scenario_instructions() {
         "measurement):\n",
         kMaxStages, kMaxVariants, kMinPassReactionMs, kMaxPassReactionMs, kMinAttempts,
         kMaxAttempts);
-    for (const OptionSpec& s : kOptionSpecs) {
+    for (const OptionSpec& s : option_specs()) {
         std::string values;
         switch (s.type) {
-            case ValueType::Word: values = joined(words_of(s), " | "); break;
-            case ValueType::Flag: values = "true | false"; break;
-            case ValueType::Number: values = std::format("integer {}..{}", s.min, s.max); break;
+            case OptionType::Word: values = joined(spec_words(s), " | "); break;
+            case OptionType::Flag: values = "true | false"; break;
+            case OptionType::Number: values = std::format("integer {}..{}", s.min, s.max); break;
         }
         out += std::format("- {}: {} - {}\n", s.key, values, s.about);
     }

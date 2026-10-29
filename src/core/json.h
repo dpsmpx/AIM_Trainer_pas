@@ -1,7 +1,8 @@
 #pragma once
 
 // JSON (D-98): запросы к нейросети и её ответы, описания операций
-// конструктора. Свой разбор и запись, без окна и чужого кода: ответ
+// конструктора, код сценария (D-111). Свой разбор и запись, без окна и
+// чужого кода: ответ
 // поставщика — недоверенный текст, разбор не верит ему (глубина, UTF-8 как
 // есть, числа — только конечные). Разбор, запись, сравнение и копия — без
 // рекурсии: обход — своим стеком.
@@ -57,7 +58,12 @@ public:
     /// В конец массива (null становится массивом).
     Json& push(Json value);
     /// Член key объекта (null становится объектом): есть — заменить.
-    Json& set(std::string key, Json value);
+    /// key_offset — где имя в тексте разбора.
+    Json& set(std::string key, Json value, std::size_t key_offset = 0);
+    /// Где значение начинается в тексте разбора (байт); собранное в
+    /// программе — 0. Сравнение его не видит.
+    [[nodiscard]] std::size_t offset() const { return offset_; }
+    void set_offset(std::size_t at) { offset_ = at; }
     /// Копия со всеми вложенными значениями.
     [[nodiscard]] Json clone() const;
 
@@ -65,6 +71,7 @@ public:
 
 private:
     Kind kind_ = Kind::Null;
+    std::size_t offset_ = 0;
     bool bool_ = false;
     double number_ = 0.0;
     std::string string_;
@@ -75,15 +82,25 @@ private:
 struct JsonMember {
     std::string key;
     Json value;
+    std::size_t offset = 0;  ///< где имя в тексте разбора (байт)
 };
 
 /// Вложенность массивов и объектов — не глубже: ответ поставщика не
 /// исчерпает стек.
 inline constexpr int kMaxJsonDepth = 64;
 
+/// Ошибка разбора: байт, где разбор встал, и что не так — строкой
+/// интерфейса (перевод — tr).
+struct JsonError {
+    std::size_t at = 0;
+    std::string problem;
+};
+
 /// Разбор текста; пробелы по краям допускаются. Ошибка — пусто, error —
 /// что и где (номер байта).
 std::optional<Json> parse_json(std::string_view text, std::string* error = nullptr);
+/// То же, ошибка — местом и строкой (код сценария, D-111).
+std::optional<Json> parse_json(std::string_view text, JsonError& error);
 /// Запись без лишних пробелов: числа — кратчайшей записью (целые — без
 /// точки), строки — UTF-8 как есть, кавычки, «\\» и управляющие знаки —
 /// экранированы.

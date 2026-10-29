@@ -1,5 +1,6 @@
 #include "core/json.h"
 
+#include <algorithm>
 #include <charconv>
 #include <cmath>
 #include <format>
@@ -82,15 +83,16 @@ Json& Json::push(Json value) {
     return items_.back();
 }
 
-Json& Json::set(std::string key, Json value) {
+Json& Json::set(std::string key, Json value, std::size_t key_offset) {
     if (kind_ == Kind::Null) kind_ = Kind::Object;
     for (JsonMember& m : members_) {
         if (m.key == key) {
             m.value = std::move(value);
+            m.offset = key_offset;
             return m.value;
         }
     }
-    members_.push_back({.key = std::move(key), .value = std::move(value)});
+    members_.push_back({.key = std::move(key), .value = std::move(value), .offset = key_offset});
     return members_.back().value;
 }
 
@@ -103,6 +105,7 @@ Json Json::clone() const {
         const auto [from, to] = todo.back();
         todo.pop_back();
         to->kind_ = from->kind_;
+        to->offset_ = from->offset_;
         to->bool_ = from->bool_;
         to->number_ = from->number_;
         to->string_ = from->string_;
@@ -112,6 +115,7 @@ Json Json::clone() const {
         to->members_.resize(from->members_.size());
         for (std::size_t i = 0; i < from->members_.size(); ++i) {
             to->members_[i].key = from->members_[i].key;
+            to->members_[i].offset = from->members_[i].offset;
             todo.emplace_back(&from->members_[i].value, &to->members_[i].value);
         }
     }
@@ -158,15 +162,14 @@ class Parser {
 public:
     explicit Parser(std::string_view text) : text_(text) {}
 
-    std::optional<Json> document(std::string* error) {
+    std::optional<Json> document(JsonError& error) {
         std::optional<Json> value = parse_document();
-        if (!value && error != nullptr)
-            *error = std::format("{} (байт {})", problem_, at_);  // не переводится
+        if (!value) error = {.at = std::min(at_, text_.size()), .problem = problem_};
         return value;
     }
 
 private:
-    // Что не так — для журнала и ответа модели.
+    // Что не так — для журнала, ответа модели и окна кода (D-111).
     std::optional<Json> fail(std::string_view what) {
         if (problem_.empty()) problem_ = what;
         return std::nullopt;
@@ -184,10 +187,12 @@ private:
         return true;
     }
 
-    // Открытый массив или объект и имя члена, чьё значение читается.
+    // Открытый массив или объект и имя члена, чьё значение читается, и
+    // где это имя.
     struct Open {
         Json value;
         std::string key;
+        std::size_t key_at = 0;
     };
 
     std::optional<Json> parse_document() {
@@ -197,32 +202,38 @@ private:
             // Значение: простое — сразу; массив или объект — в стек, пока не
             // закроется.
             Json value;
+            const std::size_t start = at_;
             if (at_ < text_.size() && (text_[at_] == '[' || text_[at_] == '{')) {
                 if (open.size() >= static_cast<std::size_t>(kMaxJsonDepth))
-                    return fail("слишком глубоко");  // не переводится
+                    return fail("слишком глубоко");
                 const bool is_array = text_[at_] == '[';
                 ++at_;
                 skip_space();
                 if (at_ < text_.size() && text_[at_] == (is_array ? ']' : '}')) {
                     ++at_;
                     value = is_array ? Json::array() : Json::object();
+                    value.set_offset(start);
                 } else {
-                    open.push_back({.value = is_array ? Json::array() : Json::object(), .key = {}});
-                    if (!is_array && !member_name(open.back().key)) return std::nullopt;
+                    open.push_back({.value = is_array ? Json::array() : Json::object(),
+                                    .key = {},
+                                    .key_at = 0});
+                    open.back().value.set_offset(start);
+                    if (!is_array && !member_name(open.back().key, open.back().key_at))
+                        return std::nullopt;
                     continue;
                 }
             } else {
                 std::optional<Json> scalar = parse_scalar();
                 if (!scalar) return std::nullopt;
                 value = std::move(*scalar);
+                value.set_offset(start);
             }
             // Готовое значение — в открытый массив или объект; закрытый —
             // готовое значение для следующего снизу.
             while (true) {
                 if (open.empty()) {
                     skip_space();
-                    if (at_ != text_.size())
-                        return fail("лишнее после значения");  // не переводится
+                    if (at_ != text_.size()) return fail("лишнее после значения");
                     return value;
                 }
                 Open& top = open.back();
@@ -230,20 +241,18 @@ private:
                 if (is_array)
                     top.value.push(std::move(value));
                 else
-                    top.value.set(std::move(top.key), std::move(value));
+                    top.value.set(std::move(top.key), std::move(value), top.key_at);
                 skip_space();
                 if (at_ >= text_.size())
-                    return fail(is_array ? "массив не закрыт"
-                                         : "объект не закрыт");  // не переводится
+                    return fail(is_array ? "массив не закрыт" : "объект не закрыт");
                 if (text_[at_] == ',') {
                     ++at_;
                     skip_space();
-                    if (!is_array && !member_name(top.key)) return std::nullopt;
+                    if (!is_array && !member_name(top.key, top.key_at)) return std::nullopt;
                     break;
                 }
                 if (text_[at_] != (is_array ? ']' : '}'))
-                    return fail(is_array ? "нет запятой в массиве"
-                                         : "нет запятой в объекте");  // не переводится
+                    return fail(is_array ? "нет запятой в массиве" : "нет запятой в объекте");
                 ++at_;
                 value = std::move(top.value);
                 open.pop_back();
@@ -251,17 +260,18 @@ private:
         }
     }
 
-    // Имя члена и двоеточие; за ними — пробелы до значения.
-    bool member_name(std::string& key) {
+    // Имя члена и двоеточие; за ними — пробелы до значения. key_at — где имя.
+    bool member_name(std::string& key, std::size_t& key_at) {
         if (at_ >= text_.size() || text_[at_] != '"') {
-            fail("нет имени члена");  // не переводится
+            fail("нет имени члена");
             return false;
         }
+        key_at = at_;
         std::optional<std::string> name = parse_string();
         if (!name) return false;
         skip_space();
         if (at_ >= text_.size() || text_[at_] != ':') {
-            fail("нет двоеточия");  // не переводится
+            fail("нет двоеточия");
             return false;
         }
         ++at_;
@@ -271,7 +281,7 @@ private:
     }
 
     std::optional<Json> parse_scalar() {
-        if (at_ >= text_.size()) return fail("неожиданный конец");  // не переводится
+        if (at_ >= text_.size()) return fail("неожиданный конец");
         if (take("null")) return Json{};
         if (take("true")) return Json::boolean(true);
         if (take("false")) return Json::boolean(false);
@@ -293,24 +303,23 @@ private:
         };
         const std::size_t int_start = at_;
         const std::size_t int_digits = digits();
-        if (int_digits == 0) return fail("не значение");  // не переводится
-        if (int_digits > 1 && text_[int_start] == '0')
-            return fail("ведущий ноль");  // не переводится
+        if (int_digits == 0) return fail("не значение");
+        if (int_digits > 1 && text_[int_start] == '0') return fail("ведущий ноль");
         if (at_ < text_.size() && text_[at_] == '.') {
             ++at_;
-            if (digits() == 0) return fail("нет цифр после точки");  // не переводится
+            if (digits() == 0) return fail("нет цифр после точки");
         }
         if (at_ < text_.size() && (text_[at_] == 'e' || text_[at_] == 'E')) {
             ++at_;
             if (at_ < text_.size() && (text_[at_] == '+' || text_[at_] == '-')) ++at_;
-            if (digits() == 0) return fail("нет цифр порядка");  // не переводится
+            if (digits() == 0) return fail("нет цифр порядка");
         }
         double value = 0.0;
         const char* first = text_.data() + start;
         const char* last = text_.data() + at_;
         const auto [end, ec] = std::from_chars(first, last, value);
         if (ec != std::errc{} || end != last || !std::isfinite(value))
-            return fail("число вне границ");  // не переводится
+            return fail("число вне границ");
         return Json::number(value);
     }
 
@@ -358,7 +367,7 @@ private:
             const char c = text_[at_++];
             if (c == '"') return out;
             if (static_cast<unsigned char>(c) < 0x20U) {
-                fail("управляющий знак в строке");  // не переводится
+                fail("управляющий знак в строке");
                 return std::nullopt;
             }
             if (c != '\\') {
@@ -379,7 +388,7 @@ private:
                 case 'u': {
                     std::optional<unsigned> code = hex4();
                     if (!code) {
-                        fail("неверное \\u");  // не переводится
+                        fail("неверное \\u");
                         return std::nullopt;
                     }
                     // Суррогатная пара — один знак; одинокая половина — «�».
@@ -399,12 +408,10 @@ private:
                     append_utf8(out, *code);
                     break;
                 }
-                default:
-                    fail("неверное экранирование");  // не переводится
-                    return std::nullopt;
+                default: fail("неверное экранирование"); return std::nullopt;
             }
         }
-        fail("строка не закрыта");  // не переводится
+        fail("строка не закрыта");
         return std::nullopt;
     }
 
@@ -453,8 +460,16 @@ void write_scalar(std::string& out, const Json& v) {
 
 }  // namespace
 
-std::optional<Json> parse_json(std::string_view text, std::string* error) {
+std::optional<Json> parse_json(std::string_view text, JsonError& error) {
     return Parser(text).document(error);
+}
+
+std::optional<Json> parse_json(std::string_view text, std::string* error) {
+    JsonError e;
+    std::optional<Json> value = parse_json(text, e);
+    if (!value && error != nullptr)
+        *error = std::format("{} (байт {})", e.problem, e.at);  // не переводится
+    return value;
 }
 
 std::string write_json(const Json& value) {

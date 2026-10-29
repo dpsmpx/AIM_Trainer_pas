@@ -85,7 +85,8 @@ AppState read_app_state(std::string_view text);
 /// profileN.ini, profileN_runs.csv, profileN_health.csv,
 /// profileN_scenario_runs.csv (D-97), их копии другой версии
 /// profileN_old_*.csv (D-108), profileN_corrupt_backup.txt,
-/// export_profileN_ГГГГММДД.csv, export_scenario_<номер>_ГГГГММДД.ini (D-97).
+/// export_profileN_ГГГГММДД.csv, export_scenario_<номер>_ГГГГММДД.dpaim (D-97,
+/// D-111).
 bool is_player_file(std::string_view name);
 
 /// Папка для файлов новой папки сохранений, заменённых копией из прежней

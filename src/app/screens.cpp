@@ -151,7 +151,7 @@ void Screens::take_import_choice() {
     }
     if (choice->path.empty()) return;  // отмена
     std::string error;
-    const std::optional<core::ScenarioFile> file = PlayerFiles::read_import(choice->path, error);
+    const std::optional<core::ScenarioCode> file = PlayerFiles::read_import(choice->path, error);
     if (!file) {
         message(core::trf("Сценарий не импортирован: {}", error));
         return;

@@ -30,7 +30,7 @@ TEST(ScenarioReplays, FolderIndexFreshFirstForeignNamesSkipped) {
         "fav_20261019-235959.replay",
         "record.replay",  // имя до этапов (D-97) — не реплей (D-108)
         "last_20261020-090507_2.replay",
-        "scenario.ini",  // файл сценария — не реплей
+        "scenario.dpaim",  // файл сценария — не реплей
         "last_20261021-000000.replay",
         "notes.txt",
         "last_20261320-090507.replay",  // нет 13-го месяца
@@ -66,10 +66,11 @@ TEST(ScenarioReplays, RecordPerSet) {
     EXPECT_FALSE(r.has_record(color));
     EXPECT_EQ(r.total(), 2);
     for (const std::string& file :
-         {name, std::string("scenario.ini"), std::string("scenario_corrupt_backup.txt"),
+         {name, std::string("scenario.dpaim"), std::string("scenario_corrupt_backup.txt"),
           std::string("last_20261020-090507.replay")})
         EXPECT_TRUE(is_scenario_file(file)) << file;
     EXPECT_FALSE(is_scenario_file("notes.txt"));
+    EXPECT_FALSE(is_scenario_file("scenario.ini")) << "прежний файл — не наш (D-108)";
     EXPECT_FALSE(is_scenario_file("record.replay"));
     EXPECT_FALSE(is_scenario_file("record_.txt"));
 }
