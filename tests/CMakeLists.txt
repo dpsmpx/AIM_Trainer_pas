@@ -60,6 +60,7 @@ add_executable(aim_core_tests
     core/scenario_totals_test.cpp
     core/scenarios_test.cpp
     core/studio_test.cpp
+    core/studio_screen_test.cpp
     core/target_test.cpp
     core/text_edit_test.cpp
     core/texture_art_test.cpp

@@ -389,6 +389,48 @@ TEST_F(MenuTest, StartRunsDraftWithoutSavingAndKeepsEditor) {
     EXPECT_TRUE(menu_.take_requests().empty());
 }
 
+TEST_F(MenuTest, StudioButtonSavesAndOpensTheScenarioTab) {
+    menu_.click(click_at(center(menu_row_edit(2, kLater))));
+    const int size = shown_row(menu_.draft(), OptionRow::Size).value_or(-1);
+    menu_.click(click_at(center(constructor_plus(size))));
+    menu_.take_requests();
+    EXPECT_FALSE(menu_.full_window());
+    menu_.set_field({.w = 1000, .h = 700});
+    menu_.click(click_at(center(editor_studio())));
+    EXPECT_EQ(menu_.panel(), Panel::Studio);
+    EXPECT_TRUE(menu_.full_window()) << "«Конструктор» — во всё окно (D-110)";
+    EXPECT_EQ(main_options(profile_.scenarios[2]).target_size, 42) << "записан, как «Сохранить»";
+    ASSERT_NE(menu_.studio().studio().scenario(), nullptr);
+    EXPECT_EQ(menu_.studio().studio().scenario()->id, profile_.scenarios[2].id);
+    EXPECT_EQ(count<SaveProfile>(menu_.take_requests()), 1);
+    // «Начать» — этапы вкладки и замер её сценария; после замера — снова
+    // «Конструктор».
+    const StudioView v = menu_.studio().view();
+    const auto start = std::ranges::find(v.buttons, StudioButton::Start, &StudioButtonView::button);
+    const std::optional<RunPlan> plan = menu_.click(click_at(center(start->rect)));
+    ASSERT_TRUE(plan.has_value());
+    EXPECT_EQ(main_of(plan).target_size, 42);
+    EXPECT_EQ(menu_.run_scenario(), profile_.scenarios[2].id);
+    EXPECT_EQ(menu_.panel(), Panel::Studio);
+    // Раскладка — запросом программе.
+    menu_.click(click_at(center(v.dock.panes.back().collapse)));
+    EXPECT_EQ(count<SaveDock>(menu_.take_requests()), 1);
+    // Esc — к меню, сценарий вкладки выбран.
+    menu_.key({.key = Key::Escape});
+    EXPECT_EQ(menu_.panel(), Panel::None);
+    EXPECT_FALSE(menu_.full_window());
+    EXPECT_EQ(menu_.selected(), 2);
+}
+
+TEST_F(MenuTest, StudioButtonNeedsAName) {
+    menu_.click(click_at(center(menu_row_edit(2, kLater))));
+    for (int i = 0; i < kMaxScenarioName; ++i)
+        menu_.key({.key = Key::Backspace});
+    ASSERT_TRUE(menu_.draft_name().empty());
+    menu_.click(click_at(center(editor_studio())));
+    EXPECT_EQ(menu_.panel(), Panel::Constructor) << "без имени — не записать и не открыть";
+}
+
 TEST_F(MenuTest, SaveWritesSameScenarioEnterToo) {
     menu_.click(click_at(center(menu_row_edit(2, kLater))));
     EXPECT_EQ(menu_.selected(), 2) << "«✎» и выбирает (D-70)";

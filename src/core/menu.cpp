@@ -17,7 +17,10 @@
 namespace aim::core {
 
 Menu::Menu(Profile& profile, int profile_number, bool show_tutorial)
-    : profile_(profile), profile_number_(profile_number), tutorial_(show_tutorial) {
+    : profile_(profile),
+      profile_number_(profile_number),
+      tutorial_(show_tutorial),
+      studio_(profile) {
     set_profile_number(profile_number);
 }
 
@@ -188,7 +191,8 @@ void Menu::key_calibration(Key key) {
         case Key::Up:
         case Key::Down:
         case Key::PageUp:
-        case Key::PageDown: return;
+        case Key::PageDown:
+        case Key::Shortcut: return;
     }
 }
 
@@ -245,6 +249,9 @@ void Menu::set_profile_number(int number) {
     // Другой профиль — другие сессии здоровья: оценка — заново.
     health_cached_ = false;
     filter_ = {};
+    // Вкладки «Конструктора» — сценарии прежнего профиля.
+    studio_.studio().reset();
+    if (panel_ == Panel::Studio) panel_ = Panel::None;
     selected_ = std::clamp(profile_.selected, 0, pins());
     show_row(selected_);
 }
@@ -370,7 +377,8 @@ void Menu::key_wizard(Key key) {
         case Key::Up:
         case Key::Down:
         case Key::PageUp:
-        case Key::PageDown: return;
+        case Key::PageDown:
+        case Key::Shortcut: return;
     }
 }
 
@@ -502,7 +510,8 @@ void Menu::key_catalog(Key key) {
         case Key::Space:
         case Key::R:
         case Key::M:
-        case Key::Backspace: return;
+        case Key::Backspace:
+        case Key::Shortcut: return;
     }
 }
 
@@ -686,8 +695,8 @@ bool Menu::can_save(bool as_new) const {
     return !adds || static_cast<int>(profile_.scenarios.size()) < kMaxScenarios;
 }
 
-void Menu::save_draft(bool as_new) {
-    if (!can_save(as_new)) return;
+int Menu::save_draft(bool as_new) {
+    if (!can_save(as_new)) return 0;
     std::vector<Scenario>& list = profile_.scenarios;
     const std::string name = clean_name(name_);
     ScenarioAbout about = edited_about();
@@ -728,6 +737,37 @@ void Menu::save_draft(bool as_new) {
     ai_.close();
     panel_ = Panel::None;
     editing_.reset();
+    return id;
+}
+
+void Menu::editor_to_studio() {
+    // Правки редактора — в сценарий, как «Сохранить»; новый — в конец
+    // своих. Без имени — не записать и не открыть.
+    const int id = save_draft(false);
+    if (id == 0) return;
+    studio_.enter();
+    studio_.studio().open(id);
+    panel_ = Panel::Studio;
+}
+
+std::optional<RunPlan> Menu::click_studio(const ClickInput& click) {
+    switch (studio_.click(click)) {
+        case StudioAction::None: return std::nullopt;
+        case StudioAction::Start:
+            // Замер сценария вкладки — его ступени и реплеи (D-95, D-100).
+            if (const Scenario* s = studio_.studio().scenario()) {
+                run_scenario_ = s->id;
+                return s->stages;
+            }
+            return std::nullopt;
+        case StudioAction::Close: close_studio(); return std::nullopt;
+    }
+    return std::nullopt;
+}
+
+void Menu::close_studio() {
+    panel_ = Panel::None;
+    if (const Scenario* s = studio_.studio().scenario()) select_pinned(s->id);
 }
 
 void Menu::delete_edited() {
@@ -825,6 +865,8 @@ std::optional<RunPlan> Menu::click(const ClickInput& click) {
         series_asked_ = false;
         return std::nullopt;
     }
+    // «Конструктор» (D-110) — свой разбор кнопок мыши.
+    if (panel_ == Panel::Studio && !tutorial_) return click_studio(click);
     // Меню читает только ЛКМ, как образец.
     if (click.button != MouseButton::Left) return std::nullopt;
     const Vec2 p = click.position;
@@ -859,6 +901,7 @@ std::optional<RunPlan> Menu::click(const ClickInput& click) {
         case Panel::Calibration: click_calibration(p); return std::nullopt;
         case Panel::Health: click_health(p); return std::nullopt;
         case Panel::HealthSurvey: click_survey(p); return std::nullopt;
+        case Panel::Studio: return std::nullopt;
         case Panel::None: break;
     }
     constexpr std::array<std::pair<MiniButton, Panel>, 6> kOpens{{
@@ -994,6 +1037,10 @@ std::optional<RunPlan> Menu::click_constructor(Vec2 p) {
             show_view(static_cast<EditorView>(tab));
             return std::nullopt;
         }
+    }
+    if (editor_studio().contains(p)) {
+        editor_to_studio();
+        return std::nullopt;
     }
     if (editor_name().contains(p)) {
         ai_.release_focus();
@@ -1417,6 +1464,8 @@ void Menu::click_theme_editor(Vec2 p) {
 
 void Menu::drag(Vec2 cursor, bool left_held) {
     cursor_ = cursor;
+    // Разделитель окон «Конструктора» — за курсором, пока ЛКМ зажата.
+    if (panel_ == Panel::Studio) studio_.drag(cursor, left_held);
     // ЛКМ отпущена или панель закрыта — тянуть нечего.
     if (!left_held || panel_ != Panel::Help) dragging_help_ = false;
     if (!left_held || panel_ != Panel::ThemeEditor) dragging_channel_ = -1;
@@ -1480,7 +1529,8 @@ void Menu::key_theme_editor(Key key) {
         case Key::R:
         case Key::M:
         case Key::Enter:
-        case Key::Backspace: return;
+        case Key::Backspace:
+        case Key::Shortcut: return;
     }
 }
 
@@ -1520,7 +1570,8 @@ void Menu::key_editor(Key key) {
         case Key::Up:
         case Key::Down:
         case Key::PageUp:
-        case Key::PageDown: return;
+        case Key::PageDown:
+        case Key::Shortcut: return;
     }
 }
 
@@ -1571,6 +1622,10 @@ void Menu::key(const KeyInput& key) {
         if (key.key == Key::Enter || key.key == Key::Escape) series_asked_ = false;
         return;
     }
+    if (panel_ == Panel::Studio && !tutorial_) {
+        if (studio_.key(key) == StudioAction::Close) close_studio();
+        return;
+    }
     // Опрос: Esc — назад к «Здоровью».
     if (panel_ == Panel::HealthSurvey && !tutorial_ && key.key == Key::Escape) {
         panel_ = Panel::Health;
@@ -1607,7 +1662,8 @@ void Menu::key(const KeyInput& key) {
             case Key::R:
             case Key::M:
             case Key::Enter:
-            case Key::Backspace: break;
+            case Key::Backspace:
+            case Key::Shortcut: break;
         }
     }
     if ((panel_ == Panel::Scenario || panel_ == Panel::History) && !tutorial_) {
@@ -1622,7 +1678,8 @@ void Menu::key(const KeyInput& key) {
             case Key::R:
             case Key::M:
             case Key::Enter:
-            case Key::Backspace: break;
+            case Key::Backspace:
+            case Key::Shortcut: break;
         }
     }
     // Плашка «Выйти?» (D-62): Enter — выход, Esc — обратно в меню, прочие
@@ -1644,7 +1701,8 @@ void Menu::key(const KeyInput& key) {
             case Key::R:
             case Key::M:
             case Key::Enter:
-            case Key::Backspace: break;
+            case Key::Backspace:
+            case Key::Shortcut: break;
         }
     }
     if (key.key != Key::Escape) return;
@@ -1660,6 +1718,8 @@ void Menu::key(const KeyInput& key) {
 
 std::vector<MenuRequest> Menu::take_requests() {
     for (AiPanel::Request& r : ai_.take_requests())
+        std::visit([&](auto& request) { requests_.emplace_back(std::move(request)); }, r);
+    for (StudioScreenRequest& r : studio_.take_requests())
         std::visit([&](auto& request) { requests_.emplace_back(std::move(request)); }, r);
     return std::exchange(requests_, {});
 }

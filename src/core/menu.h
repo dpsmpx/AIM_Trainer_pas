@@ -27,7 +27,7 @@
 #include "core/profile.h"
 #include "core/scenario_replays.h"
 #include "core/shoot.h"
-#include "core/studio.h"
+#include "core/studio_screen.h"
 #include "core/theme_editor.h"
 #include "core/wizard.h"
 
@@ -48,9 +48,11 @@ enum class Panel : std::uint8_t {
     HealthSurvey,  ///< опрос перед замером здоровья (D-96)
     Wizard,   ///< мастер упражнения — «Новый сценарий» (D-101)
     Catalog,  ///< предустановленные — «+ Из каталога» (D-105, D-109)
+    Studio,   ///< «Конструктор» во всё окно (D-110, core/studio_screen.h)
 };
 
-// SaveProfile, ScenarioChanged и ScenarioDeleted — core/studio.h.
+// SaveProfile, ScenarioChanged и ScenarioDeleted — core/studio.h; SaveDock —
+// core/studio_screen.h.
 
 /// Открыть другой профиль (1…4).
 struct SwitchProfile {
@@ -139,7 +141,7 @@ using MenuRequest =
                  ScenarioDeleted, ExportScenario, ImportScenario, NextTheme, EditTheme, SaveTheme,
                  NextLanguage, Quit, NextHardware, SaveHardware, StartShoot, StartSensor,
                  StartHealth, AiSend, AiCancel, AiCheck, AiSaveKey, SaveAi, VideoPick, VideoProbe,
-                 VideoThumb, FfmpegCheck>;
+                 VideoThumb, FfmpegCheck, SaveDock>;
 
 /// Вид редактора сценария (D-97, D-98, D-102): опции варианта, переход
 /// этапа, нейросеть или «О сценарии».
@@ -188,6 +190,14 @@ public:
     /// плашка — выбранный; «Начать» в редакторе — редактируемый, если
     /// параметры равны его записанным; иначе — пусто, замер без сценария.
     [[nodiscard]] std::optional<int> run_scenario() const override { return run_scenario_; }
+    /// «Конструктор» (D-110) — во всё окно.
+    [[nodiscard]] bool full_window() const override { return panel_ == Panel::Studio; }
+    /// Окно программы сейчас — поле в логических пикселях (D-52):
+    /// «Конструктору».
+    void set_field(Field field) { studio_.set_field(field); }
+    /// «Конструктор»: вкладки, окна, правка (core/studio_screen.h).
+    [[nodiscard]] StudioScreen& studio() { return studio_; }
+    [[nodiscard]] const StudioScreen& studio() const { return studio_; }
     /// Страница сценария (D-95): «Избранные» вместо «Все» и её замеры —
     /// индексы profile.runs, свежие первыми.
     [[nodiscard]] bool page_favorites() const { return page_favorites_; }
@@ -387,8 +397,15 @@ private:
     /// Редактор своего сценария id; новый — пусто, опции по умолчанию.
     void open_editor(std::optional<int> id);
     /// Записать редактор в его сценарий или новым в конец своих —
-    /// закреплённым (D-109).
-    void save_draft(bool as_new);
+    /// закреплённым (D-109). Номер записанного; не записан — 0.
+    int save_draft(bool as_new);
+    /// Кнопка «Конструктор» в редакторе (D-110): записать, как
+    /// «Сохранить», и открыть сценарий вкладкой «Конструктора».
+    void editor_to_studio();
+    /// Щелчок и клавиша в «Конструкторе»; «Начать» — этапы его вкладки.
+    std::optional<RunPlan> click_studio(const ClickInput& click);
+    /// «Конструктор» закрыт — к меню; сценарий вкладки выбран.
+    void close_studio();
     /// Отметка заготовки i в списке (D-92): снять или поставить, если
     /// подходит; опции — сумма отмеченных.
     void toggle_preset(int i);
@@ -528,6 +545,7 @@ private:
     int dragging_channel_ = -1;  // ползунок цвета под зажатой ЛКМ; нет — −1
     Vec2 cursor_;  // курсор прошлого кадра — для колёсика
     Nanoseconds entered_at_ = 0;
+    StudioScreen studio_;  // «Конструктор» (D-110)
     std::vector<MenuRequest> requests_;
 };
 

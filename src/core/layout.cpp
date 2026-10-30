@@ -248,11 +248,23 @@ Rect constructor_panel() {
     return {x, y, x + kConstructorW, y + kConstructorH};
 }
 
+namespace {
+
+// Справа от имени — «Конструктор» (editor_studio) и вкладка «О сценарии»
+// (editor_view_tab).
+constexpr int kAboutTabW = 120;
+constexpr int kStudioButtonW = 110;
+
+}  // namespace
+
 Rect editor_name() {
-    // Справа — вкладка «О сценарии» (editor_view_tab).
-    constexpr int kAboutTabW = 120;
     const Rect p = constructor_panel();
-    return {p.x1 + 16, p.y1 + 12, p.x2 - 16 - kAboutTabW - 8, p.y1 + 40};
+    return {p.x1 + 16, p.y1 + 12, p.x2 - 16 - kAboutTabW - 8 - kStudioButtonW - 8, p.y1 + 40};
+}
+
+Rect editor_studio() {
+    const Rect name = editor_name();
+    return {name.x2 + 8, name.y1, name.x2 + 8 + kStudioButtonW, name.y2};
 }
 
 namespace {
@@ -285,8 +297,8 @@ Rect editor_view_tab(int tab) {
     const Rect p = constructor_panel();
     // «О сценарии» (D-102) — справа от имени: о нём и речь.
     if (tab == kAboutTab) {
-        const Rect name = editor_name();
-        return {name.x2 + kViewTabGap, name.y1, p.x2 - 16, name.y2};
+        const Rect studio = editor_studio();
+        return {studio.x2 + kViewTabGap, studio.y1, p.x2 - 16, studio.y2};
     }
     const int x2 = p.x2 - 16 - (2 - tab) * (kViewTabW + kViewTabGap);
     return {x2 - kViewTabW, p.y1 + kPresetsTop, x2, p.y1 + kPresetsTop + kPresetsH};

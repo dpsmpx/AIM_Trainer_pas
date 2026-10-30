@@ -296,7 +296,8 @@ bool Flow::handle_game(const Input& event) {
         case Key::PageUp:
         case Key::PageDown:
         case Key::Enter:
-        case Key::Backspace: return true;
+        case Key::Backspace:
+        case Key::Shortcut: return true;
     }
     return true;
 }
@@ -562,6 +563,8 @@ std::optional<Field> Flow::field() const {
         case Screen::Shoot:
         case Screen::Sensor: return field_;
         case Screen::Menu:
+            if (menu_.full_window()) return field_;
+            return std::nullopt;
         case Screen::GameOver:
         case Screen::ScenarioOver: return std::nullopt;
     }

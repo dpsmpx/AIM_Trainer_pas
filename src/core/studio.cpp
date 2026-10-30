@@ -28,6 +28,11 @@ int Studio::tab_scenario(int tab) const {
     return tab >= 0 && tab < tab_count() ? tabs_[static_cast<std::size_t>(tab)].id : 0;
 }
 
+const Scenario* Studio::scenario_of(int tab) const {
+    const int id = tab_scenario(tab);
+    return id > 0 ? find_scenario(profile_, id) : nullptr;
+}
+
 std::optional<int> Studio::tab_of(int id) const {
     const auto it = std::ranges::find(tabs_, id, &Tab::id);
     if (it == tabs_.end()) return std::nullopt;

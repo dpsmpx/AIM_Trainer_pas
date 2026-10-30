@@ -33,6 +33,10 @@ Screens::Screens(SDL_Window* window, SDL_Renderer* renderer, Text& text, core::P
     menu_.set_replay_shelf(&files_);
     // Нейросеть (D-98): настройки компьютера; ключ — когда откроют её вид.
     menu_.ai().set_settings(files_.ai());
+    // «Конструктор» (D-110): раскладка — у компьютера; ширина подписей —
+    // шрифтом холста.
+    menu_.studio().set_layout(files_.dock().value_or(core::default_dock_layout()));
+    menu_.studio().set_measure([this](std::string_view s) { return canvas_.text_width(s, kText); });
 }
 
 void Screens::shutdown() {
@@ -171,6 +175,8 @@ void Screens::take_import_choice() {
 void Screens::before_input(const core::Flow& flow, core::Vec2 mouse, bool left_held,
                            core::Nanoseconds now) {
     if (flow.screen() != core::Screen::Menu) return;
+    // «Конструктор» — во всё окно (D-52, D-110).
+    menu_.set_field(flow.window_field());
     menu_.hover(mouse, now);
     menu_.drag(mouse, left_held);
     // «Здоровье» (D-88): неделя оценки — от сегодняшнего дня.
@@ -322,6 +328,11 @@ void Screens::menu_request(const core::MenuRequest& r, core::Flow& flow, core::N
                 if (!keys_.save(core::provider_word(k.provider), k.key, error) && !error.empty())
                     message(core::trf("Ключ API: {}", error));
                 ai_key_for_.reset();
+            },
+            [&](const core::SaveDock& d) {
+                std::string error;
+                if (!files_.save_dock(d.layout, error))
+                    message(core::trf("Раскладка окон не записана: {}", error));
             },
             [&](const core::SaveAi& a) {
                 // Расход ведёт разговор (ai_session_), остальное — панель.

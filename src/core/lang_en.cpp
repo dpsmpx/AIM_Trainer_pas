@@ -1496,6 +1496,12 @@ constexpr auto kEnglish = std::to_array<Translation>({
     {"Предустановленные", "Presets"},
     {"Код", "Code"},
     {"Предпросмотр", "Preview"},
+    // Экран «Конструктора» (D-110).
+    {"Конструктор", "Builder"},
+    {"Раскладка по умолчанию", "Default layout"},
+    {"Нет открытых сценариев", "No open scenarios"},
+    {"Окно — в следующих шагах", "Coming in the next steps"},
+    {"Раскладка окон не записана: {}", "Window layout not saved: {}"},
 });
 
 }  // namespace

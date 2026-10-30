@@ -885,6 +885,24 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         ASSERT_EQ(tour.menu().panel(), core::Panel::None);
         ASSERT_EQ(tour.profile().scenarios.size(), core::builtin_scenarios().size());
 
+        // «Конструктор» (D-110): кнопкой в редакторе — сценарий вкладкой;
+        // свёрнутое окно — ярлыком внизу; Esc — к меню.
+        tour.wait(kMenuSettled);
+        tour.click(center(core::menu_row_edit(shown_at(1), core::ms(10'000))));
+        tour.click(center(core::editor_studio()));
+        ASSERT_EQ(tour.menu().panel(), core::Panel::Studio);
+        tour.shot("studio");
+        {
+            const core::StudioView sv = tour.menu().studio().view();
+            tour.click(center(sv.dock.panes.front().collapse));
+            ASSERT_FALSE(tour.menu().studio().view().dock.labels.empty());
+            tour.shot("studio_collapsed");
+            tour.click(center(sv.buttons.at(1).rect));  // «Раскладка по умолчанию»
+            ASSERT_EQ(tour.menu().studio().dock().layout(), core::default_dock_layout());
+        }
+        tour.key(core::Key::Escape);
+        ASSERT_EQ(tour.menu().panel(), core::Panel::None);
+
         // Наборы: отсчёт, замер ботом, итог; у «Классики» — реплей с итога.
         for (int i = 0; i < core::kPresetCount; ++i) {
             // Кнопки наборов появляются заново после входа в меню.

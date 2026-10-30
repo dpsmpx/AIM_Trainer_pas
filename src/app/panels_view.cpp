@@ -1105,6 +1105,11 @@ void render_editor(Canvas& c, const core::Theme& th, const core::Menu& menu) {
     c.text(name_x, ty, name, kTextBold, th.text);
     const int caret = name_x + c.text_width(name, kTextBold) + 1;
     if (name_typed) c.fill_rect(caret, field.y1 + 6, caret + 2, field.y2 - 6, th.accent);
+    // «Конструктор» (D-110): записать и открыть вкладкой; без имени —
+    // записать нельзя, бледнее.
+    const Rect studio = core::editor_studio();
+    c.fill_round_rect(studio, 8, 8, menu.can_save(false) ? th.control : faded(th.control, 0.4));
+    c.text_centered(studio, core::tr("Конструктор"), kText, th.text);
 
     const core::MeasureOptions& o = menu.draft();
     render_presets_line(c, th, menu);

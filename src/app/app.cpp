@@ -93,6 +93,20 @@ std::optional<core::Key> to_key(SDL_Scancode scancode) {
     }
 }
 
+// Буква сочетания правки с Ctrl (D-110, core/edit_menu.h) — по месту
+// клавиши: Ctrl+Z работает и в русской раскладке.
+std::optional<char> edit_letter(SDL_Scancode scancode) {
+    switch (scancode) {
+        case SDL_SCANCODE_A: return 'a';
+        case SDL_SCANCODE_C: return 'c';
+        case SDL_SCANCODE_V: return 'v';
+        case SDL_SCANCODE_X: return 'x';
+        case SDL_SCANCODE_Y: return 'y';
+        case SDL_SCANCODE_Z: return 'z';
+        default: return std::nullopt;
+    }
+}
+
 std::string_view button_name(MouseButton button) {
     switch (button) {
         case MouseButton::Left: return "ЛКМ";     // не переводится
@@ -704,6 +718,16 @@ void App::poll_events() {
                     if (!clip.empty())
                         inputs_.emplace_back(
                             core::TextInput{.text = std::move(clip), .time = event.key.timestamp});
+                    break;
+                }
+                // Ctrl + буква правки — сочетанием: «Конструктор» (D-110).
+                if (const auto letter = edit_letter(event.key.scancode);
+                    letter && (event.key.mod & SDL_KMOD_CTRL) != 0) {
+                    inputs_.emplace_back(
+                        core::KeyInput{.key = core::Key::Shortcut,
+                                       .time = event.key.timestamp,
+                                       .letter = *letter,
+                                       .shift = (event.key.mod & SDL_KMOD_SHIFT) != 0});
                     break;
                 }
                 if (const auto key = to_key(event.key.scancode))

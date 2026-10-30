@@ -13,6 +13,7 @@
 
 #include "app/draw_util.h"
 #include "app/panels_view.h"
+#include "app/studio_view.h"
 #include "core/lang.h"
 #include "core/layout.h"
 #include "core/profile_file.h"
@@ -597,6 +598,12 @@ void MenuView::render_plate(Canvas& c, const core::Theme& theme, std::string_vie
 void MenuView::render(Canvas& c, Toasts& toasts, const core::Theme& theme, const core::Menu& menu,
                       const core::Profile& profile, const PlayerFiles& files, core::Vec2 mouse,
                       core::Nanoseconds now) {
+    // «Конструктор» (D-110) — во всё окно, вместо меню.
+    if (menu.panel() == core::Panel::Studio) {
+        render_studio(c, theme, menu.studio(), mouse);
+        toasts.render(c, theme, now, menu.studio().area().x2);
+        return;
+    }
     c.clear(theme.background);
     render_particles(c, theme, profile, mouse);
     // Выбранный сценарий или «Новый сценарий» — его опции по умолчанию.
@@ -645,6 +652,7 @@ void MenuView::render(Canvas& c, Toasts& toasts, const core::Theme& theme, const
         case core::Panel::Calibration: render_calibration(c, theme, menu); break;
         case core::Panel::Health: render_health(c, theme, profile, menu); break;
         case core::Panel::HealthSurvey: render_survey(c, theme, menu); break;
+        case core::Panel::Studio:
         case core::Panel::None: break;
     }
     if (menu.series_asked()) render_series_plate(c, theme);

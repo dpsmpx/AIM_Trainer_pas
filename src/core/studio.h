@@ -90,6 +90,8 @@ public:
     [[nodiscard]] int current() const { return current_; }
     /// Номер сценария вкладки tab; нет такой — 0.
     [[nodiscard]] int tab_scenario(int tab) const;
+    /// Сценарий вкладки tab — в профиле; нет — nullptr.
+    [[nodiscard]] const Scenario* scenario_of(int tab) const;
     /// Вкладка сценария id; не открыт — пусто.
     [[nodiscard]] std::optional<int> tab_of(int id) const;
     /// Сценарий выбранной вкладки — в профиле; вкладок нет — nullptr.

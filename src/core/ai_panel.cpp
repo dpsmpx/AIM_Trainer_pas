@@ -395,7 +395,8 @@ bool AiPanel::key(Key key, const ScenarioDraft& current) {
         case Key::Up:
         case Key::Down:
         case Key::PageUp:
-        case Key::PageDown: return false;
+        case Key::PageDown:
+        case Key::Shortcut: return false;
     }
     return false;
 }
