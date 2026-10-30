@@ -32,10 +32,10 @@ inline constexpr int kH = kWindowHeight;
 
 // ---- Меню ----
 inline constexpr Rect kPlate{50, 40, 50 + 330, 40 + 240};  ///< плашка-превью сценария
-// Список сценариев (D-65): kMenuRows строк сразу — сценарии и последней
-// «Новый сценарий»; длиннее — листается. Двенадцать строк по 17 px под
-// фильтром (D-102) — все встроенные с «Перебежкой» (D-66) и «Новый
-// сценарий» над описанием.
+// Закреплённые (D-65, D-109): kMenuRows строк сразу — сценарии и последними
+// «Новый сценарий» и «+ Из каталога»; длиннее — листается. Одиннадцать
+// строк по 17 px под фильтром (D-102), под ними — кнопка «Конструктор» вне
+// прокрутки, над описанием.
 inline constexpr int kButtonsX = 420;
 inline constexpr int kButtonsY = 23;
 inline constexpr int kButtonW = 330;
@@ -43,10 +43,14 @@ inline constexpr int kButtonH = 17;
 inline constexpr int kButtonGap = 2;
 /// Фильтр списка (D-102) — над строками: щелчок — следующий по кругу.
 inline constexpr Rect kMenuFilter{kButtonsX, 4, kButtonsX + kButtonW, kButtonsY - 3};
-inline constexpr int kMenuRows = 12;
+inline constexpr int kMenuRows = 11;
 inline constexpr Rect kDescription{420, 252, 420 + 330, 252 + 90};  ///< график — ниже
-// Список — над описанием.
-static_assert(kButtonsY + kMenuRows * (kButtonH + kButtonGap) - kButtonGap <= kDescription.y1);
+/// Кнопка «Конструктор» (D-109) — под строками списка, вне прокрутки.
+inline constexpr Rect kMenuStudio{kButtonsX, kButtonsY + kMenuRows*(kButtonH + kButtonGap),
+                                  kButtonsX + kButtonW,
+                                  kButtonsY + kMenuRows*(kButtonH + kButtonGap) + kButtonH};
+// Список и кнопка — над описанием.
+static_assert(kMenuStudio.y2 <= kDescription.y1);
 
 /// Видимая строка i списка (0…kMenuRows − 1) через since_enter после входа
 /// в меню: появляется каскадом — через i·80 мс, за 400 мс, снизу на 20 px.
@@ -62,6 +66,17 @@ Rect menu_row_page(int i, Nanoseconds since_enter);
 Rect plate_record();
 /// Полоса прокрутки списка — справа от строк.
 Rect menu_track();
+
+/// Меню строки закреплённого правой кнопкой (D-109).
+enum class RowCommand : unsigned char { Unpin, Up, Down, Studio };
+inline constexpr int kRowCommands = 4;
+inline constexpr int kRowMenuW = 220;
+inline constexpr int kRowMenuH = 22;
+/// Пункт i меню строки, открытого у точки at: не влезает правее или ниже
+/// окна — левее или выше точки.
+Rect row_menu_item(Vec2 at, int i);
+/// Рамка всех пунктов.
+Rect row_menu_frame(Vec2 at);
 
 /// Кнопки внизу меню: Справка, Настройки, Награды, История, Профиль;
 /// рекорды — на странице сценария (D-90).

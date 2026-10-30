@@ -24,9 +24,20 @@ Menu::Menu(Profile& profile, int profile_number, bool show_tutorial)
     set_profile_number(profile_number);
 }
 
+std::string_view row_command_label(RowCommand c) {
+    switch (c) {
+        case RowCommand::Unpin: return tr("Открепить");
+        case RowCommand::Up: return tr("Выше");
+        case RowCommand::Down: return tr("Ниже");
+        case RowCommand::Studio: return tr("Открыть в Конструкторе");
+    }
+    return {};
+}
+
 void Menu::enter(Nanoseconds now) {
     entered_at_ = now;
     quit_asked_ = false;
+    row_menu_.reset();
 }
 
 ListFilter Menu::list_filter() const {
@@ -254,6 +265,7 @@ void Menu::set_profile_number(int number) {
     // Другой профиль — другие сессии здоровья: оценка — заново.
     health_cached_ = false;
     filter_ = {};
+    row_menu_.reset();
     // Вкладки «Конструктора» — сценарии прежнего профиля.
     studio_.studio().reset();
     if (panel_ == Panel::Studio) panel_ = Panel::None;
@@ -561,12 +573,22 @@ std::optional<RunPlan> Menu::click(const ClickInput& click) {
     }
     // «Конструктор» (D-110) — свой разбор кнопок мыши.
     if (panel_ == Panel::Studio && !tutorial_) return click_studio(click);
+    // Правая кнопка над меню без панелей — меню строки (D-109).
+    if (click.button == MouseButton::Right && panel_ == Panel::None && !tutorial_) {
+        right_click_list(click);
+        return std::nullopt;
+    }
     // Меню читает только ЛКМ, как образец.
     if (click.button != MouseButton::Left) return std::nullopt;
     const Vec2 p = click.position;
     // Туториал — прежде всего: щелчок листает, на последнем шаге закрывает.
     if (tutorial_) {
         if (++tutorial_step_ >= kTutorialSteps) close_tutorial();
+        return std::nullopt;
+    }
+    // Меню строки — поверх меню: дальше щелчок не идёт.
+    if (row_menu_) {
+        click_row_menu(p);
         return std::nullopt;
     }
     switch (panel_) {
@@ -614,6 +636,12 @@ std::optional<RunPlan> Menu::click(const ClickInput& click) {
             history_scroll_ = 0;
             return std::nullopt;
         }
+    }
+    // «Конструктор» (D-109) — под списком, вне прокрутки: вкладки — как
+    // были.
+    if (kMenuStudio.contains(p)) {
+        open_studio(std::nullopt);
+        return std::nullopt;
     }
     if (auto started = click_list(click)) return *started;
     // Рекорд на плашке — страница сценария (D-90); у «Нового сценария»
@@ -681,6 +709,71 @@ std::optional<std::optional<RunPlan>> Menu::click_list(const ClickInput& click) 
         return std::optional<RunPlan>{};
     }
     return std::nullopt;
+}
+
+void Menu::right_click_list(const ClickInput& click) {
+    row_menu_.reset();
+    const Nanoseconds since = since_entered(click.time);
+    const std::vector<int> items = list_items();
+    const int rows = std::min(kMenuRows, static_cast<int>(items.size()) - list_scroll_);
+    for (int i = 0; i < rows; ++i) {
+        if (!menu_row(i, since).contains(click.position)) continue;
+        const int at = items.at(static_cast<std::size_t>(list_scroll_ + i));
+        // «Новый сценарий» и «+ Из каталога» — не закреплённые: меню нет.
+        if (at >= pins()) return;
+        select(at);
+        row_menu_ = RowMenu{.row = at, .at = click.position};
+        return;
+    }
+}
+
+bool Menu::row_command_enabled(RowCommand c) const {
+    if (!row_menu_) return false;
+    switch (c) {
+        case RowCommand::Up: return row_menu_->row > 0;
+        case RowCommand::Down: return row_menu_->row + 1 < pins();
+        case RowCommand::Unpin:
+        case RowCommand::Studio: return true;
+    }
+    return false;
+}
+
+void Menu::click_row_menu(Vec2 p) {
+    const RowMenu menu = *row_menu_;
+    for (int i = 0; i < kRowCommands; ++i) {
+        if (!row_menu_item(menu.at, i).contains(p)) continue;
+        const auto c = static_cast<RowCommand>(i);
+        if (!row_command_enabled(c)) return;
+        row_menu_.reset();
+        run_row_command(c, menu.row);
+        return;
+    }
+    row_menu_.reset();
+}
+
+void Menu::run_row_command(RowCommand c, int row) {
+    const Scenario* s = row_scenario(row);
+    if (s == nullptr) return;
+    const int id = s->id;
+    switch (c) {
+        case RowCommand::Unpin: unpin(profile_, id); break;
+        case RowCommand::Up: move_pinned(profile_, id, -1); break;
+        case RowCommand::Down: move_pinned(profile_, id, 1); break;
+        case RowCommand::Studio:
+            // Свой — его вкладкой; предустановленный не правится (D-109) —
+            // его запись в «Предустановленных», оттуда — копией.
+            if (id > 0) {
+                open_studio(id);
+            } else {
+                open_studio(std::nullopt, DockWindow::Presets);
+                studio_.lists().show_entry(preset_entry(id).value_or(0));
+            }
+            return;
+    }
+    requests_.emplace_back(SaveProfile{});
+    // Порядок сменился: выбран — тот же сценарий, если он закреплён.
+    selected_ = std::clamp(profile_.selected, 0, pins());
+    show_row(selected_);
 }
 
 void Menu::scroll_help(int lines) {
@@ -1103,6 +1196,7 @@ void Menu::wheel(const WheelInput& wheel) {
     }
     // Список сценариев — по строке на щелчок колёсика (D-65).
     if (panel_ == Panel::None) {
+        row_menu_.reset();
         scroll_menu(-notches);
         return;
     }
@@ -1225,6 +1319,11 @@ void Menu::key(const KeyInput& key) {
             case Key::Tab:
             case Key::Shortcut: break;
         }
+    }
+    // Меню строки (D-109): клавиша его закрывает, Esc — только его.
+    if (row_menu_) {
+        row_menu_.reset();
+        if (key.key == Key::Escape) return;
     }
     // Плашка «Выйти?» (D-62): Enter — выход, Esc — обратно в меню, прочие
     // клавиши — ничего.

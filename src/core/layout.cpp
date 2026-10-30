@@ -40,6 +40,22 @@ Rect menu_track() {
     return {kButtonsX + kButtonW + 3, kButtonsY, kButtonsX + kButtonW + 9, y2};
 }
 
+Rect row_menu_frame(Vec2 at) {
+    constexpr int kHeight = kRowCommands * kRowMenuH;
+    int x = static_cast<int>(at.x);
+    int y = static_cast<int>(at.y);
+    if (x + kRowMenuW > kW) x -= kRowMenuW;
+    if (y + kHeight > kH) y -= kHeight;
+    x = std::clamp(x, 0, kW - kRowMenuW);
+    y = std::clamp(y, 0, kH - kHeight);
+    return {x, y, x + kRowMenuW, y + kHeight};
+}
+
+Rect row_menu_item(Vec2 at, int i) {
+    const Rect f = row_menu_frame(at);
+    return {f.x1, f.y1 + i * kRowMenuH, f.x2, f.y1 + (i + 1) * kRowMenuH};
+}
+
 Rect mini_button(MiniButton b) {
     const int x = 10 + static_cast<int>(b) * 100;
     return {x, kH - 35, x + 90, kH - 10};

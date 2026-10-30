@@ -104,6 +104,7 @@ public:
     [[nodiscard]] const StudioPanes& panes() const { return panes_; }
     /// Окна «Сценарии» и «Предустановленные»: выбранные.
     [[nodiscard]] const StudioLists& lists() const { return lists_; }
+    [[nodiscard]] StudioLists& lists() { return lists_; }
     /// Фокус — на окне «Код» вкладки или набор в поле «О сценарии»:
     /// программа включает ввод текста.
     [[nodiscard]] bool wants_text() const;

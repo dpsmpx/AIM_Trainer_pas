@@ -447,6 +447,12 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         tour.move(row_at(3));
         ASSERT_EQ(tour.menu().selected(), rows - 1);
         tour.shot("menu_hover");
+        // Правой кнопкой по строке — её меню (D-109); Esc — закрыть.
+        tour.click(row_at(shown_at(2)), core::MouseButton::Right);
+        ASSERT_TRUE(tour.menu().row_menu().has_value());
+        tour.shot("menu_row_menu");
+        tour.key(core::Key::Escape);
+        ASSERT_FALSE(tour.menu().row_menu().has_value());
         // Фильтр списка (D-102): по сложности — подходящие сценарии с меткой
         // сложности; по метке игрока — его описание под списком вместо
         // описания из опций, длинное — с «…»; «Все» — как было.

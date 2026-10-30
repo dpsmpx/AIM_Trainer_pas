@@ -587,6 +587,122 @@ TEST_F(MenuTest, CatalogRowAndSettingsOpenStudioPresets) {
     EXPECT_EQ(menu_.studio().focus(), DockWindow::Presets);
 }
 
+TEST_F(MenuTest, StudioButtonIsOutsideTheList) {
+    // «Конструктор» (D-109) — под строками, вне прокрутки: список листается,
+    // кнопка — на месте; вкладки — как были.
+    EXPECT_GT(kMenuStudio.y1, menu_row(kMenuRows - 1, kLater).y2);
+    EXPECT_LE(kMenuStudio.y2, kDescription.y1);
+    menu_.wheel({.y = -3, .time = kLater});
+    ASSERT_GT(menu_.list_scroll(), 0);
+    menu_.set_field({.w = 1000, .h = 700});
+    menu_.click(click_at(center(kMenuStudio)));
+    EXPECT_EQ(menu_.panel(), Panel::Studio);
+    EXPECT_EQ(menu_.studio().studio().tab_count(), 0);
+    menu_.key({.key = Key::Escape, .time = kLater});
+    EXPECT_EQ(menu_.panel(), Panel::None);
+    EXPECT_EQ(menu_.selected(), 1);
+}
+
+class MenuRowMenuTest : public MenuTest {
+protected:
+    MenuRowMenuTest() { menu_.set_field({.w = 1000, .h = 700}); }
+
+    void right(int row) {
+        menu_.click(click_at(center(menu_row(row, kLater)), kLater, MouseButton::Right));
+    }
+    void command(RowCommand c) {
+        const std::optional<Menu::RowMenu>& m = menu_.row_menu();
+        ASSERT_TRUE(m.has_value());
+        menu_.click(click_at(center(row_menu_item(m->at, static_cast<int>(c)))));
+    }
+};
+
+TEST_F(MenuRowMenuTest, UpAndDownMoveThePinnedRow) {
+    // Правой кнопкой по строке — она выбрана, у курсора — её меню (D-109).
+    right(2);
+    ASSERT_TRUE(menu_.row_menu().has_value());
+    EXPECT_EQ(menu_.row_menu()->row, 2);
+    EXPECT_EQ(menu_.selected(), 2);
+    const int id = profile_.pinned[2];
+    menu_.take_requests();
+    command(RowCommand::Up);
+    EXPECT_FALSE(menu_.row_menu().has_value());
+    EXPECT_EQ(profile_.pinned[1], id);
+    EXPECT_EQ(menu_.selected(), 1) << "выбран — тот же сценарий";
+    EXPECT_EQ(count<SaveProfile>(menu_.take_requests()), 1);
+    // У первой «Выше» бледное: щелчок — ничего, меню открыто.
+    right(0);
+    EXPECT_FALSE(menu_.row_command_enabled(RowCommand::Up));
+    EXPECT_TRUE(menu_.row_command_enabled(RowCommand::Down));
+    const std::vector<int> before = profile_.pinned;
+    command(RowCommand::Up);
+    EXPECT_TRUE(menu_.row_menu().has_value());
+    EXPECT_EQ(profile_.pinned, before);
+    command(RowCommand::Down);
+    EXPECT_EQ(profile_.pinned[1], before[0]);
+    // У последней — «Ниже» бледное.
+    right(to_row(menu_, menu_.pins() - 1));
+    EXPECT_FALSE(menu_.row_command_enabled(RowCommand::Down));
+}
+
+TEST_F(MenuRowMenuTest, UnpinKeepsTheScenario) {
+    const int pins = menu_.pins();
+    right(0);
+    const int gone = profile_.pinned[0];
+    menu_.take_requests();
+    command(RowCommand::Unpin);
+    EXPECT_EQ(menu_.pins(), pins - 1);
+    EXPECT_FALSE(is_pinned(profile_, gone));
+    EXPECT_NE(find_scenario(profile_, gone), nullptr) << "свой — в профиле";
+    EXPECT_EQ(count<SaveProfile>(menu_.take_requests()), 1);
+    EXPECT_LE(menu_.selected(), menu_.pins());
+}
+
+TEST_F(MenuRowMenuTest, OpenInStudio) {
+    // Свой — его вкладкой.
+    right(3);
+    const int own = profile_.pinned[3];
+    command(RowCommand::Studio);
+    ASSERT_EQ(menu_.panel(), Panel::Studio);
+    ASSERT_NE(menu_.studio().studio().scenario(), nullptr);
+    EXPECT_EQ(menu_.studio().studio().scenario()->id, own);
+    menu_.key({.key = Key::Escape, .time = kLater});
+    ASSERT_EQ(menu_.panel(), Panel::None);
+    // Предустановленный не правится (D-109) — его запись в
+    // «Предустановленных», без новой вкладки.
+    pin(profile_, preset_id(3));
+    right(to_row(menu_, menu_.pins() - 1));
+    command(RowCommand::Studio);
+    ASSERT_EQ(menu_.panel(), Panel::Studio);
+    EXPECT_EQ(menu_.studio().focus(), DockWindow::Presets);
+    EXPECT_EQ(menu_.studio().lists().entry(), 3);
+    EXPECT_EQ(menu_.studio().studio().tab_count(), 1);
+}
+
+TEST_F(MenuRowMenuTest, ClosesByEscapeAndClickNotOnNewRow) {
+    // «Новый сценарий» — не закреплённый: меню нет.
+    right(to_row(menu_, new_row(profile_)));
+    EXPECT_FALSE(menu_.row_menu().has_value());
+    right(to_row(menu_, 1));
+    ASSERT_TRUE(menu_.row_menu().has_value());
+    // Esc — закрыть только меню, не спрашивать о выходе.
+    menu_.key({.key = Key::Escape, .time = kLater});
+    EXPECT_FALSE(menu_.row_menu().has_value());
+    EXPECT_FALSE(menu_.quit_asked());
+    // Щелчок мимо — закрыть, дальше не идёт: ни замера, ни эффектов.
+    right(1);
+    ASSERT_TRUE(menu_.row_menu().has_value());
+    const bool effects = profile_.settings.menu_effects;
+    EXPECT_EQ(menu_.click(click_at(center(kPlate))), std::nullopt);
+    EXPECT_FALSE(menu_.row_menu().has_value());
+    EXPECT_EQ(menu_.click(click_at({5, 5})), std::nullopt);
+    EXPECT_NE(profile_.settings.menu_effects, effects) << "следующий щелчок — уже меню";
+    // Колёсико — тоже закрывает.
+    right(1);
+    menu_.wheel({.y = -1, .time = kLater});
+    EXPECT_FALSE(menu_.row_menu().has_value());
+}
+
 TEST_F(MenuTest, SelectedScenarioIsScrolledIntoView) {
     for (int i = 0; i < 10; ++i)
         add_pinned(profile_, builtin_scenario(1));

@@ -49,6 +49,9 @@ enum class Panel : std::uint8_t {
     Studio,  ///< «Конструктор» во всё окно (D-110, core/studio_screen.h)
 };
 
+/// Подпись пункта меню строки (D-109).
+std::string_view row_command_label(RowCommand c);
+
 // SaveProfile, ScenarioChanged и ScenarioDeleted — core/studio.h; SaveDock —
 // core/studio_screen.h.
 
@@ -238,6 +241,16 @@ public:
     [[nodiscard]] MeasureOptions selected_options() const;
     /// Первая видимая строка списка (D-65).
     [[nodiscard]] int list_scroll() const { return list_scroll_; }
+    /// Меню строки закреплённого правой кнопкой (D-109): строка (номер
+    /// закреплённого) и точка, где открыто.
+    struct RowMenu {
+        int row = 0;
+        Vec2 at;
+    };
+    [[nodiscard]] const std::optional<RowMenu>& row_menu() const { return row_menu_; }
+    /// Пункт меню строки доступен: «Выше» — не у первой, «Ниже» — не у
+    /// последней.
+    [[nodiscard]] bool row_command_enabled(RowCommand c) const;
     /// Фильтр списка (D-102), который действует (live_filter), и строки
     /// списка по порядку: подходящие закреплённые, «Новый сценарий» (номер,
     /// равный их числу) и последней — «+ Из каталога» (на 1 больше, D-105).
@@ -367,6 +380,13 @@ private:
     void key_wizard(Key key);
     /// Щелчок по списку сценариев; щелчок мимо — пусто.
     std::optional<std::optional<RunPlan>> click_list(const ClickInput& click);
+    /// Правая кнопка над меню: по строке закреплённого — она выбрана, у
+    /// курсора — её меню (D-109); мимо — меню закрыто.
+    void right_click_list(const ClickInput& click);
+    /// Щелчок при открытом меню строки: по доступному пункту — его дело и
+    /// меню закрыто, по бледному — ничего, мимо — закрыто.
+    void click_row_menu(Vec2 p);
+    void run_row_command(RowCommand c, int row);
     /// Листать список меню на rows; строка index — на виду.
     void scroll_menu(int rows);
     void show_row(int index);
@@ -396,6 +416,7 @@ private:
     int selected_ = 0;
     std::optional<int> hovered_;
     int list_scroll_ = 0;
+    std::optional<RowMenu> row_menu_;  // меню строки правой кнопкой (D-109)
     ListFilter filter_;  // фильтр списка (D-102): до выхода или смены профиля
     AiPanel ai_;
     Wizard wizard_;               // мастер упражнения (D-101)

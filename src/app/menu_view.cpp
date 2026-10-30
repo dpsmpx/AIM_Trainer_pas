@@ -367,6 +367,35 @@ void render_list(Canvas& c, const core::Theme& theme, const core::Menu& menu,
     render_filter(c, theme, menu);
 }
 
+// «Конструктор» (D-109) — под списком, вне прокрутки, своего вида: рамка
+// акцентом и жирная подпись; под курсором — заливка плотнее.
+void render_studio_button(Canvas& c, const core::Theme& theme, core::Vec2 mouse) {
+    const Rect r = core::kMenuStudio;
+    c.fill_round_rect(r, 4, 4, faded(theme.accent, r.contains(mouse) ? 0.45 : 0.2));
+    c.stroke_round_rect(r, 4, 4, {.color = theme.accent});
+    c.text_centered(r, core::tr("Конструктор"), kTextBold, theme.text);
+}
+
+// Меню строки правой кнопкой (D-109): пункты столбиком у курсора, бледный —
+// недоступен, под курсором — подсвечен.
+void render_row_menu(Canvas& c, const core::Theme& theme, const core::Menu& menu,
+                     core::Vec2 mouse) {
+    const std::optional<core::Menu::RowMenu>& m = menu.row_menu();
+    if (!m) return;
+    const Rect f = core::row_menu_frame(m->at);
+    c.fill_rect(f.x1, f.y1, f.x2, f.y2, theme.background);
+    c.fill_rect(f.x1, f.y1, f.x2, f.y2, theme.panel);
+    for (int i = 0; i < core::kRowCommands; ++i) {
+        const auto command = static_cast<core::RowCommand>(i);
+        const Rect r = core::row_menu_item(m->at, i);
+        const bool enabled = menu.row_command_enabled(command);
+        if (enabled && r.contains(mouse)) c.fill_rect(r.x1, r.y1, r.x2, r.y2, theme.control);
+        c.text_left(r.x1 + 10, r.y1, r.x2 - 6, r.y2, core::row_command_label(command), kText,
+                    enabled ? theme.text : theme.text_dim);
+    }
+    c.stroke_round_rect(f, 1, 1, {.color = theme.panel_border});
+}
+
 // Описание выбранного: сценария или «Нового сценария».
 void render_description(Canvas& c, const core::Theme& theme, const core::Menu& menu) {
     const Rect& d = core::kDescription;
@@ -626,6 +655,7 @@ void MenuView::render(Canvas& c, Toasts& toasts, const core::Theme& theme, const
     }
     render_plate(c, theme, title, core::preset_like(options), record, mouse);
     render_list(c, theme, menu, now - std::min(now, menu.entered_at()));
+    render_studio_button(c, theme, mouse);
     render_description(c, theme, menu);
     render_graph(c, theme, profile, options);
     render_bottom(c, theme, profile, options, menu.profile_number());
@@ -653,6 +683,7 @@ void MenuView::render(Canvas& c, Toasts& toasts, const core::Theme& theme, const
         case core::Panel::Studio:
         case core::Panel::None: break;
     }
+    render_row_menu(c, theme, menu, mouse);
     if (menu.series_asked()) render_series_plate(c, theme);
     if (menu.tutorial_shown()) render_tutorial(c, theme, menu.tutorial_step());
     if (menu.quit_asked()) render_quit(c, theme);

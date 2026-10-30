@@ -73,6 +73,9 @@ public:
     /// Экран открыт заново: выбран — сценарий вкладки (sync), прокрутка —
     /// с начала, удаление не ждёт.
     void reset();
+    /// Запись каталога entry — выбрана и первой видимой строкой
+    /// («Открыть в Конструкторе» у предустановленного, D-109).
+    void show_entry(int entry);
 
     [[nodiscard]] ListView scenarios_view(const Rect& content, const Studio& studio,
                                           const Measure& measure) const;

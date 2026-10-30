@@ -79,6 +79,11 @@ void StudioLists::reset() {
     scroll_presets_ = 0;
 }
 
+void StudioLists::show_entry(int entry) {
+    entry_ = std::clamp(entry, 0, kCatalogSize - 1);
+    scroll_presets_ = entry_;
+}
+
 ListView StudioLists::scenarios_view(const Rect& content, const Studio& studio,
                                      const Measure& measure) const {
     ListView v;
