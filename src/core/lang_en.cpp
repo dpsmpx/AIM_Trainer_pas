@@ -1516,6 +1516,8 @@ constexpr auto kEnglish = std::to_array<Translation>({
     {"Точно удалить?", "Really delete?"},
     {"закреплён", "pinned"},
     {"Своих сценариев нет", "No scenarios of your own"},
+    // Окно «Нейросеть» (D-110).
+    {"Нейросети нужно окно от {}×{}", "AI needs a window of {}×{} or larger"},
 });
 
 }  // namespace

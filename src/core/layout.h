@@ -276,16 +276,23 @@ Rect catalog_button(CatalogButton b);
 /// Вид запроса: поле запроса, «Отправить» (или «Прервать»), переход к
 /// настройкам нейросети и обратно — справа; ответ модели и план — ниже;
 /// «Применить», «Отбросить» и «Вернуть прежний» — внизу.
-Rect ai_request_box();
-Rect ai_send();
-Rect ai_settings_open();
+/// Место вида «Нейросеть» (D-98): в редакторе — от первой строки опций до
+/// кнопок внизу; окну «Нейросеть» «Конструктора» — его место (D-110). Всё
+/// ниже — в этом месте: сверху — от его верха, «Применить» и соседи — у
+/// низа; не меньше kAiMinW × kAiMinH.
+Rect ai_area();
+inline constexpr int kAiMinW = 600;
+inline constexpr int kAiMinH = 330;
+Rect ai_request_box(const Rect& area = ai_area());
+Rect ai_send(const Rect& area = ai_area());
+Rect ai_settings_open(const Rect& area = ai_area());
 /// «К запросу» в виде настроек — внизу справа, не на рядах настроек.
-Rect ai_settings_close();
-Rect ai_reply_area();
+Rect ai_settings_close(const Rect& area = ai_area());
+Rect ai_reply_area(const Rect& area = ai_area());
 inline constexpr int kAiLineH = 20;  ///< строка ответа и поля запроса
-Rect ai_apply();
-Rect ai_discard();
-Rect ai_revert();
+Rect ai_apply(const Rect& area = ai_area());
+Rect ai_discard(const Rect& area = ai_area());
+Rect ai_revert(const Rect& area = ai_area());
 /// Вид настроек: ряды по порядку; у ключа справа — «Удалить», у предела —
 /// «−»/«+», у проверки — кнопка слева и итог правее; у пути к ffmpeg
 /// (D-99) — «Проверить» справа, итог — рядом ниже.
@@ -302,34 +309,34 @@ enum class AiSettingRow : unsigned char {
     FfmpegState
 };
 inline constexpr int kAiSettingRows = 10;
-Rect ai_setting_row(AiSettingRow row);
-Rect ai_key_clear();
-Rect ai_limit_minus();
-Rect ai_limit_plus();
-Rect ai_check();
-Rect ai_ffmpeg_check();
+Rect ai_setting_row(AiSettingRow row, const Rect& area = ai_area());
+Rect ai_key_clear(const Rect& area = ai_area());
+Rect ai_limit_minus(const Rect& area = ai_area());
+Rect ai_limit_plus(const Rect& area = ai_area());
+Rect ai_check(const Rect& area = ai_area());
+Rect ai_ffmpeg_check(const Rect& area = ai_area());
 
 // ---- «По видео…» (D-99): запись игры к запросу нейросети ----
 /// Кнопка вида записи — в ряду «Отправить», справа от неё.
-Rect ai_video_open();
+Rect ai_video_open(const Rect& area = ai_area());
 /// Вид записи: файл и «Выбрать…»; кадр шкалы слева, справа — начало и
 /// длина отрезка с «−»/«+», число кадров, игра; шкала записи во всю ширину;
 /// состояние и что уходит поставщику. «Приложить», «Убрать» и «К запросу»
 /// — на месте «Применить», «Отбросить» и «Вернуть прежний».
-Rect ai_video_file();
-Rect ai_video_pick();
-Rect ai_video_thumb();
-Rect ai_video_start();
-Rect ai_video_start_minus();
-Rect ai_video_start_plus();
-Rect ai_video_length();
-Rect ai_video_length_minus();
-Rect ai_video_length_plus();
-Rect ai_video_frames();
-Rect ai_video_game();
-Rect ai_video_timeline();
-Rect ai_video_state();
-Rect ai_video_note();
+Rect ai_video_file(const Rect& area = ai_area());
+Rect ai_video_pick(const Rect& area = ai_area());
+Rect ai_video_thumb(const Rect& area = ai_area());
+Rect ai_video_start(const Rect& area = ai_area());
+Rect ai_video_start_minus(const Rect& area = ai_area());
+Rect ai_video_start_plus(const Rect& area = ai_area());
+Rect ai_video_length(const Rect& area = ai_area());
+Rect ai_video_length_minus(const Rect& area = ai_area());
+Rect ai_video_length_plus(const Rect& area = ai_area());
+Rect ai_video_frames(const Rect& area = ai_area());
+Rect ai_video_game(const Rect& area = ai_area());
+Rect ai_video_timeline(const Rect& area = ai_area());
+Rect ai_video_state(const Rect& area = ai_area());
+Rect ai_video_note(const Rect& area = ai_area());
 
 // ---- Редактор темы (D-51): список ролей слева, цвет роли справа ----
 inline constexpr int kEditorW = 760;

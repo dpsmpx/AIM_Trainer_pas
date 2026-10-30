@@ -153,10 +153,15 @@ StudioState Studio::state() const {
     return s != nullptr ? studio_state(*s) : StudioState{};
 }
 
-StudioState Studio::put(const Tab& t, StudioState state) {
+StudioState Studio::put(const Tab& t, StudioState state, bool exact) {
     Scenario& s = *find_scenario(profile_, t.id);
     const std::string name = clean_name(state.name);
-    if (!name.empty() && name != s.name) s.name = free_name(profile_, name, s.id);
+    // Отмена и повтор — имя, каким оно было: оно уже без повтора, а то и
+    // совпадает с именем предустановленного у сценария прежних профилей.
+    if (exact && !name.empty())
+        s.name = name;
+    else if (!name.empty() && name != s.name)
+        s.name = free_name(profile_, name, s.id);
     if (!state.stages.empty()) s.stages = std::move(state.stages);
     reset_out_of_range(state.about);
     // Этапы по сути другие, чем при открытии вкладки, — версия на 1 больше
@@ -211,7 +216,7 @@ bool Studio::can_redo() const {
 
 void Studio::restore(Tab& t) {
     if (find_scenario(profile_, t.id) == nullptr) return;
-    t.states[t.at] = put(t, t.states[t.at]);
+    t.states[t.at] = put(t, t.states[t.at], true);
     t.merge.clear();
     requests_.emplace_back(SaveProfile{});
     rewrite_code(t);

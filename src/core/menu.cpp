@@ -79,6 +79,9 @@ const Scenario* Menu::edited() const {
 
 bool Menu::wants_text() const {
     if (code_focused()) return true;
+    if (panel_ == Panel::Studio && !tutorial_ && studio_.focus() == DockWindow::Ai &&
+        ai_.field() != AiField::None)
+        return true;
     return (panel_ == Panel::Constructor || panel_ == Panel::Calibration) && !tutorial_ &&
            !delete_asked_;
 }
@@ -304,6 +307,7 @@ void Menu::open_editor(std::optional<int> id) {
     editor_view_ = EditorView::Options;
     about_field_ = AboutField::None;
     ai_.reset();
+    ai_tab_ = 0;
     load_draft();
     panel_ = Panel::Constructor;
 }
@@ -804,7 +808,50 @@ void Menu::editor_to_studio() {
     panel_ = Panel::Studio;
 }
 
+bool Menu::ai_shown() const {
+    if (panel_ == Panel::Constructor) return editor_view_ == EditorView::Ai;
+    return panel_ == Panel::Studio && studio_.studio().scenario() != nullptr &&
+           studio_.ai_area().has_value();
+}
+
+ScenarioDraft Menu::studio_draft() const {
+    const StudioState s = studio_.studio().state();
+    return {.name = s.name, .stages = s.stages, .description = s.about.description};
+}
+
+void Menu::apply_studio_draft(const ScenarioDraft& d) {
+    StudioState s = studio_.studio().state();
+    s.name = d.name;
+    if (!d.stages.empty()) s.stages = d.stages;
+    s.about.description = d.description;
+    studio_.studio().apply(s);
+}
+
+void Menu::sync_ai_tab() {
+    // Разговор — о сценарии вкладки: другая — заново.
+    const Scenario* s = studio_.studio().scenario();
+    const int id = s != nullptr ? s->id : 0;
+    if (id == ai_tab_) return;
+    ai_.reset();
+    ai_tab_ = id;
+}
+
 std::optional<RunPlan> Menu::click_studio(const ClickInput& click) {
+    // Окно «Нейросеть» (D-98) ведёт меню: у него разговор с моделью.
+    if (const std::optional<Rect> ai = studio_.content_of(DockWindow::Ai);
+        ai && ai->contains(click.position) && studio_.studio().scenario() != nullptr) {
+        studio_.focus_window(DockWindow::Ai);
+        sync_ai_tab();
+        if (const std::optional<Rect> area = studio_.ai_area();
+            area && click.button == MouseButton::Left) {
+            if (const std::optional<ScenarioDraft> d =
+                    ai_.click(click.position, studio_draft(), *area))
+                apply_studio_draft(*d);
+        }
+        return std::nullopt;
+    }
+    // Мимо окна — набор не в его поле.
+    ai_.release_focus();
     switch (studio_.click(click)) {
         case StudioAction::None: return std::nullopt;
         case StudioAction::Start:
@@ -831,6 +878,8 @@ std::optional<RunPlan> Menu::click_studio(const ClickInput& click) {
 
 void Menu::close_studio() {
     panel_ = Panel::None;
+    // Разговор нейросети «Конструктора» — до выхода из него.
+    ai_tab_ = 0;
     // Закреплённые могли смениться («Сценарии»: закрепить, удалить).
     selected_ = std::clamp(profile_.selected, 0, pins());
     if (const Scenario* s = studio_.studio().scenario()) select_pinned(s->id);
@@ -1533,8 +1582,12 @@ void Menu::click_theme_editor(Vec2 p) {
 
 void Menu::drag(Vec2 cursor, bool left_held) {
     cursor_ = cursor;
-    // Разделитель окон «Конструктора» — за курсором, пока ЛКМ зажата.
-    if (panel_ == Panel::Studio) studio_.drag(cursor, left_held);
+    // Разделитель окон «Конструктора» — за курсором, пока ЛКМ зажата;
+    // нейросеть — о сценарии вкладки.
+    if (panel_ == Panel::Studio) {
+        studio_.drag(cursor, left_held);
+        sync_ai_tab();
+    }
     // ЛКМ отпущена или панель закрыта — тянуть нечего.
     if (!left_held || panel_ != Panel::Help) dragging_help_ = false;
     if (!left_held || panel_ != Panel::ThemeEditor) dragging_channel_ = -1;
@@ -1663,7 +1716,10 @@ void Menu::key_editor(Key key) {
 void Menu::text(const TextInput& text) {
     if (!wants_text()) return;
     if (panel_ == Panel::Studio) {
-        studio_.text(text);
+        if (studio_.focus() == DockWindow::Ai && ai_.field() != AiField::None)
+            ai_.text(text.text);
+        else
+            studio_.text(text);
         return;
     }
     if (panel_ == Panel::Calibration) {
@@ -1712,6 +1768,10 @@ void Menu::key(const KeyInput& key) {
         return;
     }
     if (panel_ == Panel::Studio && !tutorial_) {
+        // Набор в поле окна «Нейросеть» — его клавиши.
+        if (studio_.focus() == DockWindow::Ai && ai_.field() != AiField::None &&
+            ai_.key(key.key, studio_draft()))
+            return;
         if (studio_.key(key) == StudioAction::Close) close_studio();
         return;
     }

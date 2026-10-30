@@ -12,6 +12,8 @@
 #include <variant>
 #include <vector>
 
+#include "core/catalog.h"
+
 namespace aim::core {
 namespace {
 
@@ -240,6 +242,33 @@ TEST_F(StudioScreenTest, SplitterIsSavedWhenReleased) {
     const std::vector<StudioScreenRequest> r = screen_.take_requests();
     ASSERT_EQ(count<SaveDock>(r), 1);
     EXPECT_NE(std::get<SaveDock>(r.front()).layout, default_dock_layout());
+}
+
+TEST_F(StudioScreenTest, PreviewShowsTheVariantOrTheChosenPreset) {
+    EXPECT_FALSE(screen_.preview_options()) << "вкладок нет";
+    screen_.studio().open(1);
+    size_to(50);
+    ASSERT_TRUE(screen_.preview_options());
+    EXPECT_EQ(screen_.preview_options()->target_size, 50);
+    // Фокус на «Предустановленных» — выбранная запись каталога.
+    screen_.click(left(center(pane(DockWindow::Presets).content)));
+    ASSERT_EQ(screen_.focus(), DockWindow::Presets);
+    EXPECT_EQ(*screen_.preview_options(),
+              normalized(first_stage_preview(catalog_scenario(screen_.lists().entry()))));
+}
+
+TEST_F(StudioScreenTest, AiNeedsRoom) {
+    EXPECT_FALSE(screen_.ai_area());
+    for (int i = 0; i < kDockWindows; ++i) {
+        const auto w = static_cast<DockWindow>(i);
+        if (w != DockWindow::Ai) screen_.click(left(center(pane(w).collapse)));
+    }
+    const std::optional<Rect> area = screen_.ai_area();
+    ASSERT_TRUE(area);
+    EXPECT_GE(area->x2 - area->x1, kAiMinW);
+    EXPECT_GE(area->y2 - area->y1, kAiMinH);
+    screen_.focus_window(DockWindow::Ai);
+    EXPECT_EQ(screen_.focus(), DockWindow::Ai);
 }
 
 TEST_F(StudioScreenTest, OnlyTheLeftButtonActs) {

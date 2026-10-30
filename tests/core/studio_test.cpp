@@ -183,6 +183,25 @@ TEST(Studio, EditsWithTheSameKeyInARowAreOneEdit) {
     EXPECT_EQ(studio.scenario()->about.description, "Медленно");
 }
 
+TEST(Studio, UndoRestoresTheNameExactly) {
+    // Имя своего, как у предустановленного (профиль до D-109), — отмена
+    // возвращает его как было, а не с номером.
+    Profile p;
+    Scenario s;
+    s.name = scenario_title(p.presets.front());
+    p.scenarios = {s};
+    number_scenarios(p.scenarios);
+    Studio studio(p);
+    studio.open(1);
+    StudioState state = studio.state();
+    state.name = "Другое";
+    ASSERT_TRUE(studio.apply(state));
+    ASSERT_TRUE(studio.undo());
+    EXPECT_EQ(studio.scenario()->name, s.name);
+    ASSERT_TRUE(studio.redo());
+    EXPECT_EQ(studio.scenario()->name, "Другое");
+}
+
 TEST(Studio, NameIsCleanAndWithoutRepeat) {
     Profile p = three_own();
     Studio studio(p);

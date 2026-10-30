@@ -490,8 +490,7 @@ void Screens::after_update(core::Flow& flow, core::Vec2 mouse, core::Nanoseconds
     }
     // Ключ и расход за сегодня — когда открыт вид нейросети: системное
     // хранилище не спрашивается при запуске.
-    if (flow.screen() == core::Screen::Menu && menu_.panel() == core::Panel::Constructor &&
-        menu_.editor_view() == core::EditorView::Ai) {
+    if (flow.screen() == core::Screen::Menu && menu_.ai_shown()) {
         const core::Provider p = menu_.ai().settings().provider;
         if (ai_key_for_ != p) {
             menu_.ai().set_key_state(ai_session_.key_state(p));

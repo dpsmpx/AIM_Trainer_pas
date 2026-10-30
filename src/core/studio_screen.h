@@ -107,6 +107,15 @@ public:
     /// Фокус — на окне «Код» вкладки или набор в поле «О сценарии»:
     /// программа включает ввод текста.
     [[nodiscard]] bool wants_text() const;
+    /// Место вида нейросети в окне «Нейросеть» (D-98, core/ai_panel.h): оно
+    /// свёрнуто или меньше kAiMinW × kAiMinH — пусто.
+    [[nodiscard]] std::optional<Rect> ai_area() const;
+    /// Опции показа окна «Предпросмотр» (D-101): с фокусом на
+    /// «Предустановленных» — первый этап выбранной записи, иначе — правимый
+    /// вариант вкладки; нет ни того, ни другого — пусто.
+    [[nodiscard]] std::optional<MeasureOptions> preview_options() const;
+    /// Фокус — окну w (щелчок по окну, которое ведёт меню: «Нейросеть»).
+    void focus_window(DockWindow w);
 
     /// Подпись вкладки tab — имя её сценария для игрока.
     [[nodiscard]] std::string tab_title(int tab) const;

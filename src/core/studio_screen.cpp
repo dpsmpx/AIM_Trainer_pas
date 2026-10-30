@@ -5,6 +5,7 @@
 #include <cmath>
 #include <utility>
 
+#include "core/catalog.h"
 #include "core/edit_menu.h"
 #include "core/lang.h"
 #include "core/scenarios.h"
@@ -118,6 +119,31 @@ std::optional<Rect> StudioScreen::content_of(DockWindow w) const {
     const auto it = std::ranges::find(v.panes, w, &DockPane::window);
     if (it == v.panes.end()) return std::nullopt;
     return it->content;
+}
+
+std::optional<Rect> StudioScreen::ai_area() const {
+    const std::optional<Rect> content = content_of(DockWindow::Ai);
+    if (!content) return std::nullopt;
+    const Rect a{content->x1 + kPanePad, content->y1 + kPanePad, content->x2 - kPanePad,
+                 content->y2 - kPanePad};
+    if (a.x2 - a.x1 < kAiMinW || a.y2 - a.y1 < kAiMinH) return std::nullopt;
+    return a;
+}
+
+std::optional<MeasureOptions> StudioScreen::preview_options() const {
+    if (focus_ == DockWindow::Presets)
+        return normalized(first_stage_preview(catalog_scenario(lists_.entry())));
+    if (studio_.scenario() == nullptr) return std::nullopt;
+    const StudioState s = studio_.state();
+    return normalized(s.stages.at(static_cast<std::size_t>(panes_.stage_in(s)))
+                          .variants.at(static_cast<std::size_t>(panes_.variant_in(s))));
+}
+
+void StudioScreen::focus_window(DockWindow w) {
+    if (focus_ != w) studio_.break_merge();
+    focus_ = w;
+    panes_.leave_field();
+    lists_.disarm();
 }
 
 bool StudioScreen::wants_text() const {

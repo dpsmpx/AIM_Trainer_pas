@@ -2190,6 +2190,64 @@ TEST_F(MenuAiTest, BlockedWithoutKeyOrText) {
     EXPECT_EQ(menu_.ai().notice(), "Запросы к нейросети на сегодня кончились");
 }
 
+TEST_F(MenuTest, StudioAiWindowEditsTheTab) {
+    menu_.click(click_at(center(menu_row_edit(2, kLater))));
+    menu_.set_field({.w = 1000, .h = 700});
+    menu_.click(click_at(center(editor_studio())));
+    ASSERT_EQ(menu_.panel(), Panel::Studio);
+    // Мало места — вида нет: просьба растянуть окно.
+    EXPECT_FALSE(menu_.studio().ai_area());
+    EXPECT_FALSE(menu_.ai_shown());
+    // Все окна, кроме «Нейросети», свёрнуты — она во всё окно.
+    for (int i = 0; i < kDockWindows; ++i) {
+        const auto w = static_cast<DockWindow>(i);
+        if (w == DockWindow::Ai) continue;
+        const StudioView v = menu_.studio().view();
+        const auto pane = std::ranges::find(v.dock.panes, w, &DockPane::window);
+        ASSERT_NE(pane, v.dock.panes.end());
+        menu_.click(click_at(center(pane->collapse)));
+    }
+    const std::optional<Rect> area = menu_.studio().ai_area();
+    ASSERT_TRUE(area);
+    EXPECT_TRUE(menu_.ai_shown());
+    menu_.ai().set_key_state({.has_key = true, .tail = "1234", .persistent = true, .why = {}});
+    // Поле запроса — набор в него, Enter — отправить.
+    menu_.click(click_at(center(ai_request_box(*area))));
+    EXPECT_EQ(menu_.studio().focus(), DockWindow::Ai);
+    ASSERT_TRUE(menu_.wants_text());
+    menu_.text({.text = "Добавь этап", .time = kLater});
+    EXPECT_EQ(menu_.ai().request(), "Добавь этап");
+    menu_.key({.key = Key::Enter, .time = kLater});
+    menu_.take_requests();
+    const Scenario before = *menu_.studio().studio().scenario();
+    ScenarioDraft after{
+        .name = "Разминка", .stages = before.stages, .description = "Разминка и цвет"};
+    after.stages.push_back(stage_of(preset_options(0, PresetSettings{})));
+    menu_.ai().finished({.ok = true,
+                         .reply = "Добавил этап",
+                         .plan = {"Новый этап 2: цвет окна"},
+                         .notes = {},
+                         .error = {},
+                         .result = after,
+                         .changed = true});
+    ASSERT_TRUE(menu_.ai().can_apply());
+    menu_.click(click_at(center(ai_apply(*area))));
+    const Scenario& s = *menu_.studio().studio().scenario();
+    EXPECT_EQ(s.name, "Разминка");
+    EXPECT_EQ(s.stages.size(), 2U);
+    EXPECT_EQ(s.about.description, "Разминка и цвет");
+    // Правка нейросети — правка вкладки: Ctrl+Z её снимает.
+    menu_.key({.key = Key::Shortcut, .time = kLater, .letter = 'z', .shift = false, .ctrl = true});
+    EXPECT_EQ(menu_.studio().studio().scenario()->name, before.name);
+    EXPECT_EQ(menu_.studio().studio().scenario()->stages.size(), 1U);
+    // Другая вкладка — разговор заново: прежние версии забыты.
+    EXPECT_EQ(menu_.ai().versions(), 1U);
+    menu_.studio().studio().open(profile_.scenarios[1].id);
+    menu_.drag({.x = 1, .y = 1}, false);
+    EXPECT_EQ(menu_.ai().versions(), 0U);
+    EXPECT_EQ(menu_.ai().state(), AiState::Idle);
+}
+
 TEST_F(MenuAiTest, ApplyDiscardAndRevert) {
     const ScenarioDraft before = menu_.editor_draft();
     type("Добавь этап");

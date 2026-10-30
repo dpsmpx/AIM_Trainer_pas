@@ -26,8 +26,8 @@ class WizardPreview {
 public:
     WizardPreview();
 
-    /// Кадр меню: мастер или каталог открыт — показ его опций (сменились —
-    /// заново), иначе показа нет.
+    /// Кадр меню: мастер, каталог или окно «Предпросмотр» «Конструктора» —
+    /// показ их опций (сменились — заново), иначе показа нет.
     void update(const core::Menu& menu, const core::Theme& theme, core::Nanoseconds now);
     /// Показ — в r; показа нет или текстуры нет — подпись вместо него.
     void render(Canvas& canvas, const core::Theme& theme, const core::Rect& r,

@@ -166,9 +166,9 @@ private:
     void add_tab(const Scenario& s);
     /// Убрать вкладку index; выбранная — правая соседняя, нет — левая.
     void erase_tab(int index);
-    /// state — в сценарий вкладки t: имя без повтора, версия от этапов;
-    /// возвращает, каким он стал.
-    StudioState put(const Tab& t, StudioState state);
+    /// state — в сценарий вкладки t: имя без повтора (exact — отмена и
+    /// повтор: имя как было), версия от этапов; возвращает, каким он стал.
+    StudioState put(const Tab& t, StudioState state, bool exact = false);
     /// Правка вкладки t — state: в сценарий и в историю (merge — ключ
     /// слияния), записать. Ничего не изменилось — false.
     bool record(Tab& t, StudioState state, std::string_view merge);

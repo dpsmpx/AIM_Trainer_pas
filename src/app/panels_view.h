@@ -88,6 +88,9 @@ int difficulty_mark(Canvas& c, const core::Theme& th, int x, int cy, core::Diffi
                     int alpha = 255);
 /// Строка не шире width шрифтом font: конец — «…».
 std::string fit_text(Canvas& c, std::string_view s, int width, Font font = kText);
+/// Нейросеть (D-98) в месте area (core::ai_area): запрос, настройки или
+/// запись игры — что открыто.
+void render_ai(Canvas& c, const core::Theme& th, const core::AiPanel& ai, const core::Rect& area);
 /// Кнопки «−» и «+» строки с числом.
 void steppers(Canvas& c, const core::Theme& th, const core::Rect& minus, const core::Rect& plus);
 /// Имя заготовки i (kPresets) на языке интерфейса.

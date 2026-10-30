@@ -753,8 +753,9 @@ void ai_button(Canvas& c, const core::Theme& th, const Rect& r, std::string_view
 }
 
 /// Вид «Нейросеть» (D-98): запрос, ответ и план — или настройки.
-void render_ai_request(Canvas& c, const core::Theme& th, const core::AiPanel& ai) {
-    const Rect box = core::ai_request_box();
+void render_ai_request(Canvas& c, const core::Theme& th, const core::AiPanel& ai,
+                       const Rect& area) {
+    const Rect box = core::ai_request_box(area);
     const bool focused = ai.field() == core::AiField::Request;
     c.fill_round_rect(box, 8, 8, th.row);
     if (focused) c.stroke_round_rect(box, 8, 8, {.color = th.accent});
@@ -782,13 +783,13 @@ void render_ai_request(Canvas& c, const core::Theme& th, const core::AiPanel& ai
         }
     }
     const bool waiting = ai.state() == core::AiState::Waiting;
-    ai_button(c, th, core::ai_send(), waiting ? "Прервать" : "Отправить",
+    ai_button(c, th, core::ai_send(area), waiting ? "Прервать" : "Отправить",
               waiting ? th.warn : th.good);
     // Запись приложена (D-99) — кнопка обведена.
     const core::AiVideo& video = ai.video();
-    ai_button(c, th, core::ai_video_open(), "По видео…", th.control);
-    if (video.attached) c.stroke_round_rect(core::ai_video_open(), 8, 8, {.color = th.accent});
-    ai_button(c, th, core::ai_settings_open(), "Настройки нейросети", th.control);
+    ai_button(c, th, core::ai_video_open(area), "По видео…", th.control);
+    if (video.attached) c.stroke_round_rect(core::ai_video_open(area), 8, 8, {.color = th.accent});
+    ai_button(c, th, core::ai_settings_open(area), "Настройки нейросети", th.control);
     const core::AiSettings& s = ai.settings();
 
     std::vector<std::pair<std::string, core::Rgba>> lines;
@@ -842,21 +843,22 @@ void render_ai_request(Canvas& c, const core::Theme& th, const core::AiPanel& ai
                                                 "редактора, «Сохранить» — записывает")),
                            th.text_dim);
     }
-    ai_lines(c, core::ai_reply_area(), lines);
+    ai_lines(c, core::ai_reply_area(area), lines);
     if (ai.state() == core::AiState::Done || ai.state() == core::AiState::Failed) {
-        ai_button(c, th, core::ai_apply(), "Применить", th.good, ai.can_apply());
-        ai_button(c, th, core::ai_discard(), "Отбросить", th.control);
+        ai_button(c, th, core::ai_apply(area), "Применить", th.good, ai.can_apply());
+        ai_button(c, th, core::ai_discard(area), "Отбросить", th.control);
     }
-    if (ai.versions() > 0) ai_button(c, th, core::ai_revert(), "Вернуть прежний", th.control);
+    if (ai.versions() > 0) ai_button(c, th, core::ai_revert(area), "Вернуть прежний", th.control);
 }
 
-void render_ai_settings(Canvas& c, const core::Theme& th, const core::AiPanel& ai) {
+void render_ai_settings(Canvas& c, const core::Theme& th, const core::AiPanel& ai,
+                        const Rect& area) {
     const core::AiSettings& s = ai.settings();
     const core::AiKeyState& key = ai.key_state();
     const auto row_y = [&](const Rect& r) {
         return r.y1 + (r.y2 - r.y1 - c.line_height(kText)) / 2;
     };
-    const Rect provider = core::ai_setting_row(core::AiSettingRow::Provider);
+    const Rect provider = core::ai_setting_row(core::AiSettingRow::Provider, area);
     c.fill_round_rect(provider, 8, 8, th.row);
     c.text(provider.x1 + 12, row_y(provider), core::tr("Поставщик"), kText, th.text);
     const std::string title = core::provider_title(s.provider);
@@ -864,10 +866,10 @@ void render_ai_settings(Canvas& c, const core::Theme& th, const core::AiPanel& a
     const std::string& model = s.models.at(static_cast<std::size_t>(s.provider));
     const std::string_view def = core::default_model(s.provider);
     ai_field(
-        c, th, core::ai_setting_row(core::AiSettingRow::Model), "Модель:", model,
+        c, th, core::ai_setting_row(core::AiSettingRow::Model, area), "Модель:", model,
         def.empty() ? std::string(core::tr("впишите модель")) : core::trf("по умолчанию — {}", def),
         ai.field() == core::AiField::Model);
-    const Rect url = core::ai_setting_row(core::AiSettingRow::Url);
+    const Rect url = core::ai_setting_row(core::AiSettingRow::Url, area);
     if (s.provider == core::Provider::Custom) {
         ai_field(c, th, url, "Адрес:", s.url, "http://localhost:11434/v1",
                  ai.field() == core::AiField::Url);
@@ -875,46 +877,46 @@ void render_ai_settings(Canvas& c, const core::Theme& th, const core::AiPanel& a
         c.text(url.x1 + 12, row_y(url), core::tr("Адрес — у своего поставщика"), kText,
                th.text_dim);
     }
-    const Rect key_row = core::ai_setting_row(core::AiSettingRow::Key);
+    const Rect key_row = core::ai_setting_row(core::AiSettingRow::Key, area);
     const bool typing = ai.field() == core::AiField::Key;
-    const Rect key_field{key_row.x1, key_row.y1, core::ai_key_clear().x1 - 8, key_row.y2};
+    const Rect key_field{key_row.x1, key_row.y1, core::ai_key_clear(area).x1 - 8, key_row.y2};
     const std::string dots(ai.key_input().size(), '*');
     ai_field(c, th, key_field, "Ключ API:", typing ? dots : std::string{},
              key.has_key ? core::trf("задан · …{}", key.tail)
                          : std::string(core::tr("не задан — вставьте Ctrl+V и Enter")),
              typing);
-    ai_button(c, th, core::ai_key_clear(), "Удалить", th.control, key.has_key);
-    const Rect store = core::ai_setting_row(core::AiSettingRow::Store);
+    ai_button(c, th, core::ai_key_clear(area), "Удалить", th.control, key.has_key);
+    const Rect store = core::ai_setting_row(core::AiSettingRow::Store, area);
     c.text_left(store.x1 + 12, store.y1, store.x2, store.y2,
                 key.persistent ? core::tr("Ключ — в системном хранилище, не в файлах программы")
                                : std::string_view(key.why),
                 kText, key.persistent ? th.text_dim : th.warn);
-    const Rect limit = core::ai_setting_row(core::AiSettingRow::Limit);
+    const Rect limit = core::ai_setting_row(core::AiSettingRow::Limit, area);
     c.fill_round_rect(limit, 8, 8, th.row);
     c.text(limit.x1 + 12, row_y(limit), core::tr("Запросов в день"), kText, th.text);
-    steppers(c, th, core::ai_limit_minus(), core::ai_limit_plus());
-    c.text_centered(core::ai_limit_minus().x2, limit.y1, core::ai_limit_plus().x1, limit.y2,
+    steppers(c, th, core::ai_limit_minus(area), core::ai_limit_plus(area));
+    c.text_centered(core::ai_limit_minus(area).x2, limit.y1, core::ai_limit_plus(area).x1, limit.y2,
                     std::to_string(s.requests_per_day), kText, th.text);
-    const Rect usage = core::ai_setting_row(core::AiSettingRow::Usage);
+    const Rect usage = core::ai_setting_row(core::AiSettingRow::Usage, area);
     c.text(usage.x1 + 12, row_y(usage),
            core::trf("Сегодня: обращений {}, токенов {} · всего токенов {}", s.usage.requests,
                      s.usage.tokens_day, s.usage.tokens_total),
            kText, th.text_dim);
-    const Rect check = core::ai_check();
+    const Rect check = core::ai_check(area);
     ai_button(c, th, check, ai.checking() ? "Проверяем…" : "Проверить подключение", th.control,
               !ai.checking());
-    const Rect check_row = core::ai_setting_row(core::AiSettingRow::Check);
+    const Rect check_row = core::ai_setting_row(core::AiSettingRow::Check, area);
     const std::string check_text =
         core::fit_right(ai.check_text(), check_row.x2 - check.x2 - 20,
                         [&](std::string_view t) { return c.text_width(t, kText); });
     c.text(check.x2 + 12, row_y(check_row), check_text, kText, ai.check_ok() ? th.good : th.warn);
     // Путь к ffmpeg (D-99): пусто — ffmpeg из PATH.
-    const Rect ffmpeg = core::ai_setting_row(core::AiSettingRow::Ffmpeg);
-    ai_field(c, th, {ffmpeg.x1, ffmpeg.y1, core::ai_ffmpeg_check().x1 - 8, ffmpeg.y2},
+    const Rect ffmpeg = core::ai_setting_row(core::AiSettingRow::Ffmpeg, area);
+    ai_field(c, th, {ffmpeg.x1, ffmpeg.y1, core::ai_ffmpeg_check(area).x1 - 8, ffmpeg.y2},
              "ffmpeg:", s.ffmpeg, core::tr("из PATH — или впишите путь к ffmpeg"),
              ai.field() == core::AiField::Ffmpeg);
-    ai_button(c, th, core::ai_ffmpeg_check(), "Проверить", th.control, !ai.ffmpeg_checking());
-    const Rect ffmpeg_state = core::ai_setting_row(core::AiSettingRow::FfmpegState);
+    ai_button(c, th, core::ai_ffmpeg_check(area), "Проверить", th.control, !ai.ffmpeg_checking());
+    const Rect ffmpeg_state = core::ai_setting_row(core::AiSettingRow::FfmpegState, area);
     const std::string ffmpeg_text =
         ai.ffmpeg_checking() ? std::string(core::tr("Проверяем ffmpeg…"))
         : !ai.ffmpeg_text().empty()
@@ -925,7 +927,7 @@ void render_ai_settings(Canvas& c, const core::Theme& th, const core::AiPanel& a
                 ai.ffmpeg_text().empty() || ai.ffmpeg_checking() ? th.text_dim
                 : ai.ffmpeg_ok()                                 ? th.good
                                                                  : th.warn);
-    ai_button(c, th, core::ai_settings_close(), "К запросу", th.control);
+    ai_button(c, th, core::ai_settings_close(area), "К запросу", th.control);
 }
 
 /// Секунды отрезка: целые — без дробной части.
@@ -946,36 +948,36 @@ void stepper_row(Canvas& c, const core::Theme& th, const Rect& row, std::string_
 
 /// «По видео…» (D-99): запись, кадр шкалы, отрезок, игра, шкала записи,
 /// состояние и что уходит поставщику.
-void render_ai_video(Canvas& c, const core::Theme& th, const core::AiPanel& ai) {
+void render_ai_video(Canvas& c, const core::Theme& th, const core::AiPanel& ai, const Rect& area) {
     const core::AiVideo& v = ai.video();
     const bool ready = v.duration_s > 0.0;
-    ai_field(c, th, core::ai_video_file(), "Запись:", core::file_name(v.path),
+    ai_field(c, th, core::ai_video_file(area), "Запись:", core::file_name(v.path),
              core::tr("не выбрана — «Выбрать…»"), false);
-    ai_button(c, th, core::ai_video_pick(), "Выбрать…", th.control);
+    ai_button(c, th, core::ai_video_pick(area), "Выбрать…", th.control);
 
-    const Rect thumb = core::ai_video_thumb();
+    const Rect thumb = core::ai_video_thumb(area);
     c.fill_round_rect(thumb, 8, 8, th.row);
     if (!c.picture(thumb, v.thumb, v.thumb_id))
         c.text_centered(thumb,
                         v.reading ? core::tr("Читаем запись…") : core::tr("Кадр начала отрезка"),
                         kText, th.text_dim);
 
-    stepper_row(c, th, core::ai_video_start(), "Начало",
+    stepper_row(c, th, core::ai_video_start(area), "Начало",
                 ready ? core::format_clip_time(v.clip.start_s) : std::string("—"),
-                core::ai_video_start_minus(), core::ai_video_start_plus(), ready);
-    stepper_row(c, th, core::ai_video_length(), "Длина отрезка",
+                core::ai_video_start_minus(area), core::ai_video_start_plus(area), ready);
+    stepper_row(c, th, core::ai_video_length(area), "Длина отрезка",
                 ready ? seconds_text(v.clip.length_s) : std::string("—"),
-                core::ai_video_length_minus(), core::ai_video_length_plus(), ready);
-    const Rect frames = core::ai_video_frames();
+                core::ai_video_length_minus(area), core::ai_video_length_plus(area), ready);
+    const Rect frames = core::ai_video_frames(area);
     const int count = core::clip_frames(v.clip);
     c.text_left(frames.x1 + 12, frames.y1, frames.x2, frames.y2,
                 core::trf("Кадров: {} · через {:.2f} с", count, v.clip.length_s / count), kText,
                 th.text_dim);
-    ai_field(c, th, core::ai_video_game(), "Игра:", v.game, core::tr("например, CS2"),
+    ai_field(c, th, core::ai_video_game(area), "Игра:", v.game, core::tr("например, CS2"),
              ai.field() == core::AiField::Game);
 
     // Шкала записи: отрезок — цветом; щелчок — его начало.
-    const Rect bar = core::ai_video_timeline();
+    const Rect bar = core::ai_video_timeline(area);
     const int mid = (bar.y1 + bar.y2) / 2;
     c.fill_round_rect(bar.x1, mid - 4, bar.x2, mid + 4, 8, 8, th.row);
     if (ready) {
@@ -1006,21 +1008,21 @@ void render_ai_video(Canvas& c, const core::Theme& th, const core::AiPanel& ai) 
         std::string(core::tr("Уходят поставщику только кадры отрезка (JPEG, до 1280 точек), игра и "
                              "ваш запрос; видео целиком, звук, имя и путь файла остаются здесь")),
         th.text_dim);
-    const Rect state = core::ai_video_state();
-    ai_lines(c, {state.x1, state.y1, state.x2, core::ai_video_note().y2}, lines);
+    const Rect state = core::ai_video_state(area);
+    ai_lines(c, {state.x1, state.y1, state.x2, core::ai_video_note(area).y2}, lines);
 
-    ai_button(c, th, core::ai_apply(), "Приложить", th.good, ready);
-    if (v.attached) ai_button(c, th, core::ai_discard(), "Убрать", th.control);
-    ai_button(c, th, core::ai_settings_close(), "К запросу", th.control);
+    ai_button(c, th, core::ai_apply(area), "Приложить", th.good, ready);
+    if (v.attached) ai_button(c, th, core::ai_discard(area), "Убрать", th.control);
+    ai_button(c, th, core::ai_settings_close(area), "К запросу", th.control);
 }
 
-void render_ai(Canvas& c, const core::Theme& th, const core::Menu& menu) {
-    if (menu.ai().video_open())
-        render_ai_video(c, th, menu.ai());
-    else if (menu.ai().settings_open())
-        render_ai_settings(c, th, menu.ai());
+void render_ai(Canvas& c, const core::Theme& th, const core::AiPanel& ai, const Rect& area) {
+    if (ai.video_open())
+        render_ai_video(c, th, ai, area);
+    else if (ai.settings_open())
+        render_ai_settings(c, th, ai, area);
     else
-        render_ai_request(c, th, menu.ai());
+        render_ai_request(c, th, ai, area);
 }
 
 /// Вид «О сценарии» (D-102): описание с переносом, сложность щелчком,
@@ -1115,7 +1117,7 @@ void render_editor(Canvas& c, const core::Theme& th, const core::Menu& menu) {
     render_presets_line(c, th, menu);
     render_stage_tabs(c, th, menu);
     if (menu.editor_view() == core::EditorView::Transition) render_transition(c, th, menu);
-    if (menu.editor_view() == core::EditorView::Ai) render_ai(c, th, menu);
+    if (menu.editor_view() == core::EditorView::Ai) render_ai(c, th, menu.ai(), core::ai_area());
     if (menu.editor_view() == core::EditorView::About) render_about(c, th, menu);
     const std::vector<core::OptionRow> rows = menu.editor_view() == core::EditorView::Options
                                                   ? core::shown_rows(o)

@@ -516,8 +516,37 @@ void render_presets(Canvas& c, const core::Theme& th, const core::StudioScreen& 
         c.text(d.x1 + 8, y, lines.at(i), kText, th.text_dim);
 }
 
+// Показ замера (D-101) — 4:3 посередине окна.
+void render_preview(Canvas& c, const core::Theme& th, WizardPreview& preview, const Rect& content,
+                    core::Nanoseconds now) {
+    const int w = content.x2 - content.x1 - 2 * core::kPanePad;
+    const int h = content.y2 - content.y1 - 2 * core::kPanePad;
+    const int fw = std::min(w, h * 4 / 3);
+    const int fh = fw * 3 / 4;
+    const int x = (content.x1 + content.x2 - fw) / 2;
+    const int y = (content.y1 + content.y2 - fh) / 2;
+    if (fw <= 0 || fh <= 0) return;
+    preview.render(c, th, Rect{x, y, x + fw, y + fh}, now);
+}
+
+// Нейросеть (D-98) — вид редактора в месте окна; окно мало — просьба
+// растянуть.
+void render_ai_pane(Canvas& c, const core::Theme& th, const core::StudioScreen& screen,
+                    const core::AiPanel& ai, const Rect& content) {
+    if (const std::optional<Rect> area = screen.ai_area()) {
+        render_ai(c, th, ai, *area);
+        return;
+    }
+    const int w = content.x2 - content.x1 - 2 * kTitlePad;
+    c.text_centered(
+        content,
+        fit_text(c, core::trf("Нейросети нужно окно от {}×{}", core::kAiMinW, core::kAiMinH), w),
+        kText, th.text_dim);
+}
+
 void render_pane(Canvas& c, const core::Theme& th, const core::StudioScreen& screen,
-                 const core::DockPane& p, bool focused, core::Vec2 mouse) {
+                 const core::AiPanel& ai, WizardPreview& preview, const core::DockPane& p,
+                 bool focused, core::Vec2 mouse, core::Nanoseconds now) {
     c.fill_rect(p.frame.x1, p.frame.y1, p.frame.x2, p.frame.y2, th.panel);
     c.fill_rect(p.title.x1, p.title.y1, p.title.x2, p.title.y2, th.row);
     c.stroke_round_rect(p.frame, 1, 1, {.color = focused ? th.accent : th.panel_border});
@@ -540,16 +569,21 @@ void render_pane(Canvas& c, const core::Theme& th, const core::StudioScreen& scr
         render_presets(c, th, screen, p.content);
         return;
     }
+    // Предпросмотр — и записи каталога без вкладок.
+    if (p.window == core::DockWindow::Preview) {
+        render_preview(c, th, preview, p.content, now);
+        return;
+    }
     if (screen.studio().scenario() != nullptr) {
         switch (p.window) {
             case core::DockWindow::Options: render_options(c, th, screen, p.content); return;
             case core::DockWindow::Stages: render_stages(c, th, screen, p.content); return;
             case core::DockWindow::About: render_about(c, th, screen, p.content); return;
+            case core::DockWindow::Ai: render_ai_pane(c, th, screen, ai, p.content); return;
             case core::DockWindow::Scenarios:
             case core::DockWindow::Presets:
             case core::DockWindow::Code:
-            case core::DockWindow::Preview:
-            case core::DockWindow::Ai: break;
+            case core::DockWindow::Preview: break;
         }
     }
     // Что в окне — следующие шаги «Конструктора».
@@ -561,12 +595,13 @@ void render_pane(Canvas& c, const core::Theme& th, const core::StudioScreen& scr
 }  // namespace
 
 void render_studio(Canvas& c, const core::Theme& th, const core::StudioScreen& screen,
-                   core::Vec2 mouse) {
+                   const core::AiPanel& ai, WizardPreview& preview, core::Vec2 mouse,
+                   core::Nanoseconds now) {
     const core::StudioView v = screen.view();
     c.clear(th.background);
     render_bar(c, th, screen, v, mouse);
     for (const core::DockPane& p : v.dock.panes)
-        render_pane(c, th, screen, p, screen.focus() == p.window, mouse);
+        render_pane(c, th, screen, ai, preview, p, screen.focus() == p.window, mouse, now);
     // Разделитель под курсором или тот, что тянут, — акцентом.
     for (const core::DockSplitter& s : v.dock.splitters)
         if (s.rect.contains(mouse))

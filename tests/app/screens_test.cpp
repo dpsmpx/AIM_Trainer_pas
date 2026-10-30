@@ -978,6 +978,32 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
             ASSERT_EQ(tour.profile().scenarios.size(), core::builtin_scenarios().size());
         }
         {
+            // «Предпросмотр» — показ правимого варианта; «Нейросеть» (D-98,
+            // D-110) — во всё окно, когда прочие свёрнуты: запрос,
+            // настройки, запись игры.
+            const core::StudioScreen& st = tour.menu().studio();
+            tour.wait(core::ms(500));
+            tour.shot("studio_preview");
+            for (int i = 0; i < core::kDockWindows; ++i) {
+                const auto w = static_cast<core::DockWindow>(i);
+                if (w == core::DockWindow::Ai) continue;
+                const core::StudioView v = st.view();
+                const auto pane = std::ranges::find(v.dock.panes, w, &core::DockPane::window);
+                ASSERT_NE(pane, v.dock.panes.end());
+                tour.click(center(pane->collapse));
+            }
+            ASSERT_TRUE(st.ai_area().has_value());
+            const core::Rect area = *st.ai_area();
+            tour.shot("studio_ai");
+            tour.click(center(core::ai_settings_open(area)));
+            ASSERT_TRUE(tour.menu().ai().settings_open());
+            tour.shot("studio_ai_settings");
+            tour.click(center(core::ai_settings_close(area)));
+            tour.click(center(core::ai_video_open(area)));
+            ASSERT_TRUE(tour.menu().ai().video_open());
+            tour.shot("studio_ai_video");
+        }
+        {
             const core::StudioView sv = tour.menu().studio().view();
             tour.click(center(sv.dock.panes.front().collapse));
             ASSERT_FALSE(tour.menu().studio().view().dock.labels.empty());

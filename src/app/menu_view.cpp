@@ -600,7 +600,7 @@ void MenuView::render(Canvas& c, Toasts& toasts, const core::Theme& theme, const
                       core::Nanoseconds now) {
     // «Конструктор» (D-110) — во всё окно, вместо меню.
     if (menu.panel() == core::Panel::Studio) {
-        render_studio(c, theme, menu.studio(), mouse);
+        render_studio(c, theme, menu.studio(), menu.ai(), preview_, mouse, now);
         toasts.render(c, theme, now, menu.studio().area().x2);
         return;
     }
