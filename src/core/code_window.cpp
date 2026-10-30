@@ -12,9 +12,9 @@ namespace aim::core {
 
 namespace {
 
-constexpr std::array<CodeButton, kCodeButtons> kButtons{CodeButton::Stage, CodeButton::Variant,
+constexpr std::array<CodeButton, kCodeButtons> kButtons{CodeButton::Stage,     CodeButton::Variant,
                                                         CodeButton::Condition, CodeButton::Ramp,
-                                                        CodeButton::Format};
+                                                        CodeButton::Format,    CodeButton::Syntax};
 constexpr int kCodeButtonGap = 3;
 // Повторный щелчок — не дальше стольких px от прошлого.
 constexpr double kClickSlop = 4.0;
@@ -49,6 +49,7 @@ std::string_view code_button_label(CodeButton b) {
         case CodeButton::Condition: return tr("+ условие");
         case CodeButton::Ramp: return tr("+ усложнять");
         case CodeButton::Format: return tr("Форматировать");
+        case CodeButton::Syntax: return tr("Синтаксис для ИИ");
     }
     return {};
 }
@@ -211,6 +212,7 @@ void CodeWindow::run(Studio& studio, EditCommand command, const CodeLayout& l) {
     const std::uint64_t before = edit.revision();
     const EditOutcome out = run_command(command, edit, clip);
     if (out.clipboard && clipboard_.set_text) clipboard_.set_text(*out.clipboard);
+    if (command == EditCommand::Syntax && out.clipboard) syntax_copied_ = true;
     // Вставка переформатирует код без ошибки (D-111); с ошибкой — как есть.
     if (command == EditCommand::Paste && edit.revision() != before) {
         const CodeChange f = format_code(edit.text(), edit.caret());
@@ -227,6 +229,7 @@ void CodeWindow::snippet(Studio& studio, CodeButton button, const CodeLayout& l)
         case CodeButton::Condition: s = Snippet::Condition; break;
         case CodeButton::Ramp: s = Snippet::Ramp; break;
         case CodeButton::Format: run(studio, EditCommand::Format, l); return;
+        case CodeButton::Syntax: run(studio, EditCommand::Syntax, l); return;
     }
     TextEdit& edit = studio.code();
     const CodeChange c = insert_snippet(edit.text(), edit.caret(), s);

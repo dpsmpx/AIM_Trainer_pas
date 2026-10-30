@@ -19,7 +19,9 @@
 
 namespace aim::core {
 
-enum class EditCommand : std::uint8_t { Cut, Copy, Paste, SelectAll, Format, Undo, Redo };
+/// Syntax — синтаксис языка сценариев для нейросети в буфер (D-111,
+/// core/ai_syntax.h).
+enum class EditCommand : std::uint8_t { Cut, Copy, Paste, SelectAll, Format, Undo, Redo, Syntax };
 
 /// Ctrl + буква letter (латиница, любой регистр; shift — с Shift):
 /// X, C, V, A — правка, Z — отмена, Y и Shift+Z — повтор; иначе пусто.
@@ -28,8 +30,8 @@ std::optional<EditCommand> edit_shortcut(char letter, bool shift);
 std::string_view command_label(EditCommand command);
 /// Команда доступна: «Вырезать» и «Копировать» — при выделении,
 /// «Вставить» — когда в буфере есть текст, отмена и повтор — когда есть
-/// что; «Выделить всё» и «Форматировать» — всегда (ошибку кода скажет
-/// итог).
+/// что; «Выделить всё», «Форматировать» и синтаксис — всегда (ошибку
+/// кода скажет итог).
 bool command_enabled(EditCommand command, const TextEdit& edit, bool clipboard_has_text);
 
 /// Итог команды: что положить в буфер обмена; ошибка автоформата —
@@ -44,7 +46,7 @@ EditOutcome run_command(EditCommand command, TextEdit& edit, std::string_view cl
 
 /// Контекстное меню окна «Код»: строки по порядку, ширина и высота
 /// строки — в логических пикселях.
-inline constexpr int kEditMenuWidth = 150;
+inline constexpr int kEditMenuWidth = 260;
 inline constexpr int kEditMenuRow = 22;
 
 struct EditMenuRow {

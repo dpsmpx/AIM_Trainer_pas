@@ -352,6 +352,11 @@ void Screens::menu_request(const core::MenuRequest& r, core::Flow& flow, core::N
                     message(core::trf("Ключ API: {}", error));
                 ai_key_for_.reset();
             },
+            [&](const core::SyntaxCopied&) {
+                message(
+                    std::string(core::tr("Синтаксис для ИИ — в буфере обмена: вставьте его в "
+                                         "разговор с нейросетью")));
+            },
             [&](const core::SaveDock& d) {
                 std::string error;
                 if (!files_.save_dock(d.layout, error))

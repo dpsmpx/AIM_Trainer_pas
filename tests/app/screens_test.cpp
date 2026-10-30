@@ -30,6 +30,7 @@
 #include "app/player_files.h"
 #include "app/text.h"
 #include "app/view.h"
+#include "core/edit_menu.h"
 #include "core/flow.h"
 #include "core/help.h"
 #include "core/lang.h"
@@ -789,7 +790,15 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
             tour.click({.x = code->x1 + 60.0, .y = code->y1 + 40.0}, core::MouseButton::Right);
             ASSERT_TRUE(tour.menu().studio().code().menu().is_open());
             tour.shot("studio_code_menu");
-            tour.key(core::Key::Escape);
+            // «Копировать синтаксис для ИИ» (D-111) — в буфер, уведомление.
+            const auto& items = tour.menu().studio().code().menu().rows();
+            const auto syntax =
+                std::ranges::find(items, core::EditCommand::Syntax, &core::EditMenuRow::command);
+            ASSERT_NE(syntax, items.end());
+            tour.click(center(syntax->rect));
+            ASSERT_FALSE(tour.menu().studio().code().menu().is_open());
+            tour.frame();
+            tour.shot("studio_syntax_copied");
             ASSERT_EQ(tour.menu().panel(), core::Panel::Studio);
         }
         {

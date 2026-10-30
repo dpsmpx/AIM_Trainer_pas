@@ -71,7 +71,10 @@ struct StudioView {
 struct SaveDock {
     DockLayout layout;
 };
-using StudioScreenRequest = std::variant<SaveProfile, ScenarioChanged, ScenarioDeleted, SaveDock>;
+/// Синтаксис для ИИ — в буфере обмена (D-111): сказать игроку.
+struct SyntaxCopied {};
+using StudioScreenRequest =
+    std::variant<SaveProfile, ScenarioChanged, ScenarioDeleted, SaveDock, SyntaxCopied>;
 
 /// Что сделал ввод: ничего, «Начать» — замер сценария вкладки, закрыть
 /// экран — к меню; «Новый» в «Сценариях» — мастер (D-101), «Загрузить» —

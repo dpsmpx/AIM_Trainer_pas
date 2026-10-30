@@ -47,8 +47,10 @@ struct Clipboard {
     std::function<void(std::string_view)> set_text;
 };
 
-enum class CodeButton : std::uint8_t { Stage, Variant, Condition, Ramp, Format };
-inline constexpr int kCodeButtons = 5;
+/// Syntax — «Синтаксис для ИИ» (D-111): описание языка для нейросети — в
+/// буфер обмена.
+enum class CodeButton : std::uint8_t { Stage, Variant, Condition, Ramp, Format, Syntax };
+inline constexpr int kCodeButtons = 6;
 /// Подпись кнопки для игрока.
 std::string_view code_button_label(CodeButton b);
 
@@ -89,6 +91,9 @@ public:
     void set_metrics(CodeMetrics m) { metrics_ = m; }
     [[nodiscard]] const CodeMetrics& metrics() const { return metrics_; }
     void set_clipboard(Clipboard c) { clipboard_ = std::move(c); }
+    /// Синтаксис для ИИ положен в буфер (кнопкой или из меню) — с прошлого
+    /// вопроса: игроку — уведомление.
+    bool take_syntax_copied() { return std::exchange(syntax_copied_, false); }
 
     /// Окно в месте content: кнопки по ширине подписи (measure).
     [[nodiscard]] CodeLayout layout(const Rect& content, const Studio& studio,
@@ -151,6 +156,7 @@ private:
 
     CodeMetrics metrics_;
     Clipboard clipboard_;
+    bool syntax_copied_ = false;
     int scroll_line_ = 0;
     int scroll_column_ = 0;
     std::vector<CodeHint> hints_;

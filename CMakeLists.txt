@@ -105,6 +105,7 @@ add_library(aim_core STATIC
     src/core/ai_panel.cpp
     src/core/adaptive.cpp
     src/core/ai_provider.cpp
+    src/core/ai_syntax.cpp
     src/core/catalog.cpp
     src/core/click_time.cpp
     src/core/code_assist.cpp

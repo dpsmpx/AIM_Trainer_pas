@@ -142,7 +142,7 @@ using MenuRequest =
                  ScenarioDeleted, ExportScenario, ImportScenario, NextTheme, EditTheme, SaveTheme,
                  NextLanguage, Quit, NextHardware, SaveHardware, StartShoot, StartSensor,
                  StartHealth, AiSend, AiCancel, AiCheck, AiSaveKey, SaveAi, VideoPick, VideoProbe,
-                 VideoThumb, FfmpegCheck, SaveDock>;
+                 VideoThumb, FfmpegCheck, SaveDock, SyntaxCopied>;
 
 /// Шагов туториала первого запуска.
 inline constexpr int kTutorialSteps = 4;

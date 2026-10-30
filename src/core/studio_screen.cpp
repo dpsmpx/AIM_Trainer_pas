@@ -364,6 +364,7 @@ std::vector<StudioScreenRequest> StudioScreen::take_requests() {
     for (StudioScreenRequest& r : requests_)
         out.push_back(std::move(r));
     requests_.clear();
+    if (code_.take_syntax_copied()) out.emplace_back(SyntaxCopied{});
     return out;
 }
 

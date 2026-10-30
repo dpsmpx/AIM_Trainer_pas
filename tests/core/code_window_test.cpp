@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include "core/ai_syntax.h"
 #include "core/scenario_code.h"
 #include "core/studio_screen.h"
 
@@ -276,6 +277,26 @@ TEST_F(CodeWindowTest, SnippetAndFormatButtons) {
     click(center(button(CodeButton::Format)));
     EXPECT_EQ(code(), format_scenario_code(code()).text);
     EXPECT_EQ(code().find("   \"name\""), std::string::npos);
+}
+
+TEST_F(CodeWindowTest, SyntaxForAiGoesToTheClipboard) {
+    // «Синтаксис для ИИ» (D-111): кнопкой и из меню — описание языка в
+    // буфер, игроку — уведомление один раз; код не меняется.
+    const std::string before = code();
+    click(center(button(CodeButton::Syntax)));
+    EXPECT_EQ(clipboard_, ai_syntax());
+    EXPECT_EQ(code(), before);
+    EXPECT_TRUE(window_.take_syntax_copied());
+    EXPECT_FALSE(window_.take_syntax_copied());
+    clipboard_.clear();
+    click(point_of(code().find("\"size\"")), MouseButton::Right);
+    const auto& rows = window_.menu().rows();
+    const auto syntax = std::ranges::find(rows, EditCommand::Syntax, &EditMenuRow::command);
+    ASSERT_NE(syntax, rows.end());
+    EXPECT_TRUE(syntax->enabled);
+    click(center(syntax->rect));
+    EXPECT_EQ(clipboard_, ai_syntax());
+    EXPECT_TRUE(window_.take_syntax_copied());
 }
 
 TEST_F(CodeWindowTest, ContextMenuRunsCommands) {
