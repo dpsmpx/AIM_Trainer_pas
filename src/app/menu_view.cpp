@@ -373,7 +373,9 @@ void render_studio_button(Canvas& c, const core::Theme& theme, core::Vec2 mouse)
     const Rect r = core::kMenuStudio;
     c.fill_round_rect(r, 4, 4, faded(theme.accent, r.contains(mouse) ? 0.45 : 0.2));
     c.stroke_round_rect(r, 4, 4, {.color = theme.accent});
-    c.text_centered(r, core::tr("Конструктор"), kTextBold, theme.text);
+    // Кнопка в 17 px ниже строки шрифта: рамка надписи — на строку шрифта.
+    c.text_centered(Rect{r.x1, r.y1 - 2, r.x2, r.y2 + 2}, core::tr("Конструктор"), kTextBold,
+                    theme.text);
 }
 
 // Меню строки правой кнопкой (D-109): пункты столбиком у курсора, бледный —
