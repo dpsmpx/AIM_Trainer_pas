@@ -1509,6 +1509,13 @@ constexpr auto kEnglish = std::to_array<Translation>({
     {"+ усложнять", "+ ramp"},
     {"Строка {}, столбец {}: {}", "Line {}, column {}: {}"},
     {"Буфер обмена: {}", "Clipboard: {}"},
+    // Окна «Сценарии» и «Предустановленные» (D-110).
+    {"Открыть", "Open"},
+    {"Новый", "New"},
+    {"Загрузить", "Load"},
+    {"Точно удалить?", "Really delete?"},
+    {"закреплён", "pinned"},
+    {"Своих сценариев нет", "No scenarios of your own"},
 });
 
 }  // namespace

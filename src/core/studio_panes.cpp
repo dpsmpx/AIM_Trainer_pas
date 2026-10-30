@@ -17,8 +17,16 @@ constexpr std::size_t kScrollStages = 1;
 constexpr std::size_t kScrollAbout = 2;
 constexpr std::size_t kScrollPresets = 3;
 
-// Строка slot окна, первая — с top: рамка во всю ширину, справа — «−»,
-// значение и «+».
+int clamp_scroll(int scroll, int total, int visible) {
+    return std::clamp(scroll, 0, std::max(0, total - visible));
+}
+
+int line_height(AboutLine line) {
+    return line == AboutLine::Description ? kDescriptionRows * kRowStep - kPaneGap : kPaneRowH;
+}
+
+}  // namespace
+
 PaneRow pane_row(const Rect& content, int top, int slot) {
     const int y = top + slot * kRowStep;
     PaneRow r;
@@ -29,20 +37,9 @@ PaneRow pane_row(const Rect& content, int top, int slot) {
     return r;
 }
 
-// Строк, что помещаются от top до низа content (хотя бы одна).
 int fitting_rows(const Rect& content, int top) {
     return std::max(1, (content.y2 - top + kPaneGap) / kRowStep);
 }
-
-int clamp_scroll(int scroll, int total, int visible) {
-    return std::clamp(scroll, 0, std::max(0, total - visible));
-}
-
-int line_height(AboutLine line) {
-    return line == AboutLine::Description ? kDescriptionRows * kRowStep - kPaneGap : kPaneRowH;
-}
-
-}  // namespace
 
 // ---- Выбор и сверка ----
 

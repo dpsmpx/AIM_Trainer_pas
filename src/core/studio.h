@@ -84,6 +84,11 @@ public:
     void remove(int id);
     /// Другой профиль: вкладок нет.
     void reset();
+    /// Закрепить сценарий id на главном экране или открепить (D-109): свой
+    /// и предустановленный; записать профиль.
+    void pin(int id, bool on);
+    /// Профиль — для списков окон «Сценарии» и «Предустановленные».
+    [[nodiscard]] const Profile& profile() const { return profile_; }
 
     [[nodiscard]] int tab_count() const { return static_cast<int>(tabs_.size()); }
     /// Выбранная вкладка; вкладок нет — −1.

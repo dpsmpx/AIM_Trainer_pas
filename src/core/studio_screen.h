@@ -25,6 +25,7 @@
 #include "core/layout.h"
 #include "core/profile.h"
 #include "core/studio.h"
+#include "core/studio_lists.h"
 #include "core/studio_panes.h"
 #include "core/target.h"
 #include "core/wrap.h"
@@ -73,8 +74,9 @@ struct SaveDock {
 using StudioScreenRequest = std::variant<SaveProfile, ScenarioChanged, ScenarioDeleted, SaveDock>;
 
 /// Что сделал ввод: ничего, «Начать» — замер сценария вкладки, закрыть
-/// экран — к меню.
-enum class StudioAction : std::uint8_t { None, Start, Close };
+/// экран — к меню; «Новый» в «Сценариях» — мастер (D-101), «Загрузить» —
+/// диалог файла .dpaim, «Экспорт» — файл выбранного своего (lists().selected()).
+enum class StudioAction : std::uint8_t { None, Start, Close, Wizard, Import, Export };
 
 class StudioScreen {
 public:
@@ -100,6 +102,8 @@ public:
     [[nodiscard]] std::optional<Rect> code_content() const { return content_of(DockWindow::Code); }
     /// Окна «Опции», «Этапы», «О сценарии»: правимые этап и вариант, поля.
     [[nodiscard]] const StudioPanes& panes() const { return panes_; }
+    /// Окна «Сценарии» и «Предустановленные»: выбранные.
+    [[nodiscard]] const StudioLists& lists() const { return lists_; }
     /// Фокус — на окне «Код» вкладки или набор в поле «О сценарии»:
     /// программа включает ввод текста.
     [[nodiscard]] bool wants_text() const;
@@ -137,7 +141,10 @@ private:
         Synced& operator=(const Synced&) = delete;
         Synced(Synced&&) = delete;
         Synced& operator=(Synced&&) = delete;
-        ~Synced() { screen.panes_.sync(screen.studio_); }
+        ~Synced() {
+            screen.panes_.sync(screen.studio_);
+            screen.lists_.sync(screen.studio_);
+        }
     };
 
     [[nodiscard]] Rect dock_area() const;
@@ -149,6 +156,7 @@ private:
     Dock dock_;
     CodeWindow code_;
     StudioPanes panes_;
+    StudioLists lists_;
     Vec2 cursor_;
     Measure measure_;
     Rect area_{0, 0, kWindowWidth, kWindowHeight};

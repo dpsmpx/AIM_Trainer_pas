@@ -951,6 +951,33 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
             ASSERT_EQ(st.studio().scenario()->name, name);
         }
         {
+            // «Сценарии» и «Предустановленные» (D-110): «Удалить» ждёт
+            // второго щелчка; запись каталога с описанием; «Новый» —
+            // мастер, Esc — снова «Конструктор».
+            const core::StudioScreen& st = tour.menu().studio();
+            const std::optional<core::Rect> own = st.content_of(core::DockWindow::Scenarios);
+            const std::optional<core::Rect> presets = st.content_of(core::DockWindow::Presets);
+            ASSERT_TRUE(own && presets);
+            const auto button = [&](core::ListButton b) {
+                const core::ListView v = st.lists().scenarios_view(*own, st.studio(), st.measure());
+                const auto it = std::ranges::find(v.buttons, b,
+                                                  &std::pair<core::ListButton, core::Rect>::first);
+                return center(it->second);
+            };
+            tour.click(button(core::ListButton::Delete));
+            ASSERT_TRUE(st.lists().delete_armed());
+            const core::ListView pv = st.lists().presets_view(*presets, st.studio(), st.measure());
+            tour.click(center(pv.rows.at(1).rect));
+            ASSERT_FALSE(st.lists().delete_armed());
+            tour.click(button(core::ListButton::Delete));
+            tour.shot("studio_lists");
+            tour.click(button(core::ListButton::New));
+            ASSERT_EQ(tour.menu().panel(), core::Panel::Wizard);
+            tour.key(core::Key::Escape);
+            ASSERT_EQ(tour.menu().panel(), core::Panel::Studio);
+            ASSERT_EQ(tour.profile().scenarios.size(), core::builtin_scenarios().size());
+        }
+        {
             const core::StudioView sv = tour.menu().studio().view();
             tour.click(center(sv.dock.panes.front().collapse));
             ASSERT_FALSE(tour.menu().studio().view().dock.labels.empty());

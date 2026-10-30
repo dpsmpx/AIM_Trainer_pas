@@ -97,7 +97,7 @@ std::optional<int> Studio::create(StudioState state) {
     number_scenarios(list);
     const int id = list.back().id;
     // Новый свой — закреплён (D-109).
-    pin(profile_, id);
+    core::pin(profile_, id);
     requests_.emplace_back(SaveProfile{});
     add_tab(list.back());
     return id;
@@ -106,7 +106,7 @@ std::optional<int> Studio::create(StudioState state) {
 std::optional<int> Studio::copy(int entry) {
     const int id = copy_preset(profile_, entry);
     if (id == 0) return std::nullopt;
-    pin(profile_, id);
+    core::pin(profile_, id);
     requests_.emplace_back(SaveProfile{});
     open(id);
     return id;
@@ -129,6 +129,15 @@ void Studio::remove(int id) {
     if (const std::optional<int> t = tab_of(id)) erase_tab(*t);
     requests_.emplace_back(ScenarioDeleted{.scenario = id});
     delete_own(profile_, id);
+    requests_.emplace_back(SaveProfile{});
+}
+
+void Studio::pin(int id, bool on) {
+    if (find_scenario(profile_, id) == nullptr || is_pinned(profile_, id) == on) return;
+    if (on)
+        core::pin(profile_, id);
+    else
+        unpin(profile_, id);
     requests_.emplace_back(SaveProfile{});
 }
 

@@ -409,6 +409,11 @@ private:
     std::optional<RunPlan> click_studio(const ClickInput& click);
     /// «Конструктор» закрыт — к меню; сценарий вкладки выбран.
     void close_studio();
+    /// Сценарий мастера, открытого из «Конструктора», — новым своим во
+    /// вкладке (D-110), и снова «Конструктор». Список полон — пусто.
+    std::optional<int> wizard_into_studio();
+    /// Мастер из «Конструктора» закрыт без сценария — снова «Конструктор».
+    void wizard_back_to_studio();
     /// Отметка заготовки i в списке (D-92): снять или поставить, если
     /// подходит; опции — сумма отмеченных.
     void toggle_preset(int i);
@@ -497,7 +502,8 @@ private:
     std::string tags_input_;                     // метки — как набраны
     AboutField about_field_ = AboutField::None;  // поле набора; нет — имя
     AiPanel ai_;
-    Wizard wizard_;  // мастер упражнения (D-101)
+    Wizard wizard_;               // мастер упражнения (D-101)
+    bool wizard_studio_ = false;  // мастер открыт из «Конструктора» (D-110)
     // Каталог (D-105): записи, выбранная, первая видимая, фильтр, куда
     // вернуться.
     std::vector<Scenario> catalog_;

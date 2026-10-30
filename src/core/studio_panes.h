@@ -47,6 +47,11 @@ struct PaneRow {
     Rect minus;
     Rect plus;
 };
+/// Строка slot окна content, первая — с top: рамка во всю ширину, справа —
+/// «−», значение и «+».
+PaneRow pane_row(const Rect& content, int top, int slot);
+/// Строк, что помещаются от top до низа content (хотя бы одна).
+int fitting_rows(const Rect& content, int top);
 
 struct OptionsView {
     Rect presets;  ///< «Заготовки: …» — щелчок открывает список

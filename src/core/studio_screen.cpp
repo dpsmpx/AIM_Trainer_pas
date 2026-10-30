@@ -109,6 +109,8 @@ void StudioScreen::enter() {
     code_.reset();
     panes_.reset();
     panes_.sync(studio_);
+    lists_.reset();
+    lists_.sync(studio_);
 }
 
 std::optional<Rect> StudioScreen::content_of(DockWindow w) const {
@@ -131,10 +133,14 @@ void StudioScreen::layout_changed(const DockLayout& before) {
 StudioAction StudioScreen::click(const ClickInput& click) {
     const Synced synced(*this);
     const Vec2 p = click.position;
-    // Щелчок не в «О сценарии» — набора в его полях нет.
+    // Щелчок не в «О сценарии» — набора в его полях нет; не в «Сценариях» —
+    // «Удалить» не ждёт второго щелчка.
     if (const std::optional<Rect> about = content_of(DockWindow::About);
         !about || !about->contains(p))
         panes_.leave_field();
+    if (const std::optional<Rect> own = content_of(DockWindow::Scenarios);
+        !own || !own->contains(p))
+        lists_.disarm();
     // Окно «Код» — и правой кнопкой: контекстное меню (D-111).
     if (const std::optional<Rect> code = code_content();
         code && code->contains(p) && studio_.scenario() != nullptr) {
@@ -144,6 +150,27 @@ StudioAction StudioScreen::click(const ClickInput& click) {
         return StudioAction::None;
     }
     if (click.button != MouseButton::Left) return StudioAction::None;
+    // «Сценарии» и «Предустановленные» (core/studio_lists.h) — и без вкладок.
+    for (const DockWindow w : {DockWindow::Scenarios, DockWindow::Presets}) {
+        const std::optional<Rect> content = content_of(w);
+        if (!content || !content->contains(p)) continue;
+        if (focus_ != w) studio_.break_merge();
+        focus_ = w;
+        const int tab = studio_.current();
+        const ListAction action = lists_.click(w, studio_, p, *content, measure());
+        // Открыта другая вкладка — код и окна с начала.
+        if (studio_.current() != tab) {
+            code_.reset();
+            panes_.reset();
+        }
+        switch (action) {
+            case ListAction::None: return StudioAction::None;
+            case ListAction::Wizard: return StudioAction::Wizard;
+            case ListAction::Import: return StudioAction::Import;
+            case ListAction::Export: return StudioAction::Export;
+        }
+        return StudioAction::None;
+    }
     // «Опции», «Этапы», «О сценарии» (core/studio_panes.h).
     for (const DockWindow w : {DockWindow::Options, DockWindow::Stages, DockWindow::About}) {
         const std::optional<Rect> content = content_of(w);
@@ -206,6 +233,7 @@ void StudioScreen::drag(Vec2 cursor, bool left_held) {
     cursor_ = cursor;
     // Каждый кадр: сценарий вкладки мог смениться (отмена, код).
     panes_.sync(studio_);
+    lists_.sync(studio_);
     if (code_.selecting()) {
         if (const std::optional<Rect> code = code_content())
             code_.drag(studio_, cursor, left_held, *code, measure());
@@ -271,12 +299,17 @@ void StudioScreen::text(const TextInput& text) {
 }
 
 void StudioScreen::wheel(const WheelInput& wheel) {
+    const auto notches = static_cast<int>(std::lround(wheel.y));
+    for (const DockWindow w : {DockWindow::Scenarios, DockWindow::Presets}) {
+        if (const std::optional<Rect> content = content_of(w);
+            content && content->contains(cursor_))
+            lists_.wheel(w, studio_, notches, *content, measure());
+    }
     if (studio_.scenario() == nullptr) return;
     if (const std::optional<Rect> code = code_content(); code && code->contains(cursor_)) {
         code_.wheel(studio_, wheel, *code, measure());
         return;
     }
-    const auto notches = static_cast<int>(std::lround(wheel.y));
     for (const DockWindow w : {DockWindow::Options, DockWindow::Stages, DockWindow::About}) {
         if (const std::optional<Rect> content = content_of(w);
             content && content->contains(cursor_))

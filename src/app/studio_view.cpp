@@ -9,11 +9,13 @@
 #include <vector>
 
 #include "app/panels_view.h"
+#include "core/catalog.h"
 #include "core/code_assist.h"
 #include "core/code_window.h"
 #include "core/dock.h"
 #include "core/edit_menu.h"
 #include "core/lang.h"
+#include "core/studio_lists.h"
 #include "core/studio_panes.h"
 
 namespace aim::app {
@@ -415,6 +417,105 @@ void render_about(Canvas& c, const core::Theme& th, const core::StudioScreen& sc
     }
 }
 
+// Кнопки списка: «Точно удалить?» — цветом предупреждения; без выбора —
+// бледнее.
+void list_buttons(Canvas& c, const core::Theme& th, const core::ListView& v, bool selected,
+                  bool pinned, bool armed) {
+    for (const auto& [b, r] : v.buttons) {
+        const bool needs = b == core::ListButton::Open || b == core::ListButton::Pin ||
+                           b == core::ListButton::Export || b == core::ListButton::Delete;
+        const core::Rgba color = b == core::ListButton::Delete && armed ? th.warn : th.control;
+        c.fill_round_rect(r, 5, 5, !needs || selected ? color : faded(color, 0.4));
+        c.text_centered(r, fit_text(c, core::list_button_label(b, pinned, armed), r.x2 - r.x1 - 4),
+                        kText, th.text);
+    }
+}
+
+// Строка списка: имя (сценарий вкладки — жирным, открытый вкладкой — с
+// чертой акцентом слева), метка сложности и «закреплён» справа — если имени
+// остаётся место.
+void list_row(Canvas& c, const core::Theme& th, const Rect& r, const std::string& title,
+              core::Difficulty d, bool pinned, bool selected, bool open, bool current) {
+    constexpr int kTitleRoom = 90;
+    c.fill_round_rect(r, 6, 6, selected ? th.control : th.row);
+    if (open) c.fill_rect(r.x1, r.y1 + 3, r.x1 + 3, r.y2 - 3, th.accent);
+    int right = r.x2 - 8;
+    const std::string_view mark = core::tr("закреплён");
+    if (const int w = c.text_width(mark, kText);
+        pinned && right - w - 8 - static_cast<int>(d) * 9 - (r.x1 + 10) >= kTitleRoom) {
+        right -= w;
+        c.text_left(right, r.y1, r.x2 - 8, r.y2, mark, kText, th.text_dim);
+        right -= 8;
+    }
+    const int marks = static_cast<int>(d) * 9;
+    if (marks > 0) {
+        right -= marks;
+        difficulty_mark(c, th, right, (r.y1 + r.y2) / 2, d);
+        right -= 6;
+    }
+    const Font font = current ? kTextBold : kText;
+    const int x1 = r.x1 + 10;
+    c.text_left(x1, r.y1, std::max(x1, right), r.y2,
+                fit_text(c, title, std::max(0, right - x1), font), font, th.text);
+}
+
+void render_scenarios(Canvas& c, const core::Theme& th, const core::StudioScreen& screen,
+                      const Rect& content) {
+    const core::Studio& studio = screen.studio();
+    const core::StudioLists& lists = screen.lists();
+    const core::Measure measure = [&](std::string_view s) { return c.text_width(s, kText); };
+    const core::ListView v = lists.scenarios_view(content, studio, measure);
+    const core::Profile& p = studio.profile();
+    const int selected = lists.selected();
+    list_buttons(c, th, v, selected > 0, selected > 0 && core::is_pinned(p, selected),
+                 lists.delete_armed());
+    const core::Scenario* current = studio.scenario();
+    for (const core::ListRow& row : v.rows) {
+        const core::Scenario& s = p.scenarios.at(static_cast<std::size_t>(row.item));
+        list_row(c, th, row.rect, core::scenario_title(s), s.about.difficulty,
+                 core::is_pinned(p, s.id), s.id == selected, studio.tab_of(s.id).has_value(),
+                 current != nullptr && current->id == s.id);
+    }
+    if (v.rows.empty() && !v.buttons.empty()) {
+        const int top = v.buttons.back().second.y2 + core::kPaneGap;
+        c.text_centered(Rect{content.x1, top, content.x2, std::min(top + 40, content.y2)},
+                        fit_text(c, core::tr("Своих сценариев нет"), content.x2 - content.x1 - 12),
+                        kText, th.text_dim);
+    }
+    if (!v.rows.empty())
+        pane_bar(c, th, content, v.rows.front().rect.y1, v.scroll, static_cast<int>(v.rows.size()),
+                 v.total);
+}
+
+void render_presets(Canvas& c, const core::Theme& th, const core::StudioScreen& screen,
+                    const Rect& content) {
+    const core::Studio& studio = screen.studio();
+    const core::StudioLists& lists = screen.lists();
+    const core::Measure measure = [&](std::string_view s) { return c.text_width(s, kText); };
+    const core::ListView v = lists.presets_view(content, studio, measure);
+    const core::Profile& p = studio.profile();
+    const int entry = lists.entry();
+    list_buttons(c, th, v, true, core::is_pinned(p, core::preset_id(entry)), false);
+    for (const core::ListRow& row : v.rows) {
+        const core::Scenario s = core::catalog_scenario(row.item);
+        list_row(c, th, row.rect, core::scenario_title(s), core::catalog_difficulty(row.item),
+                 core::is_pinned(p, core::preset_id(row.item)), row.item == entry, false, false);
+    }
+    if (!v.rows.empty())
+        pane_bar(c, th, content, v.rows.front().rect.y1, v.scroll, static_cast<int>(v.rows.size()),
+                 v.total);
+    // Описание выбранной записи (D-105).
+    const Rect& d = v.description;
+    if (d.y2 <= d.y1) return;
+    c.fill_round_rect(d, 6, 6, th.row);
+    const int lh = c.line_height(kText);
+    const std::vector<std::string> lines =
+        c.wrap(core::catalog_description(entry), kText, d.x2 - d.x1 - 16);
+    int y = d.y1 + 4;
+    for (std::size_t i = 0; i < lines.size() && y + lh <= d.y2; ++i, y += lh)
+        c.text(d.x1 + 8, y, lines.at(i), kText, th.text_dim);
+}
+
 void render_pane(Canvas& c, const core::Theme& th, const core::StudioScreen& screen,
                  const core::DockPane& p, bool focused, core::Vec2 mouse) {
     c.fill_rect(p.frame.x1, p.frame.y1, p.frame.x2, p.frame.y2, th.panel);
@@ -428,6 +529,15 @@ void render_pane(Canvas& c, const core::Theme& th, const core::StudioScreen& scr
     c.text_centered(p.collapse, "—", kText, p.collapse.contains(mouse) ? th.text : th.text_dim);
     if (p.window == core::DockWindow::Code) {
         render_code(c, th, screen, p, focused, mouse);
+        return;
+    }
+    // Списки — и без вкладок.
+    if (p.window == core::DockWindow::Scenarios) {
+        render_scenarios(c, th, screen, p.content);
+        return;
+    }
+    if (p.window == core::DockWindow::Presets) {
+        render_presets(c, th, screen, p.content);
         return;
     }
     if (screen.studio().scenario() != nullptr) {

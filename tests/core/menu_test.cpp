@@ -422,6 +422,57 @@ TEST_F(MenuTest, StudioButtonSavesAndOpensTheScenarioTab) {
     EXPECT_EQ(menu_.selected(), 2);
 }
 
+TEST_F(MenuTest, StudioScenariosWindowWizardImportAndExport) {
+    menu_.click(click_at(center(menu_row_edit(2, kLater))));
+    menu_.set_field({.w = 1000, .h = 700});
+    menu_.click(click_at(center(editor_studio())));
+    ASSERT_EQ(menu_.panel(), Panel::Studio);
+    menu_.take_requests();
+    // Кнопка окна «Сценарии» — по нынешнему виду.
+    const auto at = [&](ListButton b) {
+        const StudioScreen& st = menu_.studio();
+        const ListView v = st.lists().scenarios_view(st.content_of(DockWindow::Scenarios).value(),
+                                                     st.studio(), st.measure());
+        const auto it = std::ranges::find(v.buttons, b, &std::pair<ListButton, Rect>::first);
+        return click_at(center(it->second));
+    };
+    menu_.click(at(ListButton::Export));
+    std::vector<MenuRequest> r = menu_.take_requests();
+    ASSERT_EQ(count<ExportScenario>(r), 1);
+    EXPECT_EQ(std::get<ExportScenario>(r.front()).scenario, profile_.scenarios[2].id);
+    menu_.click(at(ListButton::Load));
+    EXPECT_EQ(count<ImportScenario>(menu_.take_requests()), 1);
+    // Загруженный в «Конструкторе» — сразу вкладкой.
+    Scenario loaded;
+    loaded.name = "Загруженный";
+    ASSERT_TRUE(menu_.import_scenario(loaded));
+    EXPECT_EQ(menu_.studio().studio().tab_count(), 2);
+    EXPECT_EQ(menu_.studio().studio().scenario()->name, "Загруженный");
+    // «Новый» — мастер (поверх меню, 800×600); Esc — снова «Конструктор».
+    menu_.click(at(ListButton::New));
+    EXPECT_EQ(menu_.panel(), Panel::Wizard);
+    EXPECT_FALSE(menu_.full_window());
+    menu_.key({.key = Key::Escape});
+    EXPECT_EQ(menu_.panel(), Panel::Studio);
+    // «В редактор» — новым своим во вкладке.
+    menu_.click(at(ListButton::New));
+    const std::size_t before = profile_.scenarios.size();
+    menu_.click(click_at(center(wizard_button(WizardButton::Editor))));
+    EXPECT_EQ(menu_.panel(), Panel::Studio);
+    ASSERT_EQ(profile_.scenarios.size(), before + 1);
+    EXPECT_EQ(menu_.studio().studio().scenario()->id, profile_.scenarios.back().id);
+    // «Начать» на последнем шаге — вкладкой и сразу замер; после — снова
+    // «Конструктор».
+    menu_.click(at(ListButton::New));
+    std::optional<RunPlan> plan;
+    for (int i = 0; i <= kWizardSteps && !plan; ++i)
+        plan = menu_.click(click_at(center(wizard_button(WizardButton::Next))));
+    ASSERT_TRUE(plan.has_value());
+    EXPECT_EQ(menu_.panel(), Panel::Studio);
+    EXPECT_EQ(profile_.scenarios.size(), before + 2);
+    EXPECT_EQ(menu_.run_scenario(), profile_.scenarios.back().id);
+}
+
 TEST_F(MenuTest, StudioButtonNeedsAName) {
     menu_.click(click_at(center(menu_row_edit(2, kLater))));
     for (int i = 0; i < kMaxScenarioName; ++i)

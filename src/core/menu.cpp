@@ -310,9 +310,24 @@ void Menu::open_editor(std::optional<int> id) {
 
 void Menu::open_wizard() {
     wizard_ = Wizard{};
+    wizard_studio_ = false;
     editing_.reset();
     delete_asked_ = false;
     panel_ = Panel::Wizard;
+}
+
+std::optional<int> Menu::wizard_into_studio() {
+    const std::optional<int> id = studio_.studio().create(
+        {.name = std::string(wizard_.name()), .stages = wizard_.stages(), .about = {}});
+    wizard_studio_ = false;
+    studio_.enter();
+    panel_ = Panel::Studio;
+    return id;
+}
+
+void Menu::wizard_back_to_studio() {
+    wizard_studio_ = false;
+    panel_ = Panel::Studio;
 }
 
 void Menu::wizard_to_editor() {
@@ -350,15 +365,22 @@ std::optional<RunPlan> Menu::click_wizard(Vec2 p) {
         return std::nullopt;
     }
     if (wizard_button(WizardButton::Back).contains(p)) {
-        // На первом шаге — пустой редактор: прежний путь (D-101).
-        if (wizard_.step() == WizardStep::Skill)
-            open_editor(std::nullopt);
-        else
+        // На первом шаге — пустой редактор: прежний путь (D-101); из
+        // «Конструктора» — обратно в него.
+        if (wizard_.step() != WizardStep::Skill)
             wizard_.back();
+        else if (wizard_studio_)
+            wizard_back_to_studio();
+        else
+            open_editor(std::nullopt);
         return std::nullopt;
     }
     if (wizard_button(WizardButton::Editor).contains(p)) {
-        wizard_to_editor();
+        // Из «Конструктора» — его вкладкой (D-110).
+        if (wizard_studio_)
+            (void)wizard_into_studio();
+        else
+            wizard_to_editor();
         return std::nullopt;
     }
     if (!wizard_button(WizardButton::Next).contains(p)) return std::nullopt;
@@ -366,8 +388,16 @@ std::optional<RunPlan> Menu::click_wizard(Vec2 p) {
         wizard_.next();
         return std::nullopt;
     }
-    // «Начать»: сценарий мастера — в конец списка и сразу его замер.
+    // «Начать»: сценарий мастера — в конец списка и сразу его замер; из
+    // «Конструктора» — его вкладкой, после замера — снова он.
     if (!wizard_can_start()) return std::nullopt;
+    if (wizard_studio_) {
+        const std::optional<int> id = wizard_into_studio();
+        const Scenario* s = id ? find_scenario(profile_, *id) : nullptr;
+        if (s == nullptr) return std::nullopt;
+        run_scenario_ = s->id;
+        return s->stages;
+    }
     wizard_to_editor();
     save_draft(true);
     return start_selected();
@@ -375,7 +405,12 @@ std::optional<RunPlan> Menu::click_wizard(Vec2 p) {
 
 void Menu::key_wizard(Key key) {
     switch (key) {
-        case Key::Escape: panel_ = Panel::None; return;
+        case Key::Escape:
+            if (wizard_studio_)
+                wizard_back_to_studio();
+            else
+                panel_ = Panel::None;
+            return;
         case Key::Enter: wizard_.next(); return;
         case Key::Backspace: wizard_.back(); return;
         case Key::Space:
@@ -764,8 +799,8 @@ void Menu::editor_to_studio() {
     // своих. Без имени — не записать и не открыть.
     const int id = save_draft(false);
     if (id == 0) return;
-    studio_.enter();
     studio_.studio().open(id);
+    studio_.enter();
     panel_ = Panel::Studio;
 }
 
@@ -780,13 +815,26 @@ std::optional<RunPlan> Menu::click_studio(const ClickInput& click) {
             }
             return std::nullopt;
         case StudioAction::Close: close_studio(); return std::nullopt;
+        // «Сценарии» (D-110): мастер — поверх меню, итог — вкладкой.
+        case StudioAction::Wizard:
+            open_wizard();
+            wizard_studio_ = true;
+            return std::nullopt;
+        case StudioAction::Import: requests_.emplace_back(ImportScenario{}); return std::nullopt;
+        case StudioAction::Export:
+            if (const int id = studio_.lists().selected(); id > 0)
+                requests_.emplace_back(ExportScenario{.scenario = id});
+            return std::nullopt;
     }
     return std::nullopt;
 }
 
 void Menu::close_studio() {
     panel_ = Panel::None;
+    // Закреплённые могли смениться («Сценарии»: закрепить, удалить).
+    selected_ = std::clamp(profile_.selected, 0, pins());
     if (const Scenario* s = studio_.studio().scenario()) select_pinned(s->id);
+    show_row(selected_);
 }
 
 void Menu::delete_edited() {
@@ -1280,6 +1328,8 @@ bool Menu::import_scenario(Scenario scenario) {
     pin(profile_, id);
     select_pinned(id);
     requests_.emplace_back(SaveProfile{});
+    // «Загрузить» в «Конструкторе» (D-110) — сразу вкладкой.
+    if (panel_ == Panel::Studio) studio_.studio().open(id);
     return true;
 }
 
