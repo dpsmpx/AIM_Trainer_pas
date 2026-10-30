@@ -335,9 +335,14 @@ public:
     /// Записать набор можно: имя не пустое; у съёмки и второй мыши — и
     /// поправка есть.
     [[nodiscard]] bool can_save_hardware() const;
-    /// Меню ждёт набора текста — открыт редактор сценария или калибровка:
-    /// программа включает ввод текста системы.
+    /// Меню ждёт набора текста — открыт редактор сценария, калибровка или
+    /// окно «Код» с фокусом: программа включает ввод текста системы.
     [[nodiscard]] bool wants_text() const;
+    /// Фокус — на окне «Код» «Конструктора» (D-111): Ctrl+V — командой
+    /// окна, а не текстом.
+    [[nodiscard]] bool code_focused() const {
+        return panel_ == Panel::Studio && !tutorial_ && studio_.wants_text();
+    }
     [[nodiscard]] Panel panel() const { return panel_; }
     [[nodiscard]] bool tutorial_shown() const { return tutorial_; }
     /// Плашка «Выйти из программы?» (D-62): Esc в меню без панелей и

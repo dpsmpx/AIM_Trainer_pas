@@ -1502,6 +1502,13 @@ constexpr auto kEnglish = std::to_array<Translation>({
     {"Нет открытых сценариев", "No open scenarios"},
     {"Окно — в следующих шагах", "Coming in the next steps"},
     {"Раскладка окон не записана: {}", "Window layout not saved: {}"},
+    // Окно «Код» (D-111).
+    {"+ этап", "+ stage"},
+    {"+ вариант", "+ variant"},
+    {"+ условие", "+ condition"},
+    {"+ усложнять", "+ ramp"},
+    {"Строка {}, столбец {}: {}", "Line {}, column {}: {}"},
+    {"Буфер обмена: {}", "Clipboard: {}"},
 });
 
 }  // namespace

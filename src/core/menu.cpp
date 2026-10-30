@@ -78,6 +78,7 @@ const Scenario* Menu::edited() const {
 }
 
 bool Menu::wants_text() const {
+    if (code_focused()) return true;
     return (panel_ == Panel::Constructor || panel_ == Panel::Calibration) && !tutorial_ &&
            !delete_asked_;
 }
@@ -192,6 +193,12 @@ void Menu::key_calibration(Key key) {
         case Key::Down:
         case Key::PageUp:
         case Key::PageDown:
+        case Key::Left:
+        case Key::Right:
+        case Key::Home:
+        case Key::End:
+        case Key::Delete:
+        case Key::Tab:
         case Key::Shortcut: return;
     }
 }
@@ -378,6 +385,12 @@ void Menu::key_wizard(Key key) {
         case Key::Down:
         case Key::PageUp:
         case Key::PageDown:
+        case Key::Left:
+        case Key::Right:
+        case Key::Home:
+        case Key::End:
+        case Key::Delete:
+        case Key::Tab:
         case Key::Shortcut: return;
     }
 }
@@ -511,6 +524,12 @@ void Menu::key_catalog(Key key) {
         case Key::R:
         case Key::M:
         case Key::Backspace:
+        case Key::Left:
+        case Key::Right:
+        case Key::Home:
+        case Key::End:
+        case Key::Delete:
+        case Key::Tab:
         case Key::Shortcut: return;
     }
 }
@@ -1492,6 +1511,10 @@ void Menu::wheel(const WheelInput& wheel) {
     if (tutorial_ || quit_asked_ || delete_asked_) return;
     // От себя — вверх и больше.
     const auto notches = static_cast<int>(std::lround(wheel.y));
+    if (panel_ == Panel::Studio) {
+        studio_.wheel(wheel);
+        return;
+    }
     if (panel_ == Panel::ThemeEditor) {
         wheel_theme_editor(notches);
         return;
@@ -1530,6 +1553,12 @@ void Menu::key_theme_editor(Key key) {
         case Key::M:
         case Key::Enter:
         case Key::Backspace:
+        case Key::Left:
+        case Key::Right:
+        case Key::Home:
+        case Key::End:
+        case Key::Delete:
+        case Key::Tab:
         case Key::Shortcut: return;
     }
 }
@@ -1571,12 +1600,22 @@ void Menu::key_editor(Key key) {
         case Key::Down:
         case Key::PageUp:
         case Key::PageDown:
+        case Key::Left:
+        case Key::Right:
+        case Key::Home:
+        case Key::End:
+        case Key::Delete:
+        case Key::Tab:
         case Key::Shortcut: return;
     }
 }
 
 void Menu::text(const TextInput& text) {
     if (!wants_text()) return;
+    if (panel_ == Panel::Studio) {
+        studio_.text(text);
+        return;
+    }
     if (panel_ == Panel::Calibration) {
         calibration_.name = append_name(calibration_.name, text.text);
         return;
@@ -1663,6 +1702,12 @@ void Menu::key(const KeyInput& key) {
             case Key::M:
             case Key::Enter:
             case Key::Backspace:
+            case Key::Left:
+            case Key::Right:
+            case Key::Home:
+            case Key::End:
+            case Key::Delete:
+            case Key::Tab:
             case Key::Shortcut: break;
         }
     }
@@ -1679,6 +1724,12 @@ void Menu::key(const KeyInput& key) {
             case Key::M:
             case Key::Enter:
             case Key::Backspace:
+            case Key::Left:
+            case Key::Right:
+            case Key::Home:
+            case Key::End:
+            case Key::Delete:
+            case Key::Tab:
             case Key::Shortcut: break;
         }
     }
@@ -1702,6 +1753,12 @@ void Menu::key(const KeyInput& key) {
             case Key::M:
             case Key::Enter:
             case Key::Backspace:
+            case Key::Left:
+            case Key::Right:
+            case Key::Home:
+            case Key::End:
+            case Key::Delete:
+            case Key::Tab:
             case Key::Shortcut: break;
         }
     }

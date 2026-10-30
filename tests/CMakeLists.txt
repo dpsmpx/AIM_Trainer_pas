@@ -25,6 +25,7 @@ add_executable(aim_core_tests
     core/catalog_test.cpp
     core/click_time_test.cpp
     core/code_assist_test.cpp
+    core/code_window_test.cpp
     core/demo_test.cpp
     core/dock_test.cpp
     core/edit_menu_test.cpp

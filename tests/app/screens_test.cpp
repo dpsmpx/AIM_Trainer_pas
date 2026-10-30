@@ -185,6 +185,12 @@ public:
         inputs_.emplace_back(core::KeyInput{.key = k, .time = now_ + 1});
         frame();
     }
+    /// Клавиша с Ctrl: буква правки (Shortcut) или k.
+    void ctrl_key(core::Key k, char letter = 0) {
+        inputs_.emplace_back(core::KeyInput{
+            .key = k, .time = now_ + 1, .letter = letter, .shift = false, .ctrl = true});
+        frame();
+    }
     /// Колёсико: notches > 0 — от себя.
     void wheel(float notches) {
         inputs_.emplace_back(core::WheelInput{.y = notches, .time = now_ + 1});
@@ -892,6 +898,29 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         tour.click(center(core::editor_studio()));
         ASSERT_EQ(tour.menu().panel(), core::Panel::Studio);
         tour.shot("studio");
+        {
+            // Окно «Код» (D-111): щелчок — фокус и курсор; ошибка — внизу;
+            // подсказки; контекстное меню; Ctrl+Z окна — назад.
+            const std::optional<core::Rect> code = tour.menu().studio().code_content();
+            ASSERT_TRUE(code.has_value());
+            tour.click({.x = code->x1 + 60.0, .y = code->y1 + 40.0});
+            ASSERT_TRUE(tour.menu().studio().wants_text());
+            tour.shot("studio_code");
+            tour.type("x");
+            ASSERT_TRUE(tour.menu().studio().studio().code_error().has_value());
+            tour.shot("studio_code_error");
+            tour.ctrl_key(core::Key::Shortcut, 'z');
+            ASSERT_FALSE(tour.menu().studio().studio().code_error().has_value());
+            tour.ctrl_key(core::Key::Space);
+            ASSERT_TRUE(tour.menu().studio().code().hints_open());
+            tour.shot("studio_code_hints");
+            tour.key(core::Key::Escape);
+            tour.click({.x = code->x1 + 60.0, .y = code->y1 + 40.0}, core::MouseButton::Right);
+            ASSERT_TRUE(tour.menu().studio().code().menu().is_open());
+            tour.shot("studio_code_menu");
+            tour.key(core::Key::Escape);
+            ASSERT_EQ(tour.menu().panel(), core::Panel::Studio);
+        }
         {
             const core::StudioView sv = tour.menu().studio().view();
             tour.click(center(sv.dock.panes.front().collapse));

@@ -297,6 +297,12 @@ bool Flow::handle_game(const Input& event) {
         case Key::PageDown:
         case Key::Enter:
         case Key::Backspace:
+        case Key::Left:
+        case Key::Right:
+        case Key::Home:
+        case Key::End:
+        case Key::Delete:
+        case Key::Tab:
         case Key::Shortcut: return true;
     }
     return true;

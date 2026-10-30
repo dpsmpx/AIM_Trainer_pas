@@ -83,6 +83,13 @@ enum class Key : std::uint8_t {
     Enter,
     Backspace,  ///< поле имени сценария (D-65)
     Shortcut,  ///< Ctrl + буква правки (KeyInput::letter): «Конструктор» (D-110)
+    // Окно «Код» «Конструктора» (D-111): движение и правка текста.
+    Left,
+    Right,
+    Home,
+    End,
+    Delete,
+    Tab,
 };
 
 struct ClickInput {
@@ -95,10 +102,11 @@ struct ClickInput {
 struct KeyInput {
     Key key = Key::Escape;
     Nanoseconds time = 0;
-    /// У Shortcut: буква латиницы в нижнем регистре — по месту клавиши, и
-    /// зажат ли Shift.
+    /// У Shortcut: буква латиницы в нижнем регистре — по месту клавиши.
     char letter = 0;
+    /// Зажаты ли Shift и Ctrl (окно «Код»: выделение, по словам).
     bool shift = false;
+    bool ctrl = false;
 };
 
 /// Колёсико мыши: y > 0 — от себя (вверх).

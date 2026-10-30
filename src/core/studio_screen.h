@@ -7,7 +7,9 @@
 // с фокусом: клавиши — ему. Ctrl+Z / Ctrl+Y (и Ctrl+Shift+Z) — отмена и
 // повтор вкладки (core/studio.h); `Esc` и «В меню» — к меню. Раскладка —
 // у компьютера (aim_trainer.ini, D-110): изменилась — SaveDock. Что внутри
-// окон — следующие шаги; рисует программа по view.
+// окон «Код» — core/code_window.h: щелчок и колёсико над ним — ему,
+// клавиши и текст — когда фокус на нём; что в прочих окнах — следующие
+// шаги. Рисует программа по view.
 
 #include <cstdint>
 #include <optional>
@@ -16,6 +18,7 @@
 #include <variant>
 #include <vector>
 
+#include "core/code_window.h"
 #include "core/dock.h"
 #include "core/flow.h"
 #include "core/layout.h"
@@ -85,6 +88,14 @@ public:
     /// Окно программы — поле в логических пикселях (D-52).
     void set_field(Field field) { area_ = {0, 0, field.w, field.h}; }
     [[nodiscard]] const Rect& area() const { return area_; }
+    /// Окно «Код»: мера шрифта кода и буфер обмена — у программы.
+    void set_code_metrics(CodeMetrics m) { code_.set_metrics(m); }
+    void set_clipboard(Clipboard c) { code_.set_clipboard(std::move(c)); }
+    [[nodiscard]] const CodeWindow& code() const { return code_; }
+    /// Место содержимого окна «Код»; свёрнуто — пусто.
+    [[nodiscard]] std::optional<Rect> code_content() const;
+    /// Фокус — на окне «Код» вкладки: программа включает ввод текста.
+    [[nodiscard]] bool wants_text() const;
 
     /// Подпись вкладки tab — имя её сценария для игрока.
     [[nodiscard]] std::string tab_title(int tab) const;
@@ -102,6 +113,10 @@ public:
     void drag(Vec2 cursor, bool left_held);
     [[nodiscard]] bool dragging() const { return dock_.dragging(); }
     StudioAction key(const KeyInput& key);
+    /// Набранный текст — окну «Код» с фокусом.
+    void text(const TextInput& text);
+    /// Колёсико — окну под курсором (drag запоминает курсор).
+    void wheel(const WheelInput& wheel);
 
     std::vector<StudioScreenRequest> take_requests();
 
@@ -115,6 +130,8 @@ private:
 
     Studio studio_;
     Dock dock_;
+    CodeWindow code_;
+    Vec2 cursor_;
     Measure measure_;
     Rect area_{0, 0, kWindowWidth, kWindowHeight};
     std::optional<DockWindow> focus_;

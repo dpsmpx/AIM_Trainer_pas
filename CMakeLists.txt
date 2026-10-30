@@ -108,6 +108,7 @@ add_library(aim_core STATIC
     src/core/catalog.cpp
     src/core/click_time.cpp
     src/core/code_assist.cpp
+    src/core/code_window.cpp
     src/core/demo.cpp
     src/core/dock.cpp
     src/core/edit_menu.cpp

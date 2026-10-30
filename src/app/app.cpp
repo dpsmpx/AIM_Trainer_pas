@@ -89,6 +89,13 @@ std::optional<core::Key> to_key(SDL_Scancode scancode) {
         case SDL_SCANCODE_RETURN:
         case SDL_SCANCODE_KP_ENTER: return core::Key::Enter;
         case SDL_SCANCODE_BACKSPACE: return core::Key::Backspace;
+        // Окно «Код» (D-111).
+        case SDL_SCANCODE_LEFT: return core::Key::Left;
+        case SDL_SCANCODE_RIGHT: return core::Key::Right;
+        case SDL_SCANCODE_HOME: return core::Key::Home;
+        case SDL_SCANCODE_END: return core::Key::End;
+        case SDL_SCANCODE_DELETE: return core::Key::Delete;
+        case SDL_SCANCODE_TAB: return core::Key::Tab;
         default: return std::nullopt;
     }
 }
@@ -699,11 +706,14 @@ void App::poll_events() {
                 break;
             }
             case SDL_EVENT_KEY_DOWN: {
-                // Автоповтор — только у стрелок и Backspace: справка
-                // листается, имя сценария стирается удержанием.
-                const bool repeats = event.key.scancode == SDL_SCANCODE_UP ||
-                                     event.key.scancode == SDL_SCANCODE_DOWN ||
-                                     event.key.scancode == SDL_SCANCODE_BACKSPACE;
+                // Автоповтор — только у стрелок, страниц, Backspace и Delete:
+                // справка листается, имя сценария стирается, курсор кода
+                // идёт удержанием.
+                const SDL_Scancode sc = event.key.scancode;
+                const bool repeats = sc == SDL_SCANCODE_UP || sc == SDL_SCANCODE_DOWN ||
+                                     sc == SDL_SCANCODE_LEFT || sc == SDL_SCANCODE_RIGHT ||
+                                     sc == SDL_SCANCODE_PAGEUP || sc == SDL_SCANCODE_PAGEDOWN ||
+                                     sc == SDL_SCANCODE_BACKSPACE || sc == SDL_SCANCODE_DELETE;
                 if (event.key.repeat && !repeats) break;
                 // F11 — окну, а не экранам: работает везде, и в замере.
                 if (event.key.scancode == SDL_SCANCODE_F11) {
@@ -712,8 +722,11 @@ void App::poll_events() {
                 }
                 // Ctrl+V при вводе текста — вставка из буфера обмена текстом
                 // (ключ API, D-98; §10). Сам знак Ctrl+V текстом не приходит.
-                if (event.key.scancode == SDL_SCANCODE_V && (event.key.mod & SDL_KMOD_CTRL) != 0 &&
-                    SDL_TextInputActive(window_)) {
+                // У окна «Код» — своя команда «Вставить» (D-111).
+                const bool ctrl = (event.key.mod & SDL_KMOD_CTRL) != 0;
+                const bool shift = (event.key.mod & SDL_KMOD_SHIFT) != 0;
+                if (event.key.scancode == SDL_SCANCODE_V && ctrl && SDL_TextInputActive(window_) &&
+                    !menu_.code_focused()) {
                     std::string clip = platform::clipboard_text();
                     if (!clip.empty())
                         inputs_.emplace_back(
@@ -721,17 +734,20 @@ void App::poll_events() {
                     break;
                 }
                 // Ctrl + буква правки — сочетанием: «Конструктор» (D-110).
-                if (const auto letter = edit_letter(event.key.scancode);
-                    letter && (event.key.mod & SDL_KMOD_CTRL) != 0) {
-                    inputs_.emplace_back(
-                        core::KeyInput{.key = core::Key::Shortcut,
-                                       .time = event.key.timestamp,
-                                       .letter = *letter,
-                                       .shift = (event.key.mod & SDL_KMOD_SHIFT) != 0});
+                if (const auto letter = edit_letter(event.key.scancode); letter && ctrl) {
+                    inputs_.emplace_back(core::KeyInput{.key = core::Key::Shortcut,
+                                                        .time = event.key.timestamp,
+                                                        .letter = *letter,
+                                                        .shift = shift,
+                                                        .ctrl = true});
                     break;
                 }
                 if (const auto key = to_key(event.key.scancode))
-                    inputs_.emplace_back(core::KeyInput{.key = *key, .time = event.key.timestamp});
+                    inputs_.emplace_back(core::KeyInput{.key = *key,
+                                                        .time = event.key.timestamp,
+                                                        .letter = 0,
+                                                        .shift = shift,
+                                                        .ctrl = ctrl});
                 break;
             }
             // Текст — только при включённом вводе текста: редактор

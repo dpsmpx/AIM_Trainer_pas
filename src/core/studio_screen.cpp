@@ -105,6 +105,18 @@ Measure StudioScreen::measure() const {
 void StudioScreen::enter() {
     focus_.reset();
     dock_.release();
+    code_.reset();
+}
+
+std::optional<Rect> StudioScreen::code_content() const {
+    const DockView v = dock_.view(dock_area(), measure());
+    const auto it = std::ranges::find(v.panes, DockWindow::Code, &DockPane::window);
+    if (it == v.panes.end()) return std::nullopt;
+    return it->content;
+}
+
+bool StudioScreen::wants_text() const {
+    return focus_ == DockWindow::Code && studio_.scenario() != nullptr && code_content();
 }
 
 void StudioScreen::layout_changed(const DockLayout& before) {
@@ -112,8 +124,16 @@ void StudioScreen::layout_changed(const DockLayout& before) {
 }
 
 StudioAction StudioScreen::click(const ClickInput& click) {
-    if (click.button != MouseButton::Left) return StudioAction::None;
     const Vec2 p = click.position;
+    // Окно «Код» — и правой кнопкой: контекстное меню (D-111).
+    if (const std::optional<Rect> code = code_content();
+        code && code->contains(p) && studio_.scenario() != nullptr) {
+        if (focus_ != DockWindow::Code) studio_.break_merge();
+        focus_ = DockWindow::Code;
+        code_.click(studio_, click, *code, measure());
+        return StudioAction::None;
+    }
+    if (click.button != MouseButton::Left) return StudioAction::None;
     const StudioView v = view();
     for (const StudioTabView& t : v.tabs) {
         if (!t.rect.contains(p)) continue;
@@ -121,6 +141,8 @@ StudioAction StudioScreen::click(const ClickInput& click) {
             studio_.close(t.tab);
         else
             studio_.select(t.tab);
+        // Другой код — с начала.
+        code_.reset();
         return StudioAction::None;
     }
     for (const StudioButtonView& b : v.buttons) {
@@ -160,6 +182,12 @@ StudioAction StudioScreen::click(const ClickInput& click) {
 }
 
 void StudioScreen::drag(Vec2 cursor, bool left_held) {
+    cursor_ = cursor;
+    if (code_.selecting()) {
+        if (const std::optional<Rect> code = code_content())
+            code_.drag(studio_, cursor, left_held, *code, measure());
+        return;
+    }
     if (!dock_.dragging()) return;
     if (left_held) {
         dock_.drag(cursor);
@@ -170,11 +198,16 @@ void StudioScreen::drag(Vec2 cursor, bool left_held) {
 }
 
 StudioAction StudioScreen::key(const KeyInput& key) {
+    // Окно «Код» с фокусом — его клавиши; Esc без подсказок и меню — экрану.
+    if (wants_text()) {
+        if (const std::optional<Rect> code = code_content();
+            code && code_.key(studio_, key, *code, measure()))
+            return StudioAction::None;
+    }
     switch (key.key) {
         case Key::Escape: studio_.settle(); return StudioAction::Close;
         case Key::Shortcut:
-            // Отмена и повтор — по вкладке (D-110); правка текста — окну
-            // «Код», когда оно будет.
+            // Вне окна «Код» — отмена и повтор вкладки (D-110).
             if (const std::optional<EditCommand> c = edit_shortcut(key.letter, key.shift)) {
                 if (*c == EditCommand::Undo) studio_.undo();
                 if (*c == EditCommand::Redo) studio_.redo();
@@ -188,9 +221,27 @@ StudioAction StudioScreen::key(const KeyInput& key) {
         case Key::PageUp:
         case Key::PageDown:
         case Key::Enter:
-        case Key::Backspace: return StudioAction::None;
+        case Key::Backspace:
+        case Key::Left:
+        case Key::Right:
+        case Key::Home:
+        case Key::End:
+        case Key::Delete:
+        case Key::Tab: return StudioAction::None;
     }
     return StudioAction::None;
+}
+
+void StudioScreen::text(const TextInput& text) {
+    if (!wants_text()) return;
+    if (const std::optional<Rect> code = code_content())
+        code_.text(studio_, text, *code, measure());
+}
+
+void StudioScreen::wheel(const WheelInput& wheel) {
+    if (const std::optional<Rect> code = code_content();
+        code && code->contains(cursor_) && studio_.scenario() != nullptr)
+        code_.wheel(studio_, wheel, *code, measure());
 }
 
 std::vector<StudioScreenRequest> StudioScreen::take_requests() {

@@ -5,6 +5,8 @@
 #include <format>
 #include <memory>
 #include <optional>
+#include <string>
+#include <string_view>
 #include <utility>
 #include <variant>
 
@@ -16,6 +18,7 @@
 #include "core/rounding.h"
 #include "core/rules.h"
 #include "core/theme.h"
+#include "platform/clipboard.h"
 
 namespace aim::app {
 
@@ -37,6 +40,14 @@ Screens::Screens(SDL_Window* window, SDL_Renderer* renderer, Text& text, core::P
     // шрифтом холста.
     menu_.studio().set_layout(files_.dock().value_or(core::default_dock_layout()));
     menu_.studio().set_measure([this](std::string_view s) { return canvas_.text_width(s, kText); });
+    // Окно «Код» (D-111): буфер обмена системы.
+    menu_.studio().set_clipboard({.text = [] { return platform::clipboard_text(); },
+                                  .set_text =
+                                      [this](std::string_view s) {
+                                          std::string error;
+                                          if (!platform::set_clipboard_text(s, error))
+                                              message(core::trf("Буфер обмена: {}", error));
+                                      }});
 }
 
 void Screens::shutdown() {
@@ -177,6 +188,18 @@ void Screens::before_input(const core::Flow& flow, core::Vec2 mouse, bool left_h
     if (flow.screen() != core::Screen::Menu) return;
     // «Конструктор» — во всё окно (D-52, D-110).
     menu_.set_field(flow.window_field());
+    if (menu_.panel() == core::Panel::Studio) {
+        // Мера кода — моноширинным шрифтом при любой настройке «Шрифт»
+        // (D-111): ширина знака — по строке из многих знаков.
+        constexpr int kProbe = 64;
+        const Family family = canvas_.family();
+        canvas_.set_family(Family::Mono);
+        const int probe = canvas_.text_width(std::string(kProbe, 'M'), kText) - 1;
+        const int line = canvas_.line_height(kText);
+        canvas_.set_family(family);
+        menu_.studio().set_code_metrics(
+            {.char_width = static_cast<double>(probe) / kProbe, .line_height = line});
+    }
     menu_.hover(mouse, now);
     menu_.drag(mouse, left_held);
     // «Здоровье» (D-88): неделя оценки — от сегодняшнего дня.
