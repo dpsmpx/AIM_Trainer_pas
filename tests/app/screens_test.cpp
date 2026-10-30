@@ -18,6 +18,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <format>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -510,34 +511,48 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
             }
             tour.key(core::Key::Escape);
         }
-        // Строка конструктора с опцией r: только действующие, подряд (D-61).
-        const auto row = [&](core::OptionRow r) {
-            const std::optional<int> at = core::shown_row(tour.menu().draft(), r);
-            EXPECT_TRUE(at.has_value()) << static_cast<int>(r);
-            return at.value_or(0);
-        };
+        const bool en = language == core::Lang::En;
         // Строка «Новый сценарий» — за сценариями, за ней — «+ Из каталога»
         // (D-105); мастер — щелчком по выбранной.
         const auto new_row = [&] { return tour.menu().pins(); };
-        // Каталог (D-105): «+ Из каталога» — последняя строка; выбрана
-        // первая незакреплённая (D-109); первая программа — предпросмотр
-        // первого этапа ботом; ↑ — к встроенным; фильтр по сложности.
+        // «Конструктор» (D-110): содержимое окна w; правка вкладки — как
+        // окном (Studio::apply); кнопка b под окнами.
+        const auto content = [&](core::DockWindow w) {
+            const std::optional<core::Rect> r = tour.menu().studio().content_of(w);
+            EXPECT_TRUE(r.has_value()) << static_cast<int>(w);
+            return r.value_or(core::Rect{});
+        };
+        const auto edit = [&](const std::function<void(core::StudioState&)>& change) {
+            core::StudioState s = tour.menu().studio().studio().state();
+            change(s);
+            EXPECT_TRUE(tour.menu().studio().studio().apply(std::move(s)));
+            tour.frame();
+        };
+        const auto studio_button = [&](core::StudioButton b) {
+            const core::StudioView v = tour.menu().studio().view();
+            const auto it = std::ranges::find(v.buttons, b, &core::StudioButtonView::button);
+            EXPECT_NE(it, v.buttons.end());
+            return it != v.buttons.end() ? center(it->rect) : Vec2{};
+        };
+        const auto variant = [&]() -> const core::MeasureOptions& {
+            return tour.menu().studio().studio().scenario()->stages.front().variants.front();
+        };
+        // Каталог (D-105, D-110): «+ Из каталога» — последняя строка — окно
+        // «Предустановленные» «Конструктора»; запись — щелчком, с описанием;
+        // Esc — к меню.
         tour.click(row_at(shown_at(new_row() + 1)));
-        ASSERT_EQ(tour.menu().panel(), core::Panel::Catalog);
-        ASSERT_EQ(tour.menu().catalog_entry(), 0);
-        while (tour.menu().catalog_entry() < core::kPresetCount)
-            tour.key(core::Key::Down);
-        tour.wait(core::ms(1500));
+        ASSERT_EQ(tour.menu().panel(), core::Panel::Studio);
+        ASSERT_EQ(tour.menu().studio().focus(), core::DockWindow::Presets);
+        {
+            const core::StudioScreen& st = tour.menu().studio();
+            const core::ListView v = st.lists().presets_view(content(core::DockWindow::Presets),
+                                                             st.studio(), st.measure());
+            ASSERT_GE(v.rows.size(), 2U);
+            tour.click(center(v.rows.at(1).rect));
+            ASSERT_EQ(st.lists().entry(), v.rows.at(1).item);
+        }
+        tour.wait(core::ms(500));
         tour.shot("catalog");
-        tour.key(core::Key::Down);  // «Флики с усложнением»
-        tour.wait(core::ms(1500));
-        tour.shot("catalog_flick_ramp");
-        while (tour.menu().catalog_entry() > 5)
-            tour.key(core::Key::Up);  // «Выглядывание»
-        tour.wait(core::ms(2000));
-        tour.shot("catalog_peek");
-        tour.click(center(core::catalog_filter_box()));
-        tour.shot("catalog_filter");
         tour.key(core::Key::Escape);
         ASSERT_EQ(tour.menu().panel(), core::Panel::None);
         ASSERT_EQ(tour.profile().scenarios.size(), core::builtin_scenarios().size());
@@ -593,42 +608,42 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         ASSERT_TRUE(tour.menu().wizard().options().catch_trials);
         tour.wait(core::ms(2000));
         tour.shot("wizard_signal");
-        // «Пустой редактор» на первом шаге — прежний редактор нового
-        // сценария: как есть, со сменой цвета окна и с 3D (D-58), у 3D — и
-        // площадка (D-61).
+        // «Пустой редактор» на первом шаге — новый свой сценарий вкладкой
+        // «Конструктора» (D-110): правка — окнами, со сменой цвета окна и с
+        // 3D (D-58), у 3D — и площадка (D-61).
         tab(core::WizardStep::Skill);
         tour.click(center(core::wizard_button(core::WizardButton::Back)));
-        ASSERT_EQ(tour.menu().panel(), core::Panel::Constructor);
-        tour.shot("constructor");
-        // Заготовки (D-92): список с отметками; «Две кнопки» + «Флик» —
-        // сумма, снятые — снова «Классика»; Esc закрывает только список.
-        tour.click(center(core::constructor_presets()));
-        ASSERT_TRUE(tour.menu().presets_open());
-        tour.shot("constructor_presets");
-        tour.click(center(core::constructor_preset_item(2)));
-        tour.click(center(core::constructor_preset_item(4)));
-        ASSERT_EQ(tour.menu().preset_marks(), (std::vector<int>{1, 2, 4}));
-        tour.shot("constructor_presets_sum");
-        tour.click(center(core::constructor_preset_item(2)));
-        tour.click(center(core::constructor_preset_item(4)));
-        tour.key(core::Key::Escape);
-        ASSERT_FALSE(tour.menu().presets_open());
-        ASSERT_EQ(tour.menu().draft(), core::preset_options(1, {}));
-        tour.shot("constructor_presets_closed");
-        tour.click(center(core::constructor_row(row(core::OptionRow::Stimulus))));
-        tour.shot("constructor_screen");
-        // Пустые пробы (D-83) и подсказка (D-86): строки у смены цвета; замер
-        // и итог со строками пустых проб и ложных подсказок; после замера
-        // редактор открыт с теми же опциями.
-        tour.click(center(core::constructor_row(row(core::OptionRow::Catch))));
-        ASSERT_TRUE(tour.menu().draft().catch_trials);
-        tour.click(center(core::constructor_row(row(core::OptionRow::Cue))));
-        ASSERT_TRUE(tour.menu().draft().cue);
-        // И выбор кнопки (D-84): «Кнопки» — по цвету сигнала.
-        tour.click(center(core::constructor_row(row(core::OptionRow::Buttons))));
-        ASSERT_EQ(tour.menu().draft().choice, core::Buttons::Two);
-        tour.shot("constructor_screen_catch");
-        tour.click(center(core::editor_button(core::EditorButton::Start)));
+        ASSERT_EQ(tour.menu().panel(), core::Panel::Studio);
+        ASSERT_NE(tour.menu().studio().studio().scenario(), nullptr);
+        const int made = tour.menu().studio().studio().scenario()->id;
+        ASSERT_EQ(tour.profile().scenarios.size(), core::builtin_scenarios().size() + 1);
+        tour.shot("studio_new");
+        // Заготовки (D-92): список; Esc закрывает только его.
+        {
+            const core::StudioScreen& st = tour.menu().studio();
+            tour.click(center(
+                st.panes().options_view(content(core::DockWindow::Options), st.studio()).presets));
+            ASSERT_TRUE(st.panes().presets_open());
+            tour.shot("studio_new_presets");
+            tour.key(core::Key::Escape);
+            ASSERT_FALSE(st.panes().presets_open());
+            ASSERT_EQ(tour.menu().panel(), core::Panel::Studio);
+        }
+        // Пустые пробы (D-83), подсказка (D-86) и выбор кнопки (D-84) — у
+        // смены цвета; «Начать» — замер вкладки: замер и итог со строками
+        // пустых проб и ложных подсказок; «В меню» — снова «Конструктор».
+        edit([](core::StudioState& s) {
+            core::MeasureOptions& o = s.stages.front().variants.front();
+            o.stimulus = core::Stimulus::Screen;
+            o.catch_trials = true;
+            o.cue = true;
+            o.choice = core::Buttons::Two;
+            o = core::normalized(o);
+        });
+        ASSERT_TRUE(variant().catch_trials && variant().cue);
+        ASSERT_EQ(variant().choice, core::Buttons::Two);
+        tour.shot("studio_screen_catch");
+        tour.click(studio_button(core::StudioButton::Start));
         tour.wait(core::kCountdown);
         ASSERT_EQ(tour.flow().screen(), core::Screen::Game);
         // Рамка подсказки — снимок, как только загорелась.
@@ -648,215 +663,69 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         tour.wait(core::kResultButtonsDelay);
         tour.click(
             center(core::result_button(core::ResultButton::Menu, tour.flow().replay_offered())));
-        ASSERT_EQ(tour.menu().panel(), core::Panel::Constructor);
-        tour.click(center(core::constructor_row(row(core::OptionRow::Catch))));
-        ASSERT_FALSE(tour.menu().draft().catch_trials);
-        tour.click(center(core::constructor_row(row(core::OptionRow::Cue))));
-        ASSERT_FALSE(tour.menu().draft().cue);
-        tour.click(center(core::constructor_row(row(core::OptionRow::Buttons))));
-        tour.click(center(core::constructor_row(row(core::OptionRow::Buttons))));
-        ASSERT_EQ(tour.menu().draft().choice, core::Buttons::Left);
-        tour.click(center(core::constructor_row(row(core::OptionRow::Stimulus))));
-        tour.shot("constructor_peek");
-        tour.click(center(core::constructor_row(row(core::OptionRow::Arena))));
-        ASSERT_EQ(tour.menu().draft().arena, core::Arena::Yard);
-        tour.shot("constructor_yard");
+        ASSERT_EQ(tour.menu().panel(), core::Panel::Studio);
+        edit([](core::StudioState& s) {
+            core::MeasureOptions o;
+            o.stimulus = core::Stimulus::Peek;
+            o.arena = core::Arena::Yard;
+            s.stages.front().variants.front() = core::normalized(o);
+        });
+        ASSERT_EQ(variant().arena, core::Arena::Yard);
+        tour.wait(core::ms(1000));
+        tour.shot("studio_yard");
         tour.key(core::Key::Escape);
-        // «✎» у «Классики» — её редактор; «Удалить» — плашка, Esc — оставить.
+        ASSERT_EQ(tour.menu().panel(), core::Panel::None);
+        // «✎» у «Классики» — её вкладка (D-110). Этапы (D-97): «+» — второй
+        // этап, «Переход» — медиана ≤ 300 мс, «Усложнять» (D-100); «О
+        // сценарии» (D-102) — описание в три строки, метки, автор и
+        // сложность. «Начать» — оба этапа: отсчёт с этапом, итог этапа,
+        // повтор, итог сценария; после — снова «Конструктор»; Ctrl+Z — всё
+        // назад; новый сценарий мастера — удалить.
         tour.wait(kMenuSettled);  // после замера меню въезжает заново
         tour.click(center(core::menu_row_edit(shown_at(1), core::ms(10'000))));
-        ASSERT_EQ(tour.menu().editing(), tour.profile().scenarios[1].id);
-        tour.shot("editor_classic");
-        // Этапы (D-97): «+» — второй этап, «Переход» — медиана ≤ 300 мс;
-        // «Начать» — оба этапа без записи: отсчёт с этапом, итог этапа,
-        // повтор, итог сценария; редактор после — открыт, Esc — без записи.
-        tour.click(center(core::editor_stage_tab(1)));
-        ASSERT_EQ(tour.menu().editor_stages().size(), 2U);
-        tour.shot("editor_stages");
-        tour.click(center(core::editor_view_tab(1)));
-        tour.click(center(core::constructor_plus(static_cast<int>(core::StageRow::Reaction))));
-        tour.click(center(core::constructor_minus(static_cast<int>(core::StageRow::Attempts))));
-        ASSERT_EQ(tour.menu().editor_stages()[1].attempts, 2);
-        tour.shot("editor_transition");
-        // «Усложнять» (D-100): опция щелчком по строке, края и ступени.
-        const core::Rect adapt = core::constructor_row(static_cast<int>(core::StageRow::Adapt));
-        tour.click(center(adapt));
-        ASSERT_TRUE(tour.menu().editor_stages()[1].adapt.active());
-        tour.shot("editor_transition_adapt");
-        tour.click(center(adapt));
-        tour.click(center(adapt));
-        tour.click(center(adapt));
-        tour.click(center(adapt));
-        // «О сценарии» (D-102): пустой вид, затем описание в три строки,
-        // метки, автор и сложность.
-        tour.click(center(core::editor_view_tab(core::kAboutTab)));
-        ASSERT_EQ(tour.menu().editor_view(), core::EditorView::About);
-        tour.click(center(core::editor_name()));
-        tour.shot("editor_about_empty");
-        tour.click(center(core::about_row(core::AboutRow::Description)));
-        const bool en = language == core::Lang::En;
-        tour.type(en ? "Classic targets at the center of the field, then a color stage: "
-                       "aim first, then pure reaction. Two stages, the second one "
-                       "only after a median under 300 ms. Warm-up before ranked games."
-                     : "Классические цели в центре поля, затем этап на цвет: сперва "
-                       "точность, потом чистая реакция. Два этапа, второй — после "
-                       "медианы до 300 мс. Разминка перед рейтинговыми играми.");
-        tour.click(center(core::about_row(core::AboutRow::Tags)));
-        tour.type(en ? "aim, warm-up, color" : "точность, разминка, цвет");
-        tour.click(center(core::about_row(core::AboutRow::Author)));
-        tour.type("DP");
-        // У «Классики» — лёгкая: три щелчка — «эксперт».
-        for (int i = 0; i < 3; ++i)
-            tour.click(center(core::about_row(core::AboutRow::Difficulty)));
-        ASSERT_EQ(tour.menu().draft_about().difficulty, core::Difficulty::Expert);
-        tour.shot("editor_about");
-        // Нейросеть (D-98): вид запроса, без ключа — подсказка, запрос и
-        // ответ модели — ответами по образцу Anthropic вместо сети: план,
-        // «Применить», «Вернуть прежний», настройки.
-        tour.click(center(core::editor_view_tab(2)));
-        ASSERT_EQ(tour.menu().editor_view(), core::EditorView::Ai);
-        tour.shot("editor_ai");
-        tour.type(en ? "Add a color stage and make the condition stricter"
-                     : "Добавь этап на цвет и сделай условие строже");
-        tour.menu().ai().set_key_state({});
-        tour.key(core::Key::Enter);
-        ASSERT_EQ(tour.menu().ai().state(), core::AiState::Idle);
-        tour.shot("editor_ai_no_key");
-        tour.menu().ai().set_key_state(
-            {.has_key = true, .tail = "abcd", .persistent = true, .why = {}});
-        int calls = 0;
-        tour.screens().ai_session().set_fake([&](const core::HttpRequest&) {
-            ++calls;
-            if (calls == 1)
-                return platform::HttpResponse{
-                    .status = 200,
-                    .body =
-                        R"({"content":[{"type":"tool_use","id":"t1","name":"add_stage",)"
-                        R"("input":{"options":{"stimulus":"screen"}}},{"type":"tool_use",)"
-                        R"("id":"t2","name":"set_condition","input":{"stage":2,"accuracy":80}}],)"
-                        R"("stop_reason":"tool_use","usage":{"input_tokens":1500,"output_tokens":90}})",
-                    .error = {}};
-            return platform::HttpResponse{
-                .status = 200,
-                .body =
-                    std::string(R"({"content":[{"type":"text","text":")") +
-                    (en ? "Added a color stage and an accuracy condition."
-                        : "Добавил этап на цвет и условие точности.") +
-                    R"("}],"stop_reason":"end_turn","usage":{"input_tokens":1800,"output_tokens":20}})",
-                .error = {}};
-        });
-        const std::size_t stages_before = tour.menu().editor_stages().size();
-        tour.key(core::Key::Enter);
-        ASSERT_EQ(tour.menu().ai().state(), core::AiState::Done);
-        ASSERT_TRUE(tour.menu().ai().can_apply());
-        EXPECT_EQ(calls, 2);
-        tour.shot("editor_ai_plan");
-        tour.click(center(core::ai_apply()));
-        ASSERT_EQ(tour.menu().editor_stages().size(), stages_before + 1);
-        tour.shot("editor_ai_applied");
-        tour.click(center(core::ai_revert()));
-        ASSERT_EQ(tour.menu().editor_stages().size(), stages_before);
-        tour.click(center(core::ai_settings_open()));
-        ASSERT_TRUE(tour.menu().ai().settings_open());
-        tour.shot("editor_ai_settings");
-        tour.click(center(core::ai_setting_row(core::AiSettingRow::Provider)));
-        tour.click(center(core::ai_setting_row(core::AiSettingRow::Provider)));
-        tour.click(center(core::ai_setting_row(core::AiSettingRow::Provider)));
-        ASSERT_EQ(tour.menu().ai().settings().provider, core::Provider::Custom);
-        tour.shot("editor_ai_settings_custom");
-        tour.click(center(core::ai_setting_row(core::AiSettingRow::Provider)));
-        tour.click(center(core::ai_settings_close()));
-        // «По видео…» (D-99): ffmpeg подменён — проверка, длительность, кадр
-        // шкалы и кадры отрезка сразу; ответ диалога файла — панели.
-        tour.screens().video_session().set_fake([](platform::VideoTask::Kind kind) {
-            platform::VideoResult r;
-            r.ok = true;
-            switch (kind) {
-                case platform::VideoTask::Kind::Check: r.version = "7.1"; break;
-                case platform::VideoTask::Kind::Probe: r.duration_s = 83.4; break;
-                case platform::VideoTask::Kind::Thumb: r.thumb_bmp = scene_bmp(); break;
-                case platform::VideoTask::Kind::Frames: r.frames = {"JPG1", "JPG2", "JPG3"}; break;
-            }
-            return r;
-        });
-        tour.click(center(core::ai_video_open()));
-        ASSERT_TRUE(tour.menu().ai().video_open());
-        tour.frame();
-        EXPECT_TRUE(tour.menu().ai().ffmpeg_ok());
-        tour.shot("editor_ai_video_empty");
-        tour.menu().ai().video_chosen(en ? "/home/player/Videos/peek.mkv"
-                                         : "/home/player/Видео/выглядывание.mkv");
-        tour.frame();
-        tour.frame();
-        ASSERT_EQ(tour.menu().ai().video().duration_s, 83.4);
-        ASSERT_FALSE(tour.menu().ai().video().thumb.empty());
-        tour.click(center(core::ai_video_game()));
-        tour.type("CS2");
-        for (int i = 0; i < 4; ++i)
-            tour.click(center(core::ai_video_start_plus()));
-        tour.frame();
-        tour.shot("editor_ai_video");
-        tour.click(center(core::ai_apply()));
-        ASSERT_TRUE(tour.menu().ai().video().attached);
-        tour.shot("editor_ai_video_attached");
-        // Разговор с кадрами: в первом сообщении — три изображения; модель
-        // ставит этап выглядывания и пометки уверенности.
-        const int stage = static_cast<int>(tour.menu().editor_stages().size()) + 1;
-        int video_calls = 0;
-        std::size_t images = 0;
-        tour.screens().ai_session().set_fake([&](const core::HttpRequest& r) {
-            ++video_calls;
-            for (std::size_t at = r.body.find(R"("type":"image")"); at != std::string::npos;
-                 at = r.body.find(R"("type":"image")", at + 1))
-                ++images;
-            if (video_calls == 1)
-                return platform::HttpResponse{
-                    .status = 200,
-                    .body = std::format(
-                        R"({{"content":[{{"type":"tool_use","id":"v1","name":"add_stage",)"
-                        R"("input":{{"options":{{"stimulus":"peek","arena":"doorway",)"
-                        R"("lifetime_ms":400}}}}}},{{"type":"tool_use","id":"v2",)"
-                        R"("name":"mark_confidence","input":{{"stage":{},"option":"arena",)"
-                        R"("confidence":"confirmed"}}}},{{"type":"tool_use","id":"v3",)"
-                        R"("name":"mark_confidence","input":{{"stage":{},)"
-                        R"("option":"lifetime_ms","confidence":"estimated","note":"{}"}}}}],)"
-                        R"("stop_reason":"tool_use","usage":{{"input_tokens":5000,)"
-                        R"("output_tokens":120}}}})",
-                        stage, stage, en ? "visible in 4 frames" : "виден 4 кадра"),
-                    .error = {}};
-            return platform::HttpResponse{
-                .status = 200,
-                .body = std::string(R"({"content":[{"type":"text","text":")") +
-                        (en ? "Added a doorway peek. Missing: the frame where the enemy appears."
-                            : "Добавил выглядывание из проёма. Не хватает кадра, где враг "
-                              "появляется.") +
-                        R"("}],"stop_reason":"end_turn","usage":{"input_tokens":300,)"
-                        R"("output_tokens":40,"cache_read_input_tokens":5000}})",
-                .error = {}};
-        });
-        // Ключ — снова «задан»: смена поставщика спросила настоящее хранилище.
-        tour.menu().ai().set_key_state(
-            {.has_key = true, .tail = "abcd", .persistent = true, .why = {}});
-        tour.key(core::Key::Enter);
-        tour.frame();
-        ASSERT_EQ(tour.menu().ai().state(), core::AiState::Done)
-            << tour.menu().ai().notice() << tour.menu().ai().outcome().error;
-        EXPECT_EQ(video_calls, 2);
-        EXPECT_EQ(images, 6U) << "три кадра — в каждом из двух обращений";
-        tour.shot("editor_ai_video_plan");
-        tour.click(center(core::ai_discard()));
-        tour.screens().video_session().set_fake({});
-        tour.screens().ai_session().set_fake({});
-        // Расход — по ответам: четыре обращения и их токены.
-        EXPECT_EQ(tour.files().ai().usage.requests, 4);
-        EXPECT_EQ(tour.files().ai().usage.tokens_total,
-                  1500 + 90 + 1800 + 20 + 5000 + 120 + 300 + 40 + 5000);
-        tour.click(center(core::editor_view_tab(1)));
-        tour.click(center(core::editor_button(core::EditorButton::Start)));
+        ASSERT_EQ(tour.menu().panel(), core::Panel::Studio);
+        ASSERT_EQ(tour.menu().studio().studio().scenario()->id, tour.profile().scenarios[1].id);
+        {
+            const core::StudioScreen& st = tour.menu().studio();
+            tour.click(center(
+                st.panes()
+                    .stages_view(content(core::DockWindow::Stages), st.studio(), st.measure())
+                    .stage_tabs.back()));
+            ASSERT_EQ(st.studio().scenario()->stages.size(), 2U);
+            tour.shot("studio_classic_stages");
+            edit([](core::StudioState& s) {
+                core::step_stage(s.stages[1], core::StageRow::Reaction, 1);
+                core::step_stage(s.stages[1], core::StageRow::Attempts, -1);
+            });
+            ASSERT_EQ(st.studio().scenario()->stages[1].attempts, 2);
+            tour.shot("studio_classic_transition");
+            edit([](core::StudioState& s) {
+                core::cycle_adaptation(s.stages[1], s.stages[1].variants.front());
+            });
+            ASSERT_TRUE(st.studio().scenario()->stages[1].adapt.active());
+            tour.shot("studio_classic_adapt");
+            edit([](core::StudioState& s) {
+                core::set_adaptation(s.stages[1], std::nullopt, s.stages[1].variants.front());
+            });
+            edit([&](core::StudioState& s) {
+                s.about.description =
+                    en ? "Classic targets at the center of the field, then a color stage: "
+                         "aim first, then pure reaction. Two stages, the second one "
+                         "only after a median under 300 ms. Warm-up before ranked games."
+                       : "Классические цели в центре поля, затем этап на цвет: сперва "
+                         "точность, потом чистая реакция. Два этапа, второй — после "
+                         "медианы до 300 мс. Разминка перед рейтинговыми играми.";
+                s.about.tags = en ? std::vector<std::string>{"aim", "warm-up", "color"}
+                                  : std::vector<std::string>{"точность", "разминка", "цвет"};
+                s.about.author = "DP";
+                s.about.difficulty = core::Difficulty::Expert;
+            });
+            tour.shot("studio_classic_about");
+        }
+        tour.click(studio_button(core::StudioButton::Start));
         tour.wait(core::ms(500));
         ASSERT_NE(tour.flow().scenario(), nullptr);
         tour.shot("stage_1_countdown");
-        // Без очков: рекорд «Классики» — у её замера из списка ниже.
         tour.wait(core::kCountdown);
         tour.key(core::Key::Escape);
         tour.wait(core::kResultButtonsDelay);
@@ -877,25 +746,21 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         tour.wait(core::kResultButtonsDelay);
         tour.shot("scenario_over");
         tour.key(core::Key::M);
-        ASSERT_EQ(tour.menu().panel(), core::Panel::Constructor);
-        tour.key(core::Key::Escape);
-        ASSERT_EQ(tour.profile().scenarios[1].stages.size(), 1U) << "«Начать» — без записи";
-        tour.wait(kMenuSettled);
-        tour.click(center(core::menu_row_edit(shown_at(1), core::ms(10'000))));
-        ASSERT_EQ(tour.menu().editing(), tour.profile().scenarios[1].id);
-        tour.click(center(core::editor_button(core::EditorButton::Delete)));
-        ASSERT_TRUE(tour.menu().delete_asked());
-        tour.shot("delete_plate");
-        tour.key(core::Key::Escape);
+        ASSERT_EQ(tour.menu().panel(), core::Panel::Studio);
+        for (int i = 0; i < 20 && tour.menu().studio().studio().can_undo(); ++i)
+            tour.ctrl_key(core::Key::Shortcut, 'z');
+        ASSERT_FALSE(tour.menu().studio().studio().can_undo());
+        ASSERT_EQ(tour.profile().scenarios[1].stages.size(), 1U);
+        tour.menu().studio().studio().remove(made);
+        tour.frame();
         tour.key(core::Key::Escape);
         ASSERT_EQ(tour.menu().panel(), core::Panel::None);
         ASSERT_EQ(tour.profile().scenarios.size(), core::builtin_scenarios().size());
 
-        // «Конструктор» (D-110): кнопкой в редакторе — сценарий вкладкой;
-        // свёрнутое окно — ярлыком внизу; Esc — к меню.
+        // «Конструктор» (D-110): «✎» — сценарий вкладкой; свёрнутое окно —
+        // ярлыком внизу; Esc — к меню.
         tour.wait(kMenuSettled);
         tour.click(center(core::menu_row_edit(shown_at(1), core::ms(10'000))));
-        tour.click(center(core::editor_studio()));
         ASSERT_EQ(tour.menu().panel(), core::Panel::Studio);
         tour.shot("studio");
         {
@@ -979,8 +844,10 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         }
         {
             // «Предпросмотр» — показ правимого варианта; «Нейросеть» (D-98,
-            // D-110) — во всё окно, когда прочие свёрнуты: запрос,
-            // настройки, запись игры.
+            // D-110) — во всё окно, когда прочие свёрнуты: без ключа —
+            // подсказка; запрос и ответ модели — ответами по образцу
+            // Anthropic вместо сети: план, «Применить», «Вернуть прежний»,
+            // настройки; запись игры (D-99).
             const core::StudioScreen& st = tour.menu().studio();
             tour.wait(core::ms(500));
             tour.shot("studio_preview");
@@ -995,13 +862,148 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
             ASSERT_TRUE(st.ai_area().has_value());
             const core::Rect area = *st.ai_area();
             tour.shot("studio_ai");
+            tour.click(center(core::ai_request_box(area)));
+            tour.type(en ? "Add a color stage and make the condition stricter"
+                         : "Добавь этап на цвет и сделай условие строже");
+            tour.menu().ai().set_key_state({});
+            tour.key(core::Key::Enter);
+            ASSERT_EQ(tour.menu().ai().state(), core::AiState::Idle);
+            tour.shot("studio_ai_no_key");
+            tour.menu().ai().set_key_state(
+                {.has_key = true, .tail = "abcd", .persistent = true, .why = {}});
+            int calls = 0;
+            tour.screens().ai_session().set_fake([&](const core::HttpRequest&) {
+                ++calls;
+                if (calls == 1)
+                    return platform::HttpResponse{
+                        .status = 200,
+                        .body =
+                            R"({"content":[{"type":"tool_use","id":"t1","name":"add_stage",)"
+                            R"("input":{"options":{"stimulus":"screen"}}},{"type":"tool_use",)"
+                            R"("id":"t2","name":"set_condition","input":{"stage":2,"accuracy":80}}],)"
+                            R"("stop_reason":"tool_use","usage":{"input_tokens":1500,"output_tokens":90}})",
+                        .error = {}};
+                return platform::HttpResponse{
+                    .status = 200,
+                    .body =
+                        std::string(R"({"content":[{"type":"text","text":")") +
+                        (en ? "Added a color stage and an accuracy condition."
+                            : "Добавил этап на цвет и условие точности.") +
+                        R"("}],"stop_reason":"end_turn","usage":{"input_tokens":1800,"output_tokens":20}})",
+                    .error = {}};
+            });
+            const auto stages = [&] { return st.studio().scenario()->stages.size(); };
+            const std::size_t stages_before = stages();
+            tour.key(core::Key::Enter);
+            ASSERT_EQ(tour.menu().ai().state(), core::AiState::Done);
+            ASSERT_TRUE(tour.menu().ai().can_apply());
+            EXPECT_EQ(calls, 2);
+            tour.shot("studio_ai_plan");
+            tour.click(center(core::ai_apply(area)));
+            ASSERT_EQ(stages(), stages_before + 1);
+            tour.shot("studio_ai_applied");
+            tour.click(center(core::ai_revert(area)));
+            ASSERT_EQ(stages(), stages_before);
             tour.click(center(core::ai_settings_open(area)));
             ASSERT_TRUE(tour.menu().ai().settings_open());
             tour.shot("studio_ai_settings");
+            for (int i = 0; i < 3; ++i)
+                tour.click(center(core::ai_setting_row(core::AiSettingRow::Provider, area)));
+            ASSERT_EQ(tour.menu().ai().settings().provider, core::Provider::Custom);
+            tour.shot("studio_ai_settings_custom");
+            tour.click(center(core::ai_setting_row(core::AiSettingRow::Provider, area)));
             tour.click(center(core::ai_settings_close(area)));
+            // «По видео…» (D-99): ffmpeg подменён — проверка, длительность,
+            // кадр шкалы и кадры отрезка сразу; ответ диалога файла —
+            // панели.
+            tour.screens().video_session().set_fake([](platform::VideoTask::Kind kind) {
+                platform::VideoResult r;
+                r.ok = true;
+                switch (kind) {
+                    case platform::VideoTask::Kind::Check: r.version = "7.1"; break;
+                    case platform::VideoTask::Kind::Probe: r.duration_s = 83.4; break;
+                    case platform::VideoTask::Kind::Thumb: r.thumb_bmp = scene_bmp(); break;
+                    case platform::VideoTask::Kind::Frames:
+                        r.frames = {"JPG1", "JPG2", "JPG3"};
+                        break;
+                }
+                return r;
+            });
             tour.click(center(core::ai_video_open(area)));
             ASSERT_TRUE(tour.menu().ai().video_open());
+            tour.frame();
+            EXPECT_TRUE(tour.menu().ai().ffmpeg_ok());
+            tour.shot("studio_ai_video_empty");
+            tour.menu().ai().video_chosen(en ? "/home/player/Videos/peek.mkv"
+                                             : "/home/player/Видео/выглядывание.mkv");
+            tour.frame();
+            tour.frame();
+            ASSERT_EQ(tour.menu().ai().video().duration_s, 83.4);
+            ASSERT_FALSE(tour.menu().ai().video().thumb.empty());
+            tour.click(center(core::ai_video_game(area)));
+            tour.type("CS2");
+            for (int i = 0; i < 4; ++i)
+                tour.click(center(core::ai_video_start_plus(area)));
+            tour.frame();
             tour.shot("studio_ai_video");
+            tour.click(center(core::ai_apply(area)));
+            ASSERT_TRUE(tour.menu().ai().video().attached);
+            tour.shot("studio_ai_video_attached");
+            // Разговор с кадрами: в первом сообщении — три изображения;
+            // модель ставит этап выглядывания и пометки уверенности.
+            const int stage = static_cast<int>(stages()) + 1;
+            int video_calls = 0;
+            std::size_t images = 0;
+            tour.screens().ai_session().set_fake([&](const core::HttpRequest& r) {
+                ++video_calls;
+                for (std::size_t at = r.body.find(R"("type":"image")"); at != std::string::npos;
+                     at = r.body.find(R"("type":"image")", at + 1))
+                    ++images;
+                if (video_calls == 1)
+                    return platform::HttpResponse{
+                        .status = 200,
+                        .body = std::format(
+                            R"({{"content":[{{"type":"tool_use","id":"v1","name":"add_stage",)"
+                            R"("input":{{"options":{{"stimulus":"peek","arena":"doorway",)"
+                            R"("lifetime_ms":400}}}}}},{{"type":"tool_use","id":"v2",)"
+                            R"("name":"mark_confidence","input":{{"stage":{},"option":"arena",)"
+                            R"("confidence":"confirmed"}}}},{{"type":"tool_use","id":"v3",)"
+                            R"("name":"mark_confidence","input":{{"stage":{},)"
+                            R"("option":"lifetime_ms","confidence":"estimated","note":"{}"}}}}],)"
+                            R"("stop_reason":"tool_use","usage":{{"input_tokens":5000,)"
+                            R"("output_tokens":120}}}})",
+                            stage, stage, en ? "visible in 4 frames" : "виден 4 кадра"),
+                        .error = {}};
+                return platform::HttpResponse{
+                    .status = 200,
+                    .body =
+                        std::string(R"({"content":[{"type":"text","text":")") +
+                        (en ? "Added a doorway peek. Missing: the frame where the enemy appears."
+                            : "Добавил выглядывание из проёма. Не хватает кадра, где враг "
+                              "появляется.") +
+                        R"("}],"stop_reason":"end_turn","usage":{"input_tokens":300,)"
+                        R"("output_tokens":40,"cache_read_input_tokens":5000}})",
+                    .error = {}};
+            });
+            // Ключ — снова «задан»: смена поставщика спросила настоящее
+            // хранилище.
+            tour.menu().ai().set_key_state(
+                {.has_key = true, .tail = "abcd", .persistent = true, .why = {}});
+            tour.key(core::Key::Enter);
+            tour.frame();
+            ASSERT_EQ(tour.menu().ai().state(), core::AiState::Done)
+                << tour.menu().ai().notice() << tour.menu().ai().outcome().error;
+            EXPECT_EQ(video_calls, 2);
+            EXPECT_EQ(images, 6U) << "три кадра — в каждом из двух обращений";
+            tour.shot("studio_ai_video_plan");
+            tour.click(center(core::ai_discard(area)));
+            tour.screens().video_session().set_fake({});
+            tour.screens().ai_session().set_fake({});
+            // Расход — по ответам: четыре обращения и их токены.
+            EXPECT_EQ(tour.files().ai().usage.requests, 4);
+            EXPECT_EQ(tour.files().ai().usage.tokens_total,
+                      1500 + 90 + 1800 + 20 + 5000 + 120 + 300 + 40 + 5000);
+            ASSERT_EQ(stages(), stages_before);
         }
         {
             const core::StudioView sv = tour.menu().studio().view();
@@ -1327,25 +1329,27 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         tour.key(core::Key::Escape);
 
         // Свой сценарий с четырьмя кнопками (D-55): подсказка — четыре
-        // кружка; имя — набранное (D-65), длинное.
+        // кружка; имя — длинное. Мастер — «Пустой редактор»: новый свой
+        // сценарий вкладкой «Конструктора» (D-110).
         for (int i = 0; i < 3 && tour.menu().panel() != core::Panel::None; ++i)
             tour.key(core::Key::Escape);
         ASSERT_EQ(tour.menu().panel(), core::Panel::None);
         tour.wait(kMenuSettled);  // кнопки меню на месте
         start_row(new_row());
         ASSERT_EQ(tour.menu().panel(), core::Panel::Wizard);
-        tour.click(center(core::wizard_button(core::WizardButton::Back)));  // пустой редактор
-        ASSERT_EQ(tour.menu().panel(), core::Panel::Constructor);
-        for (int i = 0; i < 20; ++i)
-            tour.key(core::Key::Backspace);
-        tour.type(language == core::Lang::En ? "Four buttons, three targets, speed-up"
-                                             : "Четыре кнопки, три цели, ускорение");
-        tour.click(center(core::constructor_row(row(core::OptionRow::Buttons))));
-        tour.click(center(core::constructor_row(row(core::OptionRow::Buttons))));
-        ASSERT_EQ(tour.menu().draft().buttons, core::Buttons::Four);
-        tour.shot("constructor_four_buttons");
-        // «Начать» — без записи; после замера редактор открыт с правками.
-        tour.click(center(core::editor_button(core::EditorButton::Start)));
+        tour.click(center(core::wizard_button(core::WizardButton::Back)));
+        ASSERT_EQ(tour.menu().panel(), core::Panel::Studio);
+        edit([&](core::StudioState& s) {
+            s.name =
+                en ? "Four buttons, three targets, speed-up" : "Четыре кнопки, три цели, ускорение";
+            core::MeasureOptions& o = s.stages.front().variants.front();
+            o.buttons = core::Buttons::Four;
+            o = core::normalized(o);
+        });
+        ASSERT_EQ(variant().buttons, core::Buttons::Four);
+        tour.shot("studio_four_buttons");
+        // «Начать» — замер вкладки; после замера — снова «Конструктор».
+        tour.click(studio_button(core::StudioButton::Start));
         tour.wait(core::kCountdown);
         ASSERT_EQ(tour.flow().screen(), core::Screen::Game);
         tour.play(core::ms(3'000));
@@ -1359,17 +1363,20 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         ASSERT_EQ(tour.flow().screen(), core::Screen::Menu);
 
         // Три цели сразу с ускорением (D-56, D-57): ступень — в панели замера.
-        tour.wait(kMenuSettled);  // кнопки меню на месте
-        ASSERT_EQ(tour.menu().panel(), core::Panel::Constructor);
-        tour.click(center(core::constructor_plus(row(core::OptionRow::Targets))));
-        tour.click(center(core::constructor_plus(row(core::OptionRow::Targets))));
-        tour.click(center(core::constructor_row(row(core::OptionRow::Speedup))));
         // С движением — самая длинная строка опций: она помещается везде.
-        tour.click(center(core::constructor_row(row(core::OptionRow::Moving))));
-        ASSERT_EQ(tour.menu().draft().targets, 3);
-        ASSERT_TRUE(tour.menu().draft().speedup);
-        tour.shot("constructor_targets_speedup");
-        tour.click(center(core::editor_button(core::EditorButton::Start)));
+        tour.wait(kMenuSettled);  // кнопки меню на месте
+        ASSERT_EQ(tour.menu().panel(), core::Panel::Studio);
+        edit([](core::StudioState& s) {
+            core::MeasureOptions& o = s.stages.front().variants.front();
+            o.targets = 3;
+            o.speedup = true;
+            o.moving = true;
+            o = core::normalized(o);
+        });
+        ASSERT_EQ(variant().targets, 3);
+        ASSERT_TRUE(variant().speedup);
+        tour.shot("studio_targets_speedup");
+        tour.click(studio_button(core::StudioButton::Start));
         tour.wait(core::kCountdown);
         ASSERT_EQ(tour.flow().screen(), core::Screen::Game);
         tour.play(core::ms(6'000));
@@ -1381,14 +1388,14 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         tour.wait(core::kResultButtonsDelay);
         tour.click(
             center(core::result_button(core::ResultButton::Menu, tour.flow().replay_offered())));
-        // «Сохранить» — новый сценарий в конце списка, он выбран; список
-        // длиннее экрана — с полосой прокрутки.
-        tour.click(center(core::editor_button(core::EditorButton::Save)));
+        // Сценарий — уже свой и закреплён (автосохранение, D-110): Esc — к
+        // меню, он выбран; список длиннее экрана — с полосой прокрутки.
+        tour.key(core::Key::Escape);
+        ASSERT_EQ(tour.menu().panel(), core::Panel::None);
         ASSERT_EQ(tour.profile().scenarios.size(), core::builtin_scenarios().size() + 1);
         tour.wait(kMenuSettled);  // кнопки меню на месте
         tour.shot("menu_custom_long");
-        // Страница длинного сценария без замеров и «Все наборы» с его
-        // замером «Начать» (D-90).
+        // Страница длинного сценария и «Все наборы» с его замерами (D-90).
         tour.click(center(core::plate_record()));
         ASSERT_EQ(tour.menu().panel(), core::Panel::Scenario);
         tour.shot("page_custom_long");
@@ -1399,27 +1406,30 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         tour.key(core::Key::Escape);
 
         // 3D на площадке: далеко, три противника, без ходьбы (D-61) — опций
-        // 3D больше всего; бот всё равно жмёт W.
+        // 3D больше всего; бот всё равно жмёт W. Тот же длинный сценарий:
+        // «✎» — его вкладка.
         tour.wait(kMenuSettled);  // кнопки меню на месте
         const int saved = tour.menu().pins() - 1;
         tour.click(
             center(core::menu_row_edit(saved - tour.menu().list_scroll(), core::ms(10'000))));
-        ASSERT_EQ(tour.menu().editing(), tour.profile().pinned.back());
-        tour.click(center(core::constructor_row(row(core::OptionRow::Stimulus))));
-        tour.click(center(core::constructor_row(row(core::OptionRow::Stimulus))));
-        ASSERT_EQ(tour.menu().draft().stimulus, core::Stimulus::Peek);
-        tour.click(center(core::constructor_row(row(core::OptionRow::Arena))));
-        for (int i = 0; i < 3; ++i)
-            tour.click(center(core::constructor_row(row(core::OptionRow::Range))));
-        tour.click(center(core::constructor_row(row(core::OptionRow::Walking))));
+        ASSERT_EQ(tour.menu().panel(), core::Panel::Studio);
+        ASSERT_EQ(tour.menu().studio().studio().scenario()->id, tour.profile().pinned.back());
         // Признаки перед выходом (D-86): тень у ящика и шаги.
-        tour.click(center(core::constructor_row(row(core::OptionRow::Cue))));
-        ASSERT_EQ(tour.menu().draft().range, core::Range::Far);
-        ASSERT_FALSE(tour.menu().draft().walking);
-        ASSERT_TRUE(tour.menu().draft().cue);
-        ASSERT_EQ(tour.menu().draft().targets, 3) << "три цели — три противника";
-        tour.shot("constructor_yard_far");
-        tour.click(center(core::editor_button(core::EditorButton::Start)));
+        edit([](core::StudioState& s) {
+            core::MeasureOptions& o = s.stages.front().variants.front();
+            o.stimulus = core::Stimulus::Peek;
+            o.arena = core::Arena::Yard;
+            o.range = core::Range::Far;
+            o.walking = false;
+            o.cue = true;
+            o = core::normalized(o);
+        });
+        ASSERT_EQ(variant().range, core::Range::Far);
+        ASSERT_FALSE(variant().walking);
+        ASSERT_TRUE(variant().cue);
+        ASSERT_EQ(variant().targets, 3) << "три цели — три противника";
+        tour.shot("studio_yard_far");
+        tour.click(studio_button(core::StudioButton::Start));
         tour.wait(core::kCountdown);
         ASSERT_EQ(tour.flow().screen(), core::Screen::Game);
         // Тень признака — снимок, как только появилась у кого-нибудь.
@@ -1452,19 +1462,34 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         tour.wait(core::kResultButtonsDelay);
         tour.click(
             center(core::result_button(core::ResultButton::Menu, tour.flow().replay_offered())));
-        tour.click(center(core::editor_button(core::EditorButton::Save)));
+        ASSERT_EQ(tour.menu().panel(), core::Panel::Studio);
+        tour.key(core::Key::Escape);
         ASSERT_EQ(tour.menu().panel(), core::Panel::None);
         tour.wait(kMenuSettled);  // кнопки меню на месте
         tour.shot("menu_custom_yard");
-        // Удаление сценария с реплеями (D-87): первая видимая строка —
-        // встроенный, сыгранный выше из списка; плашка считает реплеи; Esc —
+        // Удаление сценария с реплеями (D-87, D-110): первая видимая строка —
+        // свой, сыгранный выше из списка; «Удалить» в окне «Сценарии» ждёт
+        // второго щелчка, внизу окна — сколько реплеев уйдёт; щелчок мимо —
         // оставить.
         tour.click(center(core::menu_row_edit(shown_at(0), core::ms(10'000))));
-        tour.click(center(core::editor_button(core::EditorButton::Delete)));
-        ASSERT_TRUE(tour.menu().delete_asked());
-        ASSERT_GT(tour.files().replays_of(tour.menu().editing().value_or(0)).total(), 0);
-        tour.shot("delete_plate_replays");
-        tour.key(core::Key::Escape);
+        ASSERT_EQ(tour.menu().panel(), core::Panel::Studio);
+        {
+            const core::StudioScreen& st = tour.menu().studio();
+            const int doomed = st.studio().scenario()->id;
+            ASSERT_EQ(st.lists().selected(), doomed);
+            const core::ListView v = st.lists().scenarios_view(content(core::DockWindow::Scenarios),
+                                                               st.studio(), st.measure());
+            const auto del = std::ranges::find(v.buttons, core::ListButton::Delete,
+                                               &std::pair<core::ListButton, core::Rect>::first);
+            ASSERT_NE(del, v.buttons.end());
+            tour.click(center(del->second));
+            ASSERT_TRUE(st.lists().delete_armed());
+            ASSERT_GT(tour.files().replays_of(doomed).total(), 0);
+            tour.shot("studio_delete_replays");
+            tour.click(center(content(core::DockWindow::Presets)));
+            ASSERT_FALSE(st.lists().delete_armed());
+            ASSERT_NE(core::find_scenario(tour.profile(), doomed), nullptr);
+        }
         tour.key(core::Key::Escape);
         ASSERT_EQ(tour.menu().panel(), core::Panel::None);
         tour.wait(kMenuSettled);

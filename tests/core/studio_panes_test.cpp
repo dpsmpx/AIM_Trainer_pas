@@ -112,6 +112,25 @@ TEST_F(StudioPanesTest, PresetsListMarksAndSums) {
     EXPECT_FALSE(panes_.presets_open());
 }
 
+TEST(StudioScreenPanes, EscapeClosesOnlyThePresetsList) {
+    Profile profile;
+    profile.scenarios = {Scenario{}};
+    number_scenarios(profile.scenarios);
+    StudioScreen screen(profile);
+    screen.set_field({.w = 1000, .h = 700});
+    screen.studio().open(1);
+    screen.enter();
+    const std::optional<Rect> options = screen.content_of(DockWindow::Options);
+    ASSERT_TRUE(options);
+    const Rect presets = screen.panes().options_view(*options, screen.studio()).presets;
+    screen.click(
+        {.button = MouseButton::Left, .position = center(presets), .time = 0, .raw = false});
+    ASSERT_TRUE(screen.panes().presets_open());
+    EXPECT_EQ(screen.key({.key = Key::Escape}), StudioAction::None);
+    EXPECT_FALSE(screen.panes().presets_open());
+    EXPECT_EQ(screen.key({.key = Key::Escape}), StudioAction::Close);
+}
+
 TEST_F(StudioPanesTest, StageAndVariantTabsSelectAndAdd) {
     StagesView v = panes_.stages_view(kContent, studio_, kMeasure);
     ASSERT_EQ(v.stage_tabs.size(), 2U) << "этап и «+»";

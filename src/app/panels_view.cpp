@@ -656,7 +656,7 @@ void render_ai_request(Canvas& c, const core::Theme& th, const core::AiPanel& ai
                                        "ничего")),
             th.text_dim);
         lines.emplace_back(std::string(core::tr("Правки — планом: «Применить» меняет сценарий "
-                                                "редактора, «Сохранить» — записывает")),
+                                                "вкладки, Ctrl+Z — назад")),
                            th.text_dim);
     }
     ai_lines(c, core::ai_reply_area(area), lines);

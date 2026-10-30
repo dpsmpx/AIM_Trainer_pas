@@ -45,8 +45,8 @@ enum class Panel : std::uint8_t {
     Calibration,  ///< калибровка оборудования: ввод чисел и съёмка (D-89)
     Health,  ///< «Здоровье»: оценка, замер, серия, год рождения (D-88, D-96)
     HealthSurvey,  ///< опрос перед замером здоровья (D-96)
-    Wizard,   ///< мастер упражнения — «Новый сценарий» (D-101)
-    Studio,   ///< «Конструктор» во всё окно (D-110, core/studio_screen.h)
+    Wizard,  ///< мастер упражнения — «Новый сценарий» (D-101)
+    Studio,  ///< «Конструктор» во всё окно (D-110, core/studio_screen.h)
 };
 
 // SaveProfile, ScenarioChanged и ScenarioDeleted — core/studio.h; SaveDock —
@@ -404,7 +404,7 @@ private:
     const ReplayShelf* shelf_ = nullptr;  // реплеи сценариев (D-95)
     std::optional<int> run_scenario_;     // сценарий начатого замера
     bool page_favorites_ = false;         // страница: «Избранные»
-    HardwareSet calibration_;        // калибровка: набор до записи (D-89)
+    HardwareSet calibration_;  // калибровка: набор до записи (D-89)
     std::vector<std::optional<double>> shot_visible_;  // съёмка: видимое у вспышек
     std::vector<int> shot_frames_;                     // и кадров на видео
     bool sensor_available_ = false;  // вторая мышь: есть свой поток сырого ввода

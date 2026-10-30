@@ -460,7 +460,7 @@ void list_row(Canvas& c, const core::Theme& th, const Rect& r, const std::string
 }
 
 void render_scenarios(Canvas& c, const core::Theme& th, const core::StudioScreen& screen,
-                      const Rect& content) {
+                      const core::ScenarioReplays& doomed, const Rect& content) {
     const core::Studio& studio = screen.studio();
     const core::StudioLists& lists = screen.lists();
     const core::Measure measure = [&](std::string_view s) { return c.text_width(s, kText); };
@@ -485,6 +485,18 @@ void render_scenarios(Canvas& c, const core::Theme& th, const core::StudioScreen
     if (!v.rows.empty())
         pane_bar(c, th, content, v.rows.front().rect.y1, v.scroll, static_cast<int>(v.rows.size()),
                  v.total);
+    // Удаление ждёт второго щелчка: реплеи уходят вместе со сценарием
+    // (D-87) — сколько и сколько избранных, полосой внизу окна.
+    if (lists.delete_armed() && doomed.total() > 0) {
+        const Rect strip{content.x1, content.y2 - core::kPaneRowH, content.x2, content.y2};
+        c.fill_rect(strip.x1, strip.y1, strip.x2, strip.y2, th.panel);
+        c.text_centered(strip,
+                        fit_text(c,
+                                 core::trf("И его реплеи: {}, избранных — {}", doomed.total(),
+                                           doomed.favorites()),
+                                 strip.x2 - strip.x1 - 12),
+                        kText, th.warn);
+    }
 }
 
 void render_presets(Canvas& c, const core::Theme& th, const core::StudioScreen& screen,
@@ -545,8 +557,9 @@ void render_ai_pane(Canvas& c, const core::Theme& th, const core::StudioScreen& 
 }
 
 void render_pane(Canvas& c, const core::Theme& th, const core::StudioScreen& screen,
-                 const core::AiPanel& ai, WizardPreview& preview, const core::DockPane& p,
-                 bool focused, core::Vec2 mouse, core::Nanoseconds now) {
+                 const core::AiPanel& ai, const core::ScenarioReplays& doomed,
+                 WizardPreview& preview, const core::DockPane& p, bool focused, core::Vec2 mouse,
+                 core::Nanoseconds now) {
     c.fill_rect(p.frame.x1, p.frame.y1, p.frame.x2, p.frame.y2, th.panel);
     c.fill_rect(p.title.x1, p.title.y1, p.title.x2, p.title.y2, th.row);
     c.stroke_round_rect(p.frame, 1, 1, {.color = focused ? th.accent : th.panel_border});
@@ -562,7 +575,7 @@ void render_pane(Canvas& c, const core::Theme& th, const core::StudioScreen& scr
     }
     // Списки — и без вкладок.
     if (p.window == core::DockWindow::Scenarios) {
-        render_scenarios(c, th, screen, p.content);
+        render_scenarios(c, th, screen, doomed, p.content);
         return;
     }
     if (p.window == core::DockWindow::Presets) {
@@ -595,13 +608,13 @@ void render_pane(Canvas& c, const core::Theme& th, const core::StudioScreen& scr
 }  // namespace
 
 void render_studio(Canvas& c, const core::Theme& th, const core::StudioScreen& screen,
-                   const core::AiPanel& ai, WizardPreview& preview, core::Vec2 mouse,
-                   core::Nanoseconds now) {
+                   const core::AiPanel& ai, const core::ScenarioReplays& doomed,
+                   WizardPreview& preview, core::Vec2 mouse, core::Nanoseconds now) {
     const core::StudioView v = screen.view();
     c.clear(th.background);
     render_bar(c, th, screen, v, mouse);
     for (const core::DockPane& p : v.dock.panes)
-        render_pane(c, th, screen, ai, preview, p, screen.focus() == p.window, mouse, now);
+        render_pane(c, th, screen, ai, doomed, preview, p, screen.focus() == p.window, mouse, now);
     // Разделитель под курсором или тот, что тянут, — акцентом.
     for (const core::DockSplitter& s : v.dock.splitters)
         if (s.rect.contains(mouse))

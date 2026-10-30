@@ -156,9 +156,13 @@ StudioState Studio::state() const {
 StudioState Studio::put(const Tab& t, StudioState state, bool exact) {
     Scenario& s = *find_scenario(profile_, t.id);
     const std::string name = clean_name(state.name);
-    // Отмена и повтор — имя, каким оно было: оно уже без повтора, а то и
-    // совпадает с именем предустановленного у сценария прежних профилей.
-    if (exact && !name.empty())
+    // Отмена и повтор, а с ними и любое имя, что сценарий вкладки уже носил
+    // («Вернуть прежний» нейросети, код), — как было: оно уже без повтора, а
+    // то и совпадает с именем предустановленного у сценария прежних
+    // профилей.
+    const bool held = std::ranges::any_of(
+        t.states, [&](const StudioState& earlier) { return earlier.name == name; });
+    if ((exact || held) && !name.empty())
         s.name = name;
     else if (!name.empty() && name != s.name)
         s.name = free_name(profile_, name, s.id);

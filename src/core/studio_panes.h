@@ -104,6 +104,8 @@ public:
     [[nodiscard]] AboutView about_view(const Rect& content) const;
     /// Список заготовок открыт; отмеченные — по порядку отметки (D-92).
     [[nodiscard]] bool presets_open() const { return presets_open_; }
+    /// Esc при открытом списке — закрыть только его (D-92).
+    void close_presets() { presets_open_ = false; }
     [[nodiscard]] const std::vector<int>& preset_marks() const { return marks_; }
 
     /// Щелчок p в окне w (место содержимого content).

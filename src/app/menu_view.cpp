@@ -600,7 +600,10 @@ void MenuView::render(Canvas& c, Toasts& toasts, const core::Theme& theme, const
                       core::Nanoseconds now) {
     // «Конструктор» (D-110) — во всё окно, вместо меню.
     if (menu.panel() == core::Panel::Studio) {
-        render_studio(c, theme, menu.studio(), menu.ai(), preview_, mouse, now);
+        const core::StudioLists& lists = menu.studio().lists();
+        const core::ScenarioReplays doomed =
+            lists.delete_armed() ? files.replays_of(lists.selected()) : core::ScenarioReplays{};
+        render_studio(c, theme, menu.studio(), menu.ai(), doomed, preview_, mouse, now);
         toasts.render(c, theme, now, menu.studio().area().x2);
         return;
     }

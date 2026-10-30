@@ -466,11 +466,14 @@ void Menu::open_studio(std::optional<int> id, std::optional<DockWindow> focus) {
     studio_.enter();
     if (focus) studio_.show(*focus);
     panel_ = Panel::Studio;
+    sync_ai_tab();
 }
 
 void Menu::close_studio() {
     panel_ = Panel::None;
-    // Разговор нейросети «Конструктора» — до выхода из него.
+    // Разговор нейросети «Конструктора» — до выхода из него: ждём модель —
+    // прервать.
+    ai_.close();
     ai_tab_ = 0;
     // Закреплённые могли смениться («Сценарии»: закрепить, удалить).
     selected_ = std::clamp(profile_.selected, 0, pins());

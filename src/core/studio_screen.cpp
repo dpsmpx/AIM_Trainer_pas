@@ -294,6 +294,11 @@ StudioAction StudioScreen::key(const KeyInput& key) {
             code && code_.key(studio_, key, *code, measure()))
             return StudioAction::None;
     }
+    // Открытый список заготовок — Esc закрывает только его (D-92).
+    if (key.key == Key::Escape && panes_.presets_open()) {
+        panes_.close_presets();
+        return StudioAction::None;
+    }
     switch (key.key) {
         case Key::Escape: studio_.settle(); return StudioAction::Close;
         case Key::Shortcut:
