@@ -139,6 +139,15 @@ std::optional<MeasureOptions> StudioScreen::preview_options() const {
                           .variants.at(static_cast<std::size_t>(panes_.variant_in(s))));
 }
 
+void StudioScreen::show(DockWindow w) {
+    if (dock_.collapsed(w)) {
+        const DockLayout before = dock_.layout();
+        dock_.expand(w);
+        layout_changed(before);
+    }
+    focus_window(w);
+}
+
 void StudioScreen::focus_window(DockWindow w) {
     if (focus_ != w) studio_.break_merge();
     focus_ = w;

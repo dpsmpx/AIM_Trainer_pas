@@ -2,10 +2,10 @@
 
 // Главное меню без окна: закреплённые сценарии с прокруткой (D-65, D-109)
 // — выбор щелчком, замер — щелчком по выбранной строке или плашке (D-70),
-// «✎» у своего — редактор сценария: имя и все опции замера (конструктор,
-// D-37), сохранить, новым или удалить; «★» и рекорд на плашке — страница
-// сценария (D-90); «+ Из каталога» — предустановленные: закрепить или
-// копию к себе (D-105, D-109); кнопки
+// «✎» у своего — его вкладка в «Конструкторе» (D-110, core/studio_screen.h);
+// «★» и рекорд на плашке — страница сценария (D-90); «Новый сценарий» —
+// мастер (D-101), «+ Из каталога» — «Конструктор» с окном
+// «Предустановленные» (D-105, D-109); кнопки
 // внизу и панели поверх меню, туториал первого
 // запуска, переключатель эффектов — щелчок по пустому месту и строка
 // настроек (D-47), редактор темы (D-51). Геометрия — core/layout.h.
@@ -41,13 +41,11 @@ enum class Panel : std::uint8_t {
     Achievements,
     History,
     Profiles,
-    Constructor,  ///< редактор сценария: имя и конструктор опций (D-37, D-65)
     ThemeEditor,  ///< редактор темы (D-51)
     Calibration,  ///< калибровка оборудования: ввод чисел и съёмка (D-89)
     Health,  ///< «Здоровье»: оценка, замер, серия, год рождения (D-88, D-96)
     HealthSurvey,  ///< опрос перед замером здоровья (D-96)
     Wizard,   ///< мастер упражнения — «Новый сценарий» (D-101)
-    Catalog,  ///< предустановленные — «+ Из каталога» (D-105, D-109)
     Studio,   ///< «Конструктор» во всё окно (D-110, core/studio_screen.h)
 };
 
@@ -142,14 +140,6 @@ using MenuRequest =
                  NextLanguage, Quit, NextHardware, SaveHardware, StartShoot, StartSensor,
                  StartHealth, AiSend, AiCancel, AiCheck, AiSaveKey, SaveAi, VideoPick, VideoProbe,
                  VideoThumb, FfmpegCheck, SaveDock>;
-
-/// Вид редактора сценария (D-97, D-98, D-102): опции варианта, переход
-/// этапа, нейросеть или «О сценарии».
-enum class EditorView : std::uint8_t { Options, Transition, Ai, About };
-inline constexpr int kEditorViews = 4;
-static_assert(static_cast<int>(EditorView::About) == kAboutTab);
-/// Поле вида «О сценарии», куда идёт набор (D-102); нет — имя сценария.
-enum class AboutField : std::uint8_t { None, Description, Tags, Author };
 
 /// Шагов туториала первого запуска.
 inline constexpr int kTutorialSteps = 4;
@@ -253,62 +243,16 @@ public:
     /// равный их числу) и последней — «+ Из каталога» (на 1 больше, D-105).
     [[nodiscard]] ListFilter list_filter() const;
     [[nodiscard]] std::vector<int> list_items() const;
-    /// Редактор сценария: какой свой правится — его номер (Scenario::id);
-    /// новый — пусто. Сам сценарий — edited (нет — nullptr).
-    [[nodiscard]] std::optional<int> editing() const { return editing_; }
-    [[nodiscard]] const Scenario* edited() const;
-    /// Опции и имя в редакторе — до записи: опции — правимого варианта
-    /// этапа (D-97).
-    [[nodiscard]] const MeasureOptions& draft() const { return draft_; }
-    /// Этапы редактора с правками правимого варианта.
-    [[nodiscard]] std::vector<Stage> draft_stages() const;
-    /// Редактор этапов (D-97): этапы как есть (правимый вариант — в
-    /// draft()), правимый этап и вариант (с 0), вид — «Переход» (условие,
-    /// попытки, сдвиг, удаление) или «Опции» варианта.
-    [[nodiscard]] const std::vector<Stage>& editor_stages() const { return draft_stages_; }
-    [[nodiscard]] int draft_stage() const { return draft_stage_; }
-    [[nodiscard]] int draft_variant() const { return draft_variant_; }
-    [[nodiscard]] EditorView editor_view() const { return editor_view_; }
-    [[nodiscard]] bool editor_transition() const { return editor_view_ == EditorView::Transition; }
-    /// Нейросеть редактора (D-98): программа даёт ей настройки, ключ и итог
-    /// разговора.
+    /// Нейросеть (D-98) — окно «Конструктора»: программа даёт ей настройки,
+    /// ключ и итог разговора.
     [[nodiscard]] AiPanel& ai() { return ai_; }
     [[nodiscard]] const AiPanel& ai() const { return ai_; }
-    /// Сценарий редактора — имя и этапы с правками.
-    [[nodiscard]] ScenarioDraft editor_draft() const;
-    [[nodiscard]] const std::string& draft_name() const { return name_; }
-    /// «О сценарии» (D-102): описание, сложность и автор редактора, метки —
-    /// как набраны, поле набора; версия, которую даст «Сохранить».
-    [[nodiscard]] const ScenarioAbout& draft_about() const { return draft_about_; }
-    [[nodiscard]] const std::string& tags_input() const { return tags_input_; }
-    [[nodiscard]] AboutField about_field() const { return about_field_; }
-    [[nodiscard]] int draft_version() const;
-    /// Заготовки редактора (D-92): список открыт; отмеченные — по порядку
-    /// отметки, опции редактора — их сумма (preset_sum).
-    [[nodiscard]] bool presets_open() const { return presets_open_; }
-    [[nodiscard]] const std::vector<int>& preset_marks() const { return preset_marks_; }
-    /// Записать можно: имя не пустое, «новым» — и место в списке есть.
-    [[nodiscard]] bool can_save(bool as_new) const;
     /// Мастер упражнения (D-101): шаг, ответы, этап; «Начать» — есть место
     /// в списке.
     [[nodiscard]] const Wizard& wizard() const { return wizard_; }
     [[nodiscard]] bool wizard_can_start() const {
         return static_cast<int>(profile_.scenarios.size()) < kMaxScenarios;
     }
-    /// Каталог (D-105, D-109): записи — предустановленные (core/catalog.h);
-    /// выбранная запись, фильтр, который действует, и записи по фильтру;
-    /// первая видимая строка. Выбранная закреплена — «Открепить», иначе
-    /// «Закрепить»; «Копировать к себе» — место среди своих есть.
-    [[nodiscard]] const std::vector<Scenario>& catalog() const { return catalog_; }
-    [[nodiscard]] int catalog_entry() const { return catalog_entry_; }
-    [[nodiscard]] ListFilter catalog_filter() const;
-    [[nodiscard]] std::vector<int> catalog_items() const;
-    [[nodiscard]] int catalog_scroll() const { return catalog_scroll_; }
-    [[nodiscard]] bool catalog_pinned() const;
-    [[nodiscard]] bool catalog_has_room() const { return wizard_can_start(); }
-    /// Плашка «Удалить сценарий?» (D-65): Enter — удалить, Esc или щелчок —
-    /// оставить.
-    [[nodiscard]] bool delete_asked() const { return delete_asked_; }
     /// Калибровка (D-89): набор до записи — имя как набрано и поправки;
     /// способ — вкладка (ввод чисел или съёмка).
     [[nodiscard]] const HardwareSet& calibration() const { return calibration_; }
@@ -397,77 +341,30 @@ private:
     /// канал на notches.
     void wheel_theme_editor(int notches);
     void key_theme_editor(Key key);
-    /// Щелчок в редакторе сценария; «Начать» — этапы редактора.
-    std::optional<RunPlan> click_constructor(Vec2 p);
-    void key_editor(Key key);
-    /// Редактор своего сценария id; новый — пусто, опции по умолчанию.
-    void open_editor(std::optional<int> id);
-    /// Записать редактор в его сценарий или новым в конец своих —
-    /// закреплённым (D-109). Номер записанного; не записан — 0.
-    int save_draft(bool as_new);
-    /// Кнопка «Конструктор» в редакторе (D-110): записать, как
-    /// «Сохранить», и открыть сценарий вкладкой «Конструктора».
-    void editor_to_studio();
     /// Щелчок и клавиша в «Конструкторе»; «Начать» — этапы его вкладки.
     std::optional<RunPlan> click_studio(const ClickInput& click);
+    /// «Конструктор» со вкладкой своего id (нет — без новой вкладки), фокус —
+    /// окну focus (свёрнуто — развернуть).
+    void open_studio(std::optional<int> id, std::optional<DockWindow> focus = std::nullopt);
     /// «Конструктор» закрыт — к меню; сценарий вкладки выбран.
     void close_studio();
-    /// Сценарий мастера, открытого из «Конструктора», — новым своим во
-    /// вкладке (D-110), и снова «Конструктор». Список полон — пусто.
-    std::optional<int> wizard_into_studio();
-    /// Мастер из «Конструктора» закрыт без сценария — снова «Конструктор».
-    void wizard_back_to_studio();
+    /// Сценарий мастера — новым своим во вкладке «Конструктора» (D-110):
+    /// «В редактор», «Начать»; empty — «Пустой редактор» на первом шаге —
+    /// сценарий по умолчанию. Список полон — пусто.
+    std::optional<int> wizard_into_studio(bool empty = false);
+    /// Мастер закрыт без сценария — откуда открыт: меню или «Конструктор».
+    void close_wizard();
     /// Окно «Нейросеть» «Конструктора» (D-98, D-110): сценарий вкладки —
     /// черновиком для модели и обратно; другая вкладка — разговор заново.
     [[nodiscard]] ScenarioDraft studio_draft() const;
     void apply_studio_draft(const ScenarioDraft& d);
     void sync_ai_tab();
-    /// Отметка заготовки i в списке (D-92): снять или поставить, если
-    /// подходит; опции — сумма отмеченных.
-    void toggle_preset(int i);
     /// Мастер с первого шага — на «Новом сценарии» (D-101).
     void open_wizard();
     /// Щелчок в мастере: ответ, вкладка шага, строка, кнопки; «Начать» —
     /// сценарий мастера в список и его замер.
     std::optional<RunPlan> click_wizard(Vec2 p);
     void key_wizard(Key key);
-    /// Сценарий мастера — в редактор как новый, до записи.
-    void wizard_to_editor();
-    /// Каталог (D-105) поверх меню; закрыт — к back (меню или настройки).
-    /// Выбрана первая незакреплённая запись.
-    void open_catalog(Panel back);
-    void close_catalog() { panel_ = catalog_back_; }
-    void click_catalog(Vec2 p);
-    void key_catalog(Key key);
-    /// Выбрать запись i каталога: строка — на виду.
-    void select_entry(int i);
-    void scroll_catalog(int rows);
-    /// «Закрепить» выбранную запись — в конец закреплённых, она и выбрана
-    /// в меню; закреплена — «Открепить» (D-109).
-    void pin_entry();
-    /// «Копировать к себе»: копия выбранной — свой сценарий, закреплён и
-    /// выбран (D-109).
-    void copy_entry();
-    /// Удалить сценарий редактора (Enter на плашке).
-    void delete_edited();
-    /// Редактор этапов (D-97): правимый вариант — в этапы и обратно; выбрать,
-    /// добавить этап или вариант; щелчок в виде «Переход».
-    void commit_draft();
-    void load_draft();
-    void select_stage(int index);
-    void select_variant(int index);
-    void add_stage();
-    void add_variant();
-    void click_transition(Vec2 p);
-    /// Щелчок по виду «О сценарии»: мимо его строк — false.
-    bool click_about(Vec2 p);
-    /// Вид редактора view: набор — в его поле (нейросеть, «О сценарии»)
-    /// или в имя.
-    void show_view(EditorView view);
-    /// Изменённые описание, метки и автор — в границах (D-102).
-    [[nodiscard]] ScenarioAbout edited_about() const;
-    /// Сценарий редактора — из d (нейросеть: «Применить», «Вернуть прежний»).
-    void set_editor_draft(const ScenarioDraft& d);
     /// Щелчок по списку сценариев; щелчок мимо — пусто.
     std::optional<std::optional<RunPlan>> click_list(const ClickInput& click);
     /// Листать список меню на rows; строка index — на виду.
@@ -500,32 +397,13 @@ private:
     std::optional<int> hovered_;
     int list_scroll_ = 0;
     ListFilter filter_;  // фильтр списка (D-102): до выхода или смены профиля
-    std::optional<int> editing_;  // номер правимого своего сценария
-    std::vector<Stage> draft_stages_{Stage{}};  // этапы редактора (D-97)
-    int draft_stage_ = 0;                       // правимый этап
-    int draft_variant_ = 0;                     // и его вариант
-    MeasureOptions draft_;                      // опции правимого варианта
-    EditorView editor_view_ = EditorView::Options;  // опции, переход, нейросеть, о сценарии
-    ScenarioAbout draft_about_;                  // о сценарии (D-102): правки
-    std::string tags_input_;                     // метки — как набраны
-    AboutField about_field_ = AboutField::None;  // поле набора; нет — имя
     AiPanel ai_;
     Wizard wizard_;               // мастер упражнения (D-101)
     bool wizard_studio_ = false;  // мастер открыт из «Конструктора» (D-110)
     int ai_tab_ = 0;  // сценарий вкладки, о котором разговор нейросети
-    // Каталог (D-105): записи, выбранная, первая видимая, фильтр, куда
-    // вернуться.
-    std::vector<Scenario> catalog_;
-    int catalog_entry_ = 0;
-    int catalog_scroll_ = 0;
-    ListFilter catalog_filter_;
-    Panel catalog_back_ = Panel::None;
-    std::string name_;
     const ReplayShelf* shelf_ = nullptr;  // реплеи сценариев (D-95)
     std::optional<int> run_scenario_;     // сценарий начатого замера
     bool page_favorites_ = false;         // страница: «Избранные»
-    bool presets_open_ = false;  // заготовки редактора (D-92): список открыт
-    std::vector<int> preset_marks_;  // и отмеченные по порядку отметки
     HardwareSet calibration_;        // калибровка: набор до записи (D-89)
     std::vector<std::optional<double>> shot_visible_;  // съёмка: видимое у вспышек
     std::vector<int> shot_frames_;                     // и кадров на видео
@@ -533,7 +411,6 @@ private:
     std::optional<double> sensor_correction_;  // её итог: поправка монитора,
     int sensor_seen_ = 0;                      // замечено смен
     int sensor_flips_ = 0;                     // из скольких
-    bool delete_asked_ = false;
     // «Здоровье» (D-88, D-96): вкладка 10 мин, опрос, плашка новой серии,
     // сегодня, ключ оборудования и кэш оценки.
     bool health_long_ = false;

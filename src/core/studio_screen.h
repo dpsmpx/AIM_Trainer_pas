@@ -116,6 +116,9 @@ public:
     [[nodiscard]] std::optional<MeasureOptions> preview_options() const;
     /// Фокус — окну w (щелчок по окну, которое ведёт меню: «Нейросеть»).
     void focus_window(DockWindow w);
+    /// Окно w — на виду (свёрнуто — развернуть) и с фокусом: «+ Из
+    /// каталога» — «Предустановленные».
+    void show(DockWindow w);
 
     /// Подпись вкладки tab — имя её сценария для игрока.
     [[nodiscard]] std::string tab_title(int tab) const;

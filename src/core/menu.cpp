@@ -73,17 +73,12 @@ void Menu::select_pinned(int id) {
     show_row(selected_);
 }
 
-const Scenario* Menu::edited() const {
-    return editing_ ? find_scenario(profile_, *editing_) : nullptr;
-}
-
 bool Menu::wants_text() const {
     if (code_focused()) return true;
     if (panel_ == Panel::Studio && !tutorial_ && studio_.focus() == DockWindow::Ai &&
         ai_.field() != AiField::None)
         return true;
-    return (panel_ == Panel::Constructor || panel_ == Panel::Calibration) && !tutorial_ &&
-           !delete_asked_;
+    return panel_ == Panel::Calibration && !tutorial_;
 }
 
 void Menu::set_shots(std::vector<std::optional<double>> visible) {
@@ -287,58 +282,32 @@ std::optional<RunPlan> Menu::start_selected() {
     return s->stages;
 }
 
-void Menu::open_editor(std::optional<int> id) {
-    // Править — только свой (D-109): предустановленный — копией.
-    const Scenario* s = id && *id > 0 ? find_scenario(profile_, *id) : nullptr;
-    editing_ = s != nullptr ? id : std::nullopt;
-    delete_asked_ = false;
-    if (s != nullptr) {
-        draft_stages_ = s->stages;
-        name_ = scenario_title(*s);
-        draft_about_ = s->about;
-    } else {
-        draft_stages_ = {Stage{}};
-        name_ = free_name(profile_, tr("Новый сценарий"));
-        draft_about_ = {};
-    }
-    tags_input_ = tags_text(draft_about_.tags);
-    draft_stage_ = 0;
-    draft_variant_ = 0;
-    editor_view_ = EditorView::Options;
-    about_field_ = AboutField::None;
-    ai_.reset();
-    ai_tab_ = 0;
-    load_draft();
-    panel_ = Panel::Constructor;
-}
-
 void Menu::open_wizard() {
     wizard_ = Wizard{};
     wizard_studio_ = false;
-    editing_.reset();
-    delete_asked_ = false;
     panel_ = Panel::Wizard;
 }
 
-std::optional<int> Menu::wizard_into_studio() {
-    const std::optional<int> id = studio_.studio().create(
-        {.name = std::string(wizard_.name()), .stages = wizard_.stages(), .about = {}});
+std::optional<int> Menu::wizard_into_studio(bool empty) {
+    // Сценарий мастера — сразу свой (автосохранение, D-110): закреплён, во
+    // вкладке «Конструктора».
+    StudioState state;
+    state.name = empty ? std::string(tr("Новый сценарий")) : std::string(wizard_.name());
+    if (!empty) state.stages = wizard_.stages();
+    const std::optional<int> id = studio_.studio().create(std::move(state));
+    if (!id) {
+        close_wizard();
+        return std::nullopt;
+    }
     wizard_studio_ = false;
     studio_.enter();
     panel_ = Panel::Studio;
     return id;
 }
 
-void Menu::wizard_back_to_studio() {
+void Menu::close_wizard() {
+    panel_ = wizard_studio_ ? Panel::Studio : Panel::None;
     wizard_studio_ = false;
-    panel_ = Panel::Studio;
-}
-
-void Menu::wizard_to_editor() {
-    open_editor(std::nullopt);
-    set_editor_draft({.name = free_name(profile_, wizard_.name()),
-                      .stages = wizard_.stages(),
-                      .description = {}});
 }
 
 std::optional<RunPlan> Menu::click_wizard(Vec2 p) {
@@ -369,22 +338,17 @@ std::optional<RunPlan> Menu::click_wizard(Vec2 p) {
         return std::nullopt;
     }
     if (wizard_button(WizardButton::Back).contains(p)) {
-        // На первом шаге — пустой редактор: прежний путь (D-101); из
-        // «Конструктора» — обратно в него.
+        // На первом шаге — «Пустой редактор»: прежний путь (D-101) — новый
+        // сценарий по умолчанию во вкладке «Конструктора» (D-110).
         if (wizard_.step() != WizardStep::Skill)
             wizard_.back();
-        else if (wizard_studio_)
-            wizard_back_to_studio();
         else
-            open_editor(std::nullopt);
+            (void)wizard_into_studio(true);
         return std::nullopt;
     }
     if (wizard_button(WizardButton::Editor).contains(p)) {
-        // Из «Конструктора» — его вкладкой (D-110).
-        if (wizard_studio_)
-            (void)wizard_into_studio();
-        else
-            wizard_to_editor();
+        // «В редактор» — вкладкой «Конструктора» (D-110).
+        (void)wizard_into_studio();
         return std::nullopt;
     }
     if (!wizard_button(WizardButton::Next).contains(p)) return std::nullopt;
@@ -392,29 +356,25 @@ std::optional<RunPlan> Menu::click_wizard(Vec2 p) {
         wizard_.next();
         return std::nullopt;
     }
-    // «Начать»: сценарий мастера — в конец списка и сразу его замер; из
-    // «Конструктора» — его вкладкой, после замера — снова он.
+    // «Начать»: сценарий мастера — свой, закреплён, и сразу его замер; после
+    // замера — откуда открыт мастер: меню (сценарий выбран) или его вкладка
+    // «Конструктора».
     if (!wizard_can_start()) return std::nullopt;
-    if (wizard_studio_) {
-        const std::optional<int> id = wizard_into_studio();
-        const Scenario* s = id ? find_scenario(profile_, *id) : nullptr;
-        if (s == nullptr) return std::nullopt;
-        run_scenario_ = s->id;
-        return s->stages;
+    const bool from_studio = wizard_studio_;
+    const std::optional<int> id = wizard_into_studio();
+    const Scenario* s = id ? find_scenario(profile_, *id) : nullptr;
+    if (s == nullptr) return std::nullopt;
+    if (!from_studio) {
+        panel_ = Panel::None;
+        select_pinned(s->id);
     }
-    wizard_to_editor();
-    save_draft(true);
-    return start_selected();
+    run_scenario_ = s->id;
+    return s->stages;
 }
 
 void Menu::key_wizard(Key key) {
     switch (key) {
-        case Key::Escape:
-            if (wizard_studio_)
-                wizard_back_to_studio();
-            else
-                panel_ = Panel::None;
-            return;
+        case Key::Escape: close_wizard(); return;
         case Key::Enter: wizard_.next(); return;
         case Key::Backspace: wizard_.back(); return;
         case Key::Space:
@@ -434,382 +394,7 @@ void Menu::key_wizard(Key key) {
     }
 }
 
-ListFilter Menu::catalog_filter() const {
-    return live_filter(catalog_, catalog_filter_);
-}
-
-std::vector<int> Menu::catalog_items() const {
-    const ListFilter filter = catalog_filter();
-    std::vector<int> items;
-    for (int i = 0; i < static_cast<int>(catalog_.size()); ++i)
-        if (fits_filter(catalog_.at(static_cast<std::size_t>(i)), filter)) items.push_back(i);
-    return items;
-}
-
-bool Menu::catalog_pinned() const {
-    return is_pinned(profile_, preset_id(catalog_entry_));
-}
-
-void Menu::open_catalog(Panel back) {
-    catalog_.clear();
-    for (int i = 0; i < kCatalogSize; ++i)
-        catalog_.push_back(catalog_scenario(i));
-    catalog_filter_ = {};
-    catalog_scroll_ = 0;
-    catalog_back_ = back;
-    int first = 0;
-    while (first < kCatalogSize - 1 && is_pinned(profile_, preset_id(first)))
-        ++first;
-    select_entry(first);
-    panel_ = Panel::Catalog;
-}
-
-void Menu::select_entry(int i) {
-    catalog_entry_ = std::clamp(i, 0, kCatalogSize - 1);
-    // Строка записи на виду; скрыта фильтром — прокрутка как была.
-    const std::vector<int> items = catalog_items();
-    if (const auto at = std::ranges::find(items, catalog_entry_); at != items.end()) {
-        const auto row = static_cast<int>(at - items.begin());
-        if (row < catalog_scroll_) catalog_scroll_ = row;
-        if (row >= catalog_scroll_ + kCatalogRows) catalog_scroll_ = row - kCatalogRows + 1;
-    }
-    scroll_catalog(0);
-}
-
-void Menu::scroll_catalog(int rows) {
-    const auto items = static_cast<int>(catalog_items().size());
-    catalog_scroll_ = std::clamp(catalog_scroll_ + rows, 0, std::max(0, items - kCatalogRows));
-}
-
-void Menu::pin_entry() {
-    // Закреплённый — в конец списка, выбран и на виду, когда каталог
-    // закроют; открепить — выбранный остаётся тем же (D-109).
-    const int id = preset_id(catalog_entry_);
-    if (is_pinned(profile_, id)) {
-        unpin(profile_, id);
-        selected_ = profile_.selected;
-        show_row(selected_);
-    } else {
-        pin(profile_, id);
-        select_pinned(id);
-    }
-    requests_.emplace_back(SaveProfile{});
-}
-
-void Menu::copy_entry() {
-    // Копия — свой сценарий: закреплён и выбран (D-109).
-    const int id = copy_preset(profile_, catalog_entry_);
-    if (id == 0) return;
-    pin(profile_, id);
-    select_pinned(id);
-    requests_.emplace_back(SaveProfile{});
-}
-
-void Menu::click_catalog(Vec2 p) {
-    // Фильтр (D-102) — следующий по кругу; список — с начала; выбранная
-    // не подходит — первая подходящая.
-    if (catalog_filter_box().contains(p)) {
-        catalog_filter_ = next_filter(catalog_, catalog_filter_);
-        catalog_scroll_ = 0;
-        const std::vector<int> shown = catalog_items();
-        const bool fits = std::ranges::find(shown, catalog_entry_) != shown.end();
-        select_entry(fits || shown.empty() ? catalog_entry_ : shown.front());
-        return;
-    }
-    const std::vector<int> items = catalog_items();
-    const int rows = std::min(kCatalogRows, static_cast<int>(items.size()) - catalog_scroll_);
-    for (int r = 0; r < rows; ++r) {
-        if (catalog_row(r).contains(p)) {
-            const int row = catalog_scroll_ + r;
-            select_entry(items.at(static_cast<std::size_t>(row)));
-            return;
-        }
-    }
-    const Rect track = catalog_track();
-    if (static_cast<int>(items.size()) > kCatalogRows && track.contains(p)) {
-        const double share = (p.y - track.y1) / (track.y2 - track.y1);
-        const int top =
-            static_cast<int>(std::lround(share * (static_cast<int>(items.size()) - kCatalogRows)));
-        scroll_catalog(top - catalog_scroll_);
-        return;
-    }
-    if (catalog_button(CatalogButton::Add).contains(p)) {
-        pin_entry();
-    } else if (catalog_button(CatalogButton::AddCopy).contains(p)) {
-        copy_entry();
-    } else if (catalog_button(CatalogButton::Close).contains(p)) {
-        close_catalog();
-    }
-}
-
-void Menu::key_catalog(Key key) {
-    // ↑/↓ — соседняя запись по фильтру, Enter — «Закрепить» или «Открепить».
-    const std::vector<int> items = catalog_items();
-    const auto step = [&](int delta) {
-        if (items.empty()) return;
-        const auto at = std::ranges::find(items, catalog_entry_);
-        const int row = at == items.end() ? 0 : static_cast<int>(at - items.begin()) + delta;
-        select_entry(items.at(
-            static_cast<std::size_t>(std::clamp(row, 0, static_cast<int>(items.size()) - 1))));
-    };
-    switch (key) {
-        case Key::Escape: close_catalog(); return;
-        case Key::Enter: pin_entry(); return;
-        case Key::Up: step(-1); return;
-        case Key::Down: step(1); return;
-        case Key::PageUp: step(-kCatalogRows); return;
-        case Key::PageDown: step(kCatalogRows); return;
-        case Key::Space:
-        case Key::R:
-        case Key::M:
-        case Key::Backspace:
-        case Key::Left:
-        case Key::Right:
-        case Key::Home:
-        case Key::End:
-        case Key::Delete:
-        case Key::Tab:
-        case Key::Shortcut: return;
-    }
-}
-
-ScenarioDraft Menu::editor_draft() const {
-    return {.name = name_, .stages = draft_stages(), .description = draft_about_.description};
-}
-
-void Menu::set_editor_draft(const ScenarioDraft& d) {
-    name_ = d.name;
-    draft_about_.description = d.description;
-    draft_stages_ = d.stages.empty() ? std::vector<Stage>{Stage{}} : d.stages;
-    draft_stage_ = 0;
-    draft_variant_ = 0;
-    load_draft();
-}
-
-void Menu::commit_draft() {
-    draft_stages_.at(static_cast<std::size_t>(draft_stage_))
-        .variants.at(static_cast<std::size_t>(draft_variant_)) = draft_;
-}
-
-void Menu::load_draft() {
-    draft_ = draft_stages_.at(static_cast<std::size_t>(draft_stage_))
-                 .variants.at(static_cast<std::size_t>(draft_variant_));
-    // Заготовка, равная варианту, отмечена сразу (D-92).
-    presets_open_ = false;
-    preset_marks_.clear();
-    if (const std::optional<int> same = preset_index(draft_)) preset_marks_.push_back(*same);
-}
-
-void Menu::select_stage(int index) {
-    commit_draft();
-    draft_stage_ = std::clamp(index, 0, static_cast<int>(draft_stages_.size()) - 1);
-    draft_variant_ = 0;
-    load_draft();
-}
-
-void Menu::select_variant(int index) {
-    commit_draft();
-    const auto& variants = draft_stages_.at(static_cast<std::size_t>(draft_stage_)).variants;
-    draft_variant_ = std::clamp(index, 0, static_cast<int>(variants.size()) - 1);
-    load_draft();
-}
-
-void Menu::add_stage() {
-    if (static_cast<int>(draft_stages_.size()) >= kMaxStages) return;
-    commit_draft();
-    // Новый этап — правимый вариант без условия: от него и править.
-    draft_stages_.insert(draft_stages_.begin() + draft_stage_ + 1, stage_of(draft_));
-    draft_stage_ += 1;
-    draft_variant_ = 0;
-    load_draft();
-}
-
-void Menu::add_variant() {
-    commit_draft();
-    std::vector<MeasureOptions>& variants =
-        draft_stages_.at(static_cast<std::size_t>(draft_stage_)).variants;
-    if (static_cast<int>(variants.size()) >= kMaxVariants) return;
-    variants.push_back(draft_);
-    draft_variant_ = static_cast<int>(variants.size()) - 1;
-    load_draft();
-}
-
-void Menu::click_transition(Vec2 p) {
-    commit_draft();
-    Stage& stage = draft_stages_.at(static_cast<std::size_t>(draft_stage_));
-    for (int r = 0; r < kStageRows; ++r) {
-        if (!constructor_row(r).contains(p)) continue;
-        const auto row = static_cast<StageRow>(r);
-        const int step = constructor_minus(r).contains(p)  ? -1
-                         : constructor_plus(r).contains(p) ? 1
-                                                           : 0;
-        switch (row) {
-            case StageRow::Accuracy:
-            case StageRow::Reaction:
-            case StageRow::Hold:
-            case StageRow::Attempts:
-            case StageRow::AdaptEasy:
-            case StageRow::AdaptHard:
-            case StageRow::AdaptSteps:
-                if (step != 0) step_stage(stage, row, step);
-                return;
-            // «Усложнять» (D-100): щелчок — следующая опция выбранного
-            // варианта, после последней — без правила.
-            case StageRow::Adapt: cycle_adaptation(stage, draft_); return;
-            case StageRow::Move: {
-                // «◀»/«▶» — этап на место раньше или позже.
-                const int to = draft_stage_ + step;
-                if (step == 0 || to < 0 || to >= static_cast<int>(draft_stages_.size())) return;
-                std::swap(draft_stages_.at(static_cast<std::size_t>(draft_stage_)),
-                          draft_stages_.at(static_cast<std::size_t>(to)));
-                draft_stage_ = to;
-                return;
-            }
-            case StageRow::DeleteStage:
-                if (draft_stages_.size() < 2) return;
-                draft_stages_.erase(draft_stages_.begin() + draft_stage_);
-                draft_stage_ = std::min(draft_stage_, static_cast<int>(draft_stages_.size()) - 1);
-                draft_variant_ = 0;
-                load_draft();
-                return;
-            case StageRow::DeleteVariant:
-                if (stage.variants.size() < 2) return;
-                stage.variants.erase(stage.variants.begin() + draft_variant_);
-                draft_variant_ =
-                    std::min(draft_variant_, static_cast<int>(stage.variants.size()) - 1);
-                load_draft();
-                return;
-        }
-    }
-}
-
-void Menu::show_view(EditorView view) {
-    editor_view_ = view;
-    // Нейросеть (D-98) — набор в её поле запроса, «О сценарии» — в
-    // описание (D-102), прочие — в имя.
-    if (view == EditorView::Ai)
-        ai_.focus_request();
-    else
-        ai_.release_focus();
-    about_field_ = view == EditorView::About ? AboutField::Description : AboutField::None;
-}
-
-bool Menu::click_about(Vec2 p) {
-    constexpr std::array<std::pair<AboutRow, AboutField>, 3> kFields{{
-        {AboutRow::Description, AboutField::Description},
-        {AboutRow::Tags, AboutField::Tags},
-        {AboutRow::Author, AboutField::Author},
-    }};
-    for (const auto& [row, field] : kFields) {
-        if (about_row(row).contains(p)) {
-            about_field_ = field;
-            return true;
-        }
-    }
-    // Сложность — щелчком по кругу: нет, лёгкая … эксперт (D-102).
-    if (about_row(AboutRow::Difficulty).contains(p)) {
-        draft_about_.difficulty = next_difficulty(draft_about_.difficulty);
-        return true;
-    }
-    return about_row(AboutRow::Version).contains(p);
-}
-
-void Menu::toggle_preset(int i) {
-    if (const auto it = std::ranges::find(preset_marks_, i); it != preset_marks_.end()) {
-        preset_marks_.erase(it);
-    } else if (preset_fits(preset_marks_, i)) {
-        preset_marks_.push_back(i);
-    } else {
-        return;
-    }
-    // Снята последняя — опции как были.
-    if (const std::optional<MeasureOptions> sum = preset_sum(preset_marks_)) draft_ = *sum;
-}
-
-std::vector<Stage> Menu::draft_stages() const {
-    std::vector<Stage> stages = draft_stages_;
-    stages.at(static_cast<std::size_t>(draft_stage_))
-        .variants.at(static_cast<std::size_t>(draft_variant_)) = draft_;
-    return stages;
-}
-
-ScenarioAbout Menu::edited_about() const {
-    ScenarioAbout about = draft_about_;
-    about.tags = parse_tags(tags_input_);
-    reset_out_of_range(about);
-    return about;
-}
-
-int Menu::draft_version() const {
-    const Scenario* s = edited();
-    if (s == nullptr) return 1;
-    // Этапы по сути другие — «Сохранить» даст версию на 1 больше (D-102).
-    return s->about.version + (scenario_key(draft_stages()) != scenario_key(s->stages) ? 1 : 0);
-}
-
-bool Menu::can_save(bool as_new) const {
-    if (clean_name(name_).empty()) return false;
-    const bool adds = as_new || edited() == nullptr;
-    return !adds || static_cast<int>(profile_.scenarios.size()) < kMaxScenarios;
-}
-
-int Menu::save_draft(bool as_new) {
-    if (!can_save(as_new)) return 0;
-    std::vector<Scenario>& list = profile_.scenarios;
-    const std::string name = clean_name(name_);
-    ScenarioAbout about = edited_about();
-    int id = 0;
-    if (editing_ && !as_new && edited() != nullptr) {
-        // Этапы по сути другие — версия сценария растёт (D-102).
-        about.version = draft_version();
-        Scenario& s = *find_scenario(profile_, *editing_);
-        // Имя не правилось — прежнее.
-        if (name != scenario_title(s)) s.name = free_name(profile_, name, s.id);
-        // Все наборы — и на ступенях «Усложнять» (D-100).
-        const std::vector<MeasureOptions> old = played_sets(s);
-        s.stages = draft_stages();
-        s.about = std::move(about);
-        // Наборов, которых сценарий больше не играет, реплей рекорда — не
-        // его (D-95, D-97).
-        std::vector<MeasureOptions> gone;
-        for (const MeasureOptions& o : old)
-            if (!plays_set(s, o)) gone.push_back(o);
-        if (!gone.empty())
-            requests_.emplace_back(ScenarioChanged{.scenario = s.id, .gone = std::move(gone)});
-        id = s.id;
-    } else {
-        // Новый — версия 1; «Сохранить новым» берёт описание, сложность,
-        // метки и автора правимого. Новый — закреплён (D-109).
-        about.version = 1;
-        list.push_back({.name = free_name(profile_, name),
-                        .stages = draft_stages(),
-                        .builtin = {},
-                        .adapt = {},
-                        .about = std::move(about)});
-        number_scenarios(list);
-        id = list.back().id;
-        pin(profile_, id);
-    }
-    select_pinned(id);
-    requests_.emplace_back(SaveProfile{});
-    ai_.close();
-    panel_ = Panel::None;
-    editing_.reset();
-    return id;
-}
-
-void Menu::editor_to_studio() {
-    // Правки редактора — в сценарий, как «Сохранить»; новый — в конец
-    // своих. Без имени — не записать и не открыть.
-    const int id = save_draft(false);
-    if (id == 0) return;
-    studio_.studio().open(id);
-    studio_.enter();
-    panel_ = Panel::Studio;
-}
-
 bool Menu::ai_shown() const {
-    if (panel_ == Panel::Constructor) return editor_view_ == EditorView::Ai;
     return panel_ == Panel::Studio && studio_.studio().scenario() != nullptr &&
            studio_.ai_area().has_value();
 }
@@ -876,6 +461,13 @@ std::optional<RunPlan> Menu::click_studio(const ClickInput& click) {
     return std::nullopt;
 }
 
+void Menu::open_studio(std::optional<int> id, std::optional<DockWindow> focus) {
+    if (id) studio_.studio().open(*id);
+    studio_.enter();
+    if (focus) studio_.show(*focus);
+    panel_ = Panel::Studio;
+}
+
 void Menu::close_studio() {
     panel_ = Panel::None;
     // Разговор нейросети «Конструктора» — до выхода из него.
@@ -883,23 +475,6 @@ void Menu::close_studio() {
     // Закреплённые могли смениться («Сценарии»: закрепить, удалить).
     selected_ = std::clamp(profile_.selected, 0, pins());
     if (const Scenario* s = studio_.studio().scenario()) select_pinned(s->id);
-    show_row(selected_);
-}
-
-void Menu::delete_edited() {
-    if (!editing_ || edited() == nullptr) return;
-    const int gone = *editing_;
-    // Каталог реплеев — вместе со сценарием (D-87); закреплённый —
-    // открепляется (D-109).
-    requests_.emplace_back(ScenarioDeleted{.scenario = gone});
-    const bool chosen = selected_ < pins();
-    delete_own(profile_, gone);
-    if (chosen) selected_ = profile_.selected;
-    selected_ = std::clamp(selected_, 0, pins());
-    requests_.emplace_back(SaveProfile{});
-    ai_.close();
-    panel_ = Panel::None;
-    editing_.reset();
     show_row(selected_);
 }
 
@@ -953,8 +528,9 @@ void Menu::click_settings(Vec2 p) {
     } else if (settings_import().contains(p)) {
         requests_.emplace_back(ImportScenario{});
     } else if (settings_builtins().contains(p)) {
-        // Встроенные, которых в списке нет, — из каталога (D-105).
-        open_catalog(Panel::Settings);
+        // Встроенные, которых в списке нет, — из каталога (D-105):
+        // «Предустановленные» «Конструктора» (D-110).
+        open_studio(std::nullopt, DockWindow::Presets);
     } else if (settings_hardware_calibrate().contains(p)) {
         // Калибровка (D-89): новый набор — с чистого листа.
         calibration_ = {};
@@ -973,11 +549,10 @@ void Menu::click_settings(Vec2 p) {
 }
 
 std::optional<RunPlan> Menu::click(const ClickInput& click) {
-    // Плашки «Выйти?» (D-62) и «Удалить сценарий?» (D-65): щелчок любой
+    // Плашки «Выйти?» (D-62) и «Начать новую серию?» (D-88): щелчок любой
     // кнопкой — обратно, дальше не идёт.
-    if (quit_asked_ || delete_asked_ || series_asked_) {
+    if (quit_asked_ || series_asked_) {
         quit_asked_ = false;
-        delete_asked_ = false;
         series_asked_ = false;
         return std::nullopt;
     }
@@ -1010,9 +585,7 @@ std::optional<RunPlan> Menu::click(const ClickInput& click) {
             if (!profiles_panel().contains(p)) panel_ = Panel::None;
             return std::nullopt;
         case Panel::Settings: click_settings(p); return std::nullopt;
-        case Panel::Constructor: return click_constructor(p);
         case Panel::Wizard: return click_wizard(p);
-        case Panel::Catalog: click_catalog(p); return std::nullopt;
         case Panel::ThemeEditor: click_theme_editor(p); return std::nullopt;
         case Panel::Calibration: click_calibration(p); return std::nullopt;
         case Panel::Health: click_health(p); return std::nullopt;
@@ -1072,14 +645,15 @@ std::optional<std::optional<RunPlan>> Menu::click_list(const ClickInput& click) 
         if (!menu_row(i, since).contains(p)) continue;
         const int index = list_scroll_ + i;
         const int at = items.at(static_cast<std::size_t>(index));
-        // «+ Из каталога» — каталог сразу (D-105).
+        // «+ Из каталога» — «Предустановленные» «Конструктора» (D-105,
+        // D-110).
         if (at > scenarios) {
-            open_catalog(Panel::None);
+            open_studio(std::nullopt, DockWindow::Presets);
             return std::optional<RunPlan>{};
         }
-        // «✎» — редактор своего сценария сразу (D-65, D-109), «★» — его
+        // «✎» — вкладка своего сценария в «Конструкторе» (D-110), «★» — его
         // страница (D-90); строка: невыбранная — выбрать, выбранная — замер,
-        // у «Нового сценария» — его редактор (D-70).
+        // у «Нового сценария» — мастер (D-70, D-101).
         if (at < scenarios && menu_row_page(i, since).contains(p)) {
             open_page(at);
             return std::optional<RunPlan>{};
@@ -1087,7 +661,7 @@ std::optional<std::optional<RunPlan>> Menu::click_list(const ClickInput& click) 
         if (const Scenario* own = row_scenario(at);
             own != nullptr && own->id > 0 && menu_row_edit(i, since).contains(p)) {
             select(at);
-            open_editor(own->id);
+            open_studio(own->id);
             return std::optional<RunPlan>{};
         }
         if (at != selected()) {
@@ -1124,109 +698,6 @@ void Menu::scroll_list(int rows) {
 
 int Menu::list_page() const {
     return panel_ == Panel::Scenario ? kPageRows : kHistoryRows;
-}
-
-std::optional<RunPlan> Menu::click_constructor(Vec2 p) {
-    MeasureOptions& o = draft_;
-    // Заготовки (D-92): открытый список — щелчок по заготовке ставит или
-    // снимает отметку, мимо — закрывает его и больше ничего; строка
-    // «Заготовки» открывает список.
-    if (presets_open_) {
-        for (int i = 0; i < kPresetCount; ++i) {
-            if (constructor_preset_item(i).contains(p)) {
-                toggle_preset(i);
-                return std::nullopt;
-            }
-        }
-        presets_open_ = false;
-        return std::nullopt;
-    }
-    if (constructor_presets().contains(p)) {
-        // Заготовки — к опциям варианта: и вид — опции.
-        presets_open_ = true;
-        show_view(EditorView::Options);
-        return std::nullopt;
-    }
-    // Этапы (D-97): вид, вкладки этапов и вариантов, «+».
-    for (int tab = 0; tab < kEditorViews; ++tab) {
-        if (editor_view_tab(tab).contains(p)) {
-            show_view(static_cast<EditorView>(tab));
-            return std::nullopt;
-        }
-    }
-    if (editor_studio().contains(p)) {
-        editor_to_studio();
-        return std::nullopt;
-    }
-    if (editor_name().contains(p)) {
-        ai_.release_focus();
-        about_field_ = AboutField::None;
-        return std::nullopt;
-    }
-    const auto stages = static_cast<int>(draft_stages_.size());
-    for (int i = 0; i <= std::min(stages, kMaxStages - 1); ++i) {
-        if (!editor_stage_tab(i).contains(p)) continue;
-        if (i == stages)
-            add_stage();
-        else
-            select_stage(i);
-        return std::nullopt;
-    }
-    const auto variants =
-        static_cast<int>(draft_stages_.at(static_cast<std::size_t>(draft_stage_)).variants.size());
-    for (int i = 0; i <= std::min(variants, kMaxVariants - 1); ++i) {
-        if (!editor_variant_tab(i).contains(p)) continue;
-        if (i == variants)
-            add_variant();
-        else
-            select_variant(i);
-        return std::nullopt;
-    }
-    if (editor_view_ == EditorView::Ai && constructor_row(0).y1 <= p.y && p.y <= ai_apply().y2) {
-        if (std::optional<ScenarioDraft> d = ai_.click(p, editor_draft())) set_editor_draft(*d);
-        return std::nullopt;
-    }
-    if (editor_view_ == EditorView::Transition && constructor_row(0).y1 <= p.y &&
-        p.y < constructor_row(kStageRows).y1) {
-        click_transition(p);
-        return std::nullopt;
-    }
-    if (editor_view_ == EditorView::About && click_about(p)) return std::nullopt;
-    // Строки — только те, что относятся к замеру (shown_rows).
-    const std::vector<OptionRow> rows =
-        editor_view_ == EditorView::Options ? shown_rows(o) : std::vector<OptionRow>{};
-    for (int r = 0; r < static_cast<int>(rows.size()); ++r) {
-        const OptionRow row = rows.at(static_cast<std::size_t>(r));
-        if (!constructor_row(r).contains(p)) continue;
-        if (option_toggles(row)) {
-            toggle_option(o, row);
-        } else if (constructor_minus(r).contains(p)) {
-            step_option(o, row, -1);
-        } else if (constructor_plus(r).contains(p)) {
-            step_option(o, row, 1);
-        }
-        return std::nullopt;
-    }
-    // «Начать» — замер с опциями редактора без записи; редактор остаётся
-    // открытым: после замера правки на месте.
-    if (editor_button(EditorButton::Start).contains(p)) {
-        // Замер редактируемого сценария — если параметры те же, что записаны
-        // (D-95); иначе — без сценария.
-        run_scenario_.reset();
-        if (const Scenario* s = edited();
-            s != nullptr && scenario_key(s->stages) == scenario_key(draft_stages()))
-            run_scenario_ = s->id;
-        return draft_stages();
-    }
-    if (editor_button(EditorButton::Save).contains(p)) {
-        save_draft(false);
-    } else if (editing_ && editor_button(EditorButton::SaveNew).contains(p)) {
-        save_draft(true);
-    } else if (editing_ && editor_button(EditorButton::Delete).contains(p)) {
-        delete_asked_ = true;
-    }
-    // Мимо панели — ничего: правки не теряются от случайного щелчка.
-    return std::nullopt;
 }
 
 void Menu::open_health() {
@@ -1611,7 +1082,7 @@ void Menu::wheel_theme_editor(int notches) {
 }
 
 void Menu::wheel(const WheelInput& wheel) {
-    if (tutorial_ || quit_asked_ || delete_asked_) return;
+    if (tutorial_ || quit_asked_) return;
     // От себя — вверх и больше.
     const auto notches = static_cast<int>(std::lround(wheel.y));
     if (panel_ == Panel::Studio) {
@@ -1625,11 +1096,6 @@ void Menu::wheel(const WheelInput& wheel) {
     // Списки — по замеру и набору на щелчок колёсика.
     if (panel_ == Panel::Scenario || panel_ == Panel::History) {
         scroll_list(-notches);
-        return;
-    }
-    // Каталог (D-105) — по строке на щелчок колёсика, как список меню.
-    if (panel_ == Panel::Catalog) {
-        scroll_catalog(-notches);
         return;
     }
     // Список сценариев — по строке на щелчок колёсика (D-65).
@@ -1666,53 +1132,6 @@ void Menu::key_theme_editor(Key key) {
     }
 }
 
-void Menu::key_editor(Key key) {
-    // Открытый список заготовок (D-92): Esc закрывает только его.
-    if (presets_open_ && key == Key::Escape) {
-        presets_open_ = false;
-        return;
-    }
-    // Поле нейросети (D-98): Enter — «Отправить» или записать поле,
-    // Backspace — знак назад в нём.
-    if (editor_view_ == EditorView::Ai && ai_.key(key, editor_draft())) return;
-    switch (key) {
-        // Esc — к меню без записи; разговор с моделью прерывается.
-        case Key::Escape:
-            ai_.close();
-            panel_ = Panel::None;
-            editing_.reset();
-            return;
-        case Key::Enter: save_draft(false); return;
-        case Key::Backspace:
-            switch (editor_view_ == EditorView::About ? about_field_ : AboutField::None) {
-                case AboutField::None: name_ = drop_last_char(name_); return;
-                case AboutField::Description:
-                    draft_about_.description = drop_last_char(draft_about_.description);
-                    return;
-                case AboutField::Tags: tags_input_ = drop_last_char(tags_input_); return;
-                case AboutField::Author:
-                    draft_about_.author = drop_last_char(draft_about_.author);
-                    return;
-            }
-            return;
-        // Буквы и пробел — текстом (text), не клавишами.
-        case Key::Space:
-        case Key::R:
-        case Key::M:
-        case Key::Up:
-        case Key::Down:
-        case Key::PageUp:
-        case Key::PageDown:
-        case Key::Left:
-        case Key::Right:
-        case Key::Home:
-        case Key::End:
-        case Key::Delete:
-        case Key::Tab:
-        case Key::Shortcut: return;
-    }
-}
-
 void Menu::text(const TextInput& text) {
     if (!wants_text()) return;
     if (panel_ == Panel::Studio) {
@@ -1722,41 +1141,10 @@ void Menu::text(const TextInput& text) {
             studio_.text(text);
         return;
     }
-    if (panel_ == Panel::Calibration) {
-        calibration_.name = append_name(calibration_.name, text.text);
-        return;
-    }
-    if (panel_ == Panel::Constructor && editor_view_ == EditorView::Ai &&
-        ai_.field() != AiField::None) {
-        ai_.text(text.text);
-        return;
-    }
-    // «О сценарии» (D-102): набор — в поле вида, в его границах.
-    switch (panel_ == Panel::Constructor && editor_view_ == EditorView::About ? about_field_
-                                                                              : AboutField::None) {
-        case AboutField::None: break;
-        case AboutField::Description:
-            draft_about_.description =
-                append_text(draft_about_.description, text.text, kMaxDescription);
-            return;
-        case AboutField::Tags:
-            tags_input_ = append_text(tags_input_, text.text, kMaxTagsInput);
-            return;
-        case AboutField::Author:
-            draft_about_.author = append_text(draft_about_.author, text.text, kMaxAuthor);
-            return;
-    }
-    name_ = append_name(name_, text.text);
+    if (panel_ == Panel::Calibration) calibration_.name = append_name(calibration_.name, text.text);
 }
 
 void Menu::key(const KeyInput& key) {
-    // Плашка «Удалить сценарий?» (D-65): Enter — удалить, Esc — оставить,
-    // прочие клавиши — ничего.
-    if (delete_asked_) {
-        if (key.key == Key::Enter) delete_edited();
-        if (key.key == Key::Enter || key.key == Key::Escape) delete_asked_ = false;
-        return;
-    }
     // Плашка «Начать новую серию?» (D-88): Enter — новая, Esc — прежняя.
     if (series_asked_) {
         if (key.key == Key::Enter) {
@@ -1780,16 +1168,8 @@ void Menu::key(const KeyInput& key) {
         panel_ = Panel::Health;
         return;
     }
-    if (panel_ == Panel::Constructor && !tutorial_) {
-        key_editor(key.key);
-        return;
-    }
     if (panel_ == Panel::Wizard && !tutorial_) {
         key_wizard(key.key);
-        return;
-    }
-    if (panel_ == Panel::Catalog && !tutorial_) {
-        key_catalog(key.key);
         return;
     }
     if (panel_ == Panel::ThemeEditor && !tutorial_) {

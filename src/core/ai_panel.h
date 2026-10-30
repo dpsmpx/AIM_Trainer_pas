@@ -161,8 +161,7 @@ public:
     void release_focus();
     /// Щелчок в виде; current — сценарий редактора. «Применить» и «Вернуть
     /// прежний» — новый сценарий редактора; иначе — пусто.
-    std::optional<ScenarioDraft> click(Vec2 p, const ScenarioDraft& current,
-                                       const Rect& area = ai_area());
+    std::optional<ScenarioDraft> click(Vec2 p, const ScenarioDraft& current, const Rect& area);
     /// Enter — «Отправить» в поле запроса, в поле настроек — записать его;
     /// Backspace — знак назад. true — клавиша взята видом.
     bool key(Key key, const ScenarioDraft& current);

@@ -28,16 +28,9 @@ void render_help(Canvas& c, const core::Theme& th, int scroll);
 void render_calibration(Canvas& c, const core::Theme& th, const core::Menu& menu);
 void render_settings(Canvas& c, const core::Theme& th, const core::Profile& profile,
                      std::string_view folder, const std::optional<core::HardwareSet>& hardware);
-/// Редактор сценария (D-65): имя, заготовки, строки опций (D-37), кнопки.
-void render_editor(Canvas& c, const core::Theme& th, const core::Menu& menu);
 /// Мастер упражнения (D-101): вкладки шагов, вопрос, ответы плитками,
 /// пояснение, строки шага и кнопки; предпросмотр — app/wizard_preview.h.
 void render_wizard(Canvas& c, const core::Theme& th, const core::Menu& menu);
-/// Каталог встроенных упражнений (D-105): фильтр и список слева, справа —
-/// имя, сложность и метки, описание, этапы словами, кнопки; предпросмотр —
-/// app/wizard_preview.h.
-void render_catalog(Canvas& c, const core::Theme& th, const core::Profile& profile,
-                    const core::Menu& menu);
 /// Редактор темы (D-51): роли с образцами, цвет выбранной — ползунками;
 /// th — тема из редактора: правки видны сразу.
 void render_theme_editor(Canvas& c, const core::Theme& th, const core::ThemeEditor& e);
@@ -59,9 +52,6 @@ void render_tutorial(Canvas& c, const core::Theme& th, int step);
 /// Плашка «Выйти из программы?» в центре окна (D-62): Enter — выход, Esc —
 /// обратно в меню.
 void render_quit(Canvas& c, const core::Theme& th);
-/// Плашка «Удалить сценарий «…»?» (D-65): Enter — удалить, Esc — оставить.
-void render_delete(Canvas& c, const core::Theme& th, std::string_view name,
-                   const core::ScenarioReplays& replays);
 /// «Здоровье» (D-88, D-96): слева — оценка последней сессии серии и
 /// протокола вкладки, меры против нормы, неделя, тренд, причины, совет
 /// врачу и пометка «не медицинский диагноз»; справа — вкладки, «Начать

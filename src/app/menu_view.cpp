@@ -639,14 +639,9 @@ void MenuView::render(Canvas& c, Toasts& toasts, const core::Theme& theme, const
                            menu.history_sets(), menu.history_scroll());
             break;
         case core::Panel::Profiles: render_profiles(c, theme, menu.profile_number()); break;
-        case core::Panel::Constructor: render_editor(c, theme, menu); break;
         case core::Panel::Wizard:
             render_wizard(c, theme, menu);
             preview_.render(c, theme, core::wizard_preview(), now);
-            break;
-        case core::Panel::Catalog:
-            render_catalog(c, theme, profile, menu);
-            preview_.render(c, theme, core::catalog_preview(), now);
             break;
         case core::Panel::ThemeEditor: render_theme_editor(c, theme, menu.theme_editor()); break;
         case core::Panel::Calibration: render_calibration(c, theme, menu); break;
@@ -658,8 +653,6 @@ void MenuView::render(Canvas& c, Toasts& toasts, const core::Theme& theme, const
     if (menu.series_asked()) render_series_plate(c, theme);
     if (menu.tutorial_shown()) render_tutorial(c, theme, menu.tutorial_step());
     if (menu.quit_asked()) render_quit(c, theme);
-    if (const core::Scenario* gone = menu.edited(); menu.delete_asked() && gone != nullptr)
-        render_delete(c, theme, core::scenario_title(*gone), files.replays_of(gone->id));
     // Уведомления — поверх панелей: ответ на действие в панели виден (AUD-33).
     toasts.render(c, theme, now);
 }

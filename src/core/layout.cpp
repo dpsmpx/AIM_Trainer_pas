@@ -250,132 +250,6 @@ Rect constructor_panel() {
 
 namespace {
 
-// Справа от имени — «Конструктор» (editor_studio) и вкладка «О сценарии»
-// (editor_view_tab).
-constexpr int kAboutTabW = 120;
-constexpr int kStudioButtonW = 110;
-
-}  // namespace
-
-Rect editor_name() {
-    const Rect p = constructor_panel();
-    return {p.x1 + 16, p.y1 + 12, p.x2 - 16 - kAboutTabW - 8 - kStudioButtonW - 8, p.y1 + 40};
-}
-
-Rect editor_studio() {
-    const Rect name = editor_name();
-    return {name.x2 + 8, name.y1, name.x2 + 8 + kStudioButtonW, name.y2};
-}
-
-namespace {
-
-// Строки опций — под строкой заготовок (D-92) и вкладками этапов (D-97).
-constexpr int kPresetsTop = 48;
-constexpr int kPresetsH = 28;
-constexpr int kPresetsW = 312;
-constexpr int kTabsTop = kPresetsTop + kPresetsH + 4;
-constexpr int kTabW = 24;
-constexpr int kTabStep = 28;
-constexpr int kStageLabelW = 52;
-constexpr int kVariantLabelW = 76;
-constexpr int kVariantsGap = 20;
-constexpr int kViewTabW = 104;  // три вида: «Опции», «Переход», «Нейросеть»
-constexpr int kViewTabGap = 8;
-constexpr int kOptionsTop = kTabsTop + kPresetsH + 10;
-// Список заготовок: пункт — шаг kPresetItemH, ширина kPresetsListW.
-constexpr int kPresetItemH = 26;
-constexpr int kPresetsListW = 300;
-
-}  // namespace
-
-Rect constructor_presets() {
-    const Rect p = constructor_panel();
-    return {p.x1 + 16, p.y1 + kPresetsTop, p.x1 + 16 + kPresetsW, p.y1 + kPresetsTop + kPresetsH};
-}
-
-Rect editor_view_tab(int tab) {
-    const Rect p = constructor_panel();
-    // «О сценарии» (D-102) — справа от имени: о нём и речь.
-    if (tab == kAboutTab) {
-        const Rect studio = editor_studio();
-        return {studio.x2 + kViewTabGap, studio.y1, p.x2 - 16, studio.y2};
-    }
-    const int x2 = p.x2 - 16 - (2 - tab) * (kViewTabW + kViewTabGap);
-    return {x2 - kViewTabW, p.y1 + kPresetsTop, x2, p.y1 + kPresetsTop + kPresetsH};
-}
-
-Rect editor_stage_label() {
-    const Rect p = constructor_panel();
-    return {p.x1 + 16, p.y1 + kTabsTop, p.x1 + 16 + kStageLabelW, p.y1 + kTabsTop + kPresetsH};
-}
-
-Rect editor_stage_tab(int i) {
-    const Rect label = editor_stage_label();
-    const int x = label.x2 + i * kTabStep;
-    return {x, label.y1, x + kTabW, label.y2};
-}
-
-Rect editor_variant_label() {
-    const int x = editor_stage_tab(kMaxStages).x2 + kVariantsGap;
-    const Rect stage = editor_stage_label();
-    return {x, stage.y1, x + kVariantLabelW, stage.y2};
-}
-
-Rect editor_variant_tab(int i) {
-    const Rect label = editor_variant_label();
-    const int x = label.x2 + i * kTabStep;
-    return {x, label.y1, x + kTabW, label.y2};
-}
-
-Rect constructor_presets_list() {
-    const Rect line = constructor_presets();
-    return {line.x1, line.y2 + 2, line.x1 + kPresetsListW,
-            line.y2 + 2 + 8 + kPresetCount * kPresetItemH};
-}
-
-Rect constructor_preset_item(int i) {
-    const Rect list = constructor_presets_list();
-    const int y = list.y1 + 4 + i * kPresetItemH;
-    return {list.x1 + 4, y, list.x2 - 4, y + kPresetItemH - 2};
-}
-
-Rect constructor_row(int row) {
-    const Rect p = constructor_panel();
-    const int y = p.y1 + kOptionsTop + row * kConstructorRowH;
-    return {p.x1 + 16, y, p.x2 - 16, y + kConstructorRowH - 4};
-}
-
-Rect constructor_minus(int row) {
-    const Rect r = constructor_row(row);
-    return {r.x2 - 150, r.y1, r.x2 - 122, r.y2};
-}
-
-Rect constructor_plus(int row) {
-    const Rect r = constructor_row(row);
-    return {r.x2 - 28, r.y1, r.x2, r.y2};
-}
-
-Rect editor_button(EditorButton b) {
-    const Rect p = constructor_panel();
-    constexpr int kGap = 16;
-    constexpr int kButton = (kConstructorW - 32 - 3 * kGap) / 4;
-    const int x = p.x1 + 16 + static_cast<int>(b) * (kButton + kGap);
-    const int y = p.y1 + kOptionsTop + kShownRowsMax * kConstructorRowH + 6;
-    return {x, y, x + kButton, y + 34};
-}
-
-Rect about_row(AboutRow row) {
-    // Описание — четыре строки опций: до kMaxDescription знаков с
-    // переносом и широким шрифтом.
-    if (row == AboutRow::Description) {
-        const Rect first = constructor_row(0);
-        return {first.x1, first.y1, first.x2, constructor_row(3).y2};
-    }
-    return constructor_row(static_cast<int>(row) + 3);
-}
-
-namespace {
-
 // Мастер (D-101): вопрос — во всю ширину; под ним слева плитки и
 // пояснение, справа — предпросмотр; строки — во всю ширину ниже.
 constexpr int kWizardTabsTop = 12;
@@ -458,59 +332,6 @@ Rect wizard_button(WizardButton b) {
 
 namespace {
 
-// Каталог (D-105): слева — фильтр и список, справа — предпросмотр и что
-// о выбранном; кнопки — во всю ширину, как у мастера.
-constexpr int kCatalogTop = 48;
-constexpr int kCatalogListW = 300;
-constexpr int kCatalogFilterH = 26;
-constexpr int kCatalogRowsTop = kCatalogTop + kCatalogFilterH + 8;
-constexpr int kCatalogRowH = 26;
-constexpr int kCatalogRowStep = 28;
-constexpr int kCatalogTrackW = 6;
-constexpr int kCatalogRightX = 16 + kCatalogListW + 16;
-static_assert(kCatalogRowsTop + kCatalogRows * kCatalogRowStep <= kWizardButtonsTop);
-
-}  // namespace
-
-Rect catalog_filter_box() {
-    const Rect p = constructor_panel();
-    return {p.x1 + 16, p.y1 + kCatalogTop, p.x1 + 16 + kCatalogListW,
-            p.y1 + kCatalogTop + kCatalogFilterH};
-}
-
-Rect catalog_row(int r) {
-    const Rect p = constructor_panel();
-    const int y = p.y1 + kCatalogRowsTop + r * kCatalogRowStep;
-    return {p.x1 + 16, y, p.x1 + 16 + kCatalogListW - kCatalogTrackW - 6, y + kCatalogRowH};
-}
-
-Rect catalog_track() {
-    const Rect first = catalog_row(0);
-    const Rect last = catalog_row(kCatalogRows - 1);
-    const int x2 = constructor_panel().x1 + 16 + kCatalogListW;
-    return {x2 - kCatalogTrackW, first.y1, x2, last.y2};
-}
-
-Rect catalog_preview() {
-    const Rect p = constructor_panel();
-    const int x =
-        p.x1 + kCatalogRightX + (kConstructorW - 16 - kCatalogRightX - kWizardPreviewW) / 2;
-    return {x, p.y1 + kCatalogTop, x + kWizardPreviewW, p.y1 + kCatalogTop + kWizardPreviewH};
-}
-
-Rect catalog_info() {
-    const Rect p = constructor_panel();
-    return {p.x1 + kCatalogRightX, catalog_preview().y2 + 8, p.x2 - 16,
-            p.y1 + kWizardButtonsTop - 8};
-}
-
-Rect catalog_button(CatalogButton b) {
-    // Как у мастера: три кнопки в ряд.
-    return wizard_button(static_cast<WizardButton>(b));
-}
-
-namespace {
-
 // Строка row вида «Нейросеть» в месте area — как строка опций редактора;
 // «−» и «+» — как у неё.
 Rect ai_row(const Rect& area, int row) {
@@ -529,11 +350,6 @@ Rect ai_plus(const Rect& area, int row) {
 }
 
 }  // namespace
-
-Rect ai_area() {
-    const Rect top = constructor_row(0);
-    return {top.x1, top.y1, top.x2, editor_button(EditorButton::Start).y1 - 8};
-}
 
 Rect ai_request_box(const Rect& area) {
     return {area.x1, area.y1, area.x2, area.y1 + 4 * kAiLineH + 6};
