@@ -27,6 +27,7 @@
 #include "core/profile.h"
 #include "core/scenario_replays.h"
 #include "core/shoot.h"
+#include "core/studio.h"
 #include "core/theme_editor.h"
 #include "core/wizard.h"
 
@@ -49,8 +50,8 @@ enum class Panel : std::uint8_t {
     Catalog,  ///< предустановленные — «+ Из каталога» (D-105, D-109)
 };
 
-/// Записать профиль: изменились настройки, тема, туториал, сценарии.
-struct SaveProfile {};
+// SaveProfile, ScenarioChanged и ScenarioDeleted — core/studio.h.
+
 /// Открыть другой профиль (1…4).
 struct SwitchProfile {
     int number = 1;
@@ -111,16 +112,6 @@ struct ToggleFavorite {
 struct KeepReplays {
     int scenario = 0;
     int keep = kDefaultReplayKeep;
-};
-/// Сценарий id больше не играет наборы gone («Сохранить», D-95, D-97):
-/// их реплеи рекорда — другому сценарию или в replays/.
-struct ScenarioChanged {
-    int scenario = 0;
-    std::vector<MeasureOptions> gone;
-};
-/// Сценарий id удалён — с каталогом реплеев (D-87).
-struct ScenarioDeleted {
-    int scenario = 0;
 };
 /// «Экспорт» на странице своего сценария id (D-97, D-109): его файл — в
 /// папку сохранений.

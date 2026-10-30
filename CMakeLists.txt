@@ -143,6 +143,7 @@ add_library(aim_core STATIC
     src/core/scenarios.cpp
     src/core/shoot.cpp
     src/core/sensor.cpp
+    src/core/studio.cpp
     src/core/target.cpp
     src/core/text.cpp
     src/core/text_edit.cpp
