@@ -7,9 +7,10 @@
 // с фокусом: клавиши — ему. Ctrl+Z / Ctrl+Y (и Ctrl+Shift+Z) — отмена и
 // повтор вкладки (core/studio.h); `Esc` и «В меню» — к меню. Раскладка —
 // у компьютера (aim_trainer.ini, D-110): изменилась — SaveDock. Что внутри
-// окон «Код» — core/code_window.h: щелчок и колёсико над ним — ему,
-// клавиши и текст — когда фокус на нём; что в прочих окнах — следующие
-// шаги. Рисует программа по view.
+// окон «Код» — core/code_window.h, «Опции», «Этапы» и «О сценарии» —
+// core/studio_panes.h: щелчок и колёсико над окном — ему, клавиши и текст —
+// окну «Код» с фокусом или полю «О сценарии», куда идёт набор; что в
+// прочих окнах — следующие шаги. Рисует программа по view.
 
 #include <cstdint>
 #include <optional>
@@ -24,6 +25,7 @@
 #include "core/layout.h"
 #include "core/profile.h"
 #include "core/studio.h"
+#include "core/studio_panes.h"
 #include "core/target.h"
 #include "core/wrap.h"
 
@@ -85,6 +87,7 @@ public:
     void set_layout(const DockLayout& layout) { dock_ = Dock(layout); }
     /// Ширина подписи — у программы (шрифт); без неё — по знакам.
     void set_measure(Measure measure) { measure_ = std::move(measure); }
+    [[nodiscard]] Measure measure() const;
     /// Окно программы — поле в логических пикселях (D-52).
     void set_field(Field field) { area_ = {0, 0, field.w, field.h}; }
     [[nodiscard]] const Rect& area() const { return area_; }
@@ -92,9 +95,13 @@ public:
     void set_code_metrics(CodeMetrics m) { code_.set_metrics(m); }
     void set_clipboard(Clipboard c) { code_.set_clipboard(std::move(c)); }
     [[nodiscard]] const CodeWindow& code() const { return code_; }
-    /// Место содержимого окна «Код»; свёрнуто — пусто.
-    [[nodiscard]] std::optional<Rect> code_content() const;
-    /// Фокус — на окне «Код» вкладки: программа включает ввод текста.
+    /// Место содержимого окна w; свёрнуто — пусто.
+    [[nodiscard]] std::optional<Rect> content_of(DockWindow w) const;
+    [[nodiscard]] std::optional<Rect> code_content() const { return content_of(DockWindow::Code); }
+    /// Окна «Опции», «Этапы», «О сценарии»: правимые этап и вариант, поля.
+    [[nodiscard]] const StudioPanes& panes() const { return panes_; }
+    /// Фокус — на окне «Код» вкладки или набор в поле «О сценарии»:
+    /// программа включает ввод текста.
     [[nodiscard]] bool wants_text() const;
 
     /// Подпись вкладки tab — имя её сценария для игрока.
@@ -121,9 +128,19 @@ public:
     std::vector<StudioScreenRequest> take_requests();
 
 private:
+    // После ввода окна сверяются со сценарием: его могли сменить отмена,
+    // код, другое окно.
+    struct Synced {
+        StudioScreen& screen;
+        explicit Synced(StudioScreen& s) : screen(s) {}
+        Synced(const Synced&) = delete;
+        Synced& operator=(const Synced&) = delete;
+        Synced(Synced&&) = delete;
+        Synced& operator=(Synced&&) = delete;
+        ~Synced() { screen.panes_.sync(screen.studio_); }
+    };
+
     [[nodiscard]] Rect dock_area() const;
-    /// Ширина подписи: программы, а без неё — по знакам.
-    [[nodiscard]] Measure measure() const;
     [[nodiscard]] int width_of(std::string_view text) const;
     /// Раскладка сменилась — SaveDock.
     void layout_changed(const DockLayout& before);
@@ -131,6 +148,7 @@ private:
     Studio studio_;
     Dock dock_;
     CodeWindow code_;
+    StudioPanes panes_;
     Vec2 cursor_;
     Measure measure_;
     Rect area_{0, 0, kWindowWidth, kWindowHeight};

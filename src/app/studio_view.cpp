@@ -1,7 +1,9 @@
 #include "app/studio_view.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <format>
 #include <string>
 #include <utility>
 #include <vector>
@@ -12,6 +14,7 @@
 #include "core/dock.h"
 #include "core/edit_menu.h"
 #include "core/lang.h"
+#include "core/studio_panes.h"
 
 namespace aim::app {
 
@@ -190,6 +193,228 @@ void render_code(Canvas& c, const core::Theme& th, const core::StudioScreen& scr
     }
 }
 
+// Строка окна: подпись слева (бледнее — не действует), значение — между
+// «−» и «+» или, без них, справа цветом акцента.
+void pane_line(Canvas& c, const core::Theme& th, const core::PaneRow& r, std::string_view label,
+               const std::string& value, bool active, bool steps) {
+    c.fill_round_rect(r.box, 6, 6, th.row);
+    const int right = steps ? r.minus.x1 - 4 : r.box.x2 - 8 - c.text_width(value, kText);
+    const int x1 = r.box.x1 + 8;
+    c.text_left(x1, r.box.y1, std::max(x1, right), r.box.y2,
+                fit_text(c, label, std::max(0, right - x1)), kText, active ? th.text : th.text_dim);
+    if (!steps) {
+        c.text_left(r.box.x2 - 8 - c.text_width(value, kText), r.box.y1, r.box.x2, r.box.y2, value,
+                    kText, active ? th.accent : th.text_dim);
+        return;
+    }
+    steppers(c, th, r.minus, r.plus);
+    const int w = r.plus.x1 - r.minus.x2;
+    c.text_centered(Rect{r.minus.x2, r.box.y1, r.plus.x1, r.box.y2}, fit_text(c, value, w - 4),
+                    kText, active ? th.text : th.text_dim);
+}
+
+// Полоса прокрутки справа у строк, если видны не все.
+void pane_bar(Canvas& c, const core::Theme& th, const Rect& content, int top, int first,
+              int visible, int total) {
+    list_bar(c, th, Rect{content.x2 - 4, top, content.x2 - 1, content.y2 - 2}, first, visible,
+             total);
+}
+
+void render_options(Canvas& c, const core::Theme& th, const core::StudioScreen& screen,
+                    const Rect& content) {
+    const core::StudioPanes& panes = screen.panes();
+    const core::OptionsView v = panes.options_view(content, screen.studio());
+    const core::StudioState s = screen.studio().state();
+    const core::MeasureOptions& o = s.stages.at(static_cast<std::size_t>(panes.stage_in(s)))
+                                        .variants.at(static_cast<std::size_t>(panes.variant_in(s)));
+    // «Заготовки: …» (D-92): отмеченные через «+»; не влезают — первая и
+    // сколько ещё.
+    const Rect& line = v.presets;
+    c.fill_round_rect(line, 6, 6, panes.presets_open() ? th.control : th.row);
+    const std::string_view label = core::tr("Заготовки: ");
+    const int lx = line.x1 + 8 + c.text_width(label, kText);
+    c.text_left(line.x1 + 8, line.y1, lx, line.y2, label, kText, th.label);
+    const std::vector<int>& marks = panes.preset_marks();
+    std::string text;
+    for (const int i : marks)
+        text += (text.empty() ? "" : " + ") + std::string(preset_name(i));
+    if (marks.empty()) text = "▼";
+    c.text_left(lx, line.y1, line.x2 - 8, line.y2, fit_text(c, text, line.x2 - 8 - lx), kText,
+                marks.empty() ? th.text_dim : th.text);
+    for (const auto& [row, r] : v.rows)
+        pane_line(c, th, r, core::option_label(o, row), core::option_value(o, row), true,
+                  !core::option_toggles(row));
+    if (!v.rows.empty())
+        pane_bar(c, th, content, v.rows.front().second.box.y1, v.scroll,
+                 static_cast<int>(v.rows.size()), v.total);
+    // Открытый список — поверх строк: отметка, имя; не подходит — бледнее.
+    for (const auto& [i, r] : v.preset_items) {
+        const bool marked = std::ranges::find(marks, i) != marks.end();
+        const double share = marked || core::preset_fits(marks, i) ? 1.0 : 0.35;
+        c.fill_rect(r.x1, r.y1, r.x2, r.y2 + core::kPaneGap, th.background);
+        c.fill_rect(r.x1, r.y1, r.x2, r.y2 + core::kPaneGap, marked ? th.control : th.panel);
+        c.fill_circle(r.x1 + 12, (r.y1 + r.y2) / 2, 4,
+                      faded(th.presets.at(static_cast<std::size_t>(i)), share));
+        c.text_left(r.x1 + 24, r.y1, r.x2 - 4, r.y2, fit_text(c, preset_name(i), r.x2 - r.x1 - 28),
+                    marked ? kTextBold : kText, faded(th.text, share));
+    }
+}
+
+void render_stages(Canvas& c, const core::Theme& th, const core::StudioScreen& screen,
+                   const Rect& content) {
+    const core::StudioPanes& panes = screen.panes();
+    const core::Measure measure = [&](std::string_view s) { return c.text_width(s, kText); };
+    const core::StagesView v = panes.stages_view(content, screen.studio(), measure);
+    const core::StudioState s = screen.studio().state();
+    const auto stages = static_cast<int>(s.stages.size());
+    const int st = panes.stage_in(s);
+    const int va = panes.variant_in(s);
+    const core::Stage& stage = s.stages.at(static_cast<std::size_t>(st));
+    // Вкладки этапов и вариантов: правимая — акцентом, «+» — последней.
+    const auto tabs = [&](const Rect& label_rect, std::string_view label,
+                          const std::vector<Rect>& tabs_of, int count, int current) {
+        c.text_left(label_rect.x1, label_rect.y1, label_rect.x2, label_rect.y2, label, kText,
+                    th.label);
+        for (int i = 0; i < static_cast<int>(tabs_of.size()); ++i) {
+            const Rect& r = tabs_of.at(static_cast<std::size_t>(i));
+            c.fill_round_rect(r, 5, 5, i == current ? th.accent : th.row);
+            c.text_centered(r, i < count ? std::to_string(i + 1) : std::string("+"), kText,
+                            i == current ? th.background : th.text);
+        }
+    };
+    tabs(v.stage_label, core::tr("Этап:"), v.stage_tabs, stages, st);
+    tabs(v.variant_label, core::tr("Вариант:"), v.variant_tabs,
+         static_cast<int>(stage.variants.size()), va);
+    const core::MeasureOptions& shown = stage.variants.at(static_cast<std::size_t>(va));
+    const bool accuracy = std::ranges::any_of(stage.variants, core::accuracy_applies);
+    const bool reaction = std::ranges::any_of(stage.variants, core::reaction_applies);
+    const bool hold = std::ranges::any_of(stage.variants, core::hold_applies);
+    for (const auto& [row, r] : v.rows) {
+        std::string label(core::stage_label(row));
+        std::string value = core::stage_value(stage, shown, row);
+        bool active = true;
+        bool steps = true;
+        switch (row) {
+            case core::StageRow::Accuracy: active = accuracy; break;
+            case core::StageRow::Reaction: active = reaction; break;
+            case core::StageRow::Hold: active = hold; break;
+            case core::StageRow::Attempts: active = core::has_condition(stage); break;
+            case core::StageRow::Adapt: steps = false; break;
+            case core::StageRow::AdaptEasy:
+            case core::StageRow::AdaptHard:
+            case core::StageRow::AdaptSteps: active = stage.adapt.active(); break;
+            case core::StageRow::Move:
+                label = core::trf("Этап {} из {}: сдвинуть", st + 1, stages);
+                value.clear();
+                active = stages > 1;
+                break;
+            case core::StageRow::DeleteStage:
+                label = core::trf("Удалить этап {}", st + 1);
+                value.clear();
+                active = stages > 1;
+                steps = false;
+                break;
+            case core::StageRow::DeleteVariant:
+                label = core::trf("Удалить вариант {}", va + 1);
+                value.clear();
+                active = stage.variants.size() > 1;
+                steps = false;
+                break;
+        }
+        pane_line(c, th, r, label, value, active, steps);
+        // Сдвиг — «◀»/«▶» на месте «−»/«+».
+        if (row == core::StageRow::Move) {
+            for (const auto& [b, mark] : {std::pair{r.minus, "◀"}, std::pair{r.plus, "▶"}}) {
+                c.fill_round_rect(b, 5, 5, active ? th.control : th.row);
+                c.text_centered(b, mark, kText, active ? th.text : th.text_dim);
+            }
+        }
+    }
+    if (!v.rows.empty())
+        pane_bar(c, th, content, v.rows.front().second.box.y1, v.scroll,
+                 static_cast<int>(v.rows.size()), v.total);
+}
+
+void render_about(Canvas& c, const core::Theme& th, const core::StudioScreen& screen,
+                  const Rect& content) {
+    const core::StudioPanes& panes = screen.panes();
+    const core::StudioState s = screen.studio().state();
+    const core::AboutView v = panes.about_view(content);
+    for (const auto& [line, r] : v.lines) {
+        const bool typing = panes.typing() == line;
+        c.fill_round_rect(r, 6, 6, th.row);
+        if (typing) c.stroke_round_rect(r, 6, 6, {.color = th.accent});
+        std::string label;
+        std::string value;
+        switch (line) {
+            case core::AboutLine::Name:
+                label = core::tr("Сценарий: ");
+                value = panes.field(line);
+                break;
+            case core::AboutLine::Description: label = core::tr("Описание:"); break;
+            case core::AboutLine::Difficulty:
+                label = core::tr("Сложность");
+                value = core::difficulty_name(s.about.difficulty);
+                break;
+            case core::AboutLine::Tags:
+                label = core::tr("Метки:");
+                value = panes.field(line);
+                break;
+            case core::AboutLine::Author:
+                label = core::tr("Автор:");
+                value = panes.field(line);
+                break;
+            // Версия — сама: растёт раз за открытие вкладки (D-102).
+            case core::AboutLine::Version: label = core::trf("Версия {}", s.about.version); break;
+        }
+        const int x1 = r.x1 + 8;
+        const int lx = x1 + c.text_width(label, kText) + 6;
+        if (line == core::AboutLine::Description) {
+            // Описание: подпись и счёт знаков сверху, текст — строками ниже;
+            // при наборе — последние строки, иначе первые.
+            const int head = r.y1 + core::kPaneRowH;
+            c.text_left(x1, r.y1, r.x2 - 8, head, label, kText, th.label);
+            const std::string& text = panes.field(line);
+            const std::string count =
+                std::format("{}/{}", core::utf8_length(text), core::kMaxDescription);
+            c.text_left(r.x2 - 8 - c.text_width(count, kText), r.y1, r.x2 - 8, head, count, kText,
+                        th.text_dim);
+            const int lh = c.line_height(kText);
+            const int lines = std::max(1, (r.y2 - head - 2) / lh);
+            std::vector<std::string> wrapped = c.wrap(text, kText, r.x2 - x1 - 12);
+            if (wrapped.empty()) wrapped.emplace_back();
+            const auto first =
+                typing ? std::max<std::ptrdiff_t>(0, std::ssize(wrapped) - lines) : 0;
+            const auto end = std::min<std::ptrdiff_t>(std::ssize(wrapped), first + lines);
+            int y = head;
+            for (auto i = first; i < end; ++i, y += lh)
+                c.text(x1, y, wrapped.at(static_cast<std::size_t>(i)), kText, th.text);
+            if (typing) {
+                const int caret =
+                    x1 + c.text_width(wrapped.at(static_cast<std::size_t>(end - 1)), kText);
+                c.fill_rect(caret, y - lh + 2, caret + 2, y - 2, th.accent);
+            }
+            continue;
+        }
+        c.text_left(x1, r.y1, std::min(lx, r.x2 - 8), r.y2, fit_text(c, label, r.x2 - 16), kText,
+                    line == core::AboutLine::Version ? th.text_dim : th.label);
+        const bool dim = line == core::AboutLine::Version;
+        const int room = r.x2 - 8 - lx - (typing ? 4 : 0);
+        // При наборе — конец поля, он и набирается.
+        const core::Measure measure = [&](std::string_view t) { return c.text_width(t, kText); };
+        const std::string shown = typing ? core::fit_left("", value, std::max(0, room), measure)
+                                         : fit_text(c, value, room);
+        c.text_left(lx, r.y1, r.x2 - 8, r.y2, shown, kText,
+                    line == core::AboutLine::Difficulty ? th.accent
+                    : dim                               ? th.text_dim
+                                                        : th.text);
+        if (typing) {
+            const int caret = lx + c.text_width(shown, kText);
+            c.fill_rect(caret, r.y1 + 5, caret + 2, r.y2 - 5, th.accent);
+        }
+    }
+}
+
 void render_pane(Canvas& c, const core::Theme& th, const core::StudioScreen& screen,
                  const core::DockPane& p, bool focused, core::Vec2 mouse) {
     c.fill_rect(p.frame.x1, p.frame.y1, p.frame.x2, p.frame.y2, th.panel);
@@ -204,6 +429,18 @@ void render_pane(Canvas& c, const core::Theme& th, const core::StudioScreen& scr
     if (p.window == core::DockWindow::Code) {
         render_code(c, th, screen, p, focused, mouse);
         return;
+    }
+    if (screen.studio().scenario() != nullptr) {
+        switch (p.window) {
+            case core::DockWindow::Options: render_options(c, th, screen, p.content); return;
+            case core::DockWindow::Stages: render_stages(c, th, screen, p.content); return;
+            case core::DockWindow::About: render_about(c, th, screen, p.content); return;
+            case core::DockWindow::Scenarios:
+            case core::DockWindow::Presets:
+            case core::DockWindow::Code:
+            case core::DockWindow::Preview:
+            case core::DockWindow::Ai: break;
+        }
     }
     // Что в окне — следующие шаги «Конструктора».
     const int w = p.content.x2 - p.content.x1 - 2 * kTitlePad;

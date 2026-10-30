@@ -70,13 +70,6 @@ constexpr std::array<std::string_view, core::kColorChannels> kChannels{"Крас
                                                                        "Синий", "Непрозрачность"};
 
 // Кнопки «−» и «+» ряда со ступенями.
-void steppers(Canvas& c, const core::Theme& th, const Rect& minus, const Rect& plus) {
-    for (const Rect& r : {minus, plus})
-        c.fill_round_rect(r, 6, 6, th.button);
-    c.text_centered(minus, "-", kText, th.button_text);
-    c.text_centered(plus, "+", kText, th.button_text);
-}
-
 // Тексты туториала: по одному на шаг.
 constexpr auto kTutorial = std::to_array<std::string_view>({
     "Добро пожаловать в DP AIM Trainer! Щёлкни по сценарию — выбрать, ещё щелчок или плашка "
@@ -88,6 +81,17 @@ constexpr auto kTutorial = std::to_array<std::string_view>({
 static_assert(kTutorial.size() == core::kTutorialSteps);
 
 }  // namespace
+
+void steppers(Canvas& c, const core::Theme& th, const Rect& minus, const Rect& plus) {
+    for (const Rect& r : {minus, plus})
+        c.fill_round_rect(r, 6, 6, th.button);
+    c.text_centered(minus, "-", kText, th.button_text);
+    c.text_centered(plus, "+", kText, th.button_text);
+}
+
+std::string_view preset_name(int i) {
+    return core::tr(core::kPresets.at(static_cast<std::size_t>(i)).name);
+}
 
 int difficulty_mark(Canvas& c, const core::Theme& th, int x, int cy, core::Difficulty d,
                     int alpha) {
@@ -509,10 +513,6 @@ void render_theme_editor(Canvas& c, const core::Theme& th, const core::ThemeEdit
 }
 
 namespace {
-
-std::string_view preset_name(int i) {
-    return core::tr(core::kPresets.at(static_cast<std::size_t>(i)).name);
-}
 
 /// Строка «Заготовки: …» (D-92): отмеченные через «+»; не влезают — первая
 /// и сколько ещё; справа — стрелка списка.

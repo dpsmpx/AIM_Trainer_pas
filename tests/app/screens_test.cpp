@@ -922,6 +922,35 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
             ASSERT_EQ(tour.menu().panel(), core::Panel::Studio);
         }
         {
+            // «Этапы», «Опции», «О сценарии» (D-110): «+» этапа, список
+            // заготовок, набор имени; Ctrl+Z вкладки — всё назад.
+            const core::StudioScreen& st = tour.menu().studio();
+            const std::optional<core::Rect> stages = st.content_of(core::DockWindow::Stages);
+            const std::optional<core::Rect> options = st.content_of(core::DockWindow::Options);
+            const std::optional<core::Rect> about = st.content_of(core::DockWindow::About);
+            ASSERT_TRUE(stages && options && about);
+            const std::string name = st.studio().scenario()->name;
+            tour.click(center(
+                st.panes().stages_view(*stages, st.studio(), st.measure()).stage_tabs.back()));
+            ASSERT_EQ(st.studio().scenario()->stages.size(), 2U);
+            tour.shot("studio_stages");
+            const core::Rect presets = st.panes().options_view(*options, st.studio()).presets;
+            tour.click(center(presets));
+            ASSERT_TRUE(st.panes().presets_open());
+            tour.shot("studio_presets");
+            tour.click(center(presets));
+            ASSERT_FALSE(st.panes().presets_open());
+            tour.click(center(st.panes().about_view(*about).lines.front().second));
+            ASSERT_TRUE(st.wants_text());
+            tour.type("!");
+            tour.shot("studio_about");
+            tour.key(core::Key::Escape);
+            tour.ctrl_key(core::Key::Shortcut, 'z');
+            tour.ctrl_key(core::Key::Shortcut, 'z');
+            ASSERT_EQ(st.studio().scenario()->stages.size(), 1U);
+            ASSERT_EQ(st.studio().scenario()->name, name);
+        }
+        {
             const core::StudioView sv = tour.menu().studio().view();
             tour.click(center(sv.dock.panes.front().collapse));
             ASSERT_FALSE(tour.menu().studio().view().dock.labels.empty());

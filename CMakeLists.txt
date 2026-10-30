@@ -145,6 +145,7 @@ add_library(aim_core STATIC
     src/core/shoot.cpp
     src/core/sensor.cpp
     src/core/studio.cpp
+    src/core/studio_panes.cpp
     src/core/studio_screen.cpp
     src/core/target.cpp
     src/core/text.cpp

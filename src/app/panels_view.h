@@ -88,6 +88,10 @@ int difficulty_mark(Canvas& c, const core::Theme& th, int x, int cy, core::Diffi
                     int alpha = 255);
 /// Строка не шире width шрифтом font: конец — «…».
 std::string fit_text(Canvas& c, std::string_view s, int width, Font font = kText);
+/// Кнопки «−» и «+» строки с числом.
+void steppers(Canvas& c, const core::Theme& th, const core::Rect& minus, const core::Rect& plus);
+/// Имя заготовки i (kPresets) на языке интерфейса.
+std::string_view preset_name(int i);
 
 /// Путь, обрезанный слева до ширины width шрифтом kText: «…\Roaming\AimTrainer\».
 std::string fit_path(Canvas& c, std::string_view prefix, std::string_view path, int width);

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <utility>
 
 #include "core/edit_menu.h"
@@ -106,17 +107,21 @@ void StudioScreen::enter() {
     focus_.reset();
     dock_.release();
     code_.reset();
+    panes_.reset();
+    panes_.sync(studio_);
 }
 
-std::optional<Rect> StudioScreen::code_content() const {
+std::optional<Rect> StudioScreen::content_of(DockWindow w) const {
     const DockView v = dock_.view(dock_area(), measure());
-    const auto it = std::ranges::find(v.panes, DockWindow::Code, &DockPane::window);
+    const auto it = std::ranges::find(v.panes, w, &DockPane::window);
     if (it == v.panes.end()) return std::nullopt;
     return it->content;
 }
 
 bool StudioScreen::wants_text() const {
-    return focus_ == DockWindow::Code && studio_.scenario() != nullptr && code_content();
+    if (studio_.scenario() == nullptr) return false;
+    if (focus_ == DockWindow::Code) return code_content().has_value();
+    return focus_ == DockWindow::About && panes_.typing() && content_of(DockWindow::About);
 }
 
 void StudioScreen::layout_changed(const DockLayout& before) {
@@ -124,7 +129,12 @@ void StudioScreen::layout_changed(const DockLayout& before) {
 }
 
 StudioAction StudioScreen::click(const ClickInput& click) {
+    const Synced synced(*this);
     const Vec2 p = click.position;
+    // Щелчок не в «О сценарии» — набора в его полях нет.
+    if (const std::optional<Rect> about = content_of(DockWindow::About);
+        !about || !about->contains(p))
+        panes_.leave_field();
     // Окно «Код» — и правой кнопкой: контекстное меню (D-111).
     if (const std::optional<Rect> code = code_content();
         code && code->contains(p) && studio_.scenario() != nullptr) {
@@ -134,6 +144,15 @@ StudioAction StudioScreen::click(const ClickInput& click) {
         return StudioAction::None;
     }
     if (click.button != MouseButton::Left) return StudioAction::None;
+    // «Опции», «Этапы», «О сценарии» (core/studio_panes.h).
+    for (const DockWindow w : {DockWindow::Options, DockWindow::Stages, DockWindow::About}) {
+        const std::optional<Rect> content = content_of(w);
+        if (!content || !content->contains(p) || studio_.scenario() == nullptr) continue;
+        if (focus_ != w) studio_.break_merge();
+        focus_ = w;
+        panes_.click(w, studio_, p, *content, measure());
+        return StudioAction::None;
+    }
     const StudioView v = view();
     for (const StudioTabView& t : v.tabs) {
         if (!t.rect.contains(p)) continue;
@@ -141,8 +160,10 @@ StudioAction StudioScreen::click(const ClickInput& click) {
             studio_.close(t.tab);
         else
             studio_.select(t.tab);
-        // Другой код — с начала.
+        // Другой сценарий — код и окна с начала.
         code_.reset();
+        panes_.reset();
+        panes_.sync(studio_);
         return StudioAction::None;
     }
     for (const StudioButtonView& b : v.buttons) {
@@ -183,6 +204,8 @@ StudioAction StudioScreen::click(const ClickInput& click) {
 
 void StudioScreen::drag(Vec2 cursor, bool left_held) {
     cursor_ = cursor;
+    // Каждый кадр: сценарий вкладки мог смениться (отмена, код).
+    panes_.sync(studio_);
     if (code_.selecting()) {
         if (const std::optional<Rect> code = code_content())
             code_.drag(studio_, cursor, left_held, *code, measure());
@@ -198,8 +221,12 @@ void StudioScreen::drag(Vec2 cursor, bool left_held) {
 }
 
 StudioAction StudioScreen::key(const KeyInput& key) {
+    const Synced synced(*this);
+    // Набор в поле «О сценарии» — его клавиши.
+    if (focus_ == DockWindow::About && panes_.typing() && panes_.key(studio_, key))
+        return StudioAction::None;
     // Окно «Код» с фокусом — его клавиши; Esc без подсказок и меню — экрану.
-    if (wants_text()) {
+    if (focus_ == DockWindow::Code && wants_text()) {
         if (const std::optional<Rect> code = code_content();
             code && code_.key(studio_, key, *code, measure()))
             return StudioAction::None;
@@ -233,15 +260,28 @@ StudioAction StudioScreen::key(const KeyInput& key) {
 }
 
 void StudioScreen::text(const TextInput& text) {
+    const Synced synced(*this);
     if (!wants_text()) return;
+    if (focus_ == DockWindow::About) {
+        panes_.text(studio_, text);
+        return;
+    }
     if (const std::optional<Rect> code = code_content())
         code_.text(studio_, text, *code, measure());
 }
 
 void StudioScreen::wheel(const WheelInput& wheel) {
-    if (const std::optional<Rect> code = code_content();
-        code && code->contains(cursor_) && studio_.scenario() != nullptr)
+    if (studio_.scenario() == nullptr) return;
+    if (const std::optional<Rect> code = code_content(); code && code->contains(cursor_)) {
         code_.wheel(studio_, wheel, *code, measure());
+        return;
+    }
+    const auto notches = static_cast<int>(std::lround(wheel.y));
+    for (const DockWindow w : {DockWindow::Options, DockWindow::Stages, DockWindow::About}) {
+        if (const std::optional<Rect> content = content_of(w);
+            content && content->contains(cursor_))
+            panes_.wheel(w, studio_, notches, *content, measure());
+    }
 }
 
 std::vector<StudioScreenRequest> StudioScreen::take_requests() {

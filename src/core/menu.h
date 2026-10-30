@@ -150,8 +150,6 @@ inline constexpr int kEditorViews = 4;
 static_assert(static_cast<int>(EditorView::About) == kAboutTab);
 /// Поле вида «О сценарии», куда идёт набор (D-102); нет — имя сценария.
 enum class AboutField : std::uint8_t { None, Description, Tags, Author };
-/// Поле меток — не длиннее, знаков: kMaxTags меток с запятой и пробелом.
-inline constexpr int kMaxTagsInput = kMaxTags * (kMaxTagChars + 2);
 
 /// Шагов туториала первого запуска.
 inline constexpr int kTutorialSteps = 4;
