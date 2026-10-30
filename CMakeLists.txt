@@ -107,7 +107,10 @@ add_library(aim_core STATIC
     src/core/ai_provider.cpp
     src/core/catalog.cpp
     src/core/click_time.cpp
+    src/core/code_assist.cpp
     src/core/demo.cpp
+    src/core/dock.cpp
+    src/core/edit_menu.cpp
     src/core/faces.cpp
     src/core/flow.cpp
     src/core/frame_budget.cpp
@@ -142,6 +145,7 @@ add_library(aim_core STATIC
     src/core/sensor.cpp
     src/core/target.cpp
     src/core/text.cpp
+    src/core/text_edit.cpp
     src/core/texture_art.cpp
     src/core/theme.cpp
     src/core/theme_editor.cpp
@@ -168,7 +172,8 @@ else()
                 src/platform/key_store_secret.cpp)
 endif()
 target_sources(aim_platform PRIVATE
-    src/platform/folders.cpp src/platform/http.cpp src/platform/key_store.cpp
+    src/platform/clipboard.cpp src/platform/folders.cpp src/platform/http.cpp
+    src/platform/key_store.cpp
     src/platform/single_instance.cpp src/platform/sound.cpp src/platform/storage.cpp
     src/platform/video_frames.cpp)
 target_link_libraries(aim_platform PUBLIC aim_core SDL3::SDL3)

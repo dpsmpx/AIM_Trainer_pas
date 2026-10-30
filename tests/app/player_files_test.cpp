@@ -742,7 +742,8 @@ TEST_F(PlayerFilesTest, UnavailableChosenFolderFallsBackToDefault) {
                                                    .language = {},
                                                    .hardware = {},
                                                    .hardware_selected = 0,
-                                                   .ai = {}},
+                                                   .ai = {},
+                                                   .dock = {}},
                                                   platform::kNewline),
                             error_));
     ASSERT_TRUE(disk_.write("file_not_dir", "x", error_));
@@ -764,7 +765,8 @@ TEST_F(PlayerFilesTest, MissingChosenFolderIsNotRecreatedAndChoiceStays) {
                                                    .language = {},
                                                    .hardware = {},
                                                    .hardware_selected = 0,
-                                                   .ai = {}},
+                                                   .ai = {},
+                                                   .dock = {}},
                                                   platform::kNewline),
                             error_));
     {

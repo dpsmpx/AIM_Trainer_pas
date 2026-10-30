@@ -23,6 +23,8 @@ struct Rect {
         return p.x >= static_cast<double>(x1) && p.x <= static_cast<double>(x2) &&
                p.y >= static_cast<double>(y1) && p.y <= static_cast<double>(y2);
     }
+
+    friend bool operator==(const Rect&, const Rect&) = default;
 };
 
 inline constexpr int kW = kWindowWidth;

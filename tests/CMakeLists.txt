@@ -24,7 +24,10 @@ add_executable(aim_core_tests
     core/ai_provider_test.cpp
     core/catalog_test.cpp
     core/click_time_test.cpp
+    core/code_assist_test.cpp
     core/demo_test.cpp
+    core/dock_test.cpp
+    core/edit_menu_test.cpp
     core/faces_test.cpp
     core/flow_test.cpp
     core/frame_budget_test.cpp
@@ -57,6 +60,7 @@ add_executable(aim_core_tests
     core/scenario_totals_test.cpp
     core/scenarios_test.cpp
     core/target_test.cpp
+    core/text_edit_test.cpp
     core/texture_art_test.cpp
     core/theme_editor_test.cpp
     core/theme_test.cpp
@@ -71,6 +75,7 @@ gtest_discover_tests(aim_core_tests DISCOVERY_MODE PRE_TEST
                      DISCOVERY_TIMEOUT ${_aim_discovery_timeout})
 
 add_executable(aim_platform_tests
+    platform/clipboard_test.cpp
     platform/display_timing_test.cpp
     platform/http_test.cpp
     platform/key_store_test.cpp

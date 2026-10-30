@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "core/ai_agent.h"
+#include "core/dock.h"
 #include "core/hardware.h"
 #include "core/lang.h"
 #include "core/profile.h"
@@ -60,7 +61,8 @@ std::string runs_file_header(std::string_view newline);
 /// Состояние программы — aim_trainer.ini в папке по умолчанию: последний
 /// открытый профиль (AUD-21), выбранная папка сохранений (D-33), окно
 /// при закрытии (D-53) и наборы оборудования (D-89) — они у компьютера, а не
-/// у профиля; настройки нейросети (D-98) — тоже, без ключа.
+/// у профиля; настройки нейросети (D-98) — тоже, без ключа; раскладка окон
+/// «Конструктора» (D-110) — тоже.
 struct AppState {
     int last_profile = 1;
     std::string data_dir;               ///< пусто — папка по умолчанию
@@ -69,6 +71,7 @@ struct AppState {
     std::vector<HardwareSet> hardware;  ///< наборы оборудования (D-89)
     int hardware_selected = 0;  ///< номер выбранного с 1; 0 — без поправки
     AiSettings ai;  ///< нейросеть: поставщик, модели, предел, расход (D-98)
+    std::optional<DockLayout> dock;  ///< раскладка «Конструктора»; нет — по умолчанию (D-110)
 
     friend bool operator==(const AppState&, const AppState&) = default;
 };
@@ -78,7 +81,8 @@ std::string write_app_state(const AppState& state, std::string_view newline);
 /// Нет файла, ключа или номер вне 1…4 — профиль 1; нет DataDir — пусто;
 /// окно — только если есть все четыре числа и размер в границах; набор
 /// оборудования — с именем, поправки — в границах на шаге, не больше
-/// kMaxHardwareSets; выбранный вне списка — без поправки.
+/// kMaxHardwareSets; выбранный вне списка — без поправки; раскладка — если
+/// доли все и в границах (parse_dock).
 AppState read_app_state(std::string_view text);
 
 /// Файл игрока — то, что копируется в новую папку сохранений (D-33, D-35):

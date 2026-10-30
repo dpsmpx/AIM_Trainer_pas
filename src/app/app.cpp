@@ -33,6 +33,7 @@
 #include "core/time.h"
 #include "core/tone.h"
 #include "core/window_state.h"
+#include "platform/clipboard.h"
 #include "platform/display_timing.h"
 #include "platform/raw_mouse.h"
 #include "platform/single_instance.h"
@@ -696,15 +697,13 @@ void App::poll_events() {
                     break;
                 }
                 // Ctrl+V при вводе текста — вставка из буфера обмена текстом
-                // (ключ API, D-98): SDL отдаёт копию строки, пустую — если
-                // буфер пуст (§10). Сам знак Ctrl+V текстом не приходит.
+                // (ключ API, D-98; §10). Сам знак Ctrl+V текстом не приходит.
                 if (event.key.scancode == SDL_SCANCODE_V && (event.key.mod & SDL_KMOD_CTRL) != 0 &&
                     SDL_TextInputActive(window_)) {
-                    char* clip = SDL_GetClipboardText();
-                    if (clip != nullptr && *clip != '\0')
+                    std::string clip = platform::clipboard_text();
+                    if (!clip.empty())
                         inputs_.emplace_back(
-                            core::TextInput{.text = clip, .time = event.key.timestamp});
-                    SDL_free(clip);
+                            core::TextInput{.text = std::move(clip), .time = event.key.timestamp});
                     break;
                 }
                 if (const auto key = to_key(event.key.scancode))

@@ -132,7 +132,8 @@ TEST(ParseFuzz, AppState) {
                  .language = {},
                  .hardware = {},
                  .hardware_selected = 0,
-                 .ai = {}},
+                 .ai = {},
+                 .dock = {}},
         "\n");
     Mutator mutate(2);
     for (int i = 0; i < kRounds; ++i) {

@@ -310,7 +310,8 @@ TEST(ProfileFile, NamesAndAppState) {
                                               .language = {},
                                               .hardware = {},
                                               .hardware_selected = 0,
-                                              .ai = {}},
+                                              .ai = {},
+                                              .dock = {}},
                                              "\r\n"))
                   .last_profile,
               3);
@@ -326,7 +327,8 @@ TEST(ProfileFile, AppStateKeepsChosenFolder) {
                          .language = {},
                          .hardware = {},
                          .hardware_selected = 0,
-                         .ai = {}};
+                         .ai = {},
+                         .dock = {}};
     const AppState read = read_app_state(write_app_state(state, "\r\n"));
     EXPECT_EQ(read.last_profile, 2);
     EXPECT_EQ(read.data_dir, state.data_dir);
@@ -336,7 +338,8 @@ TEST(ProfileFile, AppStateKeepsChosenFolder) {
                                .language = {},
                                .hardware = {},
                                .hardware_selected = 0,
-                               .ai = {}},
+                               .ai = {},
+                               .dock = {}},
                               "\n"),
               "[App]\nLastProfile=1\n")
         << "без выбранной папки — без строки DataDir";
@@ -352,7 +355,8 @@ TEST(ProfileFile, AppStateKeepsWindow) {
                          .language = {},
                          .hardware = {},
                          .hardware_selected = 0,
-                         .ai = {}};
+                         .ai = {},
+                         .dock = {}};
     EXPECT_EQ(read_app_state(write_app_state(state, "\r\n")), state);
     // Без одного из чисел, с нулевым или огромным размером — окна нет.
     EXPECT_FALSE(read_app_state("WindowX=1\nWindowY=2\nWindowWidth=800\n").window);
