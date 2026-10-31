@@ -22,9 +22,11 @@ add_executable(aim_core_tests
     core/adaptive_test.cpp
     core/ai_agent_test.cpp
     core/ai_provider_test.cpp
+    core/ai_syntax_test.cpp
     core/catalog_test.cpp
     core/click_time_test.cpp
     core/code_assist_test.cpp
+    core/code_window_test.cpp
     core/demo_test.cpp
     core/dock_test.cpp
     core/edit_menu_test.cpp
@@ -59,6 +61,10 @@ add_executable(aim_core_tests
     core/scenario_run_test.cpp
     core/scenario_totals_test.cpp
     core/scenarios_test.cpp
+    core/studio_test.cpp
+    core/studio_lists_test.cpp
+    core/studio_panes_test.cpp
+    core/studio_screen_test.cpp
     core/target_test.cpp
     core/text_edit_test.cpp
     core/texture_art_test.cpp

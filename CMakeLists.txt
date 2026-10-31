@@ -105,9 +105,11 @@ add_library(aim_core STATIC
     src/core/ai_panel.cpp
     src/core/adaptive.cpp
     src/core/ai_provider.cpp
+    src/core/ai_syntax.cpp
     src/core/catalog.cpp
     src/core/click_time.cpp
     src/core/code_assist.cpp
+    src/core/code_window.cpp
     src/core/demo.cpp
     src/core/dock.cpp
     src/core/edit_menu.cpp
@@ -143,6 +145,10 @@ add_library(aim_core STATIC
     src/core/scenarios.cpp
     src/core/shoot.cpp
     src/core/sensor.cpp
+    src/core/studio.cpp
+    src/core/studio_lists.cpp
+    src/core/studio_panes.cpp
+    src/core/studio_screen.cpp
     src/core/target.cpp
     src/core/text.cpp
     src/core/text_edit.cpp
@@ -198,6 +204,7 @@ add_library(aim_app STATIC
     src/app/panels_view.cpp
     src/app/player_files.cpp
     src/app/screens.cpp
+    src/app/studio_view.cpp
     src/app/text.cpp
     src/app/toast.cpp
     src/app/video_session.cpp

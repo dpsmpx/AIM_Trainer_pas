@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 
+#include "core/ai_syntax.h"
 #include "core/code_assist.h"
 #include "core/lang.h"
 
@@ -11,8 +12,9 @@ namespace aim::core {
 namespace {
 
 // Строки меню по порядку (D-111).
-constexpr std::array kMenuCommands{EditCommand::Cut, EditCommand::Copy, EditCommand::Paste,
-                                   EditCommand::SelectAll, EditCommand::Format};
+constexpr std::array kMenuCommands{EditCommand::Cut,    EditCommand::Copy,
+                                   EditCommand::Paste,  EditCommand::SelectAll,
+                                   EditCommand::Format, EditCommand::Syntax};
 
 }  // namespace
 
@@ -43,6 +45,7 @@ std::string_view command_label(EditCommand command) {
         case EditCommand::Format: return tr("Форматировать");
         case EditCommand::Undo: return tr("Отменить");
         case EditCommand::Redo: return tr("Повторить");
+        case EditCommand::Syntax: return tr("Копировать синтаксис для ИИ");
     }
     return {};
 }
@@ -55,7 +58,8 @@ bool command_enabled(EditCommand command, const TextEdit& edit, bool clipboard_h
         case EditCommand::Undo: return edit.can_undo();
         case EditCommand::Redo: return edit.can_redo();
         case EditCommand::SelectAll:
-        case EditCommand::Format: return true;
+        case EditCommand::Format:
+        case EditCommand::Syntax: return true;
     }
     return false;
 }
@@ -79,6 +83,7 @@ EditOutcome run_command(EditCommand command, TextEdit& edit, std::string_view cl
         }
         case EditCommand::Undo: (void)edit.undo(); break;
         case EditCommand::Redo: (void)edit.redo(); break;
+        case EditCommand::Syntax: out.clipboard = ai_syntax(); break;
     }
     return out;
 }

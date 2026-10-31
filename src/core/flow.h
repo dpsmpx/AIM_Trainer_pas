@@ -82,6 +82,14 @@ enum class Key : std::uint8_t {
     PageDown,
     Enter,
     Backspace,  ///< поле имени сценария (D-65)
+    Shortcut,  ///< Ctrl + буква правки (KeyInput::letter): «Конструктор» (D-110)
+    // Окно «Код» «Конструктора» (D-111): движение и правка текста.
+    Left,
+    Right,
+    Home,
+    End,
+    Delete,
+    Tab,
 };
 
 struct ClickInput {
@@ -94,6 +102,11 @@ struct ClickInput {
 struct KeyInput {
     Key key = Key::Escape;
     Nanoseconds time = 0;
+    /// У Shortcut: буква латиницы в нижнем регистре — по месту клавиши.
+    char letter = 0;
+    /// Зажаты ли Shift и Ctrl (окно «Код»: выделение, по словам).
+    bool shift = false;
+    bool ctrl = false;
 };
 
 /// Колёсико мыши: y > 0 — от себя (вверх).
@@ -137,6 +150,8 @@ public:
     /// Номер сценария (Scenario::id) начатого замера: его ступени
     /// «Усложнять» — в профиле (D-100); замер не сценария — пусто.
     [[nodiscard]] virtual std::optional<int> run_scenario() const { return std::nullopt; }
+    /// Меню во всё окно — поле (D-52): «Конструктор» (D-110); иначе — 800×600.
+    [[nodiscard]] virtual bool full_window() const { return false; }
 };
 
 /// Длительность отсчёта перед игрой.
@@ -245,8 +260,9 @@ public:
     [[nodiscard]] std::optional<HealthSession> take_health();
     /// Поле окна сейчас (D-52): замер берёт его при начале отсчёта.
     void set_field(Field field) { field_ = field; }
+    [[nodiscard]] Field window_field() const { return field_; }
     /// Поле экрана: у отсчёта и замера — поле замера, у реплея — записанное;
-    /// меню и итог — 800×600 (D-50), пусто.
+    /// меню и итог — 800×600 (D-50), пусто; меню во всё окно — поле окна.
     [[nodiscard]] std::optional<Field> field() const;
 
     /// На итоге — кнопка «Реплей»: замер — новый рекорд набора, и его вход

@@ -190,32 +190,33 @@ void AiPanel::send(const ScenarioDraft& current) {
     notice_.clear();
 }
 
-std::optional<ScenarioDraft> AiPanel::click(Vec2 p, const ScenarioDraft& current) {
+std::optional<ScenarioDraft> AiPanel::click(Vec2 p, const ScenarioDraft& current,
+                                            const Rect& area) {
     if (settings_open_) {
-        click_settings(p, current);
+        click_settings(p, current, area);
         return std::nullopt;
     }
     if (video_open_) {
-        click_video(p);
+        click_video(p, area);
         return std::nullopt;
     }
-    if (ai_settings_open().contains(p)) {
+    if (ai_settings_open(area).contains(p)) {
         focus(AiField::None);
         settings_open_ = true;
         return std::nullopt;
     }
-    if (ai_video_open().contains(p)) {
+    if (ai_video_open(area).contains(p)) {
         focus(AiField::None);
         video_open_ = true;
         // Без ffmpeg — подсказка сразу, а не после выбора файла.
         check_ffmpeg(false);
         return std::nullopt;
     }
-    if (ai_request_box().contains(p)) {
+    if (ai_request_box(area).contains(p)) {
         focus(AiField::Request);
         return std::nullopt;
     }
-    if (ai_send().contains(p)) {
+    if (ai_send(area).contains(p)) {
         if (state_ == AiState::Waiting) {
             requests_.emplace_back(AiCancel{});
             state_ = AiState::Idle;
@@ -225,7 +226,7 @@ std::optional<ScenarioDraft> AiPanel::click(Vec2 p, const ScenarioDraft& current
         }
         return std::nullopt;
     }
-    if (can_apply() && ai_apply().contains(p)) {
+    if (can_apply() && ai_apply(area).contains(p)) {
         // Прежний сценарий редактора — в версии: «Вернуть прежний».
         versions_.push(current);
         ScenarioDraft result = std::move(outcome_.result);
@@ -234,57 +235,57 @@ std::optional<ScenarioDraft> AiPanel::click(Vec2 p, const ScenarioDraft& current
         notice_ = tr("План применён: «Сохранить» — записать сценарий");
         return result;
     }
-    if ((state_ == AiState::Done || state_ == AiState::Failed) && ai_discard().contains(p)) {
+    if ((state_ == AiState::Done || state_ == AiState::Failed) && ai_discard(area).contains(p)) {
         state_ = AiState::Idle;
         outcome_ = {};
         notice_.clear();
         return std::nullopt;
     }
-    if (versions_.count() > 0 && ai_revert().contains(p)) {
+    if (versions_.count() > 0 && ai_revert(area).contains(p)) {
         notice_ = tr("Вернулся сценарий до правки нейросети");
         return versions_.undo();
     }
     return std::nullopt;
 }
 
-void AiPanel::click_video(Vec2 p) {
-    if (ai_settings_close().contains(p)) {
+void AiPanel::click_video(Vec2 p, const Rect& area) {
+    if (ai_settings_close(area).contains(p)) {
         focus(AiField::Request);
         video_open_ = false;
         return;
     }
-    if (ai_video_pick().contains(p) || ai_video_file().contains(p)) {
+    if (ai_video_pick(area).contains(p) || ai_video_file(area).contains(p)) {
         focus(AiField::None);
         requests_.emplace_back(VideoPick{.start = folder_of(video_.path)});
         return;
     }
-    if (ai_video_game().contains(p)) {
+    if (ai_video_game(area).contains(p)) {
         focus(AiField::Game);
         return;
     }
     focus(AiField::None);
     const bool ready = video_.duration_s > 0.0;
-    if (ready && ai_apply().contains(p)) {
+    if (ready && ai_apply(area).contains(p)) {
         video_.attached = true;
         video_open_ = false;
         focus(AiField::Request);
         return;
     }
-    if (video_.attached && ai_discard().contains(p)) {
+    if (video_.attached && ai_discard(area).contains(p)) {
         video_.attached = false;
         return;
     }
     if (!ready) return;
     Clip& clip = video_.clip;
-    if (ai_video_start_minus().contains(p)) {
+    if (ai_video_start_minus(area).contains(p)) {
         clip.start_s -= kClipStepS;
-    } else if (ai_video_start_plus().contains(p)) {
+    } else if (ai_video_start_plus(area).contains(p)) {
         clip.start_s += kClipStepS;
-    } else if (ai_video_length_minus().contains(p)) {
+    } else if (ai_video_length_minus(area).contains(p)) {
         clip.length_s -= 1.0;
-    } else if (ai_video_length_plus().contains(p)) {
+    } else if (ai_video_length_plus(area).contains(p)) {
         clip.length_s += 1.0;
-    } else if (const Rect bar = ai_video_timeline(); bar.contains(p)) {
+    } else if (const Rect bar = ai_video_timeline(area); bar.contains(p)) {
         // Щелчок по шкале — начало отрезка в этом месте записи.
         const double share =
             static_cast<double>(p.x - bar.x1) / static_cast<double>(bar.x2 - bar.x1);
@@ -295,13 +296,13 @@ void AiPanel::click_video(Vec2 p) {
     clip_changed();
 }
 
-void AiPanel::click_settings(Vec2 p, const ScenarioDraft& current) {
-    if (ai_settings_close().contains(p)) {
+void AiPanel::click_settings(Vec2 p, const ScenarioDraft& current, const Rect& area) {
+    if (ai_settings_close(area).contains(p)) {
         focus(AiField::Request);
         settings_open_ = false;
         return;
     }
-    if (ai_setting_row(AiSettingRow::Provider).contains(p)) {
+    if (ai_setting_row(AiSettingRow::Provider, area).contains(p)) {
         focus(AiField::None);
         settings_.provider =
             static_cast<Provider>((static_cast<int>(settings_.provider) + 1) % kProviderCount);
@@ -310,21 +311,22 @@ void AiPanel::click_settings(Vec2 p, const ScenarioDraft& current) {
         save_settings();
         return;
     }
-    if (ai_setting_row(AiSettingRow::Model).contains(p)) {
+    if (ai_setting_row(AiSettingRow::Model, area).contains(p)) {
         focus(AiField::Model);
         return;
     }
-    if (settings_.provider == Provider::Custom && ai_setting_row(AiSettingRow::Url).contains(p)) {
+    if (settings_.provider == Provider::Custom &&
+        ai_setting_row(AiSettingRow::Url, area).contains(p)) {
         focus(AiField::Url);
         return;
     }
-    if (ai_key_clear().contains(p)) {
+    if (ai_key_clear(area).contains(p)) {
         key_input_.clear();
         focus(AiField::None);
         requests_.emplace_back(AiSaveKey{.provider = settings_.provider, .key = {}});
         return;
     }
-    if (ai_setting_row(AiSettingRow::Key).contains(p)) {
+    if (ai_setting_row(AiSettingRow::Key, area).contains(p)) {
         focus(AiField::Key);
         return;
     }
@@ -333,24 +335,24 @@ void AiPanel::click_settings(Vec2 p, const ScenarioDraft& current) {
         step_ai_limit(settings_, delta);
         save_settings();
     };
-    if (ai_limit_minus().contains(p)) {
+    if (ai_limit_minus(area).contains(p)) {
         step(-1);
         return;
     }
-    if (ai_limit_plus().contains(p)) {
+    if (ai_limit_plus(area).contains(p)) {
         step(1);
         return;
     }
-    if (ai_ffmpeg_check().contains(p)) {
+    if (ai_ffmpeg_check(area).contains(p)) {
         focus(AiField::None);
         check_ffmpeg(true);
         return;
     }
-    if (ai_setting_row(AiSettingRow::Ffmpeg).contains(p)) {
+    if (ai_setting_row(AiSettingRow::Ffmpeg, area).contains(p)) {
         focus(AiField::Ffmpeg);
         return;
     }
-    if (ai_check().contains(p)) {
+    if (ai_check(area).contains(p)) {
         focus(AiField::None);
         if (checking_ || state_ == AiState::Waiting) return;
         if (std::string why = blocker(); !why.empty()) {
@@ -395,7 +397,14 @@ bool AiPanel::key(Key key, const ScenarioDraft& current) {
         case Key::Up:
         case Key::Down:
         case Key::PageUp:
-        case Key::PageDown: return false;
+        case Key::PageDown:
+        case Key::Left:
+        case Key::Right:
+        case Key::Home:
+        case Key::End:
+        case Key::Delete:
+        case Key::Tab:
+        case Key::Shortcut: return false;
     }
     return false;
 }

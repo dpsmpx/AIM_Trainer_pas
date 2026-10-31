@@ -70,17 +70,10 @@ constexpr std::array<std::string_view, core::kColorChannels> kChannels{"Крас
                                                                        "Синий", "Непрозрачность"};
 
 // Кнопки «−» и «+» ряда со ступенями.
-void steppers(Canvas& c, const core::Theme& th, const Rect& minus, const Rect& plus) {
-    for (const Rect& r : {minus, plus})
-        c.fill_round_rect(r, 6, 6, th.button);
-    c.text_centered(minus, "-", kText, th.button_text);
-    c.text_centered(plus, "+", kText, th.button_text);
-}
-
 // Тексты туториала: по одному на шаг.
 constexpr auto kTutorial = std::to_array<std::string_view>({
     "Добро пожаловать в DP AIM Trainer! Щёлкни по сценарию — выбрать, ещё щелчок или плашка "
-    "— замер через 3 секунды. «✎» — изменить сценарий, «Новый сценарий» — свой.",
+    "— замер через 3 секунды. «Конструктор» под списком — свои сценарии и все упражнения.",
     "«Реакция на цвет»: щёлкни, как только окно сменит цвет. Раньше — фальстарт.",
     "С целями: чем ближе к центру — тем выше точность. Бомбы (белый крест) лучше не трогать!",
     "Esc — закончить замер, R — заново, M — в меню. «★» — страница сценария с рекордом. Удачи!",
@@ -88,6 +81,17 @@ constexpr auto kTutorial = std::to_array<std::string_view>({
 static_assert(kTutorial.size() == core::kTutorialSteps);
 
 }  // namespace
+
+void steppers(Canvas& c, const core::Theme& th, const Rect& minus, const Rect& plus) {
+    for (const Rect& r : {minus, plus})
+        c.fill_round_rect(r, 6, 6, th.button);
+    c.text_centered(minus, "-", kText, th.button_text);
+    c.text_centered(plus, "+", kText, th.button_text);
+}
+
+std::string_view preset_name(int i) {
+    return core::tr(core::kPresets.at(static_cast<std::size_t>(i)).name);
+}
 
 int difficulty_mark(Canvas& c, const core::Theme& th, int x, int cy, core::Difficulty d,
                     int alpha) {
@@ -508,195 +512,7 @@ void render_theme_editor(Canvas& c, const core::Theme& th, const core::ThemeEdit
     c.text_centered(cancel, core::tr("Отмена"), kText, th.text);
 }
 
-namespace {
-
-std::string_view preset_name(int i) {
-    return core::tr(core::kPresets.at(static_cast<std::size_t>(i)).name);
-}
-
-/// Строка «Заготовки: …» (D-92): отмеченные через «+»; не влезают — первая
-/// и сколько ещё; справа — стрелка списка.
-void render_presets_line(Canvas& c, const core::Theme& th, const core::Menu& menu) {
-    const Rect line = core::constructor_presets();
-    c.fill_round_rect(line, 8, 8, menu.presets_open() ? th.control : th.row);
-    const std::string_view label = core::tr("Заготовки: ");
-    const int ty = line.y1 + (line.y2 - line.y1 - c.line_height(kText)) / 2;
-    c.text(line.x1 + 12, ty, label, kText, th.label);
-    const int x = line.x1 + 12 + c.text_width(label, kText);
-    const int room = line.x2 - 36 - x;
-    const std::vector<int>& marks = menu.preset_marks();
-    std::string text;
-    for (const int i : marks)
-        text += (text.empty() ? "" : " + ") + std::string(preset_name(i));
-    if (marks.empty()) {
-        c.text(x, ty, "—", kText, th.text_dim);
-    } else {
-        if (c.text_width(text, kTextBold) > room)
-            text = core::trf("{} + ещё {}", preset_name(marks.front()), marks.size() - 1);
-        c.text(x, ty, text, kTextBold, th.text);
-    }
-    // Стрелка: вниз — список закрыт, вверх — открыт.
-    const int ax = line.x2 - 20;
-    const int ay = (line.y1 + line.y2) / 2;
-    const int dy = menu.presets_open() ? -4 : 4;
-    const std::array<IntPoint, 3> arrow{{{ax - 6, ay - dy}, {ax + 6, ay - dy}, {ax, ay + dy}}};
-    c.fill_polygon(arrow, th.text);
-}
-
-/// Список заготовок с отметками (D-92): цвет вида, как у строк меню;
-/// заготовка, которая не подходит к отмеченным, — бледная.
-void render_presets_list(Canvas& c, const core::Theme& th, const core::Menu& menu) {
-    const Rect list = core::constructor_presets_list();
-    // Непрозрачный: строки опций под ним не просвечивают.
-    c.fill_round_rect(list, 8, 8, th.background);
-    c.fill_round_rect(list, 8, 8, th.panel);
-    c.stroke_round_rect(list, 8, 8, {.color = th.accent});
-    const std::vector<int>& marks = menu.preset_marks();
-    for (int i = 0; i < core::kPresetCount; ++i) {
-        const Rect r = core::constructor_preset_item(i);
-        const bool marked = std::ranges::find(marks, i) != marks.end();
-        const double share = marked || core::preset_fits(marks, i) ? 1.0 : 0.35;
-        if (marked) c.fill_round_rect(r, 6, 6, th.row);
-        const int cy = (r.y1 + r.y2) / 2;
-        const Rect box{r.x1 + 8, cy - 7, r.x1 + 22, cy + 7};
-        if (marked) {
-            c.fill_round_rect(box, 3, 3, th.accent);
-            const Pen tick{.color = th.text, .width = 2};
-            c.line(box.x1 + 3, cy, box.x1 + 6, cy + 4, tick);
-            c.line(box.x1 + 6, cy + 4, box.x2 - 3, cy - 4, tick);
-        } else {
-            c.stroke_round_rect(box, 3, 3, {.color = faded(th.text_dim, share)});
-        }
-        c.fill_circle(r.x1 + 34, cy, 4, faded(th.presets.at(static_cast<std::size_t>(i)), share));
-        const int ty = r.y1 + (r.y2 - r.y1 - c.line_height(kText)) / 2;
-        c.text(r.x1 + 46, ty, preset_name(i), marked ? kTextBold : kText, faded(th.text, share));
-    }
-}
-
-}  // namespace
-
 // Строки — только те, что относятся к замеру (shown_rows).
-namespace {
-
-/// Вкладки редактора этапов (D-97): вид «Опции | Переход | Нейросеть | О
-/// сценарии», этапы и варианты с «+»; правимые — ярче, этап с условием — с
-/// меткой «✓».
-void render_stage_tabs(Canvas& c, const core::Theme& th, const core::Menu& menu) {
-    constexpr std::array<std::string_view, core::kEditorViews> kViews{"Опции", "Переход",
-                                                                      "Нейросеть", "О сценарии"};
-    for (int tab = 0; tab < core::kEditorViews; ++tab) {
-        const Rect r = core::editor_view_tab(tab);
-        const bool on = static_cast<int>(menu.editor_view()) == tab;
-        c.fill_round_rect(r, 8, 8, on ? th.control : th.row);
-        c.text_centered(r, core::tr(kViews.at(static_cast<std::size_t>(tab))), kText,
-                        on ? th.text : th.text_dim);
-    }
-    const std::vector<core::Stage>& stages = menu.editor_stages();
-    const auto label = [&](const Rect& r, std::string_view text) {
-        c.text(r.x1, r.y1 + (r.y2 - r.y1 - c.line_height(kText)) / 2, core::tr(text), kText,
-               th.label);
-    };
-    const auto tab = [&](const Rect& r, const std::string& text, bool on, bool marked) {
-        c.fill_round_rect(r, 6, 6, on ? th.accent : th.row);
-        c.text_centered(r, text, kTextBold, on ? th.background : th.text);
-        if (marked) c.fill_rect(r.x1 + 6, r.y2 - 4, r.x2 - 6, r.y2 - 2, th.good);
-    };
-    label(core::editor_stage_label(), "Этап:");
-    const auto count = static_cast<int>(stages.size());
-    for (int i = 0; i < count; ++i)
-        tab(core::editor_stage_tab(i), std::to_string(i + 1), i == menu.draft_stage(),
-            core::has_condition(stages.at(static_cast<std::size_t>(i))));
-    if (count < core::kMaxStages) tab(core::editor_stage_tab(count), "+", false, false);
-    label(core::editor_variant_label(), "Вариант:");
-    const auto variants =
-        static_cast<int>(stages.at(static_cast<std::size_t>(menu.draft_stage())).variants.size());
-    for (int i = 0; i < variants; ++i)
-        tab(core::editor_variant_tab(i), std::to_string(i + 1), i == menu.draft_variant(), false);
-    if (variants < core::kMaxVariants) tab(core::editor_variant_tab(variants), "+", false, false);
-}
-
-/// Вид «Переход» (D-97): условие перехода этапа, попытки, сдвиг этапа,
-/// удаление этапа и варианта.
-void render_transition(Canvas& c, const core::Theme& th, const core::Menu& menu) {
-    const core::Stage& stage =
-        menu.editor_stages().at(static_cast<std::size_t>(menu.draft_stage()));
-    const bool accuracy = std::ranges::any_of(stage.variants, core::accuracy_applies);
-    const bool reaction = std::ranges::any_of(stage.variants, core::reaction_applies);
-    const bool hold = std::ranges::any_of(stage.variants, core::hold_applies);
-    const bool condition = core::has_condition(stage);
-    const auto stages = static_cast<int>(menu.editor_stages().size());
-    // «Усложнять» (D-100): значения краёв — словами конструктора у
-    // выбранного варианта.
-    const core::MeasureOptions& shown =
-        stage.variants.at(static_cast<std::size_t>(menu.draft_variant()));
-    const core::Adaptation& adapt = stage.adapt;
-    for (int r = 0; r < core::kStageRows; ++r) {
-        const auto row = static_cast<core::StageRow>(r);
-        const Rect box = core::constructor_row(r);
-        const int row_y = box.y1 + (box.y2 - box.y1 - c.line_height(kText)) / 2;
-        std::string text(core::stage_label(row));
-        std::string value = core::stage_value(stage, shown, row);
-        bool active = true;
-        bool steps = true;
-        switch (row) {
-            case core::StageRow::Accuracy: active = accuracy; break;
-            case core::StageRow::Reaction: active = reaction; break;
-            case core::StageRow::Hold: active = hold; break;
-            case core::StageRow::Attempts: active = condition; break;
-            case core::StageRow::Adapt: steps = false; break;
-            case core::StageRow::AdaptEasy:
-            case core::StageRow::AdaptHard:
-            case core::StageRow::AdaptSteps: active = adapt.active(); break;
-            case core::StageRow::Move:
-                text = core::trf("Этап {} из {}: сдвинуть", menu.draft_stage() + 1, stages);
-                value = "◀ ▶";
-                active = stages > 1;
-                break;
-            case core::StageRow::DeleteStage:
-                text = core::trf("Удалить этап {}", menu.draft_stage() + 1);
-                active = stages > 1;
-                steps = false;
-                break;
-            case core::StageRow::DeleteVariant:
-                text = core::trf("Удалить вариант {}", menu.draft_variant() + 1);
-                active = stage.variants.size() > 1;
-                steps = false;
-                break;
-        }
-        c.fill_round_rect(box, 8, 8, th.row);
-        c.text(box.x1 + 12, row_y, text, kText, active ? th.text : th.text_dim);
-        // «Усложнять» — щелчком по строке: значение справа, как у поставщика.
-        if (row == core::StageRow::Adapt)
-            c.text(box.x2 - 12 - c.text_width(value, kText), row_y, value, kText,
-                   adapt.active() ? th.accent : th.text_dim);
-        if (!steps) continue;
-        const Rect minus = core::constructor_minus(r);
-        const Rect plus = core::constructor_plus(r);
-        if (row == core::StageRow::Move) {
-            for (const auto& [b, mark] : {std::pair{minus, "◀"}, std::pair{plus, "▶"}}) {
-                c.fill_round_rect(b, 6, 6, active ? th.control : th.row);
-                c.text_centered(b, mark, kText, active ? th.text : th.text_dim);
-            }
-            continue;
-        }
-        steppers(c, th, minus, plus);
-        c.text_centered(minus.x2, box.y1, plus.x1, box.y2, value, kText,
-                        active ? th.text : th.text_dim);
-    }
-    // Что делает переход — под строками.
-    const Rect last = core::constructor_row(core::kStageRows - 1);
-    c.text_centered(last.x1, last.y2 + 8, last.x2, last.y2 + 30,
-                    core::tr(condition ? "Условие не выполнено — этап ещё раз, пока есть попытки"
-                                       : "Без условия — следующий этап после любого итога"),
-                    kText, th.text_dim);
-    if (adapt.active())
-        c.text_centered(last.x1, last.y2 + 30, last.x2, last.y2 + 52,
-                        core::tr("Ступень: два успеха подряд — трудней, неудача — легче"), kText,
-                        th.text_dim);
-}
-
-}  // namespace
-
 /// Строки lines в прямоугольнике r шагом kAiLineH, с переносом: не
 /// помещаются — последняя видимая кончается «…».
 void ai_lines(Canvas& c, const Rect& r,
@@ -753,8 +569,9 @@ void ai_button(Canvas& c, const core::Theme& th, const Rect& r, std::string_view
 }
 
 /// Вид «Нейросеть» (D-98): запрос, ответ и план — или настройки.
-void render_ai_request(Canvas& c, const core::Theme& th, const core::AiPanel& ai) {
-    const Rect box = core::ai_request_box();
+void render_ai_request(Canvas& c, const core::Theme& th, const core::AiPanel& ai,
+                       const Rect& area) {
+    const Rect box = core::ai_request_box(area);
     const bool focused = ai.field() == core::AiField::Request;
     c.fill_round_rect(box, 8, 8, th.row);
     if (focused) c.stroke_round_rect(box, 8, 8, {.color = th.accent});
@@ -782,13 +599,13 @@ void render_ai_request(Canvas& c, const core::Theme& th, const core::AiPanel& ai
         }
     }
     const bool waiting = ai.state() == core::AiState::Waiting;
-    ai_button(c, th, core::ai_send(), waiting ? "Прервать" : "Отправить",
+    ai_button(c, th, core::ai_send(area), waiting ? "Прервать" : "Отправить",
               waiting ? th.warn : th.good);
     // Запись приложена (D-99) — кнопка обведена.
     const core::AiVideo& video = ai.video();
-    ai_button(c, th, core::ai_video_open(), "По видео…", th.control);
-    if (video.attached) c.stroke_round_rect(core::ai_video_open(), 8, 8, {.color = th.accent});
-    ai_button(c, th, core::ai_settings_open(), "Настройки нейросети", th.control);
+    ai_button(c, th, core::ai_video_open(area), "По видео…", th.control);
+    if (video.attached) c.stroke_round_rect(core::ai_video_open(area), 8, 8, {.color = th.accent});
+    ai_button(c, th, core::ai_settings_open(area), "Настройки нейросети", th.control);
     const core::AiSettings& s = ai.settings();
 
     std::vector<std::pair<std::string, core::Rgba>> lines;
@@ -839,24 +656,25 @@ void render_ai_request(Canvas& c, const core::Theme& th, const core::AiPanel& ai
                                        "ничего")),
             th.text_dim);
         lines.emplace_back(std::string(core::tr("Правки — планом: «Применить» меняет сценарий "
-                                                "редактора, «Сохранить» — записывает")),
+                                                "вкладки, Ctrl+Z — назад")),
                            th.text_dim);
     }
-    ai_lines(c, core::ai_reply_area(), lines);
+    ai_lines(c, core::ai_reply_area(area), lines);
     if (ai.state() == core::AiState::Done || ai.state() == core::AiState::Failed) {
-        ai_button(c, th, core::ai_apply(), "Применить", th.good, ai.can_apply());
-        ai_button(c, th, core::ai_discard(), "Отбросить", th.control);
+        ai_button(c, th, core::ai_apply(area), "Применить", th.good, ai.can_apply());
+        ai_button(c, th, core::ai_discard(area), "Отбросить", th.control);
     }
-    if (ai.versions() > 0) ai_button(c, th, core::ai_revert(), "Вернуть прежний", th.control);
+    if (ai.versions() > 0) ai_button(c, th, core::ai_revert(area), "Вернуть прежний", th.control);
 }
 
-void render_ai_settings(Canvas& c, const core::Theme& th, const core::AiPanel& ai) {
+void render_ai_settings(Canvas& c, const core::Theme& th, const core::AiPanel& ai,
+                        const Rect& area) {
     const core::AiSettings& s = ai.settings();
     const core::AiKeyState& key = ai.key_state();
     const auto row_y = [&](const Rect& r) {
         return r.y1 + (r.y2 - r.y1 - c.line_height(kText)) / 2;
     };
-    const Rect provider = core::ai_setting_row(core::AiSettingRow::Provider);
+    const Rect provider = core::ai_setting_row(core::AiSettingRow::Provider, area);
     c.fill_round_rect(provider, 8, 8, th.row);
     c.text(provider.x1 + 12, row_y(provider), core::tr("Поставщик"), kText, th.text);
     const std::string title = core::provider_title(s.provider);
@@ -864,10 +682,10 @@ void render_ai_settings(Canvas& c, const core::Theme& th, const core::AiPanel& a
     const std::string& model = s.models.at(static_cast<std::size_t>(s.provider));
     const std::string_view def = core::default_model(s.provider);
     ai_field(
-        c, th, core::ai_setting_row(core::AiSettingRow::Model), "Модель:", model,
+        c, th, core::ai_setting_row(core::AiSettingRow::Model, area), "Модель:", model,
         def.empty() ? std::string(core::tr("впишите модель")) : core::trf("по умолчанию — {}", def),
         ai.field() == core::AiField::Model);
-    const Rect url = core::ai_setting_row(core::AiSettingRow::Url);
+    const Rect url = core::ai_setting_row(core::AiSettingRow::Url, area);
     if (s.provider == core::Provider::Custom) {
         ai_field(c, th, url, "Адрес:", s.url, "http://localhost:11434/v1",
                  ai.field() == core::AiField::Url);
@@ -875,46 +693,46 @@ void render_ai_settings(Canvas& c, const core::Theme& th, const core::AiPanel& a
         c.text(url.x1 + 12, row_y(url), core::tr("Адрес — у своего поставщика"), kText,
                th.text_dim);
     }
-    const Rect key_row = core::ai_setting_row(core::AiSettingRow::Key);
+    const Rect key_row = core::ai_setting_row(core::AiSettingRow::Key, area);
     const bool typing = ai.field() == core::AiField::Key;
-    const Rect key_field{key_row.x1, key_row.y1, core::ai_key_clear().x1 - 8, key_row.y2};
+    const Rect key_field{key_row.x1, key_row.y1, core::ai_key_clear(area).x1 - 8, key_row.y2};
     const std::string dots(ai.key_input().size(), '*');
     ai_field(c, th, key_field, "Ключ API:", typing ? dots : std::string{},
              key.has_key ? core::trf("задан · …{}", key.tail)
                          : std::string(core::tr("не задан — вставьте Ctrl+V и Enter")),
              typing);
-    ai_button(c, th, core::ai_key_clear(), "Удалить", th.control, key.has_key);
-    const Rect store = core::ai_setting_row(core::AiSettingRow::Store);
+    ai_button(c, th, core::ai_key_clear(area), "Удалить", th.control, key.has_key);
+    const Rect store = core::ai_setting_row(core::AiSettingRow::Store, area);
     c.text_left(store.x1 + 12, store.y1, store.x2, store.y2,
                 key.persistent ? core::tr("Ключ — в системном хранилище, не в файлах программы")
                                : std::string_view(key.why),
                 kText, key.persistent ? th.text_dim : th.warn);
-    const Rect limit = core::ai_setting_row(core::AiSettingRow::Limit);
+    const Rect limit = core::ai_setting_row(core::AiSettingRow::Limit, area);
     c.fill_round_rect(limit, 8, 8, th.row);
     c.text(limit.x1 + 12, row_y(limit), core::tr("Запросов в день"), kText, th.text);
-    steppers(c, th, core::ai_limit_minus(), core::ai_limit_plus());
-    c.text_centered(core::ai_limit_minus().x2, limit.y1, core::ai_limit_plus().x1, limit.y2,
+    steppers(c, th, core::ai_limit_minus(area), core::ai_limit_plus(area));
+    c.text_centered(core::ai_limit_minus(area).x2, limit.y1, core::ai_limit_plus(area).x1, limit.y2,
                     std::to_string(s.requests_per_day), kText, th.text);
-    const Rect usage = core::ai_setting_row(core::AiSettingRow::Usage);
+    const Rect usage = core::ai_setting_row(core::AiSettingRow::Usage, area);
     c.text(usage.x1 + 12, row_y(usage),
            core::trf("Сегодня: обращений {}, токенов {} · всего токенов {}", s.usage.requests,
                      s.usage.tokens_day, s.usage.tokens_total),
            kText, th.text_dim);
-    const Rect check = core::ai_check();
+    const Rect check = core::ai_check(area);
     ai_button(c, th, check, ai.checking() ? "Проверяем…" : "Проверить подключение", th.control,
               !ai.checking());
-    const Rect check_row = core::ai_setting_row(core::AiSettingRow::Check);
+    const Rect check_row = core::ai_setting_row(core::AiSettingRow::Check, area);
     const std::string check_text =
         core::fit_right(ai.check_text(), check_row.x2 - check.x2 - 20,
                         [&](std::string_view t) { return c.text_width(t, kText); });
     c.text(check.x2 + 12, row_y(check_row), check_text, kText, ai.check_ok() ? th.good : th.warn);
     // Путь к ffmpeg (D-99): пусто — ffmpeg из PATH.
-    const Rect ffmpeg = core::ai_setting_row(core::AiSettingRow::Ffmpeg);
-    ai_field(c, th, {ffmpeg.x1, ffmpeg.y1, core::ai_ffmpeg_check().x1 - 8, ffmpeg.y2},
+    const Rect ffmpeg = core::ai_setting_row(core::AiSettingRow::Ffmpeg, area);
+    ai_field(c, th, {ffmpeg.x1, ffmpeg.y1, core::ai_ffmpeg_check(area).x1 - 8, ffmpeg.y2},
              "ffmpeg:", s.ffmpeg, core::tr("из PATH — или впишите путь к ffmpeg"),
              ai.field() == core::AiField::Ffmpeg);
-    ai_button(c, th, core::ai_ffmpeg_check(), "Проверить", th.control, !ai.ffmpeg_checking());
-    const Rect ffmpeg_state = core::ai_setting_row(core::AiSettingRow::FfmpegState);
+    ai_button(c, th, core::ai_ffmpeg_check(area), "Проверить", th.control, !ai.ffmpeg_checking());
+    const Rect ffmpeg_state = core::ai_setting_row(core::AiSettingRow::FfmpegState, area);
     const std::string ffmpeg_text =
         ai.ffmpeg_checking() ? std::string(core::tr("Проверяем ffmpeg…"))
         : !ai.ffmpeg_text().empty()
@@ -925,7 +743,7 @@ void render_ai_settings(Canvas& c, const core::Theme& th, const core::AiPanel& a
                 ai.ffmpeg_text().empty() || ai.ffmpeg_checking() ? th.text_dim
                 : ai.ffmpeg_ok()                                 ? th.good
                                                                  : th.warn);
-    ai_button(c, th, core::ai_settings_close(), "К запросу", th.control);
+    ai_button(c, th, core::ai_settings_close(area), "К запросу", th.control);
 }
 
 /// Секунды отрезка: целые — без дробной части.
@@ -946,36 +764,36 @@ void stepper_row(Canvas& c, const core::Theme& th, const Rect& row, std::string_
 
 /// «По видео…» (D-99): запись, кадр шкалы, отрезок, игра, шкала записи,
 /// состояние и что уходит поставщику.
-void render_ai_video(Canvas& c, const core::Theme& th, const core::AiPanel& ai) {
+void render_ai_video(Canvas& c, const core::Theme& th, const core::AiPanel& ai, const Rect& area) {
     const core::AiVideo& v = ai.video();
     const bool ready = v.duration_s > 0.0;
-    ai_field(c, th, core::ai_video_file(), "Запись:", core::file_name(v.path),
+    ai_field(c, th, core::ai_video_file(area), "Запись:", core::file_name(v.path),
              core::tr("не выбрана — «Выбрать…»"), false);
-    ai_button(c, th, core::ai_video_pick(), "Выбрать…", th.control);
+    ai_button(c, th, core::ai_video_pick(area), "Выбрать…", th.control);
 
-    const Rect thumb = core::ai_video_thumb();
+    const Rect thumb = core::ai_video_thumb(area);
     c.fill_round_rect(thumb, 8, 8, th.row);
     if (!c.picture(thumb, v.thumb, v.thumb_id))
         c.text_centered(thumb,
                         v.reading ? core::tr("Читаем запись…") : core::tr("Кадр начала отрезка"),
                         kText, th.text_dim);
 
-    stepper_row(c, th, core::ai_video_start(), "Начало",
+    stepper_row(c, th, core::ai_video_start(area), "Начало",
                 ready ? core::format_clip_time(v.clip.start_s) : std::string("—"),
-                core::ai_video_start_minus(), core::ai_video_start_plus(), ready);
-    stepper_row(c, th, core::ai_video_length(), "Длина отрезка",
+                core::ai_video_start_minus(area), core::ai_video_start_plus(area), ready);
+    stepper_row(c, th, core::ai_video_length(area), "Длина отрезка",
                 ready ? seconds_text(v.clip.length_s) : std::string("—"),
-                core::ai_video_length_minus(), core::ai_video_length_plus(), ready);
-    const Rect frames = core::ai_video_frames();
+                core::ai_video_length_minus(area), core::ai_video_length_plus(area), ready);
+    const Rect frames = core::ai_video_frames(area);
     const int count = core::clip_frames(v.clip);
     c.text_left(frames.x1 + 12, frames.y1, frames.x2, frames.y2,
                 core::trf("Кадров: {} · через {:.2f} с", count, v.clip.length_s / count), kText,
                 th.text_dim);
-    ai_field(c, th, core::ai_video_game(), "Игра:", v.game, core::tr("например, CS2"),
+    ai_field(c, th, core::ai_video_game(area), "Игра:", v.game, core::tr("например, CS2"),
              ai.field() == core::AiField::Game);
 
     // Шкала записи: отрезок — цветом; щелчок — его начало.
-    const Rect bar = core::ai_video_timeline();
+    const Rect bar = core::ai_video_timeline(area);
     const int mid = (bar.y1 + bar.y2) / 2;
     c.fill_round_rect(bar.x1, mid - 4, bar.x2, mid + 4, 8, 8, th.row);
     if (ready) {
@@ -1006,151 +824,21 @@ void render_ai_video(Canvas& c, const core::Theme& th, const core::AiPanel& ai) 
         std::string(core::tr("Уходят поставщику только кадры отрезка (JPEG, до 1280 точек), игра и "
                              "ваш запрос; видео целиком, звук, имя и путь файла остаются здесь")),
         th.text_dim);
-    const Rect state = core::ai_video_state();
-    ai_lines(c, {state.x1, state.y1, state.x2, core::ai_video_note().y2}, lines);
+    const Rect state = core::ai_video_state(area);
+    ai_lines(c, {state.x1, state.y1, state.x2, core::ai_video_note(area).y2}, lines);
 
-    ai_button(c, th, core::ai_apply(), "Приложить", th.good, ready);
-    if (v.attached) ai_button(c, th, core::ai_discard(), "Убрать", th.control);
-    ai_button(c, th, core::ai_settings_close(), "К запросу", th.control);
+    ai_button(c, th, core::ai_apply(area), "Приложить", th.good, ready);
+    if (v.attached) ai_button(c, th, core::ai_discard(area), "Убрать", th.control);
+    ai_button(c, th, core::ai_settings_close(area), "К запросу", th.control);
 }
 
-void render_ai(Canvas& c, const core::Theme& th, const core::Menu& menu) {
-    if (menu.ai().video_open())
-        render_ai_video(c, th, menu.ai());
-    else if (menu.ai().settings_open())
-        render_ai_settings(c, th, menu.ai());
+void render_ai(Canvas& c, const core::Theme& th, const core::AiPanel& ai, const Rect& area) {
+    if (ai.video_open())
+        render_ai_video(c, th, ai, area);
+    else if (ai.settings_open())
+        render_ai_settings(c, th, ai, area);
     else
-        render_ai_request(c, th, menu.ai());
-}
-
-/// Вид «О сценарии» (D-102): описание с переносом, сложность щелчком,
-/// метки и автор — поля набора, версия; набор — в поле с рамкой.
-void render_about(Canvas& c, const core::Theme& th, const core::Menu& menu) {
-    const core::ScenarioAbout& about = menu.draft_about();
-    const core::AboutField focus = menu.about_field();
-    // Описание: подпись и счёт знаков сверху, текст — строками ниже; не
-    // влезает — при наборе последние строки (виден набираемый знак), иначе
-    // первые.
-    const Rect d = core::about_row(core::AboutRow::Description);
-    const bool typing = focus == core::AboutField::Description;
-    c.fill_round_rect(d, 8, 8, th.row);
-    if (typing) c.stroke_round_rect(d, 8, 8, {.color = th.accent});
-    c.text(d.x1 + 12, d.y1 + 4, core::tr("Описание:"), kText, th.label);
-    const std::string count =
-        std::format("{}/{}", core::utf8_length(about.description), core::kMaxDescription);
-    c.text(d.x2 - 12 - c.text_width(count, kText), d.y1 + 4, count, kText, th.text_dim);
-    const int width = d.x2 - d.x1 - 24;
-    constexpr int kLines = 4;
-    const int line_h = (d.y2 - d.y1 - 26) / kLines;
-    if (about.description.empty() && !typing) {
-        c.text(d.x1 + 12, d.y1 + 26, core::tr("Пусто — описание из опций и этапов"), kText,
-               th.text_dim);
-    } else {
-        std::vector<std::string> lines = c.wrap(about.description, kText, width - 4);
-        if (lines.empty()) lines.emplace_back();
-        const auto first = typing ? std::max<std::ptrdiff_t>(0, std::ssize(lines) - kLines) : 0;
-        const auto end = std::min<std::ptrdiff_t>(std::ssize(lines), first + kLines);
-        int y = d.y1 + 26;
-        for (auto i = first; i < end; ++i) {
-            c.text(d.x1 + 12, y, lines.at(static_cast<std::size_t>(i)), kText, th.text);
-            y += line_h;
-        }
-        if (typing) {
-            const int caret = d.x1 + 12 + c.text_width(lines.back(), kText) + 1;
-            const int top = y - line_h;
-            c.fill_rect(caret, top + 2, caret + 2, top + c.line_height(kText) - 2, th.accent);
-        }
-    }
-    // Сложность — щелчком по строке: метка и слово справа, как у
-    // переключателя опции.
-    const Rect r = core::about_row(core::AboutRow::Difficulty);
-    const int ty = r.y1 + (r.y2 - r.y1 - c.line_height(kText)) / 2;
-    c.fill_round_rect(r, 8, 8, th.row);
-    c.text(r.x1 + 12, ty, core::tr("Сложность"), kText, th.text);
-    const std::string_view word = core::difficulty_name(about.difficulty);
-    const int wx = r.x2 - 12 - c.text_width(word, kText);
-    c.text(wx, ty, word, kText,
-           about.difficulty == core::Difficulty::None ? th.text_dim : th.accent);
-    const int marks = static_cast<int>(about.difficulty) * 9;
-    difficulty_mark(c, th, wx - 8 - marks, (r.y1 + r.y2) / 2, about.difficulty);
-    ai_field(c, th, core::about_row(core::AboutRow::Tags), "Метки:", menu.tags_input(),
-             core::trf("до {} через запятую", core::kMaxTags), focus == core::AboutField::Tags);
-    ai_field(c, th, core::about_row(core::AboutRow::Author), "Автор:", about.author,
-             core::tr("не указан"), focus == core::AboutField::Author);
-    // Версия — сама: растёт, когда «Сохранить» меняет этапы.
-    const Rect v = core::about_row(core::AboutRow::Version);
-    const int vy = v.y1 + (v.y2 - v.y1 - c.line_height(kText)) / 2;
-    c.text(v.x1 + 12, vy, core::trf("Версия {}", menu.draft_version()), kText, th.text);
-    const std::string_view grows = core::tr("растёт, когда «Сохранить» меняет этапы");
-    c.text(v.x2 - 12 - c.text_width(grows, kText), vy, grows, kText, th.text_dim);
-    c.text_centered(v.x1, v.y2 + 8, v.x2, v.y2 + 30,
-                    core::tr("Сложность и метки — фильтр списка в меню"), kText, th.text_dim);
-}
-
-void render_editor(Canvas& c, const core::Theme& th, const core::Menu& menu) {
-    const Rect p = core::constructor_panel();
-    panel_back(c, th, p);
-    // Имя — поле вверху: набирается сразу, курсор — за последним знаком;
-    // набор в поле «О сценарии» — без курсора и рамки у имени.
-    const bool name_typed = menu.editor_view() != core::EditorView::About ||
-                            menu.about_field() == core::AboutField::None;
-    const Rect field = core::editor_name();
-    c.fill_round_rect(field, 8, 8, th.row);
-    if (name_typed) c.stroke_round_rect(field, 8, 8, {.color = th.accent});
-    const std::string_view label = core::tr("Сценарий: ");
-    const int ty = field.y1 + (field.y2 - field.y1 - c.line_height(kText)) / 2;
-    c.text(field.x1 + 12, ty, label, kText, th.label);
-    const int name_x = field.x1 + 12 + c.text_width(label, kText);
-    const std::string& name = menu.draft_name();
-    c.text(name_x, ty, name, kTextBold, th.text);
-    const int caret = name_x + c.text_width(name, kTextBold) + 1;
-    if (name_typed) c.fill_rect(caret, field.y1 + 6, caret + 2, field.y2 - 6, th.accent);
-
-    const core::MeasureOptions& o = menu.draft();
-    render_presets_line(c, th, menu);
-    render_stage_tabs(c, th, menu);
-    if (menu.editor_view() == core::EditorView::Transition) render_transition(c, th, menu);
-    if (menu.editor_view() == core::EditorView::Ai) render_ai(c, th, menu);
-    if (menu.editor_view() == core::EditorView::About) render_about(c, th, menu);
-    const std::vector<core::OptionRow> rows = menu.editor_view() == core::EditorView::Options
-                                                  ? core::shown_rows(o)
-                                                  : std::vector<core::OptionRow>{};
-    for (int r = 0; r < static_cast<int>(rows.size()); ++r) {
-        const core::OptionRow row = rows.at(static_cast<std::size_t>(r));
-        const Rect box = core::constructor_row(r);
-        c.fill_round_rect(box, 8, 8, th.row);
-        const int row_y = box.y1 + (box.y2 - box.y1 - c.line_height(kText)) / 2;
-        c.text(box.x1 + 12, row_y, core::option_label(o, row), kText, th.text);
-        const std::string value = core::option_value(o, row);
-        if (core::option_toggles(row)) {
-            c.text(box.x2 - 12 - c.text_width(value, kText), row_y, value, kText, th.accent);
-            continue;
-        }
-        const Rect minus = core::constructor_minus(r);
-        const Rect plus = core::constructor_plus(r);
-        steppers(c, th, minus, plus);
-        c.text_centered(minus.x2, box.y1, plus.x1, box.y2, value, kText, th.text);
-    }
-    // Кнопки: «Начать» — без записи; записать нельзя — бледнее. У нового
-    // сценария — только «Начать» и «Сохранить».
-    const auto button = [&](core::EditorButton b, std::string_view text, core::Rgba color,
-                            bool active) {
-        const Rect r = core::editor_button(b);
-        c.fill_round_rect(r, 10, 10, active ? color : faded(color, 0.4));
-        c.text_centered(r, core::tr(text), kTextBold, th.text);
-    };
-    button(core::EditorButton::Start, "Начать", th.good, true);
-    button(core::EditorButton::Save, "Сохранить", th.control, menu.can_save(false));
-    if (menu.editing()) {
-        button(core::EditorButton::SaveNew, "Сохранить новым", th.control, menu.can_save(true));
-        button(core::EditorButton::Delete, "Удалить", th.warn, true);
-    }
-    panel_footer(c, th, p,
-                 menu.editor_view() == core::EditorView::Ai
-                     ? "Enter — отправить · Ctrl+V — вставить · Esc — закрыть"
-                     : "«Начать» — без записи · Enter — сохранить · Esc — закрыть");
-    // Открытый список — поверх строк и кнопок.
-    if (menu.presets_open()) render_presets_list(c, th, menu);
+        render_ai_request(c, th, ai, area);
 }
 
 void render_wizard(Canvas& c, const core::Theme& th, const core::Menu& menu) {
@@ -1215,8 +903,8 @@ void render_wizard(Canvas& c, const core::Theme& th, const core::Menu& menu) {
         c.text_centered(r, core::tr(text), kTextBold, th.text);
     };
     const bool first = w.step() == core::WizardStep::Skill;
-    button(core::WizardButton::Back, first ? "Пустой редактор" : "Назад", th.control, true);
-    button(core::WizardButton::Editor, "В редактор", th.control, true);
+    button(core::WizardButton::Back, first ? "Пустой сценарий" : "Назад", th.control, true);
+    button(core::WizardButton::Editor, "В Конструктор", th.control, true);
     if (w.last())
         button(core::WizardButton::Next, "Начать", th.good, menu.wizard_can_start());
     else
@@ -1227,93 +915,21 @@ void render_wizard(Canvas& c, const core::Theme& th, const core::Menu& menu) {
                      : "Enter — дальше · Backspace — назад · Esc — закрыть");
 }
 
-void render_catalog(Canvas& c, const core::Theme& th, const core::Profile& profile,
-                    const core::Menu& menu) {
-    const Rect p = core::constructor_panel();
-    panel_back(c, th, p);
-    panel_title(c, th, p, 8, "Каталог упражнений");
-    const std::vector<core::Scenario>& entries = menu.catalog();
-    const std::vector<int> items = menu.catalog_items();
-    filter_bar(c, th, core::catalog_filter_box(), menu.catalog_filter(), "все упражнения",
-               static_cast<int>(items.size()), static_cast<int>(entries.size()));
-    // Строки — как список меню: цвет по виду замера, выбранная — плотнее и
-    // в рамке; слева — метка сложности, справа «✓» — закреплён (D-109).
-    const int first = menu.catalog_scroll();
-    const int rows = std::min(core::kCatalogRows, static_cast<int>(items.size()) - first);
-    for (int r = 0; r < rows; ++r) {
-        const int row = first + r;
-        const int i = items.at(static_cast<std::size_t>(row));
-        const core::Scenario& s = entries.at(static_cast<std::size_t>(i));
-        const Rect b = core::catalog_row(r);
-        const bool on = i == menu.catalog_entry();
-        const core::Rgba color =
-            th.presets.at(static_cast<std::size_t>(core::preset_like(core::main_options(s))));
-        c.fill_round_rect(b, 8, 8, with_alpha(color, on ? 255 : 120));
-        if (on) c.stroke_round_rect(b, 8, 8, {.color = th.text, .width = 2});
-        const int x = difficulty_mark(c, th, b.x1 + 6, (b.y1 + b.y2) / 2, s.about.difficulty) + 6;
-        const int ty = b.y1 + (b.y2 - b.y1 - c.line_height(kText)) / 2;
-        constexpr int kMarkW = 22;
-        c.text(x, ty, fit_text(c, core::scenario_title(s), b.x2 - kMarkW - x), kText, th.text);
-        if (core::is_pinned(profile, core::preset_id(i)))
-            c.text_centered(b.x2 - kMarkW, b.y1, b.x2 - 4, b.y2, "✓", kText, th.text);
-    }
-    list_bar(c, th, core::catalog_track(), first, core::kCatalogRows,
-             static_cast<int>(items.size()));
-    // Выбранное: имя, сложность и метки, описание, этапы словами.
-    const int entry = menu.catalog_entry();
-    const core::Scenario& s = entries.at(static_cast<std::size_t>(entry));
-    const Rect info = core::catalog_info();
-    const int width = info.x2 - info.x1;
-    int y = info.y1;
-    c.text(info.x1, y, fit_text(c, core::scenario_title(s), width, kTextBold), kTextBold, th.text);
-    y += c.line_height(kTextBold) + 2;
-    const int x = difficulty_mark(c, th, info.x1, y + c.line_height(kText) / 2, s.about.difficulty);
-    std::string about(core::difficulty_name(s.about.difficulty));
-    if (!s.about.tags.empty()) about += " · " + core::tags_text(s.about.tags);
-    c.text(x + 6, y, fit_text(c, about, info.x2 - x - 6), kText, th.text_dim);
-    y += c.line_height(kText) + 6;
-    // Описание и этапы — пока есть место; не влезло — «…».
-    std::vector<std::pair<std::string, core::Rgba>> lines;
-    for (std::string& line : c.wrap(core::catalog_description(entry), kText, width))
-        lines.emplace_back(std::move(line), th.text);
-    lines.emplace_back(core::tr("Этапы:"), th.label);
-    for (const std::string& stage : core::stages_in_words(s))
-        for (std::string& line : c.wrap(stage, kText, width))
-            lines.emplace_back(std::move(line), th.text_dim);
-    const int line_h = c.line_height(kText);
-    const auto fit = static_cast<std::size_t>(std::max(0, (info.y2 - y) / line_h));
-    if (lines.size() > fit && fit > 0) {
-        lines.resize(fit);
-        lines.back().first = fit_text(c, lines.back().first + " …", width);
-    }
-    for (const auto& [line, color] : lines) {
-        c.text(info.x1, y, line, kText, color);
-        y += line_h;
-    }
-    const auto button = [&](core::CatalogButton b, std::string_view text, core::Rgba color,
-                            bool active) {
-        const Rect r = core::catalog_button(b);
-        c.fill_round_rect(r, 10, 10, active ? color : faded(color, 0.4));
-        c.text_centered(r, core::tr(text), kTextBold, th.text);
-    };
-    const bool pinned = menu.catalog_pinned();
-    const bool room = menu.catalog_has_room();
-    button(core::CatalogButton::Add, pinned ? "Открепить" : "Закрепить", th.good, true);
-    button(core::CatalogButton::AddCopy, "Копировать к себе", th.control, room);
-    button(core::CatalogButton::Close, "Закрыть", th.control, true);
-    panel_footer(c, th, p,
-                 room ? "↑ ↓ — выбор · Enter — закрепить · Esc — закрыть"
-                      : "Список сценариев полон — удали лишний");
-}
-
 void filter_bar(Canvas& c, const core::Theme& th, const Rect& r, const core::ListFilter& f,
                 std::string_view all, int shown, int total) {
     c.fill_round_rect(r, 6, 6, th.row);
     const int ty = r.y1 + (r.y2 - r.y1 - c.line_height(kText)) / 2;
+    const std::string count =
+        f.kind == core::ListFilter::Kind::All ? std::string{} : core::trf("{} из {}", shown, total);
+    const int count_w = count.empty() ? 0 : c.text_width(count, kText) + 10;
+    // Узкая полоса (окно «Конструктора») — без «Фильтр: »: значение и счёт
+    // важнее.
     const std::string_view label = core::tr("Фильтр: ");
     int x = r.x1 + 10;
-    c.text(x, ty, label, kText, th.label);
-    x += c.text_width(label, kText);
+    if (r.x2 - r.x1 - 20 - count_w >= c.text_width(label, kText) + 80) {
+        c.text(x, ty, label, kText, th.label);
+        x += c.text_width(label, kText);
+    }
     std::string value;
     switch (f.kind) {
         case core::ListFilter::Kind::All: value = core::tr(all); break;
@@ -1323,10 +939,7 @@ void filter_bar(Canvas& c, const core::Theme& th, const Rect& r, const core::Lis
             break;
         case core::ListFilter::Kind::Tag: value = core::trf("метка «{}»", f.tag); break;
     }
-    const std::string count =
-        f.kind == core::ListFilter::Kind::All ? std::string{} : core::trf("{} из {}", shown, total);
-    const int count_w = count.empty() ? 0 : c.text_width(count, kText) + 10;
-    c.text(x, ty, fit_text(c, value, r.x2 - 10 - count_w - x), kText, th.text);
+    c.text(x, ty, fit_text(c, value, std::max(0, r.x2 - 10 - count_w - x)), kText, th.text);
     if (!count.empty())
         c.text(r.x2 - 10 - c.text_width(count, kText), ty, count, kText, th.text_dim);
 }
@@ -2020,28 +1633,6 @@ void render_series_plate(Canvas& c, const core::Theme& th) {
                     core::tr("Норма начнётся заново: с прежней новые замеры сравнивать не будут."),
                     kText, th.text_dim);
     panel_footer(c, th, plate, "Enter — новая серия · Esc — оставить");
-}
-
-void render_delete(Canvas& c, const core::Theme& th, std::string_view name,
-                   const core::ScenarioReplays& replays) {
-    constexpr int kHalfW = 260;
-    // Строка реплеев — только когда они есть.
-    const int half_h = replays.total() > 0 ? 62 : 52;
-    const Rect plate{kW / 2 - kHalfW, kH / 2 - half_h, kW / 2 + kHalfW, kH / 2 + half_h};
-    panel_back(c, th, plate);
-    // Имя — как ввёл игрок, длинное — с «…» внутри кавычек.
-    const int room =
-        plate.x2 - plate.x1 - 24 - c.text_width(core::trf("Удалить сценарий «{}»?", ""), kTitle);
-    c.text_centered(plate.x1 + 12, plate.y1 + 18, plate.x2 - 12, plate.y1 + 52,
-                    core::trf("Удалить сценарий «{}»?", fit_text(c, name, room, kTitle)), kTitle,
-                    th.text);
-    // Реплеи уходят вместе со сценарием (D-87): сколько и сколько избранных.
-    if (replays.total() > 0)
-        c.text_centered(
-            plate.x1 + 12, plate.y1 + 56, plate.x2 - 12, plate.y1 + 78,
-            core::trf("И его реплеи: {}, избранных — {}", replays.total(), replays.favorites()),
-            kText, th.warn);
-    panel_footer(c, th, plate, "Enter — удалить · Esc — оставить");
 }
 
 void render_tutorial(Canvas& c, const core::Theme& th, int step) {

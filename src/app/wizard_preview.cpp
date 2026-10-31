@@ -28,16 +28,22 @@ WizardPreview::WizardPreview() : rng_(kPreviewSeed) {}
 
 void WizardPreview::update(const core::Menu& menu, const core::Theme& theme,
                            core::Nanoseconds now) {
-    // Мастер — опции шага, каталог (D-105) — первый этап выбранной записи.
-    const bool wizard = menu.panel() == core::Panel::Wizard;
-    if (!wizard && menu.panel() != core::Panel::Catalog) {
+    // Мастер — опции шага, окно «Предпросмотр» «Конструктора» (D-110) — его
+    // опции, пока оно на виду.
+    std::optional<core::MeasureOptions> shown;
+    switch (menu.panel()) {
+        case core::Panel::Wizard: shown = menu.wizard().preview(); break;
+        case core::Panel::Studio:
+            if (menu.studio().content_of(core::DockWindow::Preview))
+                shown = menu.studio().preview_options();
+            break;
+        default: break;
+    }
+    if (!shown) {
         demo_.reset();
         return;
     }
-    const core::MeasureOptions want =
-        core::normalized(wizard ? menu.wizard().preview()
-                                : core::first_stage_preview(menu.catalog().at(
-                                      static_cast<std::size_t>(menu.catalog_entry()))));
+    const core::MeasureOptions want = core::normalized(*shown);
     if (!demo_ || demo_->options() != want) {
         demo_.emplace(want, kPreviewSeed, now);
         effects_.clear();

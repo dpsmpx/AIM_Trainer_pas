@@ -5,6 +5,8 @@
 #include <format>
 #include <memory>
 #include <optional>
+#include <string>
+#include <string_view>
 #include <utility>
 #include <variant>
 
@@ -16,6 +18,7 @@
 #include "core/rounding.h"
 #include "core/rules.h"
 #include "core/theme.h"
+#include "platform/clipboard.h"
 
 namespace aim::app {
 
@@ -33,6 +36,18 @@ Screens::Screens(SDL_Window* window, SDL_Renderer* renderer, Text& text, core::P
     menu_.set_replay_shelf(&files_);
     // Нейросеть (D-98): настройки компьютера; ключ — когда откроют её вид.
     menu_.ai().set_settings(files_.ai());
+    // «Конструктор» (D-110): раскладка — у компьютера; ширина подписей —
+    // шрифтом холста.
+    menu_.studio().set_layout(files_.dock().value_or(core::default_dock_layout()));
+    menu_.studio().set_measure([this](std::string_view s) { return canvas_.text_width(s, kText); });
+    // Окно «Код» (D-111): буфер обмена системы.
+    menu_.studio().set_clipboard({.text = [] { return platform::clipboard_text(); },
+                                  .set_text =
+                                      [this](std::string_view s) {
+                                          std::string error;
+                                          if (!platform::set_clipboard_text(s, error))
+                                              message(core::trf("Буфер обмена: {}", error));
+                                      }});
 }
 
 void Screens::shutdown() {
@@ -171,6 +186,20 @@ void Screens::take_import_choice() {
 void Screens::before_input(const core::Flow& flow, core::Vec2 mouse, bool left_held,
                            core::Nanoseconds now) {
     if (flow.screen() != core::Screen::Menu) return;
+    // «Конструктор» — во всё окно (D-52, D-110).
+    menu_.set_field(flow.window_field());
+    if (menu_.panel() == core::Panel::Studio) {
+        // Мера кода — моноширинным шрифтом при любой настройке «Шрифт»
+        // (D-111): ширина знака — по строке из многих знаков.
+        constexpr int kProbe = 64;
+        const Family family = canvas_.family();
+        canvas_.set_family(Family::Mono);
+        const int probe = canvas_.text_width(std::string(kProbe, 'M'), kText) - 1;
+        const int line = canvas_.line_height(kText);
+        canvas_.set_family(family);
+        menu_.studio().set_code_metrics(
+            {.char_width = static_cast<double>(probe) / kProbe, .line_height = line});
+    }
     menu_.hover(mouse, now);
     menu_.drag(mouse, left_held);
     // «Здоровье» (D-88): неделя оценки — от сегодняшнего дня.
@@ -323,6 +352,16 @@ void Screens::menu_request(const core::MenuRequest& r, core::Flow& flow, core::N
                     message(core::trf("Ключ API: {}", error));
                 ai_key_for_.reset();
             },
+            [&](const core::SyntaxCopied&) {
+                message(
+                    std::string(core::tr("Синтаксис для ИИ — в буфере обмена: вставьте его в "
+                                         "разговор с нейросетью")));
+            },
+            [&](const core::SaveDock& d) {
+                std::string error;
+                if (!files_.save_dock(d.layout, error))
+                    message(core::trf("Раскладка окон не записана: {}", error));
+            },
             [&](const core::SaveAi& a) {
                 // Расход ведёт разговор (ai_session_), остальное — панель.
                 core::AiSettings s = a.settings;
@@ -456,8 +495,7 @@ void Screens::after_update(core::Flow& flow, core::Vec2 mouse, core::Nanoseconds
     }
     // Ключ и расход за сегодня — когда открыт вид нейросети: системное
     // хранилище не спрашивается при запуске.
-    if (flow.screen() == core::Screen::Menu && menu_.panel() == core::Panel::Constructor &&
-        menu_.editor_view() == core::EditorView::Ai) {
+    if (flow.screen() == core::Screen::Menu && menu_.ai_shown()) {
         const core::Provider p = menu_.ai().settings().provider;
         if (ai_key_for_ != p) {
             menu_.ai().set_key_state(ai_session_.key_state(p));

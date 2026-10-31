@@ -639,6 +639,13 @@ bool PlayerFiles::save_ai(const core::AiSettings& ai, std::string& error) {
     return write_state(state, error);
 }
 
+bool PlayerFiles::save_dock(const core::DockLayout& layout, std::string& error) {
+    if (!state_read_) read_state();
+    core::AppState state = remembered_;
+    state.dock = layout;
+    return write_state(state, error);
+}
+
 bool PlayerFiles::save_window(const core::WindowState& window, std::string& error) {
     core::AppState state = remembered_;
     state.window = window;

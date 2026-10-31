@@ -47,9 +47,10 @@ private:
     void render_particles(Canvas& canvas, const core::Theme& theme, const core::Profile& profile,
                           core::Vec2 mouse) const;
     /// Плашка-превью: заголовок title, анимация набора kind (kPresets).
-    /// record — рекорд сценария на плашке (D-90); у «Нового сценария» — пусто.
+    /// record — рекорд сценария на плашке (D-90), hint — подпись внизу;
+    /// закреплённых нет — рекорда нет, подпись ведёт в «Конструктор».
     void render_plate(Canvas& canvas, const core::Theme& theme, std::string_view title, int kind,
-                      std::string_view record, core::Vec2 mouse) const;
+                      std::string_view record, std::string_view hint, core::Vec2 mouse) const;
 
     WizardPreview preview_;  // живой предпросмотр мастера
     core::Particles particles_;

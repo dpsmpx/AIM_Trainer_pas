@@ -32,10 +32,9 @@ inline constexpr int kH = kWindowHeight;
 
 // ---- Меню ----
 inline constexpr Rect kPlate{50, 40, 50 + 330, 40 + 240};  ///< плашка-превью сценария
-// Список сценариев (D-65): kMenuRows строк сразу — сценарии и последней
-// «Новый сценарий»; длиннее — листается. Двенадцать строк по 17 px под
-// фильтром (D-102) — все встроенные с «Перебежкой» (D-66) и «Новый
-// сценарий» над описанием.
+// Закреплённые (D-65, D-109, D-113): kMenuRows строк сразу; длиннее —
+// листается. Одиннадцать строк по 17 px под фильтром (D-102), под ними —
+// кнопка «Конструктор» вне прокрутки, над описанием.
 inline constexpr int kButtonsX = 420;
 inline constexpr int kButtonsY = 23;
 inline constexpr int kButtonW = 330;
@@ -43,10 +42,14 @@ inline constexpr int kButtonH = 17;
 inline constexpr int kButtonGap = 2;
 /// Фильтр списка (D-102) — над строками: щелчок — следующий по кругу.
 inline constexpr Rect kMenuFilter{kButtonsX, 4, kButtonsX + kButtonW, kButtonsY - 3};
-inline constexpr int kMenuRows = 12;
+inline constexpr int kMenuRows = 11;
 inline constexpr Rect kDescription{420, 252, 420 + 330, 252 + 90};  ///< график — ниже
-// Список — над описанием.
-static_assert(kButtonsY + kMenuRows * (kButtonH + kButtonGap) - kButtonGap <= kDescription.y1);
+/// Кнопка «Конструктор» (D-109) — под строками списка, вне прокрутки.
+inline constexpr Rect kMenuStudio{kButtonsX, kButtonsY + kMenuRows*(kButtonH + kButtonGap),
+                                  kButtonsX + kButtonW,
+                                  kButtonsY + kMenuRows*(kButtonH + kButtonGap) + kButtonH};
+// Список и кнопка — над описанием.
+static_assert(kMenuStudio.y2 <= kDescription.y1);
 
 /// Видимая строка i списка (0…kMenuRows − 1) через since_enter после входа
 /// в меню: появляется каскадом — через i·80 мс, за 400 мс, снизу на 20 px.
@@ -62,6 +65,17 @@ Rect menu_row_page(int i, Nanoseconds since_enter);
 Rect plate_record();
 /// Полоса прокрутки списка — справа от строк.
 Rect menu_track();
+
+/// Меню строки закреплённого правой кнопкой (D-109).
+enum class RowCommand : unsigned char { Unpin, Up, Down, Studio };
+inline constexpr int kRowCommands = 4;
+inline constexpr int kRowMenuW = 260;
+inline constexpr int kRowMenuH = 22;
+/// Пункт i меню строки, открытого у точки at: не влезает правее или ниже
+/// окна — левее или выше точки.
+Rect row_menu_item(Vec2 at, int i);
+/// Рамка всех пунктов.
+Rect row_menu_frame(Vec2 at);
 
 /// Кнопки внизу меню: Справка, Настройки, Награды, История, Профиль;
 /// рекорды — на странице сценария (D-90).
@@ -187,47 +201,12 @@ Rect help_panel();
 /// Полоса прокрутки справки: щелчок по ней — прокрутка к месту.
 Rect help_track();
 
-// ---- Редактор сценария (D-65): имя и конструктор опций (D-37) ----
+// ---- Панель мастера (D-101): почти во всё окно ----
 inline constexpr int kConstructorW = 680;
-inline constexpr int kConstructorH = 592;  ///< с вкладками этапов (D-97) — почти во всё окно
-inline constexpr int kConstructorRowH = 30;  ///< шаг строк опций
+inline constexpr int kConstructorH = 592;
+/// Шаг строк вида «Нейросеть» (ai_setting_row) и строк мастера.
+inline constexpr int kConstructorRowH = 30;
 Rect constructor_panel();
-/// Поле имени сценария вверху панели; справа от него — вкладка «О
-/// сценарии».
-Rect editor_name();
-/// Строка «Заготовки: …» под именем (D-92): щелчок открывает список.
-Rect constructor_presets();
-/// Этапы (D-97): справа от заготовок — вид «Опции» (0), «Переход» (1) или
-/// «Нейросеть» (2, D-98); «О сценарии» (3, D-102) — справа от имени;
-/// строкой ниже — вкладки этапов 0…kMaxStages и вариантов
-/// 0…kMaxVariants: вкладка с номером, равным их числу, — «+».
-inline constexpr int kAboutTab = 3;
-Rect editor_view_tab(int tab);
-Rect editor_stage_tab(int i);
-Rect editor_variant_tab(int i);
-/// Подписи «Этап:» и «Вариант:» — левее вкладок.
-Rect editor_stage_label();
-Rect editor_variant_label();
-/// Открытый список заготовок — поверх строк опций; в нём заготовка i —
-/// встроенный сценарий i с отметкой.
-Rect constructor_presets_list();
-Rect constructor_preset_item(int i);
-/// Строка r на экране — r-я из shown_rows: щелчок переключает.
-Rect constructor_row(int row);
-Rect constructor_minus(int row);
-Rect constructor_plus(int row);
-/// Кнопки внизу редактора: «Начать» — замер с опциями редактора без
-/// записи, «Сохранить» — в тот же сценарий (новый — в конец списка),
-/// «Сохранить новым», «Удалить» — после плашки.
-enum class EditorButton : unsigned char { Start, Save, SaveNew, Delete };
-Rect editor_button(EditorButton b);
-
-// ---- «О сценарии» в редакторе (D-102): на месте строк опций ----
-/// Описание — поле в четыре строки опций; ниже — сложность (щелчок —
-/// следующая), поля меток и автора, строка версии.
-enum class AboutRow : unsigned char { Description, Difficulty, Tags, Author, Version };
-inline constexpr int kAboutRows = 5;
-Rect about_row(AboutRow row);
 
 // ---- Мастер упражнения (D-101): на месте редактора ----
 /// Вкладки шагов вверху: щелчок — к шагу.
@@ -247,42 +226,29 @@ inline constexpr int kWizardRows = 5;
 Rect wizard_row(int r);
 Rect wizard_minus(int r);
 Rect wizard_plus(int r);
-/// Кнопки внизу: «Назад» (на первом шаге — «Пустой редактор»), «В
-/// редактор», «Дальше» (на последнем — «Начать»).
+/// Кнопки внизу: «Назад» (на первом шаге — «Пустой сценарий»), «В
+/// Конструктор» (D-113), «Дальше» (на последнем — «Начать»).
 enum class WizardButton : unsigned char { Back, Editor, Next };
 Rect wizard_button(WizardButton b);
 
-// ---- Каталог встроенных упражнений (D-105): на месте редактора ----
-/// Фильтр над списком — как у меню: щелчок — следующий по кругу.
-Rect catalog_filter_box();
-/// Видимая строка r списка (0…kCatalogRows − 1); справа — полоса
-/// прокрутки.
-inline constexpr int kCatalogRows = 14;
-Rect catalog_row(int r);
-Rect catalog_track();
-/// Справа — живой предпросмотр первого этапа (4:3, как у мастера), под
-/// ним — имя, сложность и метки, описание и этапы словами.
-Rect catalog_preview();
-Rect catalog_info();
-/// Кнопки внизу: «Добавить» (уже есть — «В списке»), «Добавить копию»,
-/// «Закрыть».
-enum class CatalogButton : unsigned char { Add, AddCopy, Close };
-Rect catalog_button(CatalogButton b);
-
-// ---- Нейросеть в редакторе сценария (D-98): на месте строк опций ----
+// ---- Нейросеть (D-98): окно «Нейросеть» «Конструктора» (D-110) ----
 /// Вид запроса: поле запроса, «Отправить» (или «Прервать»), переход к
 /// настройкам нейросети и обратно — справа; ответ модели и план — ниже;
 /// «Применить», «Отбросить» и «Вернуть прежний» — внизу.
-Rect ai_request_box();
-Rect ai_send();
-Rect ai_settings_open();
+/// Всё ниже — в месте вида area (место окна): сверху — от его верха,
+/// «Применить» и соседи — у низа; место — не меньше kAiMinW × kAiMinH.
+inline constexpr int kAiMinW = 600;
+inline constexpr int kAiMinH = 330;
+Rect ai_request_box(const Rect& area);
+Rect ai_send(const Rect& area);
+Rect ai_settings_open(const Rect& area);
 /// «К запросу» в виде настроек — внизу справа, не на рядах настроек.
-Rect ai_settings_close();
-Rect ai_reply_area();
+Rect ai_settings_close(const Rect& area);
+Rect ai_reply_area(const Rect& area);
 inline constexpr int kAiLineH = 20;  ///< строка ответа и поля запроса
-Rect ai_apply();
-Rect ai_discard();
-Rect ai_revert();
+Rect ai_apply(const Rect& area);
+Rect ai_discard(const Rect& area);
+Rect ai_revert(const Rect& area);
 /// Вид настроек: ряды по порядку; у ключа справа — «Удалить», у предела —
 /// «−»/«+», у проверки — кнопка слева и итог правее; у пути к ffmpeg
 /// (D-99) — «Проверить» справа, итог — рядом ниже.
@@ -299,34 +265,34 @@ enum class AiSettingRow : unsigned char {
     FfmpegState
 };
 inline constexpr int kAiSettingRows = 10;
-Rect ai_setting_row(AiSettingRow row);
-Rect ai_key_clear();
-Rect ai_limit_minus();
-Rect ai_limit_plus();
-Rect ai_check();
-Rect ai_ffmpeg_check();
+Rect ai_setting_row(AiSettingRow row, const Rect& area);
+Rect ai_key_clear(const Rect& area);
+Rect ai_limit_minus(const Rect& area);
+Rect ai_limit_plus(const Rect& area);
+Rect ai_check(const Rect& area);
+Rect ai_ffmpeg_check(const Rect& area);
 
 // ---- «По видео…» (D-99): запись игры к запросу нейросети ----
 /// Кнопка вида записи — в ряду «Отправить», справа от неё.
-Rect ai_video_open();
+Rect ai_video_open(const Rect& area);
 /// Вид записи: файл и «Выбрать…»; кадр шкалы слева, справа — начало и
 /// длина отрезка с «−»/«+», число кадров, игра; шкала записи во всю ширину;
 /// состояние и что уходит поставщику. «Приложить», «Убрать» и «К запросу»
 /// — на месте «Применить», «Отбросить» и «Вернуть прежний».
-Rect ai_video_file();
-Rect ai_video_pick();
-Rect ai_video_thumb();
-Rect ai_video_start();
-Rect ai_video_start_minus();
-Rect ai_video_start_plus();
-Rect ai_video_length();
-Rect ai_video_length_minus();
-Rect ai_video_length_plus();
-Rect ai_video_frames();
-Rect ai_video_game();
-Rect ai_video_timeline();
-Rect ai_video_state();
-Rect ai_video_note();
+Rect ai_video_file(const Rect& area);
+Rect ai_video_pick(const Rect& area);
+Rect ai_video_thumb(const Rect& area);
+Rect ai_video_start(const Rect& area);
+Rect ai_video_start_minus(const Rect& area);
+Rect ai_video_start_plus(const Rect& area);
+Rect ai_video_length(const Rect& area);
+Rect ai_video_length_minus(const Rect& area);
+Rect ai_video_length_plus(const Rect& area);
+Rect ai_video_frames(const Rect& area);
+Rect ai_video_game(const Rect& area);
+Rect ai_video_timeline(const Rect& area);
+Rect ai_video_state(const Rect& area);
+Rect ai_video_note(const Rect& area);
 
 // ---- Редактор темы (D-51): список ролей слева, цвет роли справа ----
 inline constexpr int kEditorW = 760;

@@ -69,14 +69,15 @@ TEST(EditMenu, OpensInsideBoundsAndClicks) {
     const Rect bounds{0, 0, 800, 600};
     menu.open({.x = 100, .y = 100}, bounds, edit, false);
     ASSERT_TRUE(menu.is_open());
-    ASSERT_EQ(menu.rows().size(), 5U);
+    ASSERT_EQ(menu.rows().size(), 6U);
     EXPECT_EQ(menu.frame().x1, 100);
     EXPECT_EQ(menu.frame().y1, 100);
     std::vector<std::string> labels;
     for (const EditMenuRow& r : menu.rows())
         labels.emplace_back(command_label(r.command));
-    EXPECT_EQ(labels, (std::vector<std::string>{"Вырезать", "Копировать", "Вставить",
-                                                "Выделить всё", "Форматировать"}));
+    EXPECT_EQ(labels,
+              (std::vector<std::string>{"Вырезать", "Копировать", "Вставить", "Выделить всё",
+                                        "Форматировать", "Копировать синтаксис для ИИ"}));
     EXPECT_TRUE(menu.rows()[0].enabled);
     EXPECT_FALSE(menu.rows()[2].enabled) << "буфер пуст — «Вставить» недоступна";
 

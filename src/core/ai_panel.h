@@ -161,7 +161,7 @@ public:
     void release_focus();
     /// Щелчок в виде; current — сценарий редактора. «Применить» и «Вернуть
     /// прежний» — новый сценарий редактора; иначе — пусто.
-    std::optional<ScenarioDraft> click(Vec2 p, const ScenarioDraft& current);
+    std::optional<ScenarioDraft> click(Vec2 p, const ScenarioDraft& current, const Rect& area);
     /// Enter — «Отправить» в поле запроса, в поле настроек — записать его;
     /// Backspace — знак назад. true — клавиша взята видом.
     bool key(Key key, const ScenarioDraft& current);
@@ -202,8 +202,8 @@ private:
     void send(const ScenarioDraft& current);
     /// Почему отправить нельзя; можно — пусто.
     [[nodiscard]] std::string blocker() const;
-    void click_settings(Vec2 p, const ScenarioDraft& current);
-    void click_video(Vec2 p);
+    void click_settings(Vec2 p, const ScenarioDraft& current, const Rect& area);
+    void click_video(Vec2 p, const Rect& area);
     /// Отрезок изменился: в границах записи, кадр шкалы — по его началу.
     void clip_changed();
     /// Проверить ffmpeg из настроек — если ещё не проверен этот путь.
