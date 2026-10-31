@@ -55,19 +55,17 @@ std::vector<int> Menu::list_items() const {
     for (int i = 0; i < pins(); ++i)
         if (const Scenario* s = row_scenario(i); s != nullptr && fits_filter(*s, filter))
             items.push_back(i);
-    items.push_back(pins());
-    items.push_back(pins() + 1);
     return items;
 }
 
 int Menu::list_rows() const {
-    // Подходящие фильтру закреплённые, «Новый сценарий» и «+ Из каталога».
+    // Подходящие фильтру закреплённые (D-113).
     return static_cast<int>(list_items().size());
 }
 
 int Menu::selected() const {
     // Выбранный может быть и скрыт фильтром: плашка — его.
-    return std::clamp(selected_, 0, pins());
+    return std::clamp(selected_, 0, last_pin());
 }
 
 MeasureOptions Menu::selected_options() const {
@@ -245,7 +243,6 @@ void Menu::hover(Vec2 cursor, Nanoseconds now) {
 
 void Menu::select(int index) {
     selected_ = index;
-    // «Новый сценарий» — не сценарий профиля: в профиле — только закреплённые.
     if (index < pins() && profile_.selected != index) {
         profile_.selected = index;
         requests_.emplace_back(SaveProfile{});
@@ -269,7 +266,7 @@ void Menu::set_profile_number(int number) {
     // Вкладки «Конструктора» — сценарии прежнего профиля.
     studio_.studio().reset();
     if (panel_ == Panel::Studio) panel_ = Panel::None;
-    selected_ = std::clamp(profile_.selected, 0, pins());
+    selected_ = std::clamp(profile_.selected, 0, last_pin());
     show_row(selected_);
 }
 
@@ -282,8 +279,10 @@ void Menu::close_tutorial() {
 std::optional<RunPlan> Menu::start_selected() {
     const int i = selected();
     const Scenario* s = row_scenario(i);
+    // Закреплённых нет — «Конструктор»: закрепить предустановленный или свой
+    // (D-113).
     if (s == nullptr) {
-        open_wizard();
+        open_studio(std::nullopt, DockWindow::Presets);
         return std::nullopt;
     }
     if (profile_.selected != i) {
@@ -296,7 +295,6 @@ std::optional<RunPlan> Menu::start_selected() {
 
 void Menu::open_wizard() {
     wizard_ = Wizard{};
-    wizard_studio_ = false;
     panel_ = Panel::Wizard;
 }
 
@@ -311,15 +309,13 @@ std::optional<int> Menu::wizard_into_studio(bool empty) {
         close_wizard();
         return std::nullopt;
     }
-    wizard_studio_ = false;
     studio_.enter();
     panel_ = Panel::Studio;
     return id;
 }
 
 void Menu::close_wizard() {
-    panel_ = wizard_studio_ ? Panel::Studio : Panel::None;
-    wizard_studio_ = false;
+    panel_ = Panel::Studio;
 }
 
 std::optional<RunPlan> Menu::click_wizard(Vec2 p) {
@@ -350,8 +346,8 @@ std::optional<RunPlan> Menu::click_wizard(Vec2 p) {
         return std::nullopt;
     }
     if (wizard_button(WizardButton::Back).contains(p)) {
-        // На первом шаге — «Пустой редактор»: прежний путь (D-101) — новый
-        // сценарий по умолчанию во вкладке «Конструктора» (D-110).
+        // На первом шаге — «Пустой сценарий»: новый сценарий по умолчанию во
+        // вкладке «Конструктора» (D-110, D-113).
         if (wizard_.step() != WizardStep::Skill)
             wizard_.back();
         else
@@ -359,7 +355,7 @@ std::optional<RunPlan> Menu::click_wizard(Vec2 p) {
         return std::nullopt;
     }
     if (wizard_button(WizardButton::Editor).contains(p)) {
-        // «В редактор» — вкладкой «Конструктора» (D-110).
+        // «В Конструктор» — вкладкой «Конструктора» (D-110, D-113).
         (void)wizard_into_studio();
         return std::nullopt;
     }
@@ -369,17 +365,11 @@ std::optional<RunPlan> Menu::click_wizard(Vec2 p) {
         return std::nullopt;
     }
     // «Начать»: сценарий мастера — свой, закреплён, и сразу его замер; после
-    // замера — откуда открыт мастер: меню (сценарий выбран) или его вкладка
-    // «Конструктора».
+    // замера — его вкладка «Конструктора».
     if (!wizard_can_start()) return std::nullopt;
-    const bool from_studio = wizard_studio_;
     const std::optional<int> id = wizard_into_studio();
     const Scenario* s = id ? find_scenario(profile_, *id) : nullptr;
     if (s == nullptr) return std::nullopt;
-    if (!from_studio) {
-        panel_ = Panel::None;
-        select_pinned(s->id);
-    }
     run_scenario_ = s->id;
     return s->stages;
 }
@@ -460,10 +450,7 @@ std::optional<RunPlan> Menu::click_studio(const ClickInput& click) {
             return std::nullopt;
         case StudioAction::Close: close_studio(); return std::nullopt;
         // «Сценарии» (D-110): мастер — поверх меню, итог — вкладкой.
-        case StudioAction::Wizard:
-            open_wizard();
-            wizard_studio_ = true;
-            return std::nullopt;
+        case StudioAction::Wizard: open_wizard(); return std::nullopt;
         case StudioAction::Import: requests_.emplace_back(ImportScenario{}); return std::nullopt;
         case StudioAction::Export:
             if (const int id = studio_.lists().selected(); id > 0)
@@ -488,7 +475,7 @@ void Menu::close_studio() {
     ai_.close();
     ai_tab_ = 0;
     // Закреплённые могли смениться («Сценарии»: закрепить, удалить).
-    selected_ = std::clamp(profile_.selected, 0, pins());
+    selected_ = std::clamp(profile_.selected, 0, last_pin());
     if (const Scenario* s = studio_.studio().scenario()) select_pinned(s->id);
     show_row(selected_);
 }
@@ -661,7 +648,6 @@ std::optional<RunPlan> Menu::click(const ClickInput& click) {
 std::optional<std::optional<RunPlan>> Menu::click_list(const ClickInput& click) {
     const Vec2 p = click.position;
     const Nanoseconds since = since_entered(click.time);
-    const int scenarios = pins();
     // Фильтр (D-102): следующий по кругу, список — с начала, выбранный —
     // на виду, если подходит.
     if (kMenuFilter.contains(p)) {
@@ -676,16 +662,10 @@ std::optional<std::optional<RunPlan>> Menu::click_list(const ClickInput& click) 
         if (!menu_row(i, since).contains(p)) continue;
         const int index = list_scroll_ + i;
         const int at = items.at(static_cast<std::size_t>(index));
-        // «+ Из каталога» — «Предустановленные» «Конструктора» (D-105,
-        // D-110).
-        if (at > scenarios) {
-            open_studio(std::nullopt, DockWindow::Presets);
-            return std::optional<RunPlan>{};
-        }
         // «✎» — вкладка своего сценария в «Конструкторе» (D-110), «★» — его
-        // страница (D-90); строка: невыбранная — выбрать, выбранная — замер,
-        // у «Нового сценария» — мастер (D-70, D-101).
-        if (at < scenarios && menu_row_page(i, since).contains(p)) {
+        // страница (D-90); строка: невыбранная — выбрать, выбранная — замер
+        // (D-70).
+        if (menu_row_page(i, since).contains(p)) {
             open_page(at);
             return std::optional<RunPlan>{};
         }
@@ -719,8 +699,6 @@ void Menu::right_click_list(const ClickInput& click) {
     for (int i = 0; i < rows; ++i) {
         if (!menu_row(i, since).contains(click.position)) continue;
         const int at = items.at(static_cast<std::size_t>(list_scroll_ + i));
-        // «Новый сценарий» и «+ Из каталога» — не закреплённые: меню нет.
-        if (at >= pins()) return;
         select(at);
         row_menu_ = RowMenu{.row = at, .at = click.position};
         return;
@@ -759,20 +737,27 @@ void Menu::run_row_command(RowCommand c, int row) {
         case RowCommand::Unpin: unpin(profile_, id); break;
         case RowCommand::Up: move_pinned(profile_, id, -1); break;
         case RowCommand::Down: move_pinned(profile_, id, 1); break;
-        case RowCommand::Studio:
-            // Свой — его вкладкой; предустановленный не правится (D-109) —
-            // его запись в «Предустановленных», оттуда — копией.
+        case RowCommand::Studio: {
+            // Свой — его вкладкой; предустановленный не правится — сразу его
+            // копия своим во вкладке (D-109, D-113); своих полон список —
+            // его запись в «Предустановленных».
             if (id > 0) {
                 open_studio(id);
-            } else {
-                open_studio(std::nullopt, DockWindow::Presets);
-                studio_.lists().show_entry(preset_entry(id).value_or(0));
+                return;
             }
+            const int entry = preset_entry(id).value_or(0);
+            if (const std::optional<int> copy = studio_.studio().copy(entry)) {
+                open_studio(*copy);
+                return;
+            }
+            open_studio(std::nullopt, DockWindow::Presets);
+            studio_.lists().show_entry(entry);
             return;
+        }
     }
     requests_.emplace_back(SaveProfile{});
     // Порядок сменился: выбран — тот же сценарий, если он закреплён.
-    selected_ = std::clamp(profile_.selected, 0, pins());
+    selected_ = std::clamp(profile_.selected, 0, last_pin());
     show_row(selected_);
 }
 

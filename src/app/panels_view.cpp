@@ -73,7 +73,7 @@ constexpr std::array<std::string_view, core::kColorChannels> kChannels{"Крас
 // Тексты туториала: по одному на шаг.
 constexpr auto kTutorial = std::to_array<std::string_view>({
     "Добро пожаловать в DP AIM Trainer! Щёлкни по сценарию — выбрать, ещё щелчок или плашка "
-    "— замер через 3 секунды. «✎» — изменить сценарий, «Новый сценарий» — свой.",
+    "— замер через 3 секунды. «Конструктор» под списком — свои сценарии и все упражнения.",
     "«Реакция на цвет»: щёлкни, как только окно сменит цвет. Раньше — фальстарт.",
     "С целями: чем ближе к центру — тем выше точность. Бомбы (белый крест) лучше не трогать!",
     "Esc — закончить замер, R — заново, M — в меню. «★» — страница сценария с рекордом. Удачи!",
@@ -903,8 +903,8 @@ void render_wizard(Canvas& c, const core::Theme& th, const core::Menu& menu) {
         c.text_centered(r, core::tr(text), kTextBold, th.text);
     };
     const bool first = w.step() == core::WizardStep::Skill;
-    button(core::WizardButton::Back, first ? "Пустой редактор" : "Назад", th.control, true);
-    button(core::WizardButton::Editor, "В редактор", th.control, true);
+    button(core::WizardButton::Back, first ? "Пустой сценарий" : "Назад", th.control, true);
+    button(core::WizardButton::Editor, "В Конструктор", th.control, true);
     if (w.last())
         button(core::WizardButton::Next, "Начать", th.good, menu.wizard_can_start());
     else

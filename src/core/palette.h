@@ -68,7 +68,7 @@ struct Theme {
     Rgba grid;                               ///< сетка графика
     Rgba particles;                          ///< частицы фона меню
     std::array<Rgba, kPresetCount> presets;  ///< строки сценариев по виду (preset_like, D-65)
-    Rgba custom;  ///< строка «Новый сценарий» (D-65)
+    Rgba custom;  ///< кнопка «Конструктор» на главном экране (D-109, D-113)
 
     /// Цель цвета color: 0 — для ЛКМ, 1 — для ПКМ, 2 — для кнопки 4, 3 — для
     /// кнопки 5.

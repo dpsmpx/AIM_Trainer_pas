@@ -67,7 +67,7 @@ const std::array<ThemeKey, 55> kThemeKeys{{
     {"preset_flank", nullptr, 12, "строки вида «Сбоку и сзади»"},
     {"preset_strafe", nullptr, 13, "строки вида «Стрейф»"},
     {"preset_vertical", nullptr, 14, "строки вида «Вертикаль»"},
-    {"preset_custom", &Theme::custom, -1, "строка «Новый сценарий»"},
+    {"preset_custom", &Theme::custom, -1, "кнопка «Конструктор»"},
 }};
 
 // У каждой роли темы — свой ключ: новая роль без ключа не соберётся.

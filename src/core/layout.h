@@ -32,10 +32,9 @@ inline constexpr int kH = kWindowHeight;
 
 // ---- Меню ----
 inline constexpr Rect kPlate{50, 40, 50 + 330, 40 + 240};  ///< плашка-превью сценария
-// Закреплённые (D-65, D-109): kMenuRows строк сразу — сценарии и последними
-// «Новый сценарий» и «+ Из каталога»; длиннее — листается. Одиннадцать
-// строк по 17 px под фильтром (D-102), под ними — кнопка «Конструктор» вне
-// прокрутки, над описанием.
+// Закреплённые (D-65, D-109, D-113): kMenuRows строк сразу; длиннее —
+// листается. Одиннадцать строк по 17 px под фильтром (D-102), под ними —
+// кнопка «Конструктор» вне прокрутки, над описанием.
 inline constexpr int kButtonsX = 420;
 inline constexpr int kButtonsY = 23;
 inline constexpr int kButtonW = 330;
@@ -227,8 +226,8 @@ inline constexpr int kWizardRows = 5;
 Rect wizard_row(int r);
 Rect wizard_minus(int r);
 Rect wizard_plus(int r);
-/// Кнопки внизу: «Назад» (на первом шаге — «Пустой редактор»), «В
-/// редактор», «Дальше» (на последнем — «Начать»).
+/// Кнопки внизу: «Назад» (на первом шаге — «Пустой сценарий»), «В
+/// Конструктор» (D-113), «Дальше» (на последнем — «Начать»).
 enum class WizardButton : unsigned char { Back, Editor, Next };
 Rect wizard_button(WizardButton b);
 

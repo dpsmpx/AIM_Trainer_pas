@@ -425,8 +425,8 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
             tour.click({400, 300});
         }
         tour.wait(kMenuSettled);  // кнопки меню на месте
-        // Строки списка сценариев (D-65) — щелчком: он выбирает (D-70);
-        // строки уже на месте; последняя — «Новый сценарий».
+        // Строки закреплённых (D-65, D-113) — щелчком: он выбирает (D-70);
+        // строки уже на месте.
         const auto row_at = [](int i) { return center(core::menu_row(i, core::ms(10'000))); };
         // Строка сценария i на виду: список — к началу, затем вниз до неё
         // (D-65; встроенных с волной D-103 больше, чем строк сразу); видимый
@@ -438,7 +438,7 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
                 tour.key(core::Key::Down);
             return i - tour.menu().list_scroll();
         };
-        const int rows = tour.menu().pins() + 1;
+        const int rows = tour.menu().pins();
         for (int i = 0; i < rows; ++i) {
             tour.click(row_at(shown_at(i)));
             ASSERT_EQ(tour.menu().selected(), i);
@@ -519,9 +519,6 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
             tour.key(core::Key::Escape);
         }
         const bool en = language == core::Lang::En;
-        // Строка «Новый сценарий» — за сценариями, за ней — «+ Из каталога»
-        // (D-105); мастер — щелчком по выбранной.
-        const auto new_row = [&] { return tour.menu().pins(); };
         // «Конструктор» (D-110): содержимое окна w; правка вкладки — как
         // окном (Studio::apply); кнопка b под окнами.
         const auto content = [&](core::DockWindow w) {
@@ -544,10 +541,22 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         const auto variant = [&]() -> const core::MeasureOptions& {
             return tour.menu().studio().studio().scenario()->stages.front().variants.front();
         };
-        // Каталог (D-105, D-110): «+ Из каталога» — последняя строка — окно
-        // «Предустановленные» «Конструктора»; запись — щелчком, с описанием;
-        // Esc — к меню.
-        tour.click(row_at(shown_at(new_row() + 1)));
+        // Мастер (D-101) — «Новый» в окне «Сценарии» «Конструктора» (D-113).
+        const auto open_wizard = [&] {
+            if (tour.menu().panel() != core::Panel::Studio) tour.click(center(core::kMenuStudio));
+            const core::StudioScreen& st = tour.menu().studio();
+            const core::ListView v = st.lists().scenarios_view(content(core::DockWindow::Scenarios),
+                                                               st.studio(), st.measure());
+            const auto it = std::ranges::find(v.buttons, core::ListButton::New,
+                                              &std::pair<core::ListButton, core::Rect>::first);
+            ASSERT_NE(it, v.buttons.end());
+            tour.click(center(it->second));
+        };
+        // Каталог (D-105, D-110, D-113): «Каталог упражнений» в настройках —
+        // окно «Предустановленные» «Конструктора»; запись — щелчком, с
+        // описанием; Esc — к меню.
+        tour.click(center(core::mini_button(core::MiniButton::Settings)));
+        tour.click(center(core::settings_builtins()));
         ASSERT_EQ(tour.menu().panel(), core::Panel::Studio);
         ASSERT_EQ(tour.menu().studio().focus(), core::DockWindow::Presets);
         {
@@ -563,9 +572,9 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         tour.key(core::Key::Escape);
         ASSERT_EQ(tour.menu().panel(), core::Panel::None);
         ASSERT_EQ(tour.profile().scenarios.size(), core::builtin_scenarios().size());
-        // Мастер упражнения (D-101): «Новый сценарий» — мастер; шаги с живым
-        // предпросмотром — бот играет замер шага, у каждого вида свой.
-        start_row(new_row());
+        // Мастер упражнения (D-101): «Новый» в «Сценариях» — мастер; шаги с
+        // живым предпросмотром — бот играет замер шага, у каждого вида свой.
+        open_wizard();
         ASSERT_EQ(tour.menu().panel(), core::Panel::Wizard);
         const auto answer = [&](int i) { tour.click(center(core::wizard_answer(i))); };
         const auto next = [&] {
@@ -615,7 +624,7 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         ASSERT_TRUE(tour.menu().wizard().options().catch_trials);
         tour.wait(core::ms(2000));
         tour.shot("wizard_signal");
-        // «Пустой редактор» на первом шаге — новый свой сценарий вкладкой
+        // «Пустой сценарий» на первом шаге — новый свой сценарий вкладкой
         // «Конструктора» (D-110): правка — окнами, со сменой цвета окна и с
         // 3D (D-58), у 3D — и площадка (D-61).
         tab(core::WizardStep::Skill);
@@ -1344,13 +1353,13 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         tour.key(core::Key::Escape);
 
         // Свой сценарий с четырьмя кнопками (D-55): подсказка — четыре
-        // кружка; имя — длинное. Мастер — «Пустой редактор»: новый свой
-        // сценарий вкладкой «Конструктора» (D-110).
+        // кружка; имя — длинное. Мастер — «Пустой сценарий»: новый свой
+        // сценарий вкладкой «Конструктора» (D-110, D-113).
         for (int i = 0; i < 3 && tour.menu().panel() != core::Panel::None; ++i)
             tour.key(core::Key::Escape);
         ASSERT_EQ(tour.menu().panel(), core::Panel::None);
         tour.wait(kMenuSettled);  // кнопки меню на месте
-        start_row(new_row());
+        open_wizard();
         ASSERT_EQ(tour.menu().panel(), core::Panel::Wizard);
         tour.click(center(core::wizard_button(core::WizardButton::Back)));
         ASSERT_EQ(tour.menu().panel(), core::Panel::Studio);
