@@ -508,6 +508,8 @@ void render_presets(Canvas& c, const core::Theme& th, const core::StudioScreen& 
     const core::Profile& p = studio.profile();
     const int entry = lists.entry();
     list_buttons(c, th, v, true, core::is_pinned(p, core::preset_id(entry)), false);
+    // Фильтр над списком (D-102, D-105): «N из M», когда не «все».
+    filter_bar(c, th, v.filter, lists.presets_filter(studio), "все упражнения", v.total, v.all);
     for (const core::ListRow& row : v.rows) {
         const core::Scenario s = core::catalog_scenario(row.item);
         list_row(c, th, row.rect, core::scenario_title(s), core::catalog_difficulty(row.item),
@@ -599,9 +601,9 @@ void render_pane(Canvas& c, const core::Theme& th, const core::StudioScreen& scr
             case core::DockWindow::Preview: break;
         }
     }
-    // Что в окне — следующие шаги «Конструктора».
+    // Окна сценария без вкладок — пусто, как у «Кода».
     const int w = p.content.x2 - p.content.x1 - 2 * kTitlePad;
-    c.text_centered(p.content, fit_text(c, core::tr("Окно — в следующих шагах"), w), kText,
+    c.text_centered(p.content, fit_text(c, core::tr("Нет открытых сценариев"), w), kText,
                     th.text_dim);
 }
 

@@ -168,6 +168,35 @@ TEST_F(StudioListsTest, PresetsSelectCopyAndPin) {
     EXPECT_NE(is_pinned(profile_, preset_id(2)), pinned);
 }
 
+TEST_F(StudioListsTest, PresetsFilterLikeTheMenu) {
+    // Фильтр над списком (D-102, D-105): по кругу — сложности, затем
+    // метки; строки — подходящие записи; выбранная, скрытая фильтром, —
+    // та же.
+    ListView v = lists_.presets_view(kContent, studio_, kMeasure);
+    ASSERT_GT(v.filter.y2, v.filter.y1);
+    EXPECT_LT(v.filter.y2, v.rows.front().rect.y1);
+    EXPECT_EQ(v.total, kCatalogSize);
+    EXPECT_EQ(v.all, kCatalogSize);
+    click(DockWindow::Presets, center(row(DockWindow::Presets, 1)));
+    ASSERT_EQ(lists_.entry(), 1);
+    click(DockWindow::Presets, center(v.filter));
+    const ListFilter f = lists_.presets_filter(studio_);
+    EXPECT_EQ(f.kind, ListFilter::Kind::Difficulty);
+    v = lists_.presets_view(kContent, studio_, kMeasure);
+    EXPECT_LT(v.total, kCatalogSize);
+    EXPECT_EQ(v.all, kCatalogSize);
+    for (const ListRow& r : v.rows)
+        EXPECT_TRUE(fits_filter(profile_.presets.at(static_cast<std::size_t>(r.item)), f));
+    EXPECT_EQ(lists_.entry(), 1) << "выбранная — та же";
+    // По кругу — снова «Все»; экран заново — «Все».
+    for (int i = 0; i < 40 && lists_.presets_filter(studio_) != ListFilter{}; ++i)
+        click(DockWindow::Presets, center(v.filter));
+    EXPECT_EQ(lists_.presets_filter(studio_), ListFilter{});
+    click(DockWindow::Presets, center(v.filter));
+    lists_.reset();
+    EXPECT_EQ(lists_.presets_filter(studio_), ListFilter{});
+}
+
 TEST_F(StudioListsTest, SelectionFollowsTheTabWhenItIsGone) {
     studio_.open(3);
     click(DockWindow::Scenarios, center(row(DockWindow::Scenarios, 1)));

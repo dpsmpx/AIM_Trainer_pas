@@ -37,14 +37,25 @@ int clamp_scroll(int scroll, int total, int visible) {
     return std::clamp(scroll, 0, std::max(0, total - visible));
 }
 
-// Строки списка от top до bottom с прокруткой scroll.
+// Строки списка от top до bottom с прокруткой scroll: номер строки — по
+// порядку в списке.
 void list_rows(const Rect& content, int top, int bottom, int total, int scroll, ListView& v) {
     const Rect area{content.x1, top, content.x2, bottom};
     const int visible = fitting_rows(area, top);
     v.total = total;
+    v.all = total;
     v.scroll = clamp_scroll(scroll, total, visible);
     for (int i = 0; i < visible && v.scroll + i < total; ++i)
         v.rows.push_back({.item = v.scroll + i, .rect = pane_row(area, top, i).box});
+}
+
+// Записи каталога, подходящие фильтру f (D-102, D-105), по порядку.
+std::vector<int> fitting_entries(const Studio& studio, const ListFilter& f) {
+    std::vector<int> out;
+    const std::vector<Scenario>& presets = studio.profile().presets;
+    for (int i = 0; i < static_cast<int>(presets.size()); ++i)
+        if (fits_filter(presets.at(static_cast<std::size_t>(i)), f)) out.push_back(i);
+    return out;
 }
 
 }  // namespace
@@ -77,6 +88,11 @@ void StudioLists::reset() {
     armed_ = false;
     scroll_own_ = 0;
     scroll_presets_ = 0;
+    filter_ = {};
+}
+
+ListFilter StudioLists::presets_filter(const Studio& studio) const {
+    return live_filter(studio.profile().presets, filter_);
 }
 
 void StudioLists::show_entry(int entry) {
@@ -106,10 +122,12 @@ ListView StudioLists::presets_view(const Rect& content, const Studio& studio,
                                    const Measure& measure) const {
     ListView v;
     const bool pinned = is_pinned(studio.profile(), preset_id(entry_));
-    const int top =
-        flow_buttons(content, {{ListButton::Copy, false}, {ListButton::PinPreset, pinned}}, false,
-                     measure, v.buttons) +
-        kPaneGap;
+    int top = flow_buttons(content, {{ListButton::Copy, false}, {ListButton::PinPreset, pinned}},
+                           false, measure, v.buttons) +
+              kPaneGap;
+    // Фильтр — строкой над списком (D-102, D-105).
+    v.filter = {content.x1 + kPanePad, top, content.x2 - kPanePad, top + kPaneRowH};
+    top += kRowStep;
     // Описание выбранной — внизу, если под ним остаются хотя бы две строки
     // списка.
     const int description = kDescriptionRows * kRowStep - kPaneGap;
@@ -119,7 +137,11 @@ ListView StudioLists::presets_view(const Rect& content, const Studio& studio,
                          content.x2 - kPanePad, content.y2 - kPaneGap};
         bottom = v.description.y1 - kPaneGap;
     }
-    list_rows(content, top, bottom, kCatalogSize, scroll_presets_, v);
+    const std::vector<int> entries = fitting_entries(studio, presets_filter(studio));
+    list_rows(content, top, bottom, static_cast<int>(entries.size()), scroll_presets_, v);
+    for (ListRow& row : v.rows)
+        row.item = entries.at(static_cast<std::size_t>(row.item));
+    v.all = static_cast<int>(studio.profile().presets.size());
     return v;
 }
 
@@ -189,6 +211,13 @@ ListAction StudioLists::click_scenarios(Studio& studio, Vec2 p, const Rect& cont
 void StudioLists::click_presets(Studio& studio, Vec2 p, const Rect& content,
                                 const Measure& measure) {
     const ListView v = presets_view(content, studio, measure);
+    // Фильтр — следующий по кругу, список — с начала; выбранная запись —
+    // та же, хоть и скрыта.
+    if (v.filter.contains(p)) {
+        filter_ = next_filter(studio.profile().presets, presets_filter(studio));
+        scroll_presets_ = 0;
+        return;
+    }
     for (const auto& [button, rect] : v.buttons) {
         if (!rect.contains(p)) continue;
         if (button == ListButton::Copy) studio.copy(entry_);

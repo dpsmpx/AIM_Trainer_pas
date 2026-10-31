@@ -1393,6 +1393,7 @@ constexpr auto kEnglish = std::to_array<Translation>({
     {"Закрепить", "Pin"},
     {"Открепить", "Unpin"},
     {"Копировать к себе", "Copy to mine"},
+    {"все упражнения", "all exercises"},
     {"{} жизней", "{} lives"},
     {" · точность от {} %", " · accuracy from {} %"},
     {" · медиана до {} мс", " · median up to {} ms"},
@@ -1498,7 +1499,6 @@ constexpr auto kEnglish = std::to_array<Translation>({
     // Экран «Конструктора» (D-110).
     {"Раскладка по умолчанию", "Default layout"},
     {"Нет открытых сценариев", "No open scenarios"},
-    {"Окно — в следующих шагах", "Coming in the next steps"},
     {"Раскладка окон не записана: {}", "Window layout not saved: {}"},
     // Окно «Код» (D-111).
     {"+ этап", "+ stage"},

@@ -569,6 +569,15 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
         }
         tour.wait(core::ms(500));
         tour.shot("catalog");
+        // Фильтр над списком (D-102, D-105) — щелчком: сложность.
+        {
+            const core::StudioScreen& st = tour.menu().studio();
+            const core::ListView v = st.lists().presets_view(content(core::DockWindow::Presets),
+                                                             st.studio(), st.measure());
+            tour.click(center(v.filter));
+            ASSERT_NE(st.lists().presets_filter(st.studio()), core::ListFilter{});
+        }
+        tour.shot("catalog_filter");
         tour.key(core::Key::Escape);
         ASSERT_EQ(tour.menu().panel(), core::Panel::None);
         ASSERT_EQ(tour.profile().scenarios.size(), core::builtin_scenarios().size());

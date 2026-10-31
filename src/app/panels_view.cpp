@@ -919,10 +919,17 @@ void filter_bar(Canvas& c, const core::Theme& th, const Rect& r, const core::Lis
                 std::string_view all, int shown, int total) {
     c.fill_round_rect(r, 6, 6, th.row);
     const int ty = r.y1 + (r.y2 - r.y1 - c.line_height(kText)) / 2;
+    const std::string count =
+        f.kind == core::ListFilter::Kind::All ? std::string{} : core::trf("{} из {}", shown, total);
+    const int count_w = count.empty() ? 0 : c.text_width(count, kText) + 10;
+    // Узкая полоса (окно «Конструктора») — без «Фильтр: »: значение и счёт
+    // важнее.
     const std::string_view label = core::tr("Фильтр: ");
     int x = r.x1 + 10;
-    c.text(x, ty, label, kText, th.label);
-    x += c.text_width(label, kText);
+    if (r.x2 - r.x1 - 20 - count_w >= c.text_width(label, kText) + 80) {
+        c.text(x, ty, label, kText, th.label);
+        x += c.text_width(label, kText);
+    }
     std::string value;
     switch (f.kind) {
         case core::ListFilter::Kind::All: value = core::tr(all); break;
@@ -932,10 +939,7 @@ void filter_bar(Canvas& c, const core::Theme& th, const Rect& r, const core::Lis
             break;
         case core::ListFilter::Kind::Tag: value = core::trf("метка «{}»", f.tag); break;
     }
-    const std::string count =
-        f.kind == core::ListFilter::Kind::All ? std::string{} : core::trf("{} из {}", shown, total);
-    const int count_w = count.empty() ? 0 : c.text_width(count, kText) + 10;
-    c.text(x, ty, fit_text(c, value, r.x2 - 10 - count_w - x), kText, th.text);
+    c.text(x, ty, fit_text(c, value, std::max(0, r.x2 - 10 - count_w - x)), kText, th.text);
     if (!count.empty())
         c.text(r.x2 - 10 - c.text_width(count, kText), ty, count, kText, th.text_dim);
 }
