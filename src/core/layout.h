@@ -70,7 +70,7 @@ Rect menu_track();
 /// Меню строки закреплённого правой кнопкой (D-109).
 enum class RowCommand : unsigned char { Unpin, Up, Down, Studio };
 inline constexpr int kRowCommands = 4;
-inline constexpr int kRowMenuW = 220;
+inline constexpr int kRowMenuW = 260;
 inline constexpr int kRowMenuH = 22;
 /// Пункт i меню строки, открытого у точки at: не влезает правее или ниже
 /// окна — левее или выше точки.

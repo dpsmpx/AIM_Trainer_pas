@@ -46,7 +46,7 @@ EditOutcome run_command(EditCommand command, TextEdit& edit, std::string_view cl
 
 /// Контекстное меню окна «Код»: строки по порядку, ширина и высота
 /// строки — в логических пикселях.
-inline constexpr int kEditMenuWidth = 260;
+inline constexpr int kEditMenuWidth = 300;
 inline constexpr int kEditMenuRow = 22;
 
 struct EditMenuRow {
