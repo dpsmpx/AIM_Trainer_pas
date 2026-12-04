@@ -102,8 +102,9 @@ OptionsView StudioPanes::options_view(const Rect& content, const Studio& studio)
     v.total = static_cast<int>(rows.size());
     v.scroll = clamp_scroll(scroll_.at(kScrollOptions), v.total, visible);
     for (int i = 0; i < visible && v.scroll + i < v.total; ++i)
-        v.rows.emplace_back(rows.at(static_cast<std::size_t>(v.scroll + i)),
-                            pane_row(content, top, i));
+        v.rows.emplace_back(
+            rows.at(static_cast<std::size_t>(v.scroll) + static_cast<std::size_t>(i)),
+            pane_row(content, top, i));
     if (presets_open_) {
         const int from = clamp_scroll(scroll_.at(kScrollPresets), kPresetCount, visible);
         for (int i = 0; i < visible && from + i < kPresetCount; ++i)

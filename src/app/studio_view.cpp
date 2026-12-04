@@ -157,7 +157,7 @@ void render_code(Canvas& c, const core::Theme& th, const core::StudioScreen& scr
     c.set_family(Family::Mono);
     int label_w = 0;
     for (int i = 0; i < static_cast<int>(rows.size()); ++i) {
-        const auto index = static_cast<std::size_t>(w.hint_scroll() + i);
+        const auto index = static_cast<std::size_t>(w.hint_scroll()) + static_cast<std::size_t>(i);
         label_w = std::max(label_w, c.text_width(w.hints().at(index).label, kText));
     }
     if (!rows.empty()) label_w = std::min(label_w, (rows.front().x2 - rows.front().x1) / 2);

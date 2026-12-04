@@ -698,7 +698,8 @@ void Menu::right_click_list(const ClickInput& click) {
     const int rows = std::min(kMenuRows, static_cast<int>(items.size()) - list_scroll_);
     for (int i = 0; i < rows; ++i) {
         if (!menu_row(i, since).contains(click.position)) continue;
-        const int at = items.at(static_cast<std::size_t>(list_scroll_ + i));
+        const int at =
+            items.at(static_cast<std::size_t>(list_scroll_) + static_cast<std::size_t>(i));
         select(at);
         row_menu_ = RowMenu{.row = at, .at = click.position};
         return;
@@ -717,6 +718,7 @@ bool Menu::row_command_enabled(RowCommand c) const {
 }
 
 void Menu::click_row_menu(Vec2 p) {
+    if (!row_menu_) return;
     const RowMenu menu = *row_menu_;
     for (int i = 0; i < kRowCommands; ++i) {
         if (!row_menu_item(menu.at, i).contains(p)) continue;
@@ -747,7 +749,7 @@ void Menu::run_row_command(RowCommand c, int row) {
             }
             const int entry = preset_entry(id).value_or(0);
             if (const std::optional<int> copy = studio_.studio().copy(entry)) {
-                open_studio(*copy);
+                open_studio(copy);
                 return;
             }
             open_studio(std::nullopt, DockWindow::Presets);

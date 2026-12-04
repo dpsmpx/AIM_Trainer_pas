@@ -124,9 +124,11 @@ std::string examples() {
 
 std::string ai_syntax() {
     std::vector<std::string> levels;
+    levels.reserve(kDifficulties);
     for (int i = 0; i < kDifficulties; ++i)
         levels.emplace_back(difficulty_word(static_cast<Difficulty>(i)));
     std::vector<std::string> ramps;
+    ramps.reserve(kAdaptOptions);
     for (int i = 0; i < kAdaptOptions; ++i)
         ramps.emplace_back(adapt_key(static_cast<AdaptOption>(i)));
 
