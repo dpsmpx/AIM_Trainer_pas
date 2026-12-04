@@ -1,0 +1,91 @@
+name: C++ CI and release
+
+on:
+  push:
+    branches: [main, 'integration/**']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: ${{ matrix.preset }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        preset: [linux-gcc, linux-clang, linux-asan, linux-tidy, linux-tsan, windows-cross]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake ninja-build pkg-config clang clang-format-18 clang-tidy-18 shellcheck \
+            libgtest-dev googletest ffmpeg libcurl4t64 libsecret-1-0 \
+            libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev \
+            libxtst-dev libxfixes-dev libxinerama-dev libxkbcommon-dev libwayland-dev \
+            wayland-protocols libdecor-0-dev libegl-dev libgl-dev libgles-dev libdrm-dev \
+            libgbm-dev libasound2-dev libpulse-dev libpipewire-0.3-dev libdbus-1-dev libudev-dev libibus-1.0-dev
+      - name: Install pinned cross compiler and Wine
+        if: matrix.preset == 'windows-cross'
+        run: |
+          sudo apt-get install -y --no-install-recommends wine wine64 xvfb xauth
+          tools/setup_env.sh --skip-apt --skip-ref
+      - name: Check preset
+        env:
+          CMAKE_BUILD_PARALLEL_LEVEL: '2'
+        run: |
+          if [ "${{ matrix.preset }}" = windows-cross ]; then
+            xvfb-run -a tools/check_cpp.sh windows-cross
+          else
+            tools/check_cpp.sh "${{ matrix.preset }}"
+          fi
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs-${{ matrix.preset }}
+          path: build/check/
+          if-no-files-found: ignore
+      - name: Package Windows application
+        if: matrix.preset == 'windows-cross'
+        run: |
+          mkdir -p dist/AimTrainer
+          cp build/windows-cross/AimTrainer.exe LICENSE dist/AimTrainer/
+          cp -r build/windows-cross/fonts dist/AimTrainer/
+          (cd dist/AimTrainer && sha256sum AimTrainer.exe fonts/* > SHA256SUMS)
+          (cd dist && zip -r DP-AIM-Trainer-windows-x64.zip AimTrainer)
+      - name: Upload Windows package
+        if: matrix.preset == 'windows-cross'
+        uses: actions/upload-artifact@v4
+        with:
+          name: DP-AIM-Trainer-windows-x64
+          path: dist/DP-AIM-Trainer-windows-x64.zip
+          if-no-files-found: error
+
+  release:
+    needs: check
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: DP-AIM-Trainer-windows-x64
+      - name: Create draft release for owner validation
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          tag="build-${GITHUB_RUN_NUMBER}"
+          gh release create "$tag" DP-AIM-Trainer-windows-x64.zip \
+            --target "$SHA" --draft --title "DP AIM Trainer $tag" \
+            --notes "CI passed. Source: $SHA. Draft pending physical Windows checks and owner review of the Health feature."
