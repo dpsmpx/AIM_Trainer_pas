@@ -192,18 +192,27 @@ std::string free_name(const Profile& profile, std::string_view base, int skip) {
     return unique_name(all, base, it == all.end() ? -1 : static_cast<int>(it - all.begin()));
 }
 
+int allocate_scenario_id(Profile& profile) {
+    int last = profile.scenario_id_floor;
+    for (const Scenario& s : profile.scenarios)
+        last = std::max(last, s.id);
+    if (last >= kMaxScenarioId) return 0;
+    profile.scenario_id_floor = last + 1;
+    return profile.scenario_id_floor;
+}
+
 int copy_preset(Profile& profile, int entry) {
     const Scenario* preset = find_scenario(profile, preset_id(entry));
     if (preset == nullptr || std::cmp_greater_equal(profile.scenarios.size(), kMaxScenarios))
         return 0;
     Scenario copy = *preset;
     copy.builtin.reset();
-    copy.id = 0;
+    copy.id = allocate_scenario_id(profile);
+    if (copy.id == 0) return 0;
     copy.adapt.clear();
     // Имя — на языке интерфейса, без повтора и среди предустановленных.
     copy.name = free_name(profile, scenario_title(*preset));
     profile.scenarios.push_back(std::move(copy));
-    number_scenarios(profile.scenarios);
     return profile.scenarios.back().id;
 }
 

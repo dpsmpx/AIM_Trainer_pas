@@ -147,6 +147,8 @@ inline constexpr int kMaxDescription = 200;
 inline constexpr int kMaxTags = 5;
 inline constexpr int kMaxTagChars = 20;
 inline constexpr int kMaxAuthor = 40;
+/// Поле меток — не длиннее, знаков: kMaxTags меток с запятой и пробелом.
+inline constexpr int kMaxTagsInput = kMaxTags * (kMaxTagChars + 2);
 
 /// Описание игрока (пусто — описание из опций), сложность, метки, версия
 /// (растёт при записи новых этапов) и автор (пусто — не указан).

@@ -18,10 +18,12 @@
 
 #include "core/catalog.h"
 #include "core/health_file.h"
+#include "core/menu.h"
 #include "core/profile_file.h"
 #include "core/replay.h"
 #include "core/runs.h"
 #include "core/scenario_file.h"
+#include "core/studio.h"
 #include "core/text.h"
 #include "platform/key_store.h"
 
@@ -182,6 +184,27 @@ TEST_F(PlayerFilesTest, MissingOrBrokenScenarioFiles) {
     EXPECT_EQ(disk_.read("scenarios/profile1/3/scenario_corrupt_backup.txt"), "мусор");
     EXPECT_NE(disk_.read("scenarios/profile1/3/scenario.dpaim"), "мусор") << "записан заново";
     EXPECT_EQ(disk_.read("profile1.ini"), core::write_profile(read, platform::kNewline));
+}
+
+TEST_F(PlayerFilesTest, OrphanScenarioFoldersReserveIds) {
+    ASSERT_TRUE(std::filesystem::create_directories(disk_.path("scenarios/profile1/41")));
+    ASSERT_TRUE(disk_.write("scenarios/profile1/41/orphan.txt", "old data", error_));
+    PlayerFiles f = files();
+    core::Profile p = f.load(messages_);
+    EXPECT_EQ(p.scenario_id_floor, 41);
+    EXPECT_EQ(core::copy_preset(p, 1), 42);
+    core::Studio studio(p);
+    const auto created = studio.create({});
+    ASSERT_EQ(created, 43);
+    core::delete_own(p, 43);
+    core::Menu menu(p, 1, false);
+    ASSERT_TRUE(menu.import_scenario(core::catalog_scenario(1)));
+    EXPECT_EQ(p.scenarios.back().id, 44);
+    ASSERT_TRUE(f.save(p, error_)) << error_;
+    EXPECT_EQ(disk_.read("scenarios/profile1/41/orphan.txt"), "old data");
+    EXPECT_EQ(disk_.read("scenarios/profile1/41/scenario.dpaim"), std::nullopt);
+    core::Profile reopened = f.open(1, messages_);
+    EXPECT_EQ(core::copy_preset(reopened, 1), 45);
 }
 
 TEST_F(PlayerFilesTest, LastProfileIsRemembered) {

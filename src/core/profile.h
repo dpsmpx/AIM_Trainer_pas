@@ -98,6 +98,9 @@ struct Profile {
     /// Свои сценарии игрока по порядку (D-65, D-109): номера с 1; новый
     /// профиль — без них.
     std::vector<Scenario> scenarios;
+    /// Наибольший занятый номер в текущей сессии, включая каталоги без сценария.
+    /// Не сериализуется: при открытии профиля восстанавливается по каталогам.
+    int scenario_id_floor = 0;
     /// Предустановленные — все записи каталога (D-109), номера
     /// preset_id; в профиле от них — только «Хранить последних» и ступени.
     std::vector<Scenario> presets = preset_scenarios();
@@ -139,6 +142,8 @@ std::string free_name(const Profile& profile, std::string_view base, int skip = 
 /// этапы и о сценарии, имя без повтора (free_name), новый номер. Список
 /// своих полон или записи нет — 0, иначе номер копии.
 int copy_preset(Profile& profile, int entry);
+/// Выдать номер выше всех занятых (0 — свободного номера нет).
+int allocate_scenario_id(Profile& profile);
 /// Удалить свой сценарий id: он и открепляется (D-109); выбранный — тот
 /// же, удалён он сам — следующий.
 void delete_own(Profile& profile, int id);

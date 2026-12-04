@@ -40,6 +40,22 @@ Rect menu_track() {
     return {kButtonsX + kButtonW + 3, kButtonsY, kButtonsX + kButtonW + 9, y2};
 }
 
+Rect row_menu_frame(Vec2 at) {
+    constexpr int kHeight = kRowCommands * kRowMenuH;
+    int x = static_cast<int>(at.x);
+    int y = static_cast<int>(at.y);
+    if (x + kRowMenuW > kW) x -= kRowMenuW;
+    if (y + kHeight > kH) y -= kHeight;
+    x = std::clamp(x, 0, kW - kRowMenuW);
+    y = std::clamp(y, 0, kH - kHeight);
+    return {x, y, x + kRowMenuW, y + kHeight};
+}
+
+Rect row_menu_item(Vec2 at, int i) {
+    const Rect f = row_menu_frame(at);
+    return {f.x1, f.y1 + i * kRowMenuH, f.x2, f.y1 + (i + 1) * kRowMenuH};
+}
+
 Rect mini_button(MiniButton b) {
     const int x = 10 + static_cast<int>(b) * 100;
     return {x, kH - 35, x + 90, kH - 10};
@@ -248,120 +264,6 @@ Rect constructor_panel() {
     return {x, y, x + kConstructorW, y + kConstructorH};
 }
 
-Rect editor_name() {
-    // Справа — вкладка «О сценарии» (editor_view_tab).
-    constexpr int kAboutTabW = 120;
-    const Rect p = constructor_panel();
-    return {p.x1 + 16, p.y1 + 12, p.x2 - 16 - kAboutTabW - 8, p.y1 + 40};
-}
-
-namespace {
-
-// Строки опций — под строкой заготовок (D-92) и вкладками этапов (D-97).
-constexpr int kPresetsTop = 48;
-constexpr int kPresetsH = 28;
-constexpr int kPresetsW = 312;
-constexpr int kTabsTop = kPresetsTop + kPresetsH + 4;
-constexpr int kTabW = 24;
-constexpr int kTabStep = 28;
-constexpr int kStageLabelW = 52;
-constexpr int kVariantLabelW = 76;
-constexpr int kVariantsGap = 20;
-constexpr int kViewTabW = 104;  // три вида: «Опции», «Переход», «Нейросеть»
-constexpr int kViewTabGap = 8;
-constexpr int kOptionsTop = kTabsTop + kPresetsH + 10;
-// Список заготовок: пункт — шаг kPresetItemH, ширина kPresetsListW.
-constexpr int kPresetItemH = 26;
-constexpr int kPresetsListW = 300;
-
-}  // namespace
-
-Rect constructor_presets() {
-    const Rect p = constructor_panel();
-    return {p.x1 + 16, p.y1 + kPresetsTop, p.x1 + 16 + kPresetsW, p.y1 + kPresetsTop + kPresetsH};
-}
-
-Rect editor_view_tab(int tab) {
-    const Rect p = constructor_panel();
-    // «О сценарии» (D-102) — справа от имени: о нём и речь.
-    if (tab == kAboutTab) {
-        const Rect name = editor_name();
-        return {name.x2 + kViewTabGap, name.y1, p.x2 - 16, name.y2};
-    }
-    const int x2 = p.x2 - 16 - (2 - tab) * (kViewTabW + kViewTabGap);
-    return {x2 - kViewTabW, p.y1 + kPresetsTop, x2, p.y1 + kPresetsTop + kPresetsH};
-}
-
-Rect editor_stage_label() {
-    const Rect p = constructor_panel();
-    return {p.x1 + 16, p.y1 + kTabsTop, p.x1 + 16 + kStageLabelW, p.y1 + kTabsTop + kPresetsH};
-}
-
-Rect editor_stage_tab(int i) {
-    const Rect label = editor_stage_label();
-    const int x = label.x2 + i * kTabStep;
-    return {x, label.y1, x + kTabW, label.y2};
-}
-
-Rect editor_variant_label() {
-    const int x = editor_stage_tab(kMaxStages).x2 + kVariantsGap;
-    const Rect stage = editor_stage_label();
-    return {x, stage.y1, x + kVariantLabelW, stage.y2};
-}
-
-Rect editor_variant_tab(int i) {
-    const Rect label = editor_variant_label();
-    const int x = label.x2 + i * kTabStep;
-    return {x, label.y1, x + kTabW, label.y2};
-}
-
-Rect constructor_presets_list() {
-    const Rect line = constructor_presets();
-    return {line.x1, line.y2 + 2, line.x1 + kPresetsListW,
-            line.y2 + 2 + 8 + kPresetCount * kPresetItemH};
-}
-
-Rect constructor_preset_item(int i) {
-    const Rect list = constructor_presets_list();
-    const int y = list.y1 + 4 + i * kPresetItemH;
-    return {list.x1 + 4, y, list.x2 - 4, y + kPresetItemH - 2};
-}
-
-Rect constructor_row(int row) {
-    const Rect p = constructor_panel();
-    const int y = p.y1 + kOptionsTop + row * kConstructorRowH;
-    return {p.x1 + 16, y, p.x2 - 16, y + kConstructorRowH - 4};
-}
-
-Rect constructor_minus(int row) {
-    const Rect r = constructor_row(row);
-    return {r.x2 - 150, r.y1, r.x2 - 122, r.y2};
-}
-
-Rect constructor_plus(int row) {
-    const Rect r = constructor_row(row);
-    return {r.x2 - 28, r.y1, r.x2, r.y2};
-}
-
-Rect editor_button(EditorButton b) {
-    const Rect p = constructor_panel();
-    constexpr int kGap = 16;
-    constexpr int kButton = (kConstructorW - 32 - 3 * kGap) / 4;
-    const int x = p.x1 + 16 + static_cast<int>(b) * (kButton + kGap);
-    const int y = p.y1 + kOptionsTop + kShownRowsMax * kConstructorRowH + 6;
-    return {x, y, x + kButton, y + 34};
-}
-
-Rect about_row(AboutRow row) {
-    // Описание — четыре строки опций: до kMaxDescription знаков с
-    // переносом и широким шрифтом.
-    if (row == AboutRow::Description) {
-        const Rect first = constructor_row(0);
-        return {first.x1, first.y1, first.x2, constructor_row(3).y2};
-    }
-    return constructor_row(static_cast<int>(row) + 3);
-}
-
 namespace {
 
 // Мастер (D-101): вопрос — во всю ширину; под ним слева плитки и
@@ -446,127 +348,93 @@ Rect wizard_button(WizardButton b) {
 
 namespace {
 
-// Каталог (D-105): слева — фильтр и список, справа — предпросмотр и что
-// о выбранном; кнопки — во всю ширину, как у мастера.
-constexpr int kCatalogTop = 48;
-constexpr int kCatalogListW = 300;
-constexpr int kCatalogFilterH = 26;
-constexpr int kCatalogRowsTop = kCatalogTop + kCatalogFilterH + 8;
-constexpr int kCatalogRowH = 26;
-constexpr int kCatalogRowStep = 28;
-constexpr int kCatalogTrackW = 6;
-constexpr int kCatalogRightX = 16 + kCatalogListW + 16;
-static_assert(kCatalogRowsTop + kCatalogRows * kCatalogRowStep <= kWizardButtonsTop);
+// Строка row вида «Нейросеть» в месте area — как строка опций редактора;
+// «−» и «+» — как у неё.
+Rect ai_row(const Rect& area, int row) {
+    const int y = area.y1 + row * kConstructorRowH;
+    return {area.x1, y, area.x2, y + kConstructorRowH - 4};
+}
+
+Rect ai_minus(const Rect& area, int row) {
+    const Rect r = ai_row(area, row);
+    return {r.x2 - 150, r.y1, r.x2 - 122, r.y2};
+}
+
+Rect ai_plus(const Rect& area, int row) {
+    const Rect r = ai_row(area, row);
+    return {r.x2 - 28, r.y1, r.x2, r.y2};
+}
 
 }  // namespace
 
-Rect catalog_filter_box() {
-    const Rect p = constructor_panel();
-    return {p.x1 + 16, p.y1 + kCatalogTop, p.x1 + 16 + kCatalogListW,
-            p.y1 + kCatalogTop + kCatalogFilterH};
+Rect ai_request_box(const Rect& area) {
+    return {area.x1, area.y1, area.x2, area.y1 + 4 * kAiLineH + 6};
 }
 
-Rect catalog_row(int r) {
-    const Rect p = constructor_panel();
-    const int y = p.y1 + kCatalogRowsTop + r * kCatalogRowStep;
-    return {p.x1 + 16, y, p.x1 + 16 + kCatalogListW - kCatalogTrackW - 6, y + kCatalogRowH};
-}
-
-Rect catalog_track() {
-    const Rect first = catalog_row(0);
-    const Rect last = catalog_row(kCatalogRows - 1);
-    const int x2 = constructor_panel().x1 + 16 + kCatalogListW;
-    return {x2 - kCatalogTrackW, first.y1, x2, last.y2};
-}
-
-Rect catalog_preview() {
-    const Rect p = constructor_panel();
-    const int x =
-        p.x1 + kCatalogRightX + (kConstructorW - 16 - kCatalogRightX - kWizardPreviewW) / 2;
-    return {x, p.y1 + kCatalogTop, x + kWizardPreviewW, p.y1 + kCatalogTop + kWizardPreviewH};
-}
-
-Rect catalog_info() {
-    const Rect p = constructor_panel();
-    return {p.x1 + kCatalogRightX, catalog_preview().y2 + 8, p.x2 - 16,
-            p.y1 + kWizardButtonsTop - 8};
-}
-
-Rect catalog_button(CatalogButton b) {
-    // Как у мастера: три кнопки в ряд.
-    return wizard_button(static_cast<WizardButton>(b));
-}
-
-Rect ai_request_box() {
-    const Rect top = constructor_row(0);
-    return {top.x1, top.y1, top.x2, top.y1 + 4 * kAiLineH + 6};
-}
-
-Rect ai_send() {
-    const Rect box = ai_request_box();
+Rect ai_send(const Rect& area) {
+    const Rect box = ai_request_box(area);
     return {box.x1, box.y2 + 8, box.x1 + 150, box.y2 + 36};
 }
 
-Rect ai_settings_open() {
-    const Rect box = ai_request_box();
+Rect ai_settings_open(const Rect& area) {
+    const Rect box = ai_request_box(area);
     return {box.x2 - 240, box.y2 + 8, box.x2, box.y2 + 36};
 }
 
-Rect ai_settings_close() {
-    return ai_revert();
+Rect ai_settings_close(const Rect& area) {
+    return ai_revert(area);
 }
 
-Rect ai_reply_area() {
-    const Rect send = ai_send();
-    const Rect apply = ai_apply();
-    return {send.x1, send.y2 + 8, ai_request_box().x2, apply.y1 - 6};
+Rect ai_reply_area(const Rect& area) {
+    const Rect send = ai_send(area);
+    const Rect apply = ai_apply(area);
+    return {send.x1, send.y2 + 8, ai_request_box(area).x2, apply.y1 - 6};
 }
 
-Rect ai_apply() {
-    const Rect start = editor_button(EditorButton::Start);
-    return {start.x1, start.y1 - 36, start.x1 + 150, start.y1 - 8};
+Rect ai_apply(const Rect& area) {
+    return {area.x1, area.y2 - 28, area.x1 + 150, area.y2};
 }
 
-Rect ai_discard() {
-    const Rect apply = ai_apply();
+Rect ai_discard(const Rect& area) {
+    const Rect apply = ai_apply(area);
     return {apply.x2 + 12, apply.y1, apply.x2 + 12 + 150, apply.y2};
 }
 
-Rect ai_revert() {
-    const Rect apply = ai_apply();
-    const int x2 = ai_request_box().x2;
+Rect ai_revert(const Rect& area) {
+    const Rect apply = ai_apply(area);
+    const int x2 = ai_request_box(area).x2;
     return {x2 - 230, apply.y1, x2, apply.y2};
 }
 
-Rect ai_setting_row(AiSettingRow row) {
-    return constructor_row(static_cast<int>(row));
+Rect ai_setting_row(AiSettingRow row, const Rect& area) {
+    return ai_row(area, static_cast<int>(row));
 }
 
-Rect ai_key_clear() {
-    const Rect r = ai_setting_row(AiSettingRow::Key);
+Rect ai_key_clear(const Rect& area) {
+    const Rect r = ai_setting_row(AiSettingRow::Key, area);
     return {r.x2 - 120, r.y1, r.x2, r.y2};
 }
 
-Rect ai_limit_minus() {
-    return constructor_minus(static_cast<int>(AiSettingRow::Limit));
+Rect ai_limit_minus(const Rect& area) {
+    return ai_minus(area, static_cast<int>(AiSettingRow::Limit));
 }
 
-Rect ai_limit_plus() {
-    return constructor_plus(static_cast<int>(AiSettingRow::Limit));
+Rect ai_limit_plus(const Rect& area) {
+    return ai_plus(area, static_cast<int>(AiSettingRow::Limit));
 }
 
-Rect ai_check() {
-    const Rect r = ai_setting_row(AiSettingRow::Check);
+Rect ai_check(const Rect& area) {
+    const Rect r = ai_setting_row(AiSettingRow::Check, area);
     return {r.x1, r.y1, r.x1 + 260, r.y2};
 }
 
-Rect ai_ffmpeg_check() {
-    const Rect r = ai_setting_row(AiSettingRow::Ffmpeg);
+Rect ai_ffmpeg_check(const Rect& area) {
+    const Rect r = ai_setting_row(AiSettingRow::Ffmpeg, area);
     return {r.x2 - 120, r.y1, r.x2, r.y2};
 }
 
-Rect ai_video_open() {
-    const Rect send = ai_send();
+Rect ai_video_open(const Rect& area) {
+    const Rect send = ai_send(area);
     return {send.x2 + 12, send.y1, send.x2 + 12 + 130, send.y2};
 }
 
@@ -577,71 +445,71 @@ constexpr int kVideoThumbRows = 4;
 constexpr int kVideoThumbW = (kVideoThumbRows * kConstructorRowH - 4) * 16 / 9;
 
 // Ряд row правой части: справа от кадра шкалы.
-Rect video_right(int row) {
-    const Rect r = constructor_row(row);
+Rect video_right(const Rect& area, int row) {
+    const Rect r = ai_row(area, row);
     return {r.x1 + kVideoThumbW + 12, r.y1, r.x2, r.y2};
 }
 
 }  // namespace
 
-Rect ai_video_file() {
-    const Rect r = constructor_row(0);
-    return {r.x1, r.y1, ai_video_pick().x1 - 8, r.y2};
+Rect ai_video_file(const Rect& area) {
+    const Rect r = ai_row(area, 0);
+    return {r.x1, r.y1, ai_video_pick(area).x1 - 8, r.y2};
 }
 
-Rect ai_video_pick() {
-    const Rect r = constructor_row(0);
+Rect ai_video_pick(const Rect& area) {
+    const Rect r = ai_row(area, 0);
     return {r.x2 - 150, r.y1, r.x2, r.y2};
 }
 
-Rect ai_video_thumb() {
-    const Rect top = constructor_row(1);
-    return {top.x1, top.y1, top.x1 + kVideoThumbW, constructor_row(kVideoThumbRows).y2};
+Rect ai_video_thumb(const Rect& area) {
+    const Rect top = ai_row(area, 1);
+    return {top.x1, top.y1, top.x1 + kVideoThumbW, ai_row(area, kVideoThumbRows).y2};
 }
 
-Rect ai_video_start() {
-    return video_right(1);
+Rect ai_video_start(const Rect& area) {
+    return video_right(area, 1);
 }
 
-Rect ai_video_start_minus() {
-    return constructor_minus(1);
+Rect ai_video_start_minus(const Rect& area) {
+    return ai_minus(area, 1);
 }
 
-Rect ai_video_start_plus() {
-    return constructor_plus(1);
+Rect ai_video_start_plus(const Rect& area) {
+    return ai_plus(area, 1);
 }
 
-Rect ai_video_length() {
-    return video_right(2);
+Rect ai_video_length(const Rect& area) {
+    return video_right(area, 2);
 }
 
-Rect ai_video_length_minus() {
-    return constructor_minus(2);
+Rect ai_video_length_minus(const Rect& area) {
+    return ai_minus(area, 2);
 }
 
-Rect ai_video_length_plus() {
-    return constructor_plus(2);
+Rect ai_video_length_plus(const Rect& area) {
+    return ai_plus(area, 2);
 }
 
-Rect ai_video_frames() {
-    return video_right(3);
+Rect ai_video_frames(const Rect& area) {
+    return video_right(area, 3);
 }
 
-Rect ai_video_game() {
-    return video_right(4);
+Rect ai_video_game(const Rect& area) {
+    return video_right(area, 4);
 }
 
-Rect ai_video_timeline() {
-    return constructor_row(kVideoThumbRows + 1);
+Rect ai_video_timeline(const Rect& area) {
+    return ai_row(area, kVideoThumbRows + 1);
 }
 
-Rect ai_video_state() {
-    return constructor_row(kVideoThumbRows + 2);
+Rect ai_video_state(const Rect& area) {
+    return ai_row(area, kVideoThumbRows + 2);
 }
 
-Rect ai_video_note() {
-    const Rect top = constructor_row(kVideoThumbRows + 3);
-    return {top.x1, top.y1, top.x2, ai_apply().y1 - 6};
+Rect ai_video_note(const Rect& area) {
+    const Rect top = ai_row(area, kVideoThumbRows + 3);
+    return {top.x1, top.y1, top.x2, ai_apply(area).y1 - 6};
 }
 
 Rect theme_editor_panel() {

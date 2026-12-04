@@ -162,6 +162,7 @@ public:
     }
     /// Шрифт всех надписей (настройка «Шрифт», D-43).
     void set_family(Family family) { text_.set_family(family); }
+    [[nodiscard]] Family family() const { return text_.family(); }
 
     /// Проверка текста (--text-check, D-43): надпись, которая не поместилась
     /// в свой прямоугольник, — в журнал, по разу на строку.

@@ -53,7 +53,7 @@ ROADMAP = ROOT / "ROADMAP/ROADMAP.md"
 DECISION_FIELDS = ("**Статус.**", "**Решение.**", "**Почему.**", "**Проверка.**")
 # По решению этого быть не должно; документы называют его, говоря, что его нет.
 # Сообщения автора не хранятся: их суть — в документах (D-93).
-MUST_BE_ABSENT = {".github/workflows": "D-07", "docs/direction/messages": "D-93"}
+MUST_BE_ABSENT = {"docs/direction/messages": "D-93"}
 # Названо в документах как отклонённое, но не запрещено (D-01, «Отклонено»).
 NAMED_ABSENT = {"tools/dpv"}
 # Pascal-версия остаётся как есть (D-09), лежит в архиве (D-28): хэши blob
@@ -68,8 +68,8 @@ PASCAL_FROZEN = {
 LINK_RE = re.compile(r"\[[^\]]*\]\(([^)\s]+)\)")
 CODE_RE = re.compile(r"`([^`\s]+)`")
 PATH_RE = re.compile(r"^(?:docs|ROADMAP|tools|archive|\.claude|\.github)/[\w./-]*(?::\d+(?:-\d+)?)?$")
-D_REF_RE = re.compile(r"(?<![\w:-])D-(\d{2})(?![\w-])")
-AUD_REF_RE = re.compile(r"(?<![\w:-])AUD-(\d{2})(?![\w-])")
+D_REF_RE = re.compile(r"(?<![\w:-])D-(\d{2,3})(?![\w-])")
+AUD_REF_RE = re.compile(r"(?<![\w:-])AUD-(\d{2,3})(?![\w-])")
 TODO_ITEM_RE = re.compile(r"^- `[МСТК]` \*\*[^*]+\*\*")
 TASK_RE = re.compile(r'^### <a id="task-[a-z0-9-]+"></a>\[[ +]\] \S')
 STEP_RE = re.compile(r"^- \[[ +]\] \S")
@@ -87,7 +87,7 @@ def decisions(bad: list[str]) -> set[str]:
         bad.append(f"нет журнала решений {DECISIONS.relative_to(ROOT)}")
         return set()
     text = DECISIONS.read_text(encoding="utf-8")
-    parts = re.split(r"^### (D-\d{2})\b.*$", text, flags=re.M)
+    parts = re.split(r"^### (D-\d{2,3})\b.*$", text, flags=re.M)
     ids = parts[1::2]
     for want, (rid, body) in enumerate(zip(ids, parts[2::2]), 1):
         if rid != f"D-{want:02d}":

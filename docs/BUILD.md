@@ -7,7 +7,10 @@ GoogleTest (D-19), раскладка и проверка (D-20, D-25), текс
 
 ## 1. На Windows — у автора
 
-Готовая сборка — ветка `win_debug_builds`, каталог `AimTrainer/` (D-34):
+Готовая сборка CI — архив DP-AIM-Trainer-windows-x64.zip на странице
+[GitHub Actions](https://github.com/dpsmpx/AIM_Trainer_pas/actions)
+(D-114); выпуск — черновиком до ручного прогона. Прежние отладочные
+сборки — ветка `win_debug_builds`, каталог `AimTrainer/` (D-34):
 «Code» → «Download ZIP». Своя — ниже.
 
 Один раз:

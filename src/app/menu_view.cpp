@@ -13,6 +13,7 @@
 
 #include "app/draw_util.h"
 #include "app/panels_view.h"
+#include "app/studio_view.h"
 #include "core/lang.h"
 #include "core/layout.h"
 #include "core/profile_file.h"
@@ -304,22 +305,19 @@ void render_preview(Canvas& c, const core::Theme& theme, int kind, int ax, int a
     }
 }
 
-// Фильтр над списком (D-102); подходящих — без «Нового сценария» и «+ Из
-// каталога».
+// Фильтр над списком (D-102): подходящих из закреплённых.
 void render_filter(Canvas& c, const core::Theme& theme, const core::Menu& menu) {
     filter_bar(c, theme, core::kMenuFilter, menu.list_filter(), "все сценарии",
-               static_cast<int>(menu.list_items().size()) - 2, menu.pins());
+               static_cast<int>(menu.list_items().size()), menu.pins());
 }
 
-// Закреплённые (D-65, D-109): строки появляются каскадом; выбранная —
-// плотнее и в рамке, под курсором — чуть светлее, ни одна не сдвигается
-// (D-70); цвет — по виду замера (preset_like), у «Нового сценария» и «+ Из
-// каталога» (D-105) — свой; слева — метка сложности (D-102), справа «★» —
-// страница, «✎» у своего — редактор сценария. Строки — подходящие фильтру
-// (Menu::list_items).
+// Закреплённые (D-65, D-109, D-113): строки появляются каскадом; выбранная
+// — плотнее и в рамке, под курсором — чуть светлее, ни одна не сдвигается
+// (D-70); цвет — по виду замера (preset_like); слева — метка сложности
+// (D-102), справа «★» — страница, «✎» у своего — его вкладка в
+// «Конструкторе». Строки — подходящие фильтру (Menu::list_items).
 void render_list(Canvas& c, const core::Theme& theme, const core::Menu& menu,
                  core::Nanoseconds since) {
-    const int scenarios = menu.pins();
     const std::vector<int> items = menu.list_items();
     const int first = menu.list_scroll();
     const int selected = menu.selected();
@@ -328,14 +326,13 @@ void render_list(Canvas& c, const core::Theme& theme, const core::Menu& menu,
         const int index = first + i;
         const int at = items.at(static_cast<std::size_t>(index));
         const core::Scenario* s = menu.row_scenario(at);
-        const bool add = s == nullptr;
+        if (s == nullptr) continue;
         const int entry = round_int(255 * core::menu_row_entry(i, since));
         const Rect b = core::menu_row(i, since);
         const bool chosen = selected == at;
         const int base = (chosen ? 255 : menu.hovered() == at ? 170 : 120) * entry / 255;
-        const core::Rgba button = add ? theme.custom
-                                      : theme.presets.at(static_cast<std::size_t>(
-                                            core::preset_like(core::main_options(*s))));
+        const core::Rgba button =
+            theme.presets.at(static_cast<std::size_t>(core::preset_like(core::main_options(*s))));
         c.fill_round_rect(b, 8, 8, with_alpha(button, base));
         // Выбранная — заливка дважды, вдвое плотнее, и рамка по краю
         // строки: место строк прежнее.
@@ -346,24 +343,52 @@ void render_list(Canvas& c, const core::Theme& theme, const core::Menu& menu,
         // Имя — посередине строки, длинное — с «…»: справа — место «★» и
         // «✎».
         const std::string name =
-            add ? core::trf("+ {}", core::tr(at == scenarios ? "Новый сценарий" : "Из каталога"))
-                : fit_text(c, core::scenario_title(*s), core::kButtonW - 120, kTextBold);
+            fit_text(c, core::scenario_title(*s), core::kButtonW - 120, kTextBold);
         const int tw = c.text_width(name, kTextBold);
         c.text(b.x1 + (core::kButtonW - tw) / 2, b.y1 + (core::kButtonH - 16) / 2, name, kTextBold,
                with_alpha(theme.text, entry));
-        if (!add) {
-            difficulty_mark(c, theme, b.x1 + 6, (b.y1 + b.y2) / 2, s->about.difficulty, entry);
-            // Значок выше строки в 17 px: рамка надписи — на строку шрифта.
-            const auto icon_box = [](Rect r) { return Rect{r.x1, r.y1 - 2, r.x2, r.y2 + 2}; };
-            const core::Rgba icon = with_alpha(theme.text, chosen ? entry : entry / 2);
-            c.text_centered(icon_box(core::menu_row_page(i, since)), "★", kText, icon);
-            // Предустановленный не правится — копией (D-109).
-            if (s->id > 0)
-                c.text_centered(icon_box(core::menu_row_edit(i, since)), "✎", kText, icon);
-        }
+        difficulty_mark(c, theme, b.x1 + 6, (b.y1 + b.y2) / 2, s->about.difficulty, entry);
+        // Значок выше строки в 17 px: рамка надписи — на строку шрифта.
+        const auto icon_box = [](Rect r) { return Rect{r.x1, r.y1 - 2, r.x2, r.y2 + 2}; };
+        const core::Rgba icon = with_alpha(theme.text, chosen ? entry : entry / 2);
+        c.text_centered(icon_box(core::menu_row_page(i, since)), "★", kText, icon);
+        // Предустановленный не правится — копией (D-109).
+        if (s->id > 0) c.text_centered(icon_box(core::menu_row_edit(i, since)), "✎", kText, icon);
     }
     list_bar(c, theme, core::menu_track(), first, core::kMenuRows, static_cast<int>(items.size()));
     render_filter(c, theme, menu);
+}
+
+// «Конструктор» (D-109) — под списком, вне прокрутки, своего вида: цвет
+// роли темы «кнопка „Конструктор“», рамка акцентом, жирная подпись; под
+// курсором — заливка плотнее.
+void render_studio_button(Canvas& c, const core::Theme& theme, core::Vec2 mouse) {
+    const Rect r = core::kMenuStudio;
+    c.fill_round_rect(r, 4, 4, faded(theme.custom, r.contains(mouse) ? 1.0 : 0.6));
+    c.stroke_round_rect(r, 4, 4, {.color = theme.accent});
+    // Кнопка в 17 px ниже строки шрифта: рамка надписи — на строку шрифта.
+    c.text_centered(Rect{r.x1, r.y1 - 2, r.x2, r.y2 + 2}, core::tr("Конструктор"), kTextBold,
+                    theme.text);
+}
+
+// Меню строки правой кнопкой (D-109): пункты столбиком у курсора, бледный —
+// недоступен, под курсором — подсвечен.
+void render_row_menu(Canvas& c, const core::Theme& theme, const core::Menu& menu,
+                     core::Vec2 mouse) {
+    const std::optional<core::Menu::RowMenu>& m = menu.row_menu();
+    if (!m) return;
+    const Rect f = core::row_menu_frame(m->at);
+    c.fill_rect(f.x1, f.y1, f.x2, f.y2, theme.background);
+    c.fill_rect(f.x1, f.y1, f.x2, f.y2, theme.panel);
+    for (int i = 0; i < core::kRowCommands; ++i) {
+        const auto command = static_cast<core::RowCommand>(i);
+        const Rect r = core::row_menu_item(m->at, i);
+        const bool enabled = menu.row_command_enabled(command);
+        if (enabled && r.contains(mouse)) c.fill_rect(r.x1, r.y1, r.x2, r.y2, theme.control);
+        c.text_left(r.x1 + 10, r.y1, r.x2 - 6, r.y2, core::row_command_label(command), kText,
+                    enabled ? theme.text : theme.text_dim);
+    }
+    c.stroke_round_rect(f, 1, 1, {.color = theme.panel_border});
 }
 
 // Описание выбранного: сценария или «Нового сценария».
@@ -372,9 +397,10 @@ void render_description(Canvas& c, const core::Theme& theme, const core::Menu& m
     c.fill_round_rect(d, 8, 8, theme.row);
     const core::Scenario* s = menu.row_scenario(menu.selected());
     // Описание игрока (D-102) — вместо описания из опций; пустое — оно.
+    // Закреплённых нет — где их взять (D-113).
     const std::string description =
-        s == nullptr ? std::string(core::tr("Свой сценарий: мастер — шесть вопросов и замер "
-                                            "справа. Щелчок — мастер."))
+        s == nullptr ? std::string(core::tr("Закрепите сценарий в «Конструкторе»: «Закрепить» в "
+                                            "окне «Предустановленные» или «Сценарии»."))
         : s->about.description.empty() ? core::scenario_description(*s)
                                        : s->about.description;
     // Перенос — по мере строк шрифта (D-43): у Condensed знаки разной ширины.
@@ -556,7 +582,8 @@ void MenuView::render_particles(Canvas& c, const core::Theme& theme, const core:
 }
 
 void MenuView::render_plate(Canvas& c, const core::Theme& theme, std::string_view title, int kind,
-                            std::string_view record, core::Vec2 mouse) const {
+                            std::string_view record, std::string_view hint,
+                            core::Vec2 mouse) const {
     const Rect& plate = core::kPlate;
     const int x = plate.x1;
     const int y = plate.y1;
@@ -590,21 +617,32 @@ void MenuView::render_plate(Canvas& c, const core::Theme& theme, std::string_vie
         c.text_centered(r, fit_text(c, record, r.x2 - r.x1 - 12), kText, theme.gold);
     }
 
-    const std::string_view hint = core::tr("Кликни для старта");
     c.text(x + (w - c.text_width(hint, kText)) / 2, y + h - 24, hint, kText, theme.text);
 }
 
 void MenuView::render(Canvas& c, Toasts& toasts, const core::Theme& theme, const core::Menu& menu,
                       const core::Profile& profile, const PlayerFiles& files, core::Vec2 mouse,
                       core::Nanoseconds now) {
+    // «Конструктор» (D-110) — во всё окно, вместо меню.
+    if (menu.panel() == core::Panel::Studio) {
+        const core::StudioLists& lists = menu.studio().lists();
+        const core::ScenarioReplays doomed =
+            lists.delete_armed() ? files.replays_of(lists.selected()) : core::ScenarioReplays{};
+        render_studio(c, theme, menu.studio(), menu.ai(), doomed, preview_, mouse, now);
+        toasts.render(c, theme, now, menu.studio().area().x2);
+        return;
+    }
     c.clear(theme.background);
     render_particles(c, theme, profile, mouse);
-    // Выбранный сценарий или «Новый сценарий» — его опции по умолчанию.
+    // Выбранный сценарий; закреплённых нет — плашка ведёт в «Конструктор»
+    // (D-113), опции — по умолчанию.
     const core::Scenario* chosen = menu.row_scenario(menu.selected());
     const core::MeasureOptions options = menu.selected_options();
-    const std::string title =
-        chosen != nullptr ? core::scenario_title(*chosen) : std::string(core::tr("Новый сценарий"));
-    // Рекорд выбранного сценария на плашке (D-90); у «Нового сценария» — нет.
+    const std::string title = chosen != nullptr ? core::scenario_title(*chosen)
+                                                : std::string(core::tr("Закреплённых нет"));
+    const std::string_view hint =
+        chosen != nullptr ? core::tr("Кликни для старта") : core::tr("Кликни — «Конструктор»");
+    // Рекорд выбранного сценария на плашке (D-90).
     std::string record;
     if (chosen != nullptr) {
         const core::ComboStats st =
@@ -614,8 +652,9 @@ void MenuView::render(Canvas& c, Toasts& toasts, const core::Theme& theme, const
                                                                profile.runs.at(*st.best).summary)))
                          : std::string(core::tr("★ Рекорда пока нет"));
     }
-    render_plate(c, theme, title, core::preset_like(options), record, mouse);
+    render_plate(c, theme, title, core::preset_like(options), record, hint, mouse);
     render_list(c, theme, menu, now - std::min(now, menu.entered_at()));
+    render_studio_button(c, theme, mouse);
     render_description(c, theme, menu);
     render_graph(c, theme, profile, options);
     render_bottom(c, theme, profile, options, menu.profile_number());
@@ -632,26 +671,21 @@ void MenuView::render(Canvas& c, Toasts& toasts, const core::Theme& theme, const
                            menu.history_sets(), menu.history_scroll());
             break;
         case core::Panel::Profiles: render_profiles(c, theme, menu.profile_number()); break;
-        case core::Panel::Constructor: render_editor(c, theme, menu); break;
         case core::Panel::Wizard:
             render_wizard(c, theme, menu);
             preview_.render(c, theme, core::wizard_preview(), now);
-            break;
-        case core::Panel::Catalog:
-            render_catalog(c, theme, profile, menu);
-            preview_.render(c, theme, core::catalog_preview(), now);
             break;
         case core::Panel::ThemeEditor: render_theme_editor(c, theme, menu.theme_editor()); break;
         case core::Panel::Calibration: render_calibration(c, theme, menu); break;
         case core::Panel::Health: render_health(c, theme, profile, menu); break;
         case core::Panel::HealthSurvey: render_survey(c, theme, menu); break;
+        case core::Panel::Studio:
         case core::Panel::None: break;
     }
+    render_row_menu(c, theme, menu, mouse);
     if (menu.series_asked()) render_series_plate(c, theme);
     if (menu.tutorial_shown()) render_tutorial(c, theme, menu.tutorial_step());
     if (menu.quit_asked()) render_quit(c, theme);
-    if (const core::Scenario* gone = menu.edited(); menu.delete_asked() && gone != nullptr)
-        render_delete(c, theme, core::scenario_title(*gone), files.replays_of(gone->id));
     // Уведомления — поверх панелей: ответ на действие в панели виден (AUD-33).
     toasts.render(c, theme, now);
 }

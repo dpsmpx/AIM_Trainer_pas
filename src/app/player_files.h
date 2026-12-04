@@ -179,6 +179,10 @@ public:
     [[nodiscard]] const core::AiSettings& ai() const { return remembered_.ai; }
     /// Записать их в aim_trainer.ini; не изменились — не писать.
     bool save_ai(const core::AiSettings& ai, std::string& error);
+    /// Раскладка «Конструктора» (D-110) — у компьютера, в aim_trainer.ini;
+    /// не записывали — пусто (по умолчанию).
+    [[nodiscard]] const std::optional<core::DockLayout>& dock() const { return remembered_.dock; }
+    bool save_dock(const core::DockLayout& layout, std::string& error);
 
     [[nodiscard]] int profile_number() const { return number_; }
     [[nodiscard]] bool available() const { return storage_.has_value(); }
@@ -208,7 +212,7 @@ private:
     /// Файлы сценариев профиля, которые отличаются от записанных (save).
     bool write_scenarios(const core::Profile& profile, std::string& error);
     /// Перечитать, какие реплеи и темы есть в папке сохранений.
-    void scan_replays();
+    void scan_replays(core::Profile& profile);
     /// Перечитать каталог сценария id.
     void scan_scenario(int id);
     /// Реплей рекорда из replays/ — сценарию профиля с теми же параметрами

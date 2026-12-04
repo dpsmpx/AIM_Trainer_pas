@@ -28,16 +28,9 @@ void render_help(Canvas& c, const core::Theme& th, int scroll);
 void render_calibration(Canvas& c, const core::Theme& th, const core::Menu& menu);
 void render_settings(Canvas& c, const core::Theme& th, const core::Profile& profile,
                      std::string_view folder, const std::optional<core::HardwareSet>& hardware);
-/// Редактор сценария (D-65): имя, заготовки, строки опций (D-37), кнопки.
-void render_editor(Canvas& c, const core::Theme& th, const core::Menu& menu);
 /// Мастер упражнения (D-101): вкладки шагов, вопрос, ответы плитками,
 /// пояснение, строки шага и кнопки; предпросмотр — app/wizard_preview.h.
 void render_wizard(Canvas& c, const core::Theme& th, const core::Menu& menu);
-/// Каталог встроенных упражнений (D-105): фильтр и список слева, справа —
-/// имя, сложность и метки, описание, этапы словами, кнопки; предпросмотр —
-/// app/wizard_preview.h.
-void render_catalog(Canvas& c, const core::Theme& th, const core::Profile& profile,
-                    const core::Menu& menu);
 /// Редактор темы (D-51): роли с образцами, цвет выбранной — ползунками;
 /// th — тема из редактора: правки видны сразу.
 void render_theme_editor(Canvas& c, const core::Theme& th, const core::ThemeEditor& e);
@@ -59,9 +52,6 @@ void render_tutorial(Canvas& c, const core::Theme& th, int step);
 /// Плашка «Выйти из программы?» в центре окна (D-62): Enter — выход, Esc —
 /// обратно в меню.
 void render_quit(Canvas& c, const core::Theme& th);
-/// Плашка «Удалить сценарий «…»?» (D-65): Enter — удалить, Esc — оставить.
-void render_delete(Canvas& c, const core::Theme& th, std::string_view name,
-                   const core::ScenarioReplays& replays);
 /// «Здоровье» (D-88, D-96): слева — оценка последней сессии серии и
 /// протокола вкладки, меры против нормы, неделя, тренд, причины, совет
 /// врачу и пометка «не медицинский диагноз»; справа — вкладки, «Начать
@@ -88,6 +78,13 @@ int difficulty_mark(Canvas& c, const core::Theme& th, int x, int cy, core::Diffi
                     int alpha = 255);
 /// Строка не шире width шрифтом font: конец — «…».
 std::string fit_text(Canvas& c, std::string_view s, int width, Font font = kText);
+/// Нейросеть (D-98) в месте area (core::ai_area): запрос, настройки или
+/// запись игры — что открыто.
+void render_ai(Canvas& c, const core::Theme& th, const core::AiPanel& ai, const core::Rect& area);
+/// Кнопки «−» и «+» строки с числом.
+void steppers(Canvas& c, const core::Theme& th, const core::Rect& minus, const core::Rect& plus);
+/// Имя заготовки i (kPresets) на языке интерфейса.
+std::string_view preset_name(int i);
 
 /// Путь, обрезанный слева до ширины width шрифтом kText: «…\Roaming\AimTrainer\».
 std::string fit_path(Canvas& c, std::string_view prefix, std::string_view path, int width);

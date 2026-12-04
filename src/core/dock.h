@@ -51,8 +51,8 @@ int dock_column(DockWindow w);
 /// Толщина разделителя, полоса заголовка окна и ярлыков, минимумы — в
 /// логических пикселях.
 inline constexpr int kDockGap = 4;
-inline constexpr int kDockTitle = 16;
-inline constexpr int kDockLabelStrip = 16;
+inline constexpr int kDockTitle = 22;
+inline constexpr int kDockLabelStrip = 22;
 inline constexpr int kDockMinWidth = 120;
 inline constexpr int kDockMinHeight = 48;
 /// Доли — целые: столбца в ширине, окна в высоте столбца; чем больше,
