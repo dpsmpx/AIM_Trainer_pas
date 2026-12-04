@@ -249,11 +249,12 @@ TEST_F(StudioScreenTest, PreviewShowsTheVariantOrTheChosenPreset) {
     screen_.studio().open(1);
     size_to(50);
     ASSERT_TRUE(screen_.preview_options());
-    EXPECT_EQ(screen_.preview_options()->target_size, 50);
+    EXPECT_EQ(screen_.preview_options().value_or(MeasureOptions{}).target_size, 50);
     // Фокус на «Предустановленных» — выбранная запись каталога.
     screen_.click(left(center(pane(DockWindow::Presets).content)));
     ASSERT_EQ(screen_.focus(), DockWindow::Presets);
-    EXPECT_EQ(*screen_.preview_options(),
+    ASSERT_TRUE(screen_.preview_options());
+    EXPECT_EQ(screen_.preview_options().value_or(MeasureOptions{}),
               normalized(first_stage_preview(catalog_scenario(screen_.lists().entry()))));
 }
 
@@ -265,8 +266,9 @@ TEST_F(StudioScreenTest, AiNeedsRoom) {
     }
     const std::optional<Rect> area = screen_.ai_area();
     ASSERT_TRUE(area);
-    EXPECT_GE(area->x2 - area->x1, kAiMinW);
-    EXPECT_GE(area->y2 - area->y1, kAiMinH);
+    const Rect bounds = area.value_or(Rect{});
+    EXPECT_GE(bounds.x2 - bounds.x1, kAiMinW);
+    EXPECT_GE(bounds.y2 - bounds.y1, kAiMinH);
     screen_.focus_window(DockWindow::Ai);
     EXPECT_EQ(screen_.focus(), DockWindow::Ai);
 }

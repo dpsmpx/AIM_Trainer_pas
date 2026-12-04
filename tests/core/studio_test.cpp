@@ -227,7 +227,7 @@ TEST(Studio, ValidCodeIsAppliedWithoutRewritingTheText) {
     changed.stages.front().variants.front().target_size = 60;
     changed.about.description = "из кода";
     // Свой отступ игрока — четыре пробела: текст не переписывается.
-    std::string text = write_scenario_code(changed.name, changed.stages, changed.about);
+    const std::string text = write_scenario_code(changed.name, changed.stages, changed.about);
     std::string spaced;
     for (const char c : text)
         spaced += c == '\n' ? std::string("\n  ") : std::string(1, c);
@@ -257,8 +257,9 @@ TEST(Studio, CodeWithAnErrorIsNotApplied) {
     studio.code().type("x");
     EXPECT_FALSE(studio.code_changed());
     ASSERT_TRUE(studio.code_error());
-    EXPECT_EQ(studio.code_error()->place.line, 1);
-    EXPECT_FALSE(studio.code_error()->message.empty());
+    const CodeError error = studio.code_error().value_or(CodeError{});
+    EXPECT_EQ(error.place.line, 1);
+    EXPECT_FALSE(error.message.empty());
     EXPECT_EQ(*studio.scenario(), before);
     EXPECT_TRUE(studio.take_requests().empty());
     // Исправлено — ошибки нет; сценарий тот же — правки нет.
@@ -340,10 +341,10 @@ TEST(Studio, CreateMakesAPinnedOwnScenarioInANewTab) {
     const std::optional<int> id = studio.create(s);
     ASSERT_TRUE(id);
     EXPECT_EQ(studio.tab_count(), 2);
-    EXPECT_EQ(studio.scenario()->id, *id);
+    EXPECT_EQ(studio.scenario()->id, id.value_or(0));
     EXPECT_NE(studio.scenario()->name, "Флики");
     EXPECT_EQ(studio.scenario()->about.version, 1);
-    EXPECT_TRUE(is_pinned(p, *id));
+    EXPECT_TRUE(is_pinned(p, id.value_or(0)));
     EXPECT_EQ(count<SaveProfile>(studio.take_requests()), 1);
     // Список своих полон — нет.
     while (std::cmp_less(p.scenarios.size(), kMaxScenarios))
@@ -357,10 +358,10 @@ TEST(Studio, CopyOfAPresetIsOwnAndOpened) {
     Studio studio(p);
     const std::optional<int> id = studio.copy(0);
     ASSERT_TRUE(id);
-    EXPECT_GT(*id, 0);
-    EXPECT_EQ(studio.scenario()->id, *id);
+    EXPECT_GT(id.value_or(0), 0);
+    EXPECT_EQ(studio.scenario()->id, id.value_or(0));
     EXPECT_FALSE(studio.scenario()->builtin);
-    EXPECT_TRUE(is_pinned(p, *id));
+    EXPECT_TRUE(is_pinned(p, id.value_or(0)));
     EXPECT_FALSE(studio.copy(-1));
 }
 

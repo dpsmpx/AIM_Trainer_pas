@@ -7,6 +7,10 @@ on:
     branches: [main]
   workflow_dispatch:
 
+concurrency:
+  group: aim-ci-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -39,7 +43,7 @@ jobs:
           tools/setup_env.sh --skip-apt --skip-ref
       - name: Check preset
         env:
-          CMAKE_BUILD_PARALLEL_LEVEL: '2'
+          CMAKE_BUILD_PARALLEL_LEVEL: '4'
         run: |
           if [ "${{ matrix.preset }}" = windows-cross ]; then
             xvfb-run -a tools/check_cpp.sh windows-cross
