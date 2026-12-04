@@ -940,6 +940,10 @@ TEST_P(ScreensTest, EveryScreenDrawsAndTextFits) {
             tour.click(center(core::ai_settings_open(area)));
             ASSERT_TRUE(tour.menu().ai().settings_open());
             tour.shot("studio_ai_settings");
+            tour.menu().ai().set_key_state(
+                {.has_key = false, .tail = {}, .persistent = false, .why = std::string(200, 'x')});
+            tour.frame();
+            tour.shot("studio_ai_storage_unavailable");
             for (int i = 0; i < 3; ++i)
                 tour.click(center(core::ai_setting_row(core::AiSettingRow::Provider, area)));
             ASSERT_EQ(tour.menu().ai().settings().provider, core::Provider::Custom);

@@ -355,6 +355,8 @@ constexpr auto kEnglish = std::to_array<Translation>({
      "No system libsecret — the key is kept until the program closes"},
     {"Системная libsecret не подошла — ключ хранится до закрытия программы",
      "The system libsecret did not fit — the key is kept until the program closes"},
+    {"Хранилище недоступно — ключ только до закрытия программы",
+     "Storage unavailable — the key stays until the program closes"},
     {"Хранилище ключей недоступно: {} — ключ хранится до закрытия программы",
      "The key store is unavailable: {} — the key is kept until the program closes"},
     {"Хранилище не приняло ключ: {}", "The key store did not accept the key: {}"},

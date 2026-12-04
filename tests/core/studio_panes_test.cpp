@@ -94,7 +94,9 @@ TEST_F(StudioPanesTest, PresetsListMarksAndSums) {
     click(DockWindow::Options, center(closed.presets));
     ASSERT_TRUE(panes_.presets_open());
     // Заготовка, равная варианту, отмечена сразу (D-92).
-    ASSERT_EQ(panes_.preset_marks(), std::vector<int>{preset_index(variant()).value()});
+    const auto mark = preset_index(variant());
+    ASSERT_TRUE(mark);
+    ASSERT_EQ(panes_.preset_marks(), std::vector<int>{mark.value_or(-1)});
     const OptionsView v = panes_.options_view(kContent, studio_);
     ASSERT_FALSE(v.preset_items.empty());
     // Другая заготовка того же стимула, что подходит, — отмечена, опции —
@@ -106,7 +108,9 @@ TEST_F(StudioPanesTest, PresetsListMarksAndSums) {
     ASSERT_NE(other, v.preset_items.end());
     click(DockWindow::Options, center(other->second));
     EXPECT_EQ(panes_.preset_marks().size(), 2U);
-    EXPECT_EQ(variant(), *preset_sum(panes_.preset_marks()));
+    const auto sum = preset_sum(panes_.preset_marks());
+    ASSERT_TRUE(sum);
+    EXPECT_EQ(variant(), sum.value_or(MeasureOptions{}));
     // Мимо списка — закрыт.
     click(DockWindow::Options, {.x = 1, .y = kContent.y2 - 1.0});
     EXPECT_FALSE(panes_.presets_open());
@@ -122,7 +126,8 @@ TEST(StudioScreenPanes, EscapeClosesOnlyThePresetsList) {
     screen.enter();
     const std::optional<Rect> options = screen.content_of(DockWindow::Options);
     ASSERT_TRUE(options);
-    const Rect presets = screen.panes().options_view(*options, screen.studio()).presets;
+    const Rect presets =
+        screen.panes().options_view(options.value_or(Rect{}), screen.studio()).presets;
     screen.click(
         {.button = MouseButton::Left, .position = center(presets), .time = 0, .raw = false});
     ASSERT_TRUE(screen.panes().presets_open());
@@ -276,7 +281,7 @@ TEST(StudioScreenPanes, AboutTypingTakesTextAndCtrlZUndoesTheTab) {
     const std::optional<Rect> about = screen.content_of(DockWindow::About);
     ASSERT_TRUE(about);
     // Имя — первое поле окна.
-    const Vec2 name{.x = about->x1 + 30.0, .y = about->y1 + 10.0};
+    const Vec2 name{.x = about.value_or(Rect{}).x1 + 30.0, .y = about.value_or(Rect{}).y1 + 10.0};
     screen.click({.button = MouseButton::Left, .position = name, .time = 0, .raw = false});
     EXPECT_EQ(screen.focus(), DockWindow::About);
     ASSERT_TRUE(screen.wants_text());
@@ -302,7 +307,7 @@ TEST(StudioScreenPanes, ClickInOptionsEditsTheTab) {
     screen.enter();
     const std::optional<Rect> options = screen.content_of(DockWindow::Options);
     ASSERT_TRUE(options);
-    const OptionsView v = screen.panes().options_view(*options, screen.studio());
+    const OptionsView v = screen.panes().options_view(options.value_or(Rect{}), screen.studio());
     const auto size =
         std::ranges::find(v.rows, OptionRow::Size, &std::pair<OptionRow, PaneRow>::first);
     ASSERT_NE(size, v.rows.end());

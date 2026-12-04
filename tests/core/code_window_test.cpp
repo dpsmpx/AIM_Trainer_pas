@@ -356,7 +356,8 @@ protected:
         const std::optional<Rect> code = screen_.code_content();
         ASSERT_TRUE(code);
         screen_.click({.button = MouseButton::Left,
-                       .position = {.x = code->x1 + 60.0, .y = code->y1 + 40.0},
+                       .position = {.x = code.value_or(Rect{}).x1 + 60.0,
+                                    .y = code.value_or(Rect{}).y1 + 40.0},
                        .time = 0,
                        .raw = false});
     }
@@ -404,7 +405,7 @@ TEST_F(StudioCodeTest, WheelOverTheCodeScrollsIt) {
     screen_.studio().apply(s);
     const std::optional<Rect> code = screen_.code_content();
     ASSERT_TRUE(code);
-    screen_.drag(center(*code), false);
+    screen_.drag(center(code.value_or(Rect{})), false);
     screen_.wheel({.y = -1, .time = 0});
     EXPECT_EQ(screen_.code().scroll_line(), kCodeWheelLines);
     // Не над кодом — не его.

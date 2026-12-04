@@ -233,7 +233,8 @@ TEST(StudioScreenLists, ScenariosWorkWithoutTabs) {
     screen.enter();
     const std::optional<Rect> content = screen.content_of(DockWindow::Scenarios);
     ASSERT_TRUE(content);
-    const ListView v = screen.lists().scenarios_view(*content, screen.studio(), screen.measure());
+    const ListView v =
+        screen.lists().scenarios_view(content.value_or(Rect{}), screen.studio(), screen.measure());
     ASSERT_FALSE(v.rows.empty());
     const ClickInput click{.button = MouseButton::Left,
                            .position = center(v.rows.front().rect),
@@ -257,8 +258,11 @@ TEST(StudioScreenLists, ScenariosWorkWithoutTabs) {
         {.button = MouseButton::Left, .position = center(del->second), .time = 0, .raw = false});
     ASSERT_TRUE(screen.lists().delete_armed());
     const std::optional<Rect> presets = screen.content_of(DockWindow::Presets);
-    screen.click(
-        {.button = MouseButton::Left, .position = center(*presets), .time = 0, .raw = false});
+    ASSERT_TRUE(presets);
+    screen.click({.button = MouseButton::Left,
+                  .position = center(presets.value_or(Rect{})),
+                  .time = 0,
+                  .raw = false});
     EXPECT_FALSE(screen.lists().delete_armed());
     EXPECT_EQ(profile.scenarios.size(), 1U);
 }

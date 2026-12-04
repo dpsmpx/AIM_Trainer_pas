@@ -703,10 +703,16 @@ void render_ai_settings(Canvas& c, const core::Theme& th, const core::AiPanel& a
              typing);
     ai_button(c, th, core::ai_key_clear(area), "Удалить", th.control, key.has_key);
     const Rect store = core::ai_setting_row(core::AiSettingRow::Store, area);
-    c.text_left(store.x1 + 12, store.y1, store.x2, store.y2,
-                key.persistent ? core::tr("Ключ — в системном хранилище, не в файлах программы")
-                               : std::string_view(key.why),
-                kText, key.persistent ? th.text_dim : th.warn);
+    std::string_view storage_note =
+        key.persistent ? core::tr("Ключ — в системном хранилище, не в файлах программы")
+                       : std::string_view(key.why);
+    const int note_width = store.x2 - store.x1 - 12;
+    if (!key.persistent && c.text_width(storage_note, kText) > note_width)
+        storage_note = core::tr("Хранилище недоступно — ключ только до закрытия программы");
+    const std::string fitted = core::fit_right(
+        storage_note, note_width, [&](std::string_view t) { return c.text_width(t, kText); });
+    c.text_left(store.x1 + 12, store.y1, store.x2, store.y2, fitted, kText,
+                key.persistent ? th.text_dim : th.warn);
     const Rect limit = core::ai_setting_row(core::AiSettingRow::Limit, area);
     c.fill_round_rect(limit, 8, 8, th.row);
     c.text(limit.x1 + 12, row_y(limit), core::tr("Запросов в день"), kText, th.text);
