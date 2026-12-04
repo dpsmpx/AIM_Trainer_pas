@@ -212,7 +212,7 @@ private:
     /// Файлы сценариев профиля, которые отличаются от записанных (save).
     bool write_scenarios(const core::Profile& profile, std::string& error);
     /// Перечитать, какие реплеи и темы есть в папке сохранений.
-    void scan_replays();
+    void scan_replays(core::Profile& profile);
     /// Перечитать каталог сценария id.
     void scan_scenario(int id);
     /// Реплей рекорда из replays/ — сценарию профиля с теми же параметрами

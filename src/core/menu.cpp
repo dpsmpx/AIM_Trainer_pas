@@ -918,12 +918,12 @@ bool Menu::health_key_changed() const {
 bool Menu::import_scenario(Scenario scenario) {
     std::vector<Scenario>& list = profile_.scenarios;
     if (static_cast<int>(list.size()) >= kMaxScenarios) return false;
-    scenario.id = 0;
+    scenario.id = allocate_scenario_id(profile_);
+    if (scenario.id == 0) return false;
     scenario.builtin.reset();
     // Имя — без повтора и среди предустановленных (D-109).
     scenario.name = free_name(profile_, scenario.name);
     list.push_back(std::move(scenario));
-    number_scenarios(list);
     // Загруженный — свой, закреплён и выбран (D-109).
     const int id = list.back().id;
     pin(profile_, id);

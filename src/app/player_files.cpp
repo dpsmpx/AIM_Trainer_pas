@@ -141,7 +141,7 @@ core::Profile PlayerFiles::open(int number, std::vector<std::string>& messages) 
     }
     read_health(profile, messages);
     read_scenario_runs(profile, messages);
-    scan_replays();
+    scan_replays(profile);
     adopt_replays(profile, messages);
     scan_themes();
     return profile;
@@ -184,7 +184,7 @@ bool PlayerFiles::save_theme(std::string_view name, std::string_view text, std::
     return true;
 }
 
-void PlayerFiles::scan_replays() {
+void PlayerFiles::scan_replays(core::Profile& profile) {
     replays_.clear();
     shelf_.clear();
     if (!storage_) return;
@@ -202,8 +202,12 @@ void PlayerFiles::scan_replays() {
     if (!storage_->exists(parent)) return;
     const platform::Storage folder(storage_->path(parent) + "/");
     if (const std::optional<std::vector<std::string>> ids = folder.folders(error)) {
-        for (const std::string& name : *ids)
-            if (const std::optional<int> id = core::parse_scenario_folder(name)) scan_scenario(*id);
+        for (const std::string& name : *ids) {
+            if (const std::optional<int> id = core::parse_scenario_folder(name)) {
+                profile.scenario_id_floor = std::max(profile.scenario_id_floor, *id);
+                scan_scenario(*id);
+            }
+        }
     }
 }
 

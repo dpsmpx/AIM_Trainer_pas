@@ -89,13 +89,14 @@ std::optional<int> Studio::create(StudioState state) {
     if (state.stages.empty()) state.stages = {Stage{}};
     reset_out_of_range(state.about);
     state.about.version = 1;
+    const int id = allocate_scenario_id(profile_);
+    if (id == 0) return std::nullopt;
     list.push_back({.name = free_name(profile_, name),
                     .stages = std::move(state.stages),
                     .builtin = {},
+                    .id = id,
                     .adapt = {},
                     .about = std::move(state.about)});
-    number_scenarios(list);
-    const int id = list.back().id;
     // Новый свой — закреплён (D-109).
     core::pin(profile_, id);
     requests_.emplace_back(SaveProfile{});
